@@ -1,9 +1,11 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { useState } from 'react'
 import { getMeals } from '#/server-functions/get-meals'
 import type { Meal } from '#/db/schema'
 import { Nav } from '#/components/Nav'
 import { Card, CardContent } from '#/components/ui/card'
 import { Badge } from '#/components/ui/badge'
+import { ChevronDown } from 'lucide-react'
 
 export const Route = createFileRoute('/_authenticated/history')({
   loader: () => getMeals(),
@@ -127,6 +129,7 @@ function DaySection({ day }: { day: DayGroup }) {
 }
 
 function MealRow({ meal }: { meal: Meal }) {
+  const [expanded, setExpanded] = useState(false)
   const confidenceVariant = {
     low: 'destructive' as const,
     medium: 'warning' as const,
@@ -134,34 +137,86 @@ function MealRow({ meal }: { meal: Meal }) {
   }
 
   return (
-    <div className="flex items-start gap-4 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-medium">{meal.name}</p>
-          <Badge
-            variant={confidenceVariant[meal.confidence]}
-            className="shrink-0 text-[10px]"
-          >
-            {meal.confidence}
-          </Badge>
+    <div>
+      <button
+        type="button"
+        onClick={() => setExpanded(!expanded)}
+        className="flex w-full items-start gap-4 px-4 py-3 text-left transition-colors hover:bg-muted/50"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <p className="truncate text-sm font-medium">{meal.name}</p>
+            <Badge
+              variant={confidenceVariant[meal.confidence]}
+              className="shrink-0 text-[10px]"
+            >
+              {meal.confidence}
+            </Badge>
+          </div>
+          {meal.description && (
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+              {meal.description}
+            </p>
+          )}
         </div>
-        {meal.description && (
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {meal.description}
-          </p>
-        )}
+        <div className="flex shrink-0 items-start gap-2">
+          <div className="text-right">
+            <p className="text-sm font-semibold tabular-nums text-primary">
+              {Math.round(meal.calories)} kcal
+            </p>
+            <p className="text-[11px] tabular-nums text-muted-foreground">
+              {formatTime(meal.createdAt)}
+            </p>
+          </div>
+          <ChevronDown
+            className={`mt-0.5 h-4 w-4 text-muted-foreground/50 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          />
+        </div>
+      </button>
+
+      {expanded && (
+        <div className="border-t border-border bg-muted/30 px-4 py-3 space-y-3">
+          <div className="grid grid-cols-4 gap-2">
+            <MacroCell label="Calories" value={meal.calories} unit="kcal" highlight />
+            <MacroCell label="Protein" value={meal.proteinG} unit="g" />
+            <MacroCell label="Carbs" value={meal.carbsG} unit="g" />
+            <MacroCell label="Fat" value={meal.fatG} unit="g" />
+          </div>
+
+          {meal.portionNotes && (
+            <div className="rounded-lg bg-card px-3 py-2.5 border border-border">
+              <p className="mb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Portion notes
+              </p>
+              <p className="text-sm leading-relaxed">{meal.portionNotes}</p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function MacroCell({
+  label,
+  value,
+  unit,
+  highlight,
+}: {
+  label: string
+  value: number
+  unit: string
+  highlight?: boolean
+}) {
+  return (
+    <div className="rounded-md bg-card px-2 py-2 text-center border border-border">
+      <div
+        className={`text-sm font-semibold tabular-nums ${highlight ? 'text-primary' : ''}`}
+      >
+        {Math.round(value)}
       </div>
-      <div className="shrink-0 text-right">
-        <p className="text-sm font-semibold tabular-nums text-primary">
-          {Math.round(meal.calories)} kcal
-        </p>
-        <p className="text-[11px] tabular-nums text-muted-foreground">
-          P {Math.round(meal.proteinG)}g · C {Math.round(meal.carbsG)}g · F{' '}
-          {Math.round(meal.fatG)}g
-        </p>
-        <p className="mt-0.5 text-[11px] text-muted-foreground/60">
-          {formatTime(meal.createdAt)}
-        </p>
+      <div className="text-[10px] text-muted-foreground">
+        {label} ({unit})
       </div>
     </div>
   )
