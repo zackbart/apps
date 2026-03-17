@@ -10,7 +10,7 @@ export const Route = createFileRoute('/')({
   component: HomePage,
 })
 
-type MealResult = MacroResult & { id: number; createdAt: string }
+type MealResult = MacroResult & { id: string; createdAt: string }
 
 function HomePage() {
   const totals = Route.useLoaderData()

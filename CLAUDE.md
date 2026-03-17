@@ -4,18 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-Eater is an AI-powered food macro tracker. Users upload a meal photo (or provide a text description), Claude analyzes it via the Anthropic vision API, and the app stores/displays calorie and macronutrient estimates. Stack: TanStack Start, Drizzle ORM, SQLite (better-sqlite3), Anthropic API, Tailwind CSS v4.
+Eater is an AI-powered food macro tracker. Users upload a meal photo (or provide a text description), Claude analyzes it via the Anthropic vision API, and the app stores/displays calorie and macronutrient estimates. Stack: TanStack Start, Firebase/Firestore, Anthropic API, Tailwind CSS v4.
 
 ## Commands
 
 ```bash
-npm run dev            # Start dev server on port 3000
-npm run build          # Production build → dist/
-npm run start          # Production server (node server.mjs)
-npm run test           # Run tests (vitest run)
-npm run db:generate    # Generate migration after schema changes
-npm run db:migrate     # Apply pending migrations
-npm run db:studio      # Open Drizzle Studio (visual DB browser)
+bun dev            # Start dev server on port 3000
+bun run build      # Production build → dist/
+bun start          # Production server (bun server.mjs)
+bun test           # Run tests (vitest run)
 ```
 
 ## Architecture
@@ -25,12 +22,12 @@ npm run db:studio      # Open Drizzle Studio (visual DB browser)
 **Data flow for meal analysis:**
 1. Client calls `analyzeMeal` server function with base64 image + description
 2. Server function sends image/text to Claude (`claude-sonnet-4-6`) with a structured JSON prompt
-3. Response is parsed and inserted into SQLite via Drizzle ORM
+3. Response is parsed and saved to Firestore `meals` collection
 4. Result returned to client for display
 
-**Database:** Single `meals` table defined in `src/db/schema.ts`. Drizzle client in `src/db/index.ts` uses better-sqlite3 with WAL mode. Migrations are in `drizzle/`. Default DB path: `./data/eater.db` (override with `DATABASE_URL` env var).
+**Database:** Firestore `meals` collection. Firebase client initialized in `src/db/index.ts`. Meal type defined in `src/db/schema.ts`.
 
-**Production server:** `server.mjs` is a plain Node.js HTTP server that wraps the TanStack Start handler from `dist/server/server.js`. Docker runs migrations automatically on startup.
+**Production server:** `server.mjs` is a Node.js HTTP server that serves static files from `dist/client/` and forwards other requests to the TanStack Start handler from `dist/server/server.js`. Bun loads `.env` automatically.
 
 ## Path Aliases
 
@@ -39,6 +36,15 @@ Both `#/*` and `@/*` map to `./src/*` (configured in tsconfig.json and package.j
 ## Environment Variables
 
 - `ANTHROPIC_API_KEY` (required) — Anthropic API key
-- `DATABASE_URL` — SQLite path, defaults to `./data/eater.db`
-- `PORT` — HTTP port, defaults to `3000`
 - `TIMEZONE` — IANA timezone for day boundaries (e.g. `America/New_York`), defaults to `UTC`
+- `FIREBASE_API_KEY` — Firebase API key
+- `FIREBASE_AUTH_DOMAIN` — Firebase auth domain
+- `FIREBASE_PROJECT_ID` — Firebase project ID
+- `FIREBASE_STORAGE_BUCKET` — Firebase storage bucket
+- `FIREBASE_MESSAGING_SENDER_ID` — Firebase messaging sender ID
+- `FIREBASE_APP_ID` — Firebase app ID
+- `PORT` — HTTP port, defaults to `3000`
+
+## Deployment
+
+Deployed on Railway using Railpack. Config in `railway.json`.

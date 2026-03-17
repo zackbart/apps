@@ -2,7 +2,6 @@
  * Standalone Node.js HTTP server for production.
  * Wraps the TanStack Start server handler built by Vite.
  */
-import 'dotenv/config'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'

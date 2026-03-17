@@ -2,17 +2,18 @@
 
 AI-powered food macro tracker. Upload a photo of your meal and get instant calorie/protein/carb/fat estimates powered by Claude (Anthropic).
 
-**Stack:** TanStack Start · Drizzle ORM · SQLite (better-sqlite3) · Anthropic API · Tailwind CSS v4
+**Stack:** TanStack Start · Firebase/Firestore · Anthropic API · Tailwind CSS v4
 
 ---
 
 ## Features
 
-- 📷 Upload a food photo with an optional text description
-- 🤖 Claude analyzes the image, estimates portion size, returns structured macros
-- 📊 View results: calories, protein, carbs, fat, confidence level, and portion reasoning
-- 🗂️ History page with all meals grouped by day with daily totals
-- 💾 All entries persisted to SQLite via Drizzle ORM
+- Upload a food photo with an optional text description
+- Claude analyzes the image, estimates portion size, returns structured macros
+- View results: calories, protein, carbs, fat, confidence level, and portion reasoning
+- Today's totals displayed on the home page
+- History page with all meals grouped by day with daily totals
+- All entries persisted to Firestore
 
 ---
 
@@ -30,19 +31,10 @@ npm install
 
 ```bash
 cp .env.example .env
-# Edit .env and fill in:
-#   ANTHROPIC_API_KEY=sk-ant-...
-#   DATABASE_URL=./data/eater.db
+# Edit .env and fill in your keys
 ```
 
-### 3. Run database migrations
-
-```bash
-mkdir -p data
-npm run db:migrate
-```
-
-### 4. Start dev server
+### 3. Start dev server
 
 ```bash
 npm run dev
@@ -56,37 +48,15 @@ Visit [http://localhost:3000](http://localhost:3000)
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `ANTHROPIC_API_KEY` | ✅ | – | Your Anthropic API key |
-| `DATABASE_URL` | ❌ | `./data/eater.db` | Path to SQLite database file |
-| `PORT` | ❌ | `3000` | HTTP server port |
-| `TIMEZONE` | ❌ | `UTC` | IANA timezone for day boundaries (e.g. `America/New_York`) |
-
----
-
-## Database (Drizzle ORM + SQLite)
-
-Schema is defined in `src/db/schema.ts`. The single `meals` table stores:
-
-| Column | Type | Description |
-|---|---|---|
-| `id` | integer PK | Auto-increment |
-| `created_at` | text | ISO datetime (UTC) |
-| `name` | text | Meal name from AI |
-| `description` | text | User's text description |
-| `calories` | real | Estimated calories |
-| `protein_g` | real | Protein in grams |
-| `carbs_g` | real | Carbohydrates in grams |
-| `fat_g` | real | Fat in grams |
-| `confidence` | text | `low` / `medium` / `high` |
-| `portion_notes` | text | AI's portion size reasoning |
-
-### Migration commands
-
-```bash
-npm run db:generate   # Generate new migration after schema changes
-npm run db:migrate    # Apply pending migrations
-npm run db:studio     # Open Drizzle Studio (visual DB browser)
-```
+| `ANTHROPIC_API_KEY` | Yes | – | Your Anthropic API key |
+| `FIREBASE_API_KEY` | Yes | – | Firebase API key |
+| `FIREBASE_AUTH_DOMAIN` | Yes | – | Firebase auth domain |
+| `FIREBASE_PROJECT_ID` | Yes | – | Firebase project ID |
+| `FIREBASE_STORAGE_BUCKET` | Yes | – | Firebase storage bucket |
+| `FIREBASE_MESSAGING_SENDER_ID` | Yes | – | Firebase messaging sender ID |
+| `FIREBASE_APP_ID` | Yes | – | Firebase app ID |
+| `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries (e.g. `America/New_York`) |
+| `PORT` | No | `3000` | HTTP server port |
 
 ---
 
@@ -99,35 +69,9 @@ npm run start   # node server.mjs (port 3000)
 
 ---
 
-## Docker Deployment (Home Lab)
+## Deployment (Railway)
 
-### With Docker Compose (recommended)
-
-1. Create a `.env` file:
-   ```
-   ANTHROPIC_API_KEY=sk-ant-...
-   ```
-
-2. Start:
-   ```bash
-   docker compose up -d
-   ```
-
-The app will be at `http://localhost:3000`.
-Data is persisted in a Docker named volume (`eater_data`).
-Migrations run automatically on container startup.
-
-### With Docker directly
-
-```bash
-docker build -t eater .
-docker run -d \
-  -p 3000:3000 \
-  -e ANTHROPIC_API_KEY=sk-ant-... \
-  -v eater_data:/app/data \
-  --name eater \
-  eater
-```
+The app is configured for Railway with Railpack (`railway.json`). Set your environment variables in the Railway dashboard and deploy.
 
 ---
 
@@ -136,23 +80,20 @@ docker run -d \
 ```
 src/
   db/
-    schema.ts               # Drizzle table definitions (meals)
-    index.ts                # Drizzle client (better-sqlite3)
+    schema.ts               # Meal type definition
+    index.ts                # Firebase/Firestore client
   routes/
     __root.tsx              # SSR root layout (html/head/body)
-    index.tsx               # Home: upload form + macro results
+    index.tsx               # Home: upload form + today's totals + macro results
     history.tsx             # History: meals grouped by day
   server-functions/
-    analyze-meal.ts         # Anthropic vision API → DB insert
-    get-meals.ts            # DB query → all meals
+    analyze-meal.ts         # Anthropic vision API → Firestore insert
+    get-meals.ts            # Firestore query → all meals
+    get-today-totals.ts     # Firestore query → today's aggregated totals
   router.tsx                # TanStack Router factory (getRouter)
   styles.css                # Tailwind CSS
-drizzle/                    # Generated SQL migrations
-server.mjs                  # Production HTTP server wrapper
-vite.config.ts              # TanStack Start + Vite config
-drizzle.config.ts           # Drizzle Kit config
-Dockerfile
-docker-compose.yml
+server.mjs                  # Production HTTP server (static files + SSR)
+railway.json                # Railway deployment config
 ```
 
 ---
@@ -166,5 +107,5 @@ docker-compose.yml
    - First reason about portion size from visual cues (plate size, utensils, etc.)
    - Then estimate macronutrients for that portion
    - Return **strict JSON** with: `name`, `calories`, `protein_g`, `carbs_g`, `fat_g`, `confidence` (low/medium/high), `portion_notes`
-5. The result is saved to SQLite and displayed to the user
+5. The result is saved to Firestore and displayed to the user
 6. The history page queries all meals, groups them by day, and sums daily totals

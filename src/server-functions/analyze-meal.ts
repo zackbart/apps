@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import Anthropic from '@anthropic-ai/sdk'
 import { db } from '../db'
-import { meals } from '../db/schema'
+import { collection, addDoc } from 'firebase/firestore'
 
 export type MacroResult = {
   name: string
@@ -122,19 +122,19 @@ export const analyzeMeal = createServerFn({ method: 'POST' })
       )
     }
 
-    const [saved] = await db
-      .insert(meals)
-      .values({
-        name: result.name,
-        description: data.description || null,
-        calories: result.calories,
-        proteinG: result.protein_g,
-        carbsG: result.carbs_g,
-        fatG: result.fat_g,
-        confidence: result.confidence,
-        portionNotes: result.portion_notes,
-      })
-      .returning()
+    const createdAt = new Date().toISOString()
 
-    return { ...result, id: saved!.id, createdAt: saved!.createdAt }
+    const docRef = await addDoc(collection(db, 'meals'), {
+      name: result.name,
+      description: data.description || null,
+      calories: result.calories,
+      proteinG: result.protein_g,
+      carbsG: result.carbs_g,
+      fatG: result.fat_g,
+      confidence: result.confidence,
+      portionNotes: result.portion_notes,
+      createdAt,
+    })
+
+    return { ...result, id: docRef.id, createdAt }
   })

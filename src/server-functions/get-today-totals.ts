@@ -1,7 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
-import { sql } from 'drizzle-orm'
 import { db } from '../db'
-import { meals } from '../db/schema'
+import { collection, getDocs, query, where } from 'firebase/firestore'
 
 export type DayTotals = {
   calories: number
@@ -15,20 +14,35 @@ export const getTodayTotals = createServerFn({ method: 'GET' }).handler(
   async () => {
     const tz = process.env['TIMEZONE'] ?? 'UTC'
     const now = new Date()
-    const today = now
-      .toLocaleDateString('en-CA', { timeZone: tz })
+    const today = now.toLocaleDateString('en-CA', { timeZone: tz })
 
-    const rows = await db
-      .select({
-        calories: sql<number>`coalesce(sum(${meals.calories}), 0)`,
-        proteinG: sql<number>`coalesce(sum(${meals.proteinG}), 0)`,
-        carbsG: sql<number>`coalesce(sum(${meals.carbsG}), 0)`,
-        fatG: sql<number>`coalesce(sum(${meals.fatG}), 0)`,
-        mealCount: sql<number>`count(*)`,
-      })
-      .from(meals)
-      .where(sql`date(${meals.createdAt}) = ${today}`)
+    // Query meals where createdAt starts with today's date
+    const startOfDay = `${today}T00:00:00`
+    const endOfDay = `${today}T23:59:59`
 
-    return rows[0] as DayTotals
+    const q = query(
+      collection(db, 'meals'),
+      where('createdAt', '>=', startOfDay),
+      where('createdAt', '<=', endOfDay),
+    )
+    const snapshot = await getDocs(q)
+
+    const totals: DayTotals = {
+      calories: 0,
+      proteinG: 0,
+      carbsG: 0,
+      fatG: 0,
+      mealCount: snapshot.size,
+    }
+
+    snapshot.forEach((doc) => {
+      const data = doc.data()
+      totals.calories += data.calories ?? 0
+      totals.proteinG += data.proteinG ?? 0
+      totals.carbsG += data.carbsG ?? 0
+      totals.fatG += data.fatG ?? 0
+    })
+
+    return totals
   },
 )
