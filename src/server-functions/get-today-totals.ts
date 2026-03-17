@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { db } from '../db'
 import { collection, getDocs, query, where } from 'firebase/firestore'
+import { getSessionUser } from './auth'
 
 export type DayTotals = {
   calories: number
@@ -12,16 +13,21 @@ export type DayTotals = {
 
 export const getTodayTotals = createServerFn({ method: 'GET' }).handler(
   async () => {
+    const user = await getSessionUser()
+    if (!user) {
+      throw new Error('Not authenticated')
+    }
+
     const tz = process.env['TIMEZONE'] ?? 'UTC'
     const now = new Date()
     const today = now.toLocaleDateString('en-CA', { timeZone: tz })
 
-    // Query meals where createdAt starts with today's date
     const startOfDay = `${today}T00:00:00`
     const endOfDay = `${today}T23:59:59`
 
     const q = query(
       collection(db, 'meals'),
+      where('userId', '==', user.userId),
       where('createdAt', '>=', startOfDay),
       where('createdAt', '<=', endOfDay),
     )

@@ -19,13 +19,15 @@ bun test           # Run tests (vitest run)
 
 **TanStack Start (SSR + file-based routing):** Routes live in `src/routes/` and are auto-discovered by the TanStack router plugin. The generated route tree is at `src/routeTree.gen.ts` (do not edit manually). Server functions use `createServerFn` from `@tanstack/react-start` and live in `src/server-functions/`.
 
+**Auth:** Firebase Auth with Google sign-in. Client-side popup auth, then session cookie via TanStack Start's `useSession`/`updateSession` from `@tanstack/start-server-core`. Protected routes live under `src/routes/_authenticated/`. Auth server functions in `src/server-functions/auth.ts`. All data is scoped per-user via `userId` field on Firestore documents.
+
 **Data flow for meal analysis:**
 1. Client calls `analyzeMeal` server function with base64 image + description
-2. Server function sends image/text to Claude (`claude-sonnet-4-6`) with a structured JSON prompt
-3. Response is parsed and saved to Firestore `meals` collection
+2. Server function reads `userId` from session cookie, sends image/text to Claude (`claude-sonnet-4-6`)
+3. Response is parsed and saved to Firestore `meals` collection with `userId`
 4. Result returned to client for display
 
-**Database:** Firestore `meals` collection. Firebase client initialized in `src/db/index.ts`. Meal type defined in `src/db/schema.ts`.
+**Database:** Firestore `meals` collection with `userId` field for multi-user isolation. Firebase client initialized in `src/db/index.ts`. Meal type defined in `src/db/schema.ts`.
 
 **Production server:** `server.mjs` is a Node.js HTTP server that serves static files from `dist/client/` and forwards other requests to the TanStack Start handler from `dist/server/server.js`. Bun loads `.env` automatically.
 
@@ -43,6 +45,7 @@ Both `#/*` and `@/*` map to `./src/*` (configured in tsconfig.json and package.j
 - `FIREBASE_STORAGE_BUCKET` — Firebase storage bucket
 - `FIREBASE_MESSAGING_SENDER_ID` — Firebase messaging sender ID
 - `FIREBASE_APP_ID` — Firebase app ID
+- `SESSION_SECRET` (required) — min 32 char secret for session cookie signing
 - `PORT` — HTTP port, defaults to `3000`
 
 ## Deployment

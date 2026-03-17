@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import Anthropic from '@anthropic-ai/sdk'
 import { db } from '../db'
 import { collection, addDoc } from 'firebase/firestore'
+import { getSessionUser } from './auth'
 
 export type MacroResult = {
   name: string
@@ -64,6 +65,11 @@ ${JSON_FORMAT}`
 export const analyzeMeal = createServerFn({ method: 'POST' })
   .inputValidator((data: AnalyzeMealInput) => data)
   .handler(async ({ data }) => {
+    const user = await getSessionUser()
+    if (!user) {
+      throw new Error('Not authenticated')
+    }
+
     const apiKey = process.env['ANTHROPIC_API_KEY']
     if (!apiKey) {
       throw new Error('ANTHROPIC_API_KEY is not set')
@@ -125,6 +131,7 @@ export const analyzeMeal = createServerFn({ method: 'POST' })
     const createdAt = new Date().toISOString()
 
     const docRef = await addDoc(collection(db, 'meals'), {
+      userId: user.userId,
       name: result.name,
       description: data.description || null,
       calories: result.calories,

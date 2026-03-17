@@ -14,7 +14,19 @@ export const Route = createRootRoute({
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
       { title: 'Eater – Food Macro Tracker' },
     ],
-    links: [{ rel: 'stylesheet', href: appCss }],
+    links: [
+      { rel: 'stylesheet', href: appCss },
+      { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
+      {
+        rel: 'preconnect',
+        href: 'https://fonts.gstatic.com',
+        crossOrigin: 'anonymous',
+      },
+      {
+        rel: 'stylesheet',
+        href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap',
+      },
+    ],
   }),
   component: RootComponent,
 })
@@ -25,9 +37,8 @@ function RootComponent() {
       <head>
         <HeadContent />
       </head>
-      <body className="h-full bg-gray-50 text-gray-900 antialiased">
+      <body className="h-full antialiased">
         <Outlet />
-
         <Scripts />
       </body>
     </html>

@@ -13,7 +13,8 @@ AI-powered food macro tracker. Upload a photo of your meal and get instant calor
 - View results: calories, protein, carbs, fat, confidence level, and portion reasoning
 - Today's totals displayed on the home page
 - History page with all meals grouped by day with daily totals
-- All entries persisted to Firestore
+- Google sign-in with multi-user support
+- All entries persisted to Firestore (per-user isolation)
 
 ---
 
@@ -56,6 +57,7 @@ Visit [http://localhost:3000](http://localhost:3000)
 | `FIREBASE_MESSAGING_SENDER_ID` | Yes | – | Firebase messaging sender ID |
 | `FIREBASE_APP_ID` | Yes | – | Firebase app ID |
 | `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries (e.g. `America/New_York`) |
+| `SESSION_SECRET` | Yes | – | Min 32 char secret for session cookies (`openssl rand -hex 32`) |
 | `PORT` | No | `3000` | HTTP server port |
 
 ---
@@ -84,12 +86,16 @@ src/
     index.ts                # Firebase/Firestore client
   routes/
     __root.tsx              # SSR root layout (html/head/body)
-    index.tsx               # Home: upload form + today's totals + macro results
-    history.tsx             # History: meals grouped by day
+    login.tsx               # Google sign-in page
+    _authenticated.tsx      # Auth gate layout (redirects to /login)
+    _authenticated/
+      index.tsx             # Home: upload form + today's totals + macro results
+      history.tsx           # History: meals grouped by day
   server-functions/
-    analyze-meal.ts         # Anthropic vision API → Firestore insert
-    get-meals.ts            # Firestore query → all meals
-    get-today-totals.ts     # Firestore query → today's aggregated totals
+    auth.ts                 # Session create/read/destroy server functions
+    analyze-meal.ts         # Anthropic vision API → Firestore insert (per-user)
+    get-meals.ts            # Firestore query → user's meals
+    get-today-totals.ts     # Firestore query → user's today totals
   router.tsx                # TanStack Router factory (getRouter)
   styles.css                # Tailwind CSS
 server.mjs                  # Production HTTP server (static files + SSR)

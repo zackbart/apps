@@ -1,5 +1,6 @@
 export type Meal = {
   id: string
+  userId: string
   createdAt: string
   name: string
   description: string | null
