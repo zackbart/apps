@@ -1,14 +1,11 @@
 services:
   eater:
-    build: .
+    image: ghcr.io/zackbart/eater:latest
     ports:
       - "3000:3000"
     volumes:
-      - eater_data:/app/data
+      - ./data:/app/data
     environment:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - DATABASE_URL=/app/data/eater.db
     restart: unless-stopped
-
-volumes:
-  eater_data:

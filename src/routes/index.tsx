@@ -38,8 +38,8 @@ function HomePage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!imageData) {
-      setError('Please select a food photo first.')
+    if (!imageData && !description.trim()) {
+      setError('Please upload a photo or enter a description.')
       return
     }
     setIsLoading(true)
@@ -48,8 +48,8 @@ function HomePage() {
     try {
       const data = await analyzeMeal({
         data: {
-          imageBase64: imageData.base64,
-          mimeType: imageData.mimeType,
+          imageBase64: imageData?.base64,
+          mimeType: imageData?.mimeType,
           description,
         },
       })
@@ -90,7 +90,7 @@ function HomePage() {
         <div className="mb-6">
           <h2 className="text-2xl font-bold text-gray-900">Analyze a Meal</h2>
           <p className="mt-1 text-sm text-gray-500">
-            Upload a food photo (and optional description) to get AI-powered
+            Upload a food photo, enter a description, or both to get AI-powered
             macro estimates.
           </p>
         </div>
@@ -99,7 +99,8 @@ function HomePage() {
           {/* Image upload */}
           <div>
             <label className="mb-1.5 block text-sm font-medium text-gray-700">
-              Food Photo <span className="text-red-500">*</span>
+              Food Photo{' '}
+              <span className="font-normal text-gray-400">(optional)</span>
             </label>
             <div
               className="relative cursor-pointer rounded-xl border-2 border-dashed border-gray-300 bg-white transition hover:border-emerald-400 hover:bg-emerald-50/50"
@@ -156,7 +157,9 @@ function HomePage() {
               className="mb-1.5 block text-sm font-medium text-gray-700"
             >
               Description{' '}
-              <span className="font-normal text-gray-400">(optional)</span>
+              <span className="font-normal text-gray-400">
+                (required if no photo)
+              </span>
             </label>
             <textarea
               id="description"
@@ -177,7 +180,7 @@ function HomePage() {
           <div className="flex gap-3">
             <button
               type="submit"
-              disabled={isLoading || !imageData}
+              disabled={isLoading || (!imageData && !description.trim())}
               className="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isLoading ? (
@@ -207,7 +210,7 @@ function HomePage() {
                 'Analyze Meal'
               )}
             </button>
-            {(imagePreview || result) && (
+            {(imagePreview || description || result) && (
               <button
                 type="button"
                 onClick={handleReset}
