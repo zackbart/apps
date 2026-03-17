@@ -26,6 +26,7 @@
     "@tanstack/router-plugin": "^1.132.0",
     "@tanstack/start": "^1.120.20",
     "better-sqlite3": "^12.8.0",
+    "dotenv": "^17.3.1",
     "drizzle-orm": "^0.45.1",
     "lucide-react": "^0.545.0",
     "react": "^19.2.0",
