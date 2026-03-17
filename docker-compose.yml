@@ -1,6 +1,6 @@
 services:
   eater:
-    build: .
+    image: ghcr.io/zackbart/eater:latest
     ports:
       - "3000:3000"
     volumes:
