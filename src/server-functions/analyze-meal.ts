@@ -14,30 +14,22 @@ export type MacroResult = {
 }
 
 export type AnalyzeMealInput = {
-  imageBase64: string
-  mimeType: string
+  imageBase64?: string
+  mimeType?: string
   description: string
 }
 
-const SYSTEM_PROMPT = `You are a professional nutritionist and dietitian with expertise in food identification and macronutrient analysis. Your role is to analyze food photos and text descriptions to provide accurate nutritional estimates.
+const SYSTEM_PROMPT = `You are a professional nutritionist and dietitian with expertise in food identification and macronutrient analysis. Your role is to analyze food photos and/or text descriptions to provide accurate nutritional estimates.
 
 When analyzing a food item:
-1. First, carefully examine the image and description to identify the food
-2. Estimate the portion size based on visual cues (plate size, utensils, food density, typical serving sizes)
+1. Identify the food from the image and/or description
+2. Estimate the portion size based on visual cues (if image provided) or typical serving sizes (if text only)
 3. Calculate macronutrients based on that portion estimate
 4. Provide a confidence level based on how clearly identifiable the food and portion size are
 
 Always respond with valid JSON only, no markdown, no explanation outside the JSON object.`
 
-function buildUserPrompt(description: string): string {
-  return `Analyze this food photo${description ? ` (described as: "${description}")` : ''}.
-
-First, reason about the portion size based on what you can see in the image - look for visual cues like plate size, utensils, or other reference objects.
-
-Then estimate the macronutrients for the identified portion.
-
-Respond with ONLY a JSON object in this exact format:
-{
+const JSON_FORMAT = `{
   "name": "descriptive name of the food",
   "calories": <number>,
   "protein_g": <number>,
@@ -46,44 +38,70 @@ Respond with ONLY a JSON object in this exact format:
   "confidence": "low" | "medium" | "high",
   "portion_notes": "explanation of portion size reasoning and how you estimated it"
 }`
+
+function buildUserPrompt(description: string, hasImage: boolean): string {
+  if (hasImage) {
+    return `Analyze this food photo${description ? ` (described as: "${description}")` : ''}.
+
+First, reason about the portion size based on what you can see in the image - look for visual cues like plate size, utensils, or other reference objects.
+
+Then estimate the macronutrients for the identified portion.
+
+Respond with ONLY a JSON object in this exact format:
+${JSON_FORMAT}`
+  }
+
+  return `Analyze this meal based on the description: "${description}".
+
+Reason about a typical portion size for this meal, considering standard serving sizes and common preparations.
+
+Then estimate the macronutrients for that portion.
+
+Respond with ONLY a JSON object in this exact format:
+${JSON_FORMAT}`
 }
 
-export const analyzeMeal = createServerFn({ method: 'POST' }).handler(
-  async ({ data }: { data: AnalyzeMealInput }) => {
+export const analyzeMeal = createServerFn({ method: 'POST' })
+  .validator((data: AnalyzeMealInput) => data)
+  .handler(async ({ data }) => {
     const apiKey = process.env['ANTHROPIC_API_KEY']
     if (!apiKey) {
       throw new Error('ANTHROPIC_API_KEY is not set')
     }
 
+    if (!data.imageBase64 && !data.description.trim()) {
+      throw new Error('Provide an image or a description.')
+    }
+
     const client = new Anthropic({ apiKey })
+
+    const hasImage = !!data.imageBase64
+    const userContent: Anthropic.MessageParam['content'] = hasImage
+      ? [
+          {
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: (data.mimeType ?? 'image/jpeg') as
+                | 'image/jpeg'
+                | 'image/png'
+                | 'image/gif'
+                | 'image/webp',
+              data: data.imageBase64!,
+            },
+          },
+          {
+            type: 'text',
+            text: buildUserPrompt(data.description, true),
+          },
+        ]
+      : [{ type: 'text', text: buildUserPrompt(data.description, false) }]
 
     const response = await client.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 1024,
       system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'image',
-              source: {
-                type: 'base64',
-                media_type: data.mimeType as
-                  | 'image/jpeg'
-                  | 'image/png'
-                  | 'image/gif'
-                  | 'image/webp',
-                data: data.imageBase64,
-              },
-            },
-            {
-              type: 'text',
-              text: buildUserPrompt(data.description),
-            },
-          ],
-        },
-      ],
+      messages: [{ role: 'user', content: userContent }],
     })
 
     const textContent = response.content.find((c) => c.type === 'text')
