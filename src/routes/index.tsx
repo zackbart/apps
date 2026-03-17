@@ -1,14 +1,19 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { analyzeMeal, type MacroResult } from '../server-functions/analyze-meal'
+import {
+  getTodayTotals,
+} from '../server-functions/get-today-totals'
 
 export const Route = createFileRoute('/')({
+  loader: () => getTodayTotals(),
   component: HomePage,
 })
 
 type MealResult = MacroResult & { id: number; createdAt: string }
 
 function HomePage() {
+  const totals = Route.useLoaderData()
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageData, setImageData] = useState<{
     base64: string
@@ -94,6 +99,8 @@ function HomePage() {
             macro estimates.
           </p>
         </div>
+
+        {totals.mealCount > 0 && <TodayTotals totals={totals} />}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Image upload */}
@@ -308,6 +315,36 @@ function MacroCell({
       </div>
       <div className="mt-0.5 text-xs text-gray-500">
         {label} ({unit})
+      </div>
+    </div>
+  )
+}
+
+function TodayTotals({
+  totals,
+}: {
+  totals: Awaited<ReturnType<typeof getTodayTotals>>
+}) {
+  return (
+    <div className="mb-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+      <div className="border-b border-gray-100 px-6 py-3">
+        <h3 className="text-sm font-semibold text-gray-700">
+          Today&apos;s Totals
+          <span className="ml-2 text-xs font-normal text-gray-400">
+            {totals.mealCount} {totals.mealCount === 1 ? 'meal' : 'meals'}
+          </span>
+        </h3>
+      </div>
+      <div className="grid grid-cols-2 gap-px bg-gray-100 sm:grid-cols-4">
+        <MacroCell
+          label="Calories"
+          value={totals.calories}
+          unit="kcal"
+          highlight
+        />
+        <MacroCell label="Protein" value={totals.proteinG} unit="g" />
+        <MacroCell label="Carbs" value={totals.carbsG} unit="g" />
+        <MacroCell label="Fat" value={totals.fatG} unit="g" />
       </div>
     </div>
   )

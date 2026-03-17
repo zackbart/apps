@@ -62,7 +62,7 @@ ${JSON_FORMAT}`
 }
 
 export const analyzeMeal = createServerFn({ method: 'POST' })
-  .validator((data: AnalyzeMealInput) => data)
+  .inputValidator((data: AnalyzeMealInput) => data)
   .handler(async ({ data }) => {
     const apiKey = process.env['ANTHROPIC_API_KEY']
     if (!apiKey) {

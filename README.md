@@ -59,6 +59,7 @@ Visit [http://localhost:3000](http://localhost:3000)
 | `ANTHROPIC_API_KEY` | ✅ | – | Your Anthropic API key |
 | `DATABASE_URL` | ❌ | `./data/eater.db` | Path to SQLite database file |
 | `PORT` | ❌ | `3000` | HTTP server port |
+| `TIMEZONE` | ❌ | `UTC` | IANA timezone for day boundaries (e.g. `America/New_York`) |
 
 ---
 

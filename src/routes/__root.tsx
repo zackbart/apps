@@ -3,8 +3,8 @@ import {
   HeadContent,
   Outlet,
   Scripts,
-  ScrollRestoration,
 } from '@tanstack/react-router'
+
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({
@@ -27,7 +27,7 @@ function RootComponent() {
       </head>
       <body className="h-full bg-gray-50 text-gray-900 antialiased">
         <Outlet />
-        <ScrollRestoration />
+
         <Scripts />
       </body>
     </html>
