@@ -26,22 +26,46 @@ export const getTodayBurns = createServerFn({ method: 'GET' }).handler(
 
       const startOfDay = `${dayStartDate}T04:00:00`
       const endOfDay = `${dayEndDate}T03:59:59`
+      const logicalDate = dayStartDate
 
       const db = getAdminDb()
-      const snapshot = await db
+
+      // Fetch activity burns (strava etc) by createdAt range
+      const activitySnapshot = await db
         .collection('burns')
         .where('userId', '==', user.userId)
         .where('createdAt', '>=', startOfDay)
         .where('createdAt', '<=', endOfDay)
         .get()
 
+      // Fetch steps burns by logicalDate (they use upsert so createdAt may be stale)
+      const stepsSnapshot = await db
+        .collection('burns')
+        .where('userId', '==', user.userId)
+        .where('source', '==', 'steps')
+        .where('logicalDate', '==', logicalDate)
+        .get()
+
       let calories = 0
-      snapshot.forEach((doc) => {
-        const data = doc.data()
-        calories += data.calories ?? 0
+      let burnCount = 0
+      const seen = new Set<string>()
+
+      // Add activity burns
+      activitySnapshot.forEach((doc) => {
+        seen.add(doc.id)
+        calories += (doc.data().calories as number) ?? 0
+        burnCount++
       })
 
-      return { calories, burnCount: snapshot.size }
+      // Add steps burns (avoid double-counting if already in activity snapshot)
+      stepsSnapshot.forEach((doc) => {
+        if (!seen.has(doc.id)) {
+          calories += (doc.data().calories as number) ?? 0
+          burnCount++
+        }
+      })
+
+      return { calories, burnCount }
     } catch (err) {
       console.error('getTodayBurns error:', err)
       return { calories: 0, burnCount: 0 }
