@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getConnections } from '#/server-functions/get-connections'
 import { getStravaAuthUrl } from '#/server-functions/get-strava-auth-url'
 import { disconnectProvider } from '#/server-functions/disconnect-provider'
@@ -53,6 +53,8 @@ function ConnectPage() {
   const [isGenerating, setIsGenerating] = useState(false)
   const [copiedToken, setCopiedToken] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
+  const [origin, setOrigin] = useState('')
+  useEffect(() => setOrigin(window.location.origin), [])
 
   async function handleConnectStrava() {
     setIsConnecting(true)
@@ -432,7 +434,7 @@ function ConnectPage() {
                     <span className="font-semibold text-foreground">3. Add "Get contents of URL"</span>
                     <span className="ml-1">action and configure:</span>
                     <div className="mt-2 space-y-1.5 rounded bg-card p-2.5 text-xs border border-border">
-                      <div><span className="text-muted-foreground">URL:</span> <code className="text-foreground">https://eater.zackbart.com/api/burns</code></div>
+                      <div><span className="text-muted-foreground">URL:</span> <code className="text-foreground">{origin}/api/burns</code></div>
                       <div><span className="text-muted-foreground">Method:</span> <code className="text-foreground">POST</code></div>
                       <div><span className="text-muted-foreground">Headers:</span></div>
                       <div className="pl-3"><code className="text-foreground">Authorization</code> → <code className="text-foreground">Bearer &lt;your token&gt;</code></div>
