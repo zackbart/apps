@@ -15,7 +15,7 @@ export type Meal = {
 export type Burn = {
   id: string
   userId: string
-  source: 'strava' | 'manual' | 'api'
+  source: 'strava' | 'steps' | 'api'
   activityName: string
   calories: number
   durationMinutes: number | null

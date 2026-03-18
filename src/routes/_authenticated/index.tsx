@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { analyzeMeal, type MacroResult } from '#/server-functions/analyze-meal'
 import { getTodayTotals } from '#/server-functions/get-today-totals'
 import { getTodayBurns } from '#/server-functions/get-today-burns'
+import { autoSyncStrava } from '#/server-functions/auto-sync-strava'
 import { Nav } from '#/components/Nav'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
@@ -12,6 +13,8 @@ import { Loader2, Upload, RotateCcw } from 'lucide-react'
 
 export const Route = createFileRoute('/_authenticated/')({
   loader: async () => {
+    // Auto-sync Strava if connected and stale (>1 hour), then fetch data
+    await autoSyncStrava().catch(() => {})
     const [totals, burns] = await Promise.all([
       getTodayTotals(),
       getTodayBurns(),
