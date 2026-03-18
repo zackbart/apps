@@ -291,21 +291,47 @@ function TodayTotals({
   totals: Awaited<ReturnType<typeof getTodayTotals>>
   burns: Awaited<ReturnType<typeof getTodayBurns>>
 }) {
-  const net = totals.calories - burns.calories
   const hasBurns = burns.burnCount > 0
+  const remaining = burns.calories - totals.calories
 
   return (
     <Card className="mb-6">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <CardTitle className="text-sm font-medium">Today</CardTitle>
-          <span className="text-xs text-muted-foreground">
-            {totals.mealCount} {totals.mealCount === 1 ? 'meal' : 'meals'}
-            {hasBurns && ` · ${burns.burnCount} ${burns.burnCount === 1 ? 'burn' : 'burns'}`}
-          </span>
+          {!hasBurns && (
+            <Link to="/connect" className="text-xs text-primary hover:underline">
+              Log steps
+            </Link>
+          )}
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
+        {/* Remaining calories — the main number */}
+        {hasBurns && (
+          <div className="text-center">
+            <div
+              className={`text-4xl font-bold tabular-nums ${
+                remaining > 0 ? 'text-success' : remaining < 0 ? 'text-destructive' : 'text-muted-foreground'
+              }`}
+            >
+              {remaining > 0 ? Math.round(remaining).toLocaleString() : Math.round(Math.abs(remaining)).toLocaleString()}
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {remaining > 0
+                ? 'calories remaining'
+                : remaining < 0
+                  ? 'calories over budget'
+                  : 'calories — right on target'}
+            </p>
+            <div className="mt-2 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+              <span><span className="font-medium text-foreground">{Math.round(totals.calories).toLocaleString()}</span> eaten</span>
+              <span>of</span>
+              <span><span className="font-medium text-foreground">{Math.round(burns.calories).toLocaleString()}</span> budget</span>
+            </div>
+          </div>
+        )}
+
         {totals.mealCount > 0 && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <MacroCell label="Calories" value={totals.calories} unit="kcal" highlight />
@@ -314,41 +340,6 @@ function TodayTotals({
             <MacroCell label="Fat" value={totals.fatG} unit="g" />
           </div>
         )}
-
-        <div className="grid grid-cols-3 gap-3">
-          <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
-            <div className="text-lg font-semibold tabular-nums text-primary">
-              {Math.round(totals.calories)}
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              Consumed
-            </div>
-          </div>
-          <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
-            <div className="text-lg font-semibold tabular-nums text-warning">
-              {hasBurns ? `-${Math.round(burns.calories)}` : '—'}
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {hasBurns ? 'Burned' : (
-                <Link to="/connect" className="text-primary hover:underline">
-                  Log steps
-                </Link>
-              )}
-            </div>
-          </div>
-          <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
-            <div
-              className={`text-lg font-semibold tabular-nums ${
-                !hasBurns ? 'text-muted-foreground' : net < 0 ? 'text-success' : net > 0 ? 'text-destructive' : 'text-muted-foreground'
-              }`}
-            >
-              {hasBurns ? `${net > 0 ? '+' : ''}${Math.round(net)}` : '—'}
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {!hasBurns ? 'Net' : net < 0 ? 'Deficit' : net > 0 ? 'Surplus' : 'Balanced'}
-            </div>
-          </div>
-        </div>
       </CardContent>
     </Card>
   )
