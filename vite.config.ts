@@ -30,6 +30,7 @@ export default defineConfig({
     tsconfigPaths({ projects: ['./tsconfig.json'] }),
     tailwindcss(),
     tanstackStart({
+      // @ts-ignore — `target` is a valid TanStack Start option not in the published types
       target: 'node-server',
       tsr: {
         target: 'react',
