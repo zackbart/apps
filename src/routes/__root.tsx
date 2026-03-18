@@ -12,9 +12,28 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'Eater – Food Macro Tracker' },
+      { title: 'Eater – AI Food Macro Tracker' },
+      { name: 'description', content: 'Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.' },
+      { name: 'theme-color', content: '#0c0c0e' },
+      // Open Graph
+      { property: 'og:type', content: 'website' },
+      { property: 'og:title', content: 'Eater – AI Food Macro Tracker' },
+      { property: 'og:description', content: 'Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.' },
+      { property: 'og:image', content: '/og.svg' },
+      { property: 'og:image:width', content: '1200' },
+      { property: 'og:image:height', content: '630' },
+      { property: 'og:image:alt', content: 'Eater – AI Food Macro Tracker' },
+      // Twitter / X
+      { name: 'twitter:card', content: 'summary_large_image' },
+      { name: 'twitter:title', content: 'Eater – AI Food Macro Tracker' },
+      { name: 'twitter:description', content: 'Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.' },
+      { name: 'twitter:image', content: '/og.svg' },
     ],
     links: [
+      { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+      { rel: 'icon', href: '/favicon.ico', sizes: '48x48' },
+      { rel: 'apple-touch-icon', href: '/logo192.png' },
+      { rel: 'manifest', href: '/manifest.json' },
       { rel: 'stylesheet', href: appCss },
       { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
       {
