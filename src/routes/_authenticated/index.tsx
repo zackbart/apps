@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { analyzeMeal, type MacroResult } from '#/server-functions/analyze-meal'
 import { getTodayTotals } from '#/server-functions/get-today-totals'
@@ -102,9 +102,7 @@ function HomePage() {
           </p>
         </div>
 
-        {(totals.mealCount > 0 || burns.burnCount > 0) && (
-          <TodayTotals totals={totals} burns={burns} />
-        )}
+        <TodayTotals totals={totals} burns={burns} />
 
         <Card>
           <CardContent className="p-5">
@@ -308,45 +306,49 @@ function TodayTotals({
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <MacroCell label="Calories" value={totals.calories} unit="kcal" highlight />
-          <MacroCell label="Protein" value={totals.proteinG} unit="g" />
-          <MacroCell label="Carbs" value={totals.carbsG} unit="g" />
-          <MacroCell label="Fat" value={totals.fatG} unit="g" />
-        </div>
-
-        {hasBurns && (
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
-              <div className="text-lg font-semibold tabular-nums text-primary">
-                {Math.round(totals.calories)}
-              </div>
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
-                Consumed
-              </div>
-            </div>
-            <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
-              <div className="text-lg font-semibold tabular-nums text-warning">
-                -{Math.round(burns.calories)}
-              </div>
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
-                Burned
-              </div>
-            </div>
-            <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
-              <div
-                className={`text-lg font-semibold tabular-nums ${
-                  net < 0 ? 'text-success' : net > 0 ? 'text-destructive' : 'text-muted-foreground'
-                }`}
-              >
-                {net > 0 ? '+' : ''}{Math.round(net)}
-              </div>
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
-                {net < 0 ? 'Deficit' : net > 0 ? 'Surplus' : 'Balanced'}
-              </div>
-            </div>
+        {totals.mealCount > 0 && (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <MacroCell label="Calories" value={totals.calories} unit="kcal" highlight />
+            <MacroCell label="Protein" value={totals.proteinG} unit="g" />
+            <MacroCell label="Carbs" value={totals.carbsG} unit="g" />
+            <MacroCell label="Fat" value={totals.fatG} unit="g" />
           </div>
         )}
+
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
+            <div className="text-lg font-semibold tabular-nums text-primary">
+              {Math.round(totals.calories)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              Consumed
+            </div>
+          </div>
+          <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
+            <div className="text-lg font-semibold tabular-nums text-warning">
+              {hasBurns ? `-${Math.round(burns.calories)}` : '—'}
+            </div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              {hasBurns ? 'Burned' : (
+                <Link to="/connect" className="text-primary hover:underline">
+                  Log steps
+                </Link>
+              )}
+            </div>
+          </div>
+          <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
+            <div
+              className={`text-lg font-semibold tabular-nums ${
+                !hasBurns ? 'text-muted-foreground' : net < 0 ? 'text-success' : net > 0 ? 'text-destructive' : 'text-muted-foreground'
+              }`}
+            >
+              {hasBurns ? `${net > 0 ? '+' : ''}${Math.round(net)}` : '—'}
+            </div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              {!hasBurns ? 'Net' : net < 0 ? 'Deficit' : net > 0 ? 'Surplus' : 'Balanced'}
+            </div>
+          </div>
+        </div>
       </CardContent>
     </Card>
   )
