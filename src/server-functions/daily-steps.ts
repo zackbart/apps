@@ -2,8 +2,12 @@ import { createServerFn } from '@tanstack/react-start'
 import { getAdminDb } from '../db/admin'
 import { getSessionUser } from './auth'
 
-// ~0.04 calories per step is a reasonable average estimate
-const CALORIES_PER_STEP = 0.04
+// Estimated total daily energy expenditure from steps (conservative).
+// BMR baseline ~1,500 kcal + 0.035 kcal/step for activity.
+// Based on Mifflin-St Jeor BMR estimates, 2024 Compendium of Physical
+// Activities MET data, and Levine NEAT research.
+const BASE_BMR = 1500
+const CALORIES_PER_STEP = 0.035
 
 export const setDailySteps = createServerFn({ method: 'POST' })
   .inputValidator((data: { steps: number }) => data)
@@ -18,7 +22,7 @@ export const setDailySteps = createServerFn({ method: 'POST' })
     }
 
     const db = getAdminDb()
-    const calories = Math.round(data.steps * CALORIES_PER_STEP)
+    const calories = Math.round(BASE_BMR + data.steps * CALORIES_PER_STEP)
 
     const tz = process.env['TIMEZONE'] ?? 'UTC'
     const now = new Date()

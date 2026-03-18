@@ -94,7 +94,7 @@ function ConnectPage() {
     setStepsResult(null)
     try {
       const result = await setDailySteps({ data: { steps: count } })
-      setStepsResult(`Saved: ${count.toLocaleString()} steps ≈ ${result.calories} kcal burned`)
+      setStepsResult(`Saved: ${count.toLocaleString()} steps → estimated ${result.calories.toLocaleString()} kcal total daily burn`)
       const updated = await getBurns()
       setBurns(updated)
     } catch (err) {
@@ -144,7 +144,7 @@ function ConnectPage() {
               <div>
                 <CardTitle className="text-sm">Daily Steps</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  ~0.04 cal per step · update anytime, it replaces today's entry
+                  Estimates total daily burn (BMR + activity) · updates today's entry
                 </p>
               </div>
             </div>
@@ -169,7 +169,7 @@ function ConnectPage() {
             </form>
             {todaySteps && !stepsResult && (
               <p className="mt-2 text-xs text-muted-foreground">
-                Today: {todaySteps.steps.toLocaleString()} steps ≈ {todaySteps.calories} kcal
+                Today: {todaySteps.steps.toLocaleString()} steps → {todaySteps.calories.toLocaleString()} kcal total burn
               </p>
             )}
           </CardContent>
