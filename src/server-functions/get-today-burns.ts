@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getAdminDb } from '../db/admin'
 import { getSessionUser } from './auth'
+import { stepsToCalories } from './daily-steps'
 
 export const getTodayBurns = createServerFn({ method: 'GET' }).handler(
   async () => {
@@ -26,11 +27,15 @@ export const getTodayBurns = createServerFn({ method: 'GET' }).handler(
 
       const startOfDay = `${dayStartDate}T04:00:00`
       const endOfDay = `${dayEndDate}T03:59:59`
-      const logicalDate = dayStartDate
 
       const db = getAdminDb()
 
-      // Fetch activity burns (strava etc) by createdAt range
+      // Get user's daily step setting for baseline burn
+      const settingsDoc = await db.collection('user_settings').doc(user.userId).get()
+      const dailySteps = settingsDoc.exists ? (settingsDoc.data()!.dailySteps as number ?? 0) : 0
+      const baselineCalories = dailySteps > 0 ? stepsToCalories(dailySteps) : 0
+
+      // Get activity burns (strava etc) for today
       const activitySnapshot = await db
         .collection('burns')
         .where('userId', '==', user.userId)
@@ -38,37 +43,20 @@ export const getTodayBurns = createServerFn({ method: 'GET' }).handler(
         .where('createdAt', '<=', endOfDay)
         .get()
 
-      // Fetch steps burns by logicalDate (they use upsert so createdAt may be stale)
-      const stepsSnapshot = await db
-        .collection('burns')
-        .where('userId', '==', user.userId)
-        .where('source', '==', 'steps')
-        .where('logicalDate', '==', logicalDate)
-        .get()
-
-      let calories = 0
-      let burnCount = 0
-      const seen = new Set<string>()
-
-      // Add activity burns
+      let activityCalories = 0
       activitySnapshot.forEach((doc) => {
-        seen.add(doc.id)
-        calories += (doc.data().calories as number) ?? 0
-        burnCount++
+        activityCalories += (doc.data().calories as number) ?? 0
       })
 
-      // Add steps burns (avoid double-counting if already in activity snapshot)
-      stepsSnapshot.forEach((doc) => {
-        if (!seen.has(doc.id)) {
-          calories += (doc.data().calories as number) ?? 0
-          burnCount++
-        }
-      })
-
-      return { calories, burnCount }
+      return {
+        calories: baselineCalories + activityCalories,
+        burnCount: (dailySteps > 0 ? 1 : 0) + activitySnapshot.size,
+        baselineCalories,
+        activityCalories,
+      }
     } catch (err) {
       console.error('getTodayBurns error:', err)
-      return { calories: 0, burnCount: 0 }
+      return { calories: 0, burnCount: 0, baselineCalories: 0, activityCalories: 0 }
     }
   },
 )

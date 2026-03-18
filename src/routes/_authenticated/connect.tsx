@@ -4,7 +4,7 @@ import { getConnections } from '#/server-functions/get-connections'
 import { getStravaAuthUrl } from '#/server-functions/get-strava-auth-url'
 import { disconnectProvider } from '#/server-functions/disconnect-provider'
 import { syncStrava } from '#/server-functions/sync-strava'
-import { setDailySteps, getTodaySteps } from '#/server-functions/daily-steps'
+import { setDailySteps, getDailySteps } from '#/server-functions/daily-steps'
 import { getBurns } from '#/server-functions/get-burns'
 import { Nav } from '#/components/Nav'
 import { Button } from '#/components/ui/button'
@@ -16,18 +16,18 @@ import type { Burn } from '#/db/schema'
 
 export const Route = createFileRoute('/_authenticated/connect')({
   loader: async () => {
-    const [connections, burns, todaySteps] = await Promise.all([
+    const [connections, burns, dailySteps] = await Promise.all([
       getConnections(),
       getBurns(),
-      getTodaySteps(),
+      getDailySteps(),
     ])
-    return { connections, burns, todaySteps }
+    return { connections, burns, dailySteps }
   },
   component: ConnectPage,
 })
 
 function ConnectPage() {
-  const { connections, burns: initialBurns, todaySteps } = Route.useLoaderData()
+  const { connections, burns: initialBurns, dailySteps } = Route.useLoaderData()
   const { user } = Route.useRouteContext()
   const stravaConnection = connections.find((c) => c.provider === 'strava')
 
@@ -39,7 +39,7 @@ function ConnectPage() {
   const [error, setError] = useState<string | null>(null)
 
   // Steps
-  const [steps, setSteps] = useState(todaySteps?.steps?.toString() ?? '')
+  const [steps, setSteps] = useState(dailySteps?.steps?.toString() ?? '')
   const [isSavingSteps, setIsSavingSteps] = useState(false)
   const [stepsResult, setStepsResult] = useState<string | null>(null)
 
@@ -94,7 +94,7 @@ function ConnectPage() {
     setStepsResult(null)
     try {
       const result = await setDailySteps({ data: { steps: count } })
-      setStepsResult(`Saved: ${count.toLocaleString()} steps → estimated ${result.calories.toLocaleString()} kcal total daily burn`)
+      setStepsResult(`Saved: ${count.toLocaleString()} steps/day → ${result.calories.toLocaleString()} kcal/day baseline`)
       const updated = await getBurns()
       setBurns(updated)
     } catch (err) {
@@ -144,7 +144,7 @@ function ConnectPage() {
               <div>
                 <CardTitle className="text-sm">Daily Steps</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  Estimates total daily burn (BMR + activity) · updates today's entry
+                  Estimates total daily burn (BMR + activity) · applies to all days
                 </p>
               </div>
             </div>
@@ -153,7 +153,7 @@ function ConnectPage() {
             <form onSubmit={handleSaveSteps} className="flex gap-2">
               <Input
                 type="number"
-                placeholder={todaySteps ? `${todaySteps.steps.toLocaleString()} steps today` : 'Enter today\'s steps'}
+                placeholder={dailySteps ? `${dailySteps.steps.toLocaleString()} steps today` : 'Enter today\'s steps'}
                 value={steps}
                 onChange={(e) => setSteps(e.target.value)}
                 min="0"
@@ -167,9 +167,9 @@ function ConnectPage() {
                 Save
               </Button>
             </form>
-            {todaySteps && !stepsResult && (
+            {dailySteps && !stepsResult && (
               <p className="mt-2 text-xs text-muted-foreground">
-                Today: {todaySteps.steps.toLocaleString()} steps → {todaySteps.calories.toLocaleString()} kcal total burn
+                Current: {dailySteps.steps.toLocaleString()} steps/day → {dailySteps.calories.toLocaleString()} kcal/day
               </p>
             )}
           </CardContent>
