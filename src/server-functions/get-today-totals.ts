@@ -20,10 +20,21 @@ export const getTodayTotals = createServerFn({ method: 'GET' }).handler(
 
     const tz = process.env['TIMEZONE'] ?? 'UTC'
     const now = new Date()
-    const today = now.toLocaleDateString('en-CA', { timeZone: tz })
+    const localHour = parseInt(
+      now.toLocaleTimeString('en-GB', { timeZone: tz, hour12: false }).slice(0, 2),
+    )
+    const isBeforeFourAM = localHour < 4
 
-    const startOfDay = `${today}T00:00:00`
-    const endOfDay = `${today}T23:59:59`
+    // Days run from 4 AM to 3:59 AM. If it's before 4 AM, we're still in "yesterday's" day.
+    const dayStartDate = isBeforeFourAM
+      ? new Date(now.getTime() - 86400000).toLocaleDateString('en-CA', { timeZone: tz })
+      : now.toLocaleDateString('en-CA', { timeZone: tz })
+    const dayEndDate = isBeforeFourAM
+      ? now.toLocaleDateString('en-CA', { timeZone: tz })
+      : new Date(now.getTime() + 86400000).toLocaleDateString('en-CA', { timeZone: tz })
+
+    const startOfDay = `${dayStartDate}T04:00:00`
+    const endOfDay = `${dayEndDate}T03:59:59`
 
     const q = query(
       collection(db, 'meals'),
