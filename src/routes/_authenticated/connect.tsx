@@ -12,7 +12,7 @@ import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
 import { Input } from '#/components/ui/input'
 import { Badge } from '#/components/ui/badge'
-import { Loader2, RefreshCw, Unplug, Flame, Plus, Key, Trash2, Copy, Check, ChevronDown, Smartphone } from 'lucide-react'
+import { Loader2, RefreshCw, Unplug, Flame, Plus, Key, Trash2, Copy, Check } from 'lucide-react'
 import type { Burn } from '#/db/schema'
 
 export const Route = createFileRoute('/_authenticated/connect')({
@@ -52,7 +52,6 @@ function ConnectPage() {
   const [tokenLabel, setTokenLabel] = useState('')
   const [isGenerating, setIsGenerating] = useState(false)
   const [copiedToken, setCopiedToken] = useState(false)
-  const [showGuide, setShowGuide] = useState(false)
   const [origin, setOrigin] = useState('')
   useEffect(() => setOrigin(window.location.origin), [])
 
@@ -338,42 +337,67 @@ function ConnectPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4 pt-0">
-            {newToken && (
-              <div className="rounded-lg border border-warning/30 bg-warning/5 p-3">
-                <p className="mb-2 text-xs font-medium text-warning">
-                  Copy this token now — it won't be shown again
-                </p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 overflow-x-auto rounded bg-muted px-2 py-1.5 text-xs break-all">
-                    {newToken}
-                  </code>
-                  <Button size="sm" variant="outline" onClick={handleCopyToken}>
-                    {copiedToken ? (
-                      <Check className="h-3.5 w-3.5 text-success" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                  </Button>
+            {newToken ? (
+              <div className="space-y-3">
+                <div className="rounded-lg border border-warning/30 bg-warning/5 p-3">
+                  <p className="mb-2 text-xs font-medium text-warning">
+                    Copy this token now — it won't be shown again
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 overflow-x-auto rounded bg-muted px-2 py-1.5 text-xs break-all">
+                      {newToken}
+                    </code>
+                    <Button size="sm" variant="outline" onClick={handleCopyToken}>
+                      {copiedToken ? (
+                        <Check className="h-3.5 w-3.5 text-success" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm">
+                  <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    Apple Shortcuts Setup
+                  </p>
+                  <ol className="space-y-2 text-sm text-muted-foreground">
+                    <li><span className="font-medium text-foreground">1.</span> Open <span className="font-medium text-foreground">Shortcuts</span> on your iPhone → tap <span className="font-medium text-foreground">+</span></li>
+                    <li><span className="font-medium text-foreground">2.</span> Add <span className="font-medium text-foreground">Find Health Samples</span> → Type: <span className="font-medium text-foreground">Active Energy</span>, Start Date: <span className="font-medium text-foreground">Start of Today</span>, Group By: <span className="font-medium text-foreground">Day</span></li>
+                    <li><span className="font-medium text-foreground">3.</span> Add <span className="font-medium text-foreground">Get Contents of URL</span> and fill in:</li>
+                  </ol>
+                  <div className="mt-2 space-y-1 rounded bg-card p-2.5 text-xs border border-border font-mono">
+                    <p>URL: <span className="text-primary">{origin}/api/burns</span></p>
+                    <p>Method: <span className="text-primary">POST</span></p>
+                    <p>Header: <span className="text-primary">Authorization</span> = <span className="text-primary">Bearer {newToken}</span></p>
+                    <p>Header: <span className="text-primary">Content-Type</span> = <span className="text-primary">application/json</span></p>
+                    <p>Body (JSON):</p>
+                    <p className="pl-2"><span className="text-primary">activityName</span> = <span className="text-primary">Apple Watch</span></p>
+                    <p className="pl-2"><span className="text-primary">calories</span> = <span className="italic text-muted-foreground">Health Samples → Sum</span></p>
+                  </div>
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Tip: go to Automations → Time of Day → 10 PM → run this Shortcut to auto-sync daily.
+                  </p>
                 </div>
               </div>
+            ) : (
+              <form onSubmit={handleGenerateToken} className="flex gap-2">
+                <Input
+                  placeholder="Label (e.g. Apple Shortcuts)"
+                  value={tokenLabel}
+                  onChange={(e) => setTokenLabel(e.target.value)}
+                  className="flex-1"
+                />
+                <Button type="submit" size="sm" disabled={isGenerating}>
+                  {isGenerating ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Generate
+                </Button>
+              </form>
             )}
-
-            <form onSubmit={handleGenerateToken} className="flex gap-2">
-              <Input
-                placeholder="Label (e.g. Apple Shortcuts)"
-                value={tokenLabel}
-                onChange={(e) => setTokenLabel(e.target.value)}
-                className="flex-1"
-              />
-              <Button type="submit" size="sm" disabled={isGenerating}>
-                {isGenerating ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Plus className="mr-1.5 h-3.5 w-3.5" />
-                )}
-                Generate
-              </Button>
-            </form>
 
             {tokens.length > 0 && (
               <div className="divide-y divide-border rounded-lg border">
@@ -398,67 +422,6 @@ function ConnectPage() {
                     </Button>
                   </div>
                 ))}
-              </div>
-            )}
-
-            {/* Apple Shortcuts Guide */}
-            <button
-              type="button"
-              onClick={() => setShowGuide(!showGuide)}
-              className="flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-left transition-colors hover:bg-muted/50"
-            >
-              <Smartphone className="h-4 w-4 text-muted-foreground" />
-              <span className="flex-1 text-sm font-medium">
-                How to set up Apple Shortcuts
-              </span>
-              <ChevronDown
-                className={`h-4 w-4 text-muted-foreground transition-transform ${showGuide ? 'rotate-180' : ''}`}
-              />
-            </button>
-
-            {showGuide && (
-              <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4 text-sm">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Setup Guide
-                </p>
-                <ol className="list-inside space-y-3 text-muted-foreground">
-                  <li>
-                    <span className="font-semibold text-foreground">1. Generate a token</span>
-                    <span className="ml-1">above and copy it.</span>
-                  </li>
-                  <li>
-                    <span className="font-semibold text-foreground">2. Open Shortcuts</span>
-                    <span className="ml-1">on your iPhone and create a new Shortcut.</span>
-                  </li>
-                  <li>
-                    <span className="font-semibold text-foreground">3. Add "Get contents of URL"</span>
-                    <span className="ml-1">action and configure:</span>
-                    <div className="mt-2 space-y-1.5 rounded bg-card p-2.5 text-xs border border-border">
-                      <div><span className="text-muted-foreground">URL:</span> <code className="text-foreground">{origin}/api/burns</code></div>
-                      <div><span className="text-muted-foreground">Method:</span> <code className="text-foreground">POST</code></div>
-                      <div><span className="text-muted-foreground">Headers:</span></div>
-                      <div className="pl-3"><code className="text-foreground">Authorization</code> → <code className="text-foreground">Bearer &lt;your token&gt;</code></div>
-                      <div className="pl-3"><code className="text-foreground">Content-Type</code> → <code className="text-foreground">application/json</code></div>
-                      <div><span className="text-muted-foreground">Request Body (JSON):</span></div>
-                      <div className="pl-3"><code className="text-foreground">activityName</code> → <code className="text-foreground">Apple Watch</code></div>
-                      <div className="pl-3"><code className="text-foreground">calories</code> → <span className="italic text-muted-foreground">(see step 4)</span></div>
-                    </div>
-                  </li>
-                  <li>
-                    <span className="font-semibold text-foreground">4. For auto calories from Health</span>
-                    <span className="ml-1">— add a "Find Health Samples" action BEFORE the URL action:</span>
-                    <div className="mt-2 space-y-1.5 rounded bg-card p-2.5 text-xs border border-border">
-                      <div><span className="text-muted-foreground">Type:</span> <code className="text-foreground">Active Energy</code></div>
-                      <div><span className="text-muted-foreground">Start Date:</span> <code className="text-foreground">Start of Today</code></div>
-                      <div><span className="text-muted-foreground">Group By:</span> <code className="text-foreground">Day</code></div>
-                    </div>
-                    <p className="mt-1.5">Then in the URL action, set <code className="rounded bg-card px-1 py-0.5 text-xs border border-border">calories</code> to the <code className="rounded bg-card px-1 py-0.5 text-xs border border-border">Sum</code> from the Health Samples.</p>
-                  </li>
-                  <li>
-                    <span className="font-semibold text-foreground">5. Optional: automate it</span>
-                    <span className="ml-1">— go to Automation tab → "Time of Day" → set to run nightly (e.g. 10 PM) → select your Shortcut.</span>
-                  </li>
-                </ol>
               </div>
             )}
           </CardContent>
