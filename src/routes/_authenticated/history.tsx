@@ -18,10 +18,20 @@ type DayGroup = {
   totals: { calories: number; proteinG: number; carbsG: number; fatG: number }
 }
 
+// Days start at 4 AM. Meals before 4 AM belong to the previous calendar day.
+function logicalDay(createdAt: string): string {
+  const hour = parseInt(createdAt.slice(11, 13))
+  if (hour < 4) {
+    const [y, m, d] = createdAt.slice(0, 10).split('-').map(Number)
+    return new Date(y!, m! - 1, d! - 1).toLocaleDateString('en-CA')
+  }
+  return createdAt.slice(0, 10)
+}
+
 function groupByDay(meals: Meal[]): DayGroup[] {
   const map = new Map<string, Meal[]>()
   for (const meal of meals) {
-    const date = meal.createdAt.slice(0, 10)
+    const date = logicalDay(meal.createdAt)
     if (!map.has(date)) map.set(date, [])
     map.get(date)!.push(meal)
   }
@@ -223,15 +233,21 @@ function MacroCell({
 }
 
 function formatDate(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-').map(Number)
-  const date = new Date(year!, month! - 1, day!)
-  const today = new Date()
-  const yesterday = new Date(today)
-  yesterday.setDate(today.getDate() - 1)
+  const now = new Date()
+  // Mirror the 4 AM boundary used on the server
+  const logicalToday =
+    now.getHours() < 4
+      ? new Date(now.getTime() - 86400000).toLocaleDateString('en-CA')
+      : now.toLocaleDateString('en-CA')
+  const logicalYesterday = new Date(
+    new Date(logicalToday + 'T12:00:00').getTime() - 86400000,
+  ).toLocaleDateString('en-CA')
 
-  if (isoDate === today.toISOString().slice(0, 10)) return 'Today'
-  if (isoDate === yesterday.toISOString().slice(0, 10)) return 'Yesterday'
-  return date.toLocaleDateString(undefined, {
+  if (isoDate === logicalToday) return 'Today'
+  if (isoDate === logicalYesterday) return 'Yesterday'
+
+  const [year, month, day] = isoDate.split('-').map(Number)
+  return new Date(year!, month! - 1, day!).toLocaleDateString(undefined, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
