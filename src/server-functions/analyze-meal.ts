@@ -1,7 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import Anthropic from '@anthropic-ai/sdk'
-import { db } from '../db'
-import { collection, addDoc } from 'firebase/firestore'
+import { getAdminDb } from '../db/admin'
 import { getSessionUser } from './auth'
 
 export type MacroResult = {
@@ -130,7 +129,8 @@ export const analyzeMeal = createServerFn({ method: 'POST' })
 
     const createdAt = new Date().toISOString()
 
-    const docRef = await addDoc(collection(db, 'meals'), {
+    const db = getAdminDb()
+    const docRef = await db.collection('meals').add({
       userId: user.userId,
       name: result.name,
       description: data.description || null,

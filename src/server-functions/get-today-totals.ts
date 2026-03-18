@@ -1,6 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import { db } from '../db'
-import { collection, getDocs, query, where } from 'firebase/firestore'
+import { getAdminDb } from '../db/admin'
 import { getSessionUser } from './auth'
 
 export type DayTotals = {
@@ -36,13 +35,13 @@ export const getTodayTotals = createServerFn({ method: 'GET' }).handler(
     const startOfDay = `${dayStartDate}T04:00:00`
     const endOfDay = `${dayEndDate}T03:59:59`
 
-    const q = query(
-      collection(db, 'meals'),
-      where('userId', '==', user.userId),
-      where('createdAt', '>=', startOfDay),
-      where('createdAt', '<=', endOfDay),
-    )
-    const snapshot = await getDocs(q)
+    const db = getAdminDb()
+    const snapshot = await db
+      .collection('meals')
+      .where('userId', '==', user.userId)
+      .where('createdAt', '>=', startOfDay)
+      .where('createdAt', '<=', endOfDay)
+      .get()
 
     const totals: DayTotals = {
       calories: 0,

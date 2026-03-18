@@ -15,6 +15,9 @@ const sessionConfig = {
   password:
     process.env['SESSION_SECRET'] ??
     'default-dev-secret-change-in-production!!',
+  cookieOptions: {
+    maxAge: 60 * 60 * 24 * 7, // 1 week
+  },
 }
 
 export const createSession = createServerFn({ method: 'POST' })

@@ -11,7 +11,7 @@ export function Nav({
   currentPage,
 }: {
   user: { displayName: string; photoURL: string | null }
-  currentPage: 'home' | 'history'
+  currentPage: 'home' | 'history' | 'connect'
 }) {
   const navigate = useNavigate()
 
@@ -42,6 +42,13 @@ export function Nav({
               asChild
             >
               <Link to="/history">History</Link>
+            </Button>
+            <Button
+              variant={currentPage === 'connect' ? 'secondary' : 'ghost'}
+              size="sm"
+              asChild
+            >
+              <Link to="/connect">Connect</Link>
             </Button>
           </div>
         </div>

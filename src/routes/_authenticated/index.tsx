@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { analyzeMeal, type MacroResult } from '#/server-functions/analyze-meal'
 import { getTodayTotals } from '#/server-functions/get-today-totals'
+import { getTodayBurns } from '#/server-functions/get-today-burns'
 import { Nav } from '#/components/Nav'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
@@ -10,14 +11,20 @@ import { Badge } from '#/components/ui/badge'
 import { Loader2, Upload, RotateCcw } from 'lucide-react'
 
 export const Route = createFileRoute('/_authenticated/')({
-  loader: () => getTodayTotals(),
+  loader: async () => {
+    const [totals, burns] = await Promise.all([
+      getTodayTotals(),
+      getTodayBurns(),
+    ])
+    return { totals, burns }
+  },
   component: HomePage,
 })
 
 type MealResult = MacroResult & { id: string; createdAt: string }
 
 function HomePage() {
-  const totals = Route.useLoaderData()
+  const { totals, burns } = Route.useLoaderData()
   const { user } = Route.useRouteContext()
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageData, setImageData] = useState<{
@@ -92,7 +99,9 @@ function HomePage() {
           </p>
         </div>
 
-        {totals.mealCount > 0 && <TodayTotals totals={totals} />}
+        {(totals.mealCount > 0 || burns.burnCount > 0) && (
+          <TodayTotals totals={totals} burns={burns} />
+        )}
 
         <Card>
           <CardContent className="p-5">
@@ -276,9 +285,14 @@ function MacroCell({
 
 function TodayTotals({
   totals,
+  burns,
 }: {
   totals: Awaited<ReturnType<typeof getTodayTotals>>
+  burns: Awaited<ReturnType<typeof getTodayBurns>>
 }) {
+  const net = totals.calories - burns.calories
+  const hasBurns = burns.burnCount > 0
+
   return (
     <Card className="mb-6">
       <CardHeader className="pb-3">
@@ -286,16 +300,50 @@ function TodayTotals({
           <CardTitle className="text-sm font-medium">Today</CardTitle>
           <span className="text-xs text-muted-foreground">
             {totals.mealCount} {totals.mealCount === 1 ? 'meal' : 'meals'}
+            {hasBurns && ` · ${burns.burnCount} ${burns.burnCount === 1 ? 'burn' : 'burns'}`}
           </span>
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <MacroCell label="Calories" value={totals.calories} unit="kcal" highlight />
           <MacroCell label="Protein" value={totals.proteinG} unit="g" />
           <MacroCell label="Carbs" value={totals.carbsG} unit="g" />
           <MacroCell label="Fat" value={totals.fatG} unit="g" />
         </div>
+
+        {hasBurns && (
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
+              <div className="text-lg font-semibold tabular-nums text-primary">
+                {Math.round(totals.calories)}
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted-foreground">
+                Consumed
+              </div>
+            </div>
+            <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
+              <div className="text-lg font-semibold tabular-nums text-warning">
+                -{Math.round(burns.calories)}
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted-foreground">
+                Burned
+              </div>
+            </div>
+            <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
+              <div
+                className={`text-lg font-semibold tabular-nums ${
+                  net < 0 ? 'text-success' : net > 0 ? 'text-destructive' : 'text-muted-foreground'
+                }`}
+              >
+                {net > 0 ? '+' : ''}{Math.round(net)}
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted-foreground">
+                {net < 0 ? 'Deficit' : net > 0 ? 'Surplus' : 'Balanced'}
+              </div>
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   )

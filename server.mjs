@@ -3,15 +3,95 @@
  * Wraps the TanStack Start server handler built by Vite.
  */
 import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { initializeApp, getApps, cert } from 'firebase-admin/app'
+import { getFirestore } from 'firebase-admin/firestore'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const clientDir = join(__dirname, 'dist', 'client')
 
 // Import the built server handler
 const { default: startServer } = await import('./dist/server/server.js')
+
+// Firebase Admin init for webhook endpoint
+if (getApps().length === 0) {
+  const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY
+  if (serviceAccountKey) {
+    initializeApp({ credential: cert(JSON.parse(serviceAccountKey)) })
+  } else {
+    initializeApp({ projectId: process.env.VITE_FIREBASE_PROJECT_ID })
+  }
+}
+const webhookDb = getFirestore()
+
+async function handleBurnsWebhook(req, res) {
+  // Read body
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  const rawBody = Buffer.concat(chunks).toString()
+
+  // Validate auth
+  const authHeader = req.headers['authorization']
+  if (!authHeader?.startsWith('Bearer ')) {
+    res.statusCode = 401
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ error: 'Missing or invalid Authorization header' }))
+    return
+  }
+
+  const token = authHeader.slice(7)
+  const tokenHash = createHash('sha256').update(token).digest('hex')
+
+  const tokenSnapshot = await webhookDb
+    .collection('api_tokens')
+    .where('tokenHash', '==', tokenHash)
+    .get()
+  if (tokenSnapshot.empty) {
+    res.statusCode = 401
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ error: 'Invalid token' }))
+    return
+  }
+
+  const tokenDoc = tokenSnapshot.docs[0]
+  const userId = tokenDoc.data().userId
+
+  // Parse body
+  let body
+  try {
+    body = JSON.parse(rawBody)
+  } catch {
+    res.statusCode = 400
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ error: 'Invalid JSON body' }))
+    return
+  }
+
+  const { activityName, calories, durationMinutes } = body
+  if (!activityName || typeof calories !== 'number' || calories <= 0) {
+    res.statusCode = 400
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ error: 'Required: activityName (string), calories (positive number)' }))
+    return
+  }
+
+  const docRef = await webhookDb.collection('burns').add({
+    userId,
+    source: 'api',
+    activityName,
+    calories,
+    durationMinutes: typeof durationMinutes === 'number' ? durationMinutes : null,
+    createdAt: new Date().toISOString(),
+    externalId: null,
+  })
+
+  res.statusCode = 201
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify({ id: docRef.id, activityName, calories }))
+}
 
 const port = parseInt(process.env.PORT ?? '3000', 10)
 const host = process.env.HOST ?? '0.0.0.0'
@@ -55,6 +135,12 @@ async function serveStaticFile(req, res) {
 
 const server = createServer(async (req, res) => {
   try {
+    // Webhook: POST /api/burns
+    if (req.method === 'POST' && req.url === '/api/burns') {
+      await handleBurnsWebhook(req, res)
+      return
+    }
+
     // Try serving static files from dist/client first
     if (req.method === 'GET' || req.method === 'HEAD') {
       const served = await serveStaticFile(req, res)

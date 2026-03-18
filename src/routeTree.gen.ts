@@ -12,7 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedStravaCallbackRouteImport } from './routes/_authenticated/strava-callback'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
+import { Route as AuthenticatedConnectRouteImport } from './routes/_authenticated/connect'
 
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
@@ -28,39 +30,58 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedStravaCallbackRoute =
+  AuthenticatedStravaCallbackRouteImport.update({
+    id: '/strava-callback',
+    path: '/strava-callback',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
   id: '/history',
   path: '/history',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedConnectRoute = AuthenticatedConnectRouteImport.update({
+  id: '/connect',
+  path: '/connect',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/login': typeof LoginRoute
+  '/connect': typeof AuthenticatedConnectRoute
   '/history': typeof AuthenticatedHistoryRoute
+  '/strava-callback': typeof AuthenticatedStravaCallbackRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
+  '/connect': typeof AuthenticatedConnectRoute
   '/history': typeof AuthenticatedHistoryRoute
+  '/strava-callback': typeof AuthenticatedStravaCallbackRoute
   '/': typeof AuthenticatedIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/login': typeof LoginRoute
+  '/_authenticated/connect': typeof AuthenticatedConnectRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
+  '/_authenticated/strava-callback': typeof AuthenticatedStravaCallbackRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/history'
+  fullPaths: '/' | '/login' | '/connect' | '/history' | '/strava-callback'
   fileRoutesByTo: FileRoutesByTo
-  to: '/login' | '/history' | '/'
+  to: '/login' | '/connect' | '/history' | '/strava-callback' | '/'
   id:
     | '__root__'
     | '/_authenticated'
     | '/login'
+    | '/_authenticated/connect'
     | '/_authenticated/history'
+    | '/_authenticated/strava-callback'
     | '/_authenticated/'
   fileRoutesById: FileRoutesById
 }
@@ -92,6 +113,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/strava-callback': {
+      id: '/_authenticated/strava-callback'
+      path: '/strava-callback'
+      fullPath: '/strava-callback'
+      preLoaderRoute: typeof AuthenticatedStravaCallbackRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/history': {
       id: '/_authenticated/history'
       path: '/history'
@@ -99,16 +127,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedHistoryRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/connect': {
+      id: '/_authenticated/connect'
+      path: '/connect'
+      fullPath: '/connect'
+      preLoaderRoute: typeof AuthenticatedConnectRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
   }
 }
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedConnectRoute: typeof AuthenticatedConnectRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
+  AuthenticatedStravaCallbackRoute: typeof AuthenticatedStravaCallbackRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedConnectRoute: AuthenticatedConnectRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
+  AuthenticatedStravaCallbackRoute: AuthenticatedStravaCallbackRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
 }
 
