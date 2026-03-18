@@ -42,7 +42,8 @@ export const getTodayBurns = createServerFn({ method: 'GET' }).handler(
       })
 
       return { calories, burnCount: snapshot.size }
-    } catch {
+    } catch (err) {
+      console.error('getTodayBurns error:', err)
       return { calories: 0, burnCount: 0 }
     }
   },

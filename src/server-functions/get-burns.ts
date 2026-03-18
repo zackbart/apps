@@ -21,7 +21,8 @@ export const getBurns = createServerFn({ method: 'GET' }).handler(async () => {
       id: doc.id,
       ...doc.data(),
     })) as Burn[]
-  } catch {
+  } catch (err) {
+    console.error('getBurns error:', err)
     return [] as Burn[]
   }
 })

@@ -26,7 +26,8 @@ export const getConnections = createServerFn({ method: 'GET' }).handler(
           lastSyncedAt: data.lastSyncedAt,
         }
       })
-    } catch {
+    } catch (err) {
+      console.error('getConnections error:', err)
       return []
     }
   },

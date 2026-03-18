@@ -61,7 +61,8 @@ export const getApiTokens = createServerFn({ method: 'GET' }).handler(
         label: d.data().label as string,
         createdAt: d.data().createdAt as string,
       }))
-    } catch {
+    } catch (err) {
+      console.error('getApiTokens error:', err)
       return []
     }
   },
