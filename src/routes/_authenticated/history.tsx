@@ -1,20 +1,28 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { getMeals } from '#/server-functions/get-meals'
-import type { Meal } from '#/db/schema'
+import { getBurns } from '#/server-functions/get-burns'
+import type { Meal, Burn } from '#/db/schema'
 import { Nav } from '#/components/Nav'
 import { Card, CardContent } from '#/components/ui/card'
 import { Badge } from '#/components/ui/badge'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Flame } from 'lucide-react'
 
 export const Route = createFileRoute('/_authenticated/history')({
-  loader: () => getMeals(),
+  loader: async () => {
+    const [meals, burns] = await Promise.all([getMeals(), getBurns()])
+    return { meals, burns }
+  },
   component: HistoryPage,
 })
 
 type DayGroup = {
   date: string
   meals: Meal[]
+  burns: Burn[]
+  consumed: number
+  burned: number
+  net: number
   totals: { calories: number; proteinG: number; carbsG: number; fatG: number }
 }
 
@@ -28,19 +36,28 @@ function logicalDay(createdAt: string): string {
   return createdAt.slice(0, 10)
 }
 
-function groupByDay(meals: Meal[]): DayGroup[] {
-  const map = new Map<string, Meal[]>()
+function groupByDay(meals: Meal[], burns: Burn[]): DayGroup[] {
+  const mealMap = new Map<string, Meal[]>()
   for (const meal of meals) {
     const date = logicalDay(meal.createdAt)
-    if (!map.has(date)) map.set(date, [])
-    map.get(date)!.push(meal)
+    if (!mealMap.has(date)) mealMap.set(date, [])
+    mealMap.get(date)!.push(meal)
   }
-  return Array.from(map.entries())
-    .sort(([a], [b]) => b.localeCompare(a))
-    .map(([date, dayMeals]) => ({
-      date,
-      meals: dayMeals,
-      totals: dayMeals.reduce(
+
+  const burnMap = new Map<string, Burn[]>()
+  for (const burn of burns) {
+    const date = logicalDay(burn.createdAt)
+    if (!burnMap.has(date)) burnMap.set(date, [])
+    burnMap.get(date)!.push(burn)
+  }
+
+  const allDates = new Set([...mealMap.keys(), ...burnMap.keys()])
+  return Array.from(allDates)
+    .sort((a, b) => b.localeCompare(a))
+    .map((date) => {
+      const dayMeals = mealMap.get(date) ?? []
+      const dayBurns = burnMap.get(date) ?? []
+      const totals = dayMeals.reduce(
         (acc, m) => ({
           calories: acc.calories + m.calories,
           proteinG: acc.proteinG + m.proteinG,
@@ -48,14 +65,25 @@ function groupByDay(meals: Meal[]): DayGroup[] {
           fatG: acc.fatG + m.fatG,
         }),
         { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
-      ),
-    }))
+      )
+      const burned = dayBurns.reduce((acc, b) => acc + b.calories, 0)
+      return {
+        date,
+        meals: dayMeals,
+        burns: dayBurns,
+        consumed: totals.calories,
+        burned,
+        net: totals.calories - burned,
+        totals,
+      }
+    })
 }
 
 function HistoryPage() {
-  const meals = Route.useLoaderData()
+  const { meals, burns } = Route.useLoaderData()
   const { user } = Route.useRouteContext()
-  const days = groupByDay(meals)
+  const days = groupByDay(meals, burns)
+  const totalEntries = meals.length + burns.length
 
   return (
     <div className="min-h-full">
@@ -65,11 +93,12 @@ function HistoryPage() {
         <div className="mb-6">
           <h1 className="text-xl font-semibold">History</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {meals.length} meal{meals.length !== 1 ? 's' : ''} logged
+            {meals.length} meal{meals.length !== 1 ? 's' : ''}
+            {burns.length > 0 && ` · ${burns.length} burn${burns.length !== 1 ? 's' : ''}`}
           </p>
         </div>
 
-        {days.length === 0 ? (
+        {totalEntries === 0 ? (
           <Card className="py-12 text-center">
             <CardContent>
               <p className="text-muted-foreground">No meals logged yet.</p>
@@ -95,6 +124,7 @@ function HistoryPage() {
 
 function DaySection({ day }: { day: DayGroup }) {
   const label = formatDate(day.date)
+  const hasBurns = day.burns.length > 0
   return (
     <section>
       <div className="mb-2 flex items-center justify-between">
@@ -102,10 +132,26 @@ function DaySection({ day }: { day: DayGroup }) {
         <div className="flex gap-3 text-xs text-muted-foreground">
           <span>
             <span className="font-semibold text-primary tabular-nums">
-              {Math.round(day.totals.calories)}
+              {Math.round(day.consumed)}
             </span>{' '}
             kcal
           </span>
+          {hasBurns && (
+            <span>
+              <span className="font-semibold text-warning tabular-nums">
+                -{Math.round(day.burned)}
+              </span>{' '}
+              burned
+            </span>
+          )}
+          {hasBurns && (
+            <span>
+              <span className={`font-semibold tabular-nums ${day.net < 0 ? 'text-success' : day.net > 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+                {day.net > 0 ? '+' : ''}{Math.round(day.net)}
+              </span>{' '}
+              net
+            </span>
+          )}
           <span className="tabular-nums">
             <span className="font-medium text-foreground">
               {Math.round(day.totals.proteinG)}g
@@ -131,6 +177,9 @@ function DaySection({ day }: { day: DayGroup }) {
         <CardContent className="divide-y divide-border p-0">
           {day.meals.map((meal) => (
             <MealRow key={meal.id} meal={meal} />
+          ))}
+          {day.burns.map((burn) => (
+            <BurnRow key={burn.id} burn={burn} />
           ))}
         </CardContent>
       </Card>
@@ -203,6 +252,37 @@ function MealRow({ meal }: { meal: Meal }) {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+function BurnRow({ burn }: { burn: Burn }) {
+  return (
+    <div className="flex w-full items-center gap-4 px-4 py-3">
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-warning/10">
+        <Flame className="h-3.5 w-3.5 text-warning" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <p className="truncate text-sm font-medium">{burn.activityName}</p>
+          <Badge variant="secondary" className="shrink-0 text-[10px]">
+            {burn.source}
+          </Badge>
+        </div>
+        {burn.durationMinutes && (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {burn.durationMinutes} min
+          </p>
+        )}
+      </div>
+      <div className="text-right">
+        <p className="text-sm font-semibold tabular-nums text-warning">
+          -{Math.round(burn.calories)} kcal
+        </p>
+        <p className="text-[11px] tabular-nums text-muted-foreground">
+          {formatTime(burn.createdAt)}
+        </p>
+      </div>
     </div>
   )
 }
