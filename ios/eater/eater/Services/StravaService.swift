@@ -13,8 +13,6 @@ final class StravaService {
     private let db = Firestore.firestore()
     nonisolated(unsafe) private var listener: ListenerRegistration?
 
-    static var clientId: String { Config.stravaClientId }
-    static var clientSecret: String { Config.stravaClientSecret }
     static let callbackScheme = "eater"
 
     func listenToConnection(userId: String) {
@@ -55,30 +53,23 @@ final class StravaService {
         return formatter.localizedString(for: date, relativeTo: Date())
     }
 
-    // MARK: - OAuth via ASWebAuthenticationSession
+    // MARK: - OAuth via API + ASWebAuthenticationSession
 
-    func connect(userId: String) async {
+    func connect(idToken: String) async {
         isConnecting = true
         error = nil
 
-        let redirectURI = "\(Self.callbackScheme)://strava-callback"
-        let scope = "activity:read_all"
-        let state = UUID().uuidString
-
-        let urlString = "https://www.strava.com/oauth/authorize"
-            + "?client_id=\(Self.clientId)"
-            + "&redirect_uri=\(redirectURI)"
-            + "&response_type=code"
-            + "&scope=\(scope)"
-            + "&state=\(state)"
-
-        guard let authURL = URL(string: urlString) else {
-            error = "Invalid auth URL"
-            isConnecting = false
-            return
-        }
-
         do {
+            // 1. Get the OAuth URL from the API
+            let redirectURI = "\(Self.callbackScheme)://strava-callback"
+            let authUrlResult = try await apiPost("/strava/auth-url", body: ["redirectUri": redirectURI], idToken: idToken)
+
+            guard let urlString = authUrlResult["url"] as? String,
+                  let authURL = URL(string: urlString) else {
+                throw StravaError.invalidCallback
+            }
+
+            // 2. Open the OAuth flow in ASWebAuthenticationSession
             let callbackURL = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
                 let session = ASWebAuthenticationSession(
                     url: authURL,
@@ -96,14 +87,15 @@ final class StravaService {
                 session.start()
             }
 
+            // 3. Extract code and state from callback URL
             guard let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
                   let code = components.queryItems?.first(where: { $0.name == "code" })?.value,
-                  let returnedState = components.queryItems?.first(where: { $0.name == "state" })?.value,
-                  returnedState == state else {
+                  let state = components.queryItems?.first(where: { $0.name == "state" })?.value else {
                 throw StravaError.invalidCallback
             }
 
-            try await exchangeToken(code: code, userId: userId)
+            // 4. Send code + state to the API for token exchange
+            _ = try await apiPost("/strava/callback", body: ["code": code, "state": state], idToken: idToken)
         } catch {
             if (error as NSError).code != ASWebAuthenticationSessionError.canceledLogin.rawValue {
                 self.error = error.localizedDescription
@@ -113,132 +105,16 @@ final class StravaService {
         isConnecting = false
     }
 
-    private func exchangeToken(code: String, userId: String) async throws {
-        let body: [String: Any] = [
-            "client_id": Self.clientId,
-            "client_secret": Self.clientSecret,
-            "code": code,
-            "grant_type": "authorization_code",
-        ]
+    // MARK: - Sync via API
 
-        var request = URLRequest(url: URL(string: "https://www.strava.com/oauth/token")!)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw StravaError.tokenExchangeFailed
-        }
-
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let athlete = json["athlete"] as? [String: Any],
-              let accessToken = json["access_token"] as? String,
-              let refreshToken = json["refresh_token"] as? String,
-              let expiresAt = json["expires_at"] as? Int,
-              let athleteId = athlete["id"] else {
-            throw StravaError.tokenExchangeFailed
-        }
-
-        let connectionData: [String: Any] = [
-            "userId": userId,
-            "provider": "strava",
-            "accessToken": accessToken,
-            "refreshToken": refreshToken,
-            "expiresAt": expiresAt,
-            "athleteId": String(describing: athleteId),
-            "lastSyncedAt": NSNull(),
-        ]
-
-        let existing = try await db.collection("connections")
-            .whereField("userId", isEqualTo: userId)
-            .whereField("provider", isEqualTo: "strava")
-            .getDocuments()
-
-        if let doc = existing.documents.first {
-            try await doc.reference.updateData([
-                "accessToken": accessToken,
-                "refreshToken": refreshToken,
-                "expiresAt": expiresAt,
-                "athleteId": String(describing: athleteId),
-            ])
-        } else {
-            try await db.collection("connections").addDocument(data: connectionData)
-        }
-    }
-
-    // MARK: - Sync Activities
-
-    func sync(userId: String) async {
-        guard var conn = connection else { return }
+    func sync(idToken: String) async {
         isSyncing = true
         error = nil
         syncedCount = nil
 
         do {
-            if conn.expiresAt < Int(Date().timeIntervalSince1970) {
-                conn = try await refreshToken(conn)
-            }
-
-            let afterTimestamp = Int(Date().timeIntervalSince1970) - 7 * 86400
-            guard let url = URL(string: "https://www.strava.com/api/v3/athlete/activities?per_page=30&after=\(afterTimestamp)") else {
-                throw StravaError.tokenExchangeFailed
-            }
-            var request = URLRequest(url: url)
-            request.setValue("Bearer \(conn.accessToken)", forHTTPHeaderField: "Authorization")
-
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                throw StravaError.tokenRefreshFailed
-            }
-
-            guard let activities = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-                throw StravaError.tokenExchangeFailed
-            }
-
-            var synced = 0
-            for activity in activities {
-                guard let activityId = activity["id"] else { continue }
-                let externalId = String(describing: activityId)
-
-                let existing = try await db.collection("burns")
-                    .whereField("externalId", isEqualTo: externalId)
-                    .whereField("userId", isEqualTo: userId)
-                    .getDocuments()
-
-                if !existing.documents.isEmpty { continue }
-
-                guard let detailURL = URL(string: "https://www.strava.com/api/v3/activities/\(activityId)") else { continue }
-                var detailReq = URLRequest(url: detailURL)
-                detailReq.setValue("Bearer \(conn.accessToken)", forHTTPHeaderField: "Authorization")
-                let (detailData, detailResponse) = try await URLSession.shared.data(for: detailReq)
-
-                guard let detailHttp = detailResponse as? HTTPURLResponse, detailHttp.statusCode == 200,
-                      let detail = try JSONSerialization.jsonObject(with: detailData) as? [String: Any] else {
-                    continue
-                }
-
-                let burnData: [String: Any] = [
-                    "userId": userId,
-                    "source": "strava",
-                    "activityName": activity["name"] as? String ?? "Activity",
-                    "calories": detail["calories"] as? Int ?? 0,
-                    "durationMinutes": ((activity["moving_time"] as? Int) ?? 0) / 60,
-                    "createdAt": activity["start_date"] as? String ?? ISO8601DateFormatter().string(from: Date()),
-                    "externalId": externalId,
-                ]
-
-                try await db.collection("burns").addDocument(data: burnData)
-                synced += 1
-            }
-
-            if let connId = conn.id {
-                try await db.collection("connections").document(connId).updateData([
-                    "lastSyncedAt": ISO8601DateFormatter().string(from: Date())
-                ])
-            }
-
-            syncedCount = synced
+            let result = try await apiPost("/strava/sync", body: nil, idToken: idToken)
+            syncedCount = result["synced"] as? Int ?? 0
         } catch {
             self.error = error.localizedDescription
         }
@@ -246,52 +122,11 @@ final class StravaService {
         isSyncing = false
     }
 
-    private func refreshToken(_ conn: Connection) async throws -> Connection {
-        let body: [String: Any] = [
-            "client_id": Self.clientId,
-            "client_secret": Self.clientSecret,
-            "grant_type": "refresh_token",
-            "refresh_token": conn.refreshToken,
-        ]
+    // MARK: - Disconnect via API
 
-        var request = URLRequest(url: URL(string: "https://www.strava.com/oauth/token")!)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw StravaError.tokenRefreshFailed
-        }
-
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let accessToken = json["access_token"] as? String,
-              let refreshToken = json["refresh_token"] as? String,
-              let expiresAt = json["expires_at"] as? Int else {
-            throw StravaError.tokenRefreshFailed
-        }
-
-        if let connId = conn.id {
-            try await db.collection("connections").document(connId).updateData([
-                "accessToken": accessToken,
-                "refreshToken": refreshToken,
-                "expiresAt": expiresAt,
-            ])
-        }
-
-        var updated = conn
-        updated.accessToken = accessToken
-        updated.refreshToken = refreshToken
-        updated.expiresAt = expiresAt
-        return updated
-    }
-
-    // MARK: - Disconnect
-
-    func disconnect() async {
-        guard let connId = connection?.id else { return }
+    func disconnect(idToken: String) async {
         do {
-            try await db.collection("connections").document(connId).delete()
+            _ = try await apiPost("/connections/strava/disconnect", body: nil, idToken: idToken)
         } catch {
             self.error = error.localizedDescription
         }
@@ -306,6 +141,38 @@ final class StravaService {
         }
         return Date().timeIntervalSince(date) > 3600
     }
+
+    // MARK: - API Helper
+
+    private func apiPost(_ path: String, body: [String: Any]?, idToken: String) async throws -> [String: Any] {
+        guard let url = URL(string: "\(Config.apiBaseURL)\(path)") else {
+            throw StravaError.invalidCallback
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 30
+
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let http = response as? HTTPURLResponse else {
+            throw StravaError.tokenExchangeFailed
+        }
+
+        guard http.statusCode == 200 else {
+            let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let message = errorBody?["error"] as? String ?? "Server error \(http.statusCode)"
+            throw StravaError.serverError(message)
+        }
+
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
 }
 
 enum StravaError: LocalizedError {
@@ -313,6 +180,7 @@ enum StravaError: LocalizedError {
     case invalidCallback
     case tokenExchangeFailed
     case tokenRefreshFailed
+    case serverError(String)
 
     var errorDescription: String? {
         switch self {
@@ -320,6 +188,7 @@ enum StravaError: LocalizedError {
         case .invalidCallback: return "Invalid OAuth callback"
         case .tokenExchangeFailed: return "Failed to exchange Strava token"
         case .tokenRefreshFailed: return "Failed to refresh Strava token"
+        case .serverError(let msg): return msg
         }
     }
 }

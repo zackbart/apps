@@ -220,7 +220,9 @@ struct TodayView: View {
 
         // Auto-sync Strava if stale
         if stravaService.isConnected && stravaService.shouldAutoSync() {
-            await stravaService.sync(userId: userId)
+            if let token = try? await auth.getIDToken() {
+                await stravaService.sync(idToken: token)
+            }
         }
     }
 

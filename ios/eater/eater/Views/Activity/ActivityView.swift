@@ -154,8 +154,8 @@ struct ActivityView: View {
                 HStack(spacing: 8) {
                     Button {
                         Task {
-                            guard let userId = auth.userId else { return }
-                            await stravaService.sync(userId: userId)
+                            guard let token = try? await auth.getIDToken() else { return }
+                            await stravaService.sync(idToken: token)
                             showSyncSuccess = stravaService.error == nil
                         }
                     } label: {
@@ -166,7 +166,10 @@ struct ActivityView: View {
                     .disabled(stravaService.isSyncing)
 
                     Button(role: .destructive) {
-                        Task { await stravaService.disconnect() }
+                        Task {
+                            guard let token = try? await auth.getIDToken() else { return }
+                            await stravaService.disconnect(idToken: token)
+                        }
                     } label: {
                         Text("Disconnect")
                     }
@@ -175,8 +178,8 @@ struct ActivityView: View {
             } else {
                 Button {
                     Task {
-                        guard let userId = auth.userId else { return }
-                        await stravaService.connect(userId: userId)
+                        guard let token = try? await auth.getIDToken() else { return }
+                        await stravaService.connect(idToken: token)
                     }
                 } label: {
                     Text(stravaService.isConnecting ? "Connecting..." : "Connect Strava")
