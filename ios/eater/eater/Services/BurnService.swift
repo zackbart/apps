@@ -7,7 +7,7 @@ final class BurnService {
     var allBurns: [Burn] = []
 
     private let db = Firestore.firestore()
-    nonisolated(unsafe) private var listener: ListenerRegistration?
+    private var listener: ListenerRegistration?
 
     func listenToBurns(userId: String) {
         listener?.remove()
@@ -33,11 +33,6 @@ final class BurnService {
     func stopListening() {
         listener?.remove()
         listener = nil
-    }
-
-    deinit {
-        let listener = self.listener
-        listener?.remove()
     }
 
     private func updateTodayBurns() {

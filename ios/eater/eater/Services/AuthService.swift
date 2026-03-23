@@ -14,18 +14,12 @@ final class AuthService {
     /// Stores the unhashed nonce for the current Apple Sign-In flow
     var currentNonce: String?
 
-    nonisolated(unsafe) private var authStateHandle: AuthStateDidChangeListenerHandle?
+    private var authStateHandle: AuthStateDidChangeListenerHandle?
 
     init() {
         authStateHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             self?.user = user
             self?.isLoading = false
-        }
-    }
-
-    deinit {
-        if let handle = authStateHandle {
-            Auth.auth().removeStateDidChangeListener(handle)
         }
     }
 
@@ -45,8 +39,8 @@ final class AuthService {
 
     func signInWithGoogle() async {
         error = nil
-        guard let windowScene = await UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let rootViewController = await windowScene.windows.first?.rootViewController else {
+        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let rootViewController = windowScene.windows.first?.rootViewController else {
             error = "Cannot find root view controller"
             return
         }

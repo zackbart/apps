@@ -10,7 +10,7 @@ final class MealService {
     var error: String?
 
     private let db = Firestore.firestore()
-    nonisolated(unsafe) private var listener: ListenerRegistration?
+    private var listener: ListenerRegistration?
 
     private static let maxImageBytes = 4 * 1024 * 1024 // 4 MB
 
@@ -39,11 +39,6 @@ final class MealService {
     func stopListening() {
         listener?.remove()
         listener = nil
-    }
-
-    deinit {
-        let listener = self.listener
-        listener?.remove()
     }
 
     private func updateTodayMeals() {

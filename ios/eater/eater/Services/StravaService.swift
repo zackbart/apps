@@ -11,7 +11,7 @@ final class StravaService {
     var syncedCount: Int?
 
     private let db = Firestore.firestore()
-    nonisolated(unsafe) private var listener: ListenerRegistration?
+    private var listener: ListenerRegistration?
 
     static let callbackScheme = "eater"
 
@@ -36,11 +36,6 @@ final class StravaService {
     func stopListening() {
         listener?.remove()
         listener = nil
-    }
-
-    deinit {
-        let listener = self.listener
-        listener?.remove()
     }
 
     var isConnected: Bool { connection != nil }
