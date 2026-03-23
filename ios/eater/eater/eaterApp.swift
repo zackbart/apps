@@ -4,7 +4,7 @@ import GoogleSignIn
 
 @main
 struct eaterApp: App {
-    @State private var authService = AuthService()
+    @State private var authService: AuthService
     @State private var mealService = MealService()
     @State private var burnService = BurnService()
     @State private var stepsService = StepsService()
@@ -13,6 +13,8 @@ struct eaterApp: App {
 
     init() {
         FirebaseApp.configure()
+        // AuthService must be created AFTER FirebaseApp.configure()
+        _authService = State(initialValue: AuthService())
     }
 
     var body: some Scene {
@@ -34,7 +36,6 @@ struct eaterApp: App {
             .environment(stravaService)
             .environment(healthKitService)
             .onOpenURL { url in
-                // Handle Google Sign-In callback
                 GIDSignIn.sharedInstance.handle(url)
             }
         }
