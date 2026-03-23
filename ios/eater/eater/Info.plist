@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Eater reads your step count, active calories, resting energy, and workout data to calculate your daily calorie budget and track activity.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Eater uses your camera to photograph meals for nutritional analysis.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Eater accesses your photo library to select meal photos for nutritional analysis.</string>
+	<key>API_BASE_URL</key>
+	<string>$(API_BASE_URL)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Strava OAuth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>eater</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
