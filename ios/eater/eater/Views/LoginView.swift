@@ -49,7 +49,9 @@ struct LoginView: View {
                 .tint(.brand)
 
                 SignInWithAppleButton(.signIn) { request in
+                    let nonce = auth.prepareAppleSignIn()
                     request.requestedScopes = [.fullName, .email]
+                    request.nonce = AuthService.sha256(nonce)
                 } onCompletion: { result in
                     Task { await auth.handleAppleSignIn(result: result) }
                 }

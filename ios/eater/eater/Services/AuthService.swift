@@ -3,12 +3,16 @@ import FirebaseAuth
 import GoogleSignIn
 import GoogleSignInSwift
 import AuthenticationServices
+import CryptoKit
 
 @Observable @MainActor
 final class AuthService {
     var user: User?
     var isLoading = true
     var error: String?
+
+    /// Stores the unhashed nonce for the current Apple Sign-In flow
+    var currentNonce: String?
 
     nonisolated(unsafe) private var authStateHandle: AuthStateDidChangeListenerHandle?
 
@@ -65,6 +69,15 @@ final class AuthService {
 
     // MARK: - Apple Sign-In
 
+    /// Generate a cryptographic nonce for Apple Sign-In.
+    /// Must be called before starting the sign-in flow, and the SHA256 hash
+    /// passed to the ASAuthorizationAppleIDRequest.
+    func prepareAppleSignIn() -> String {
+        let nonce = randomNonceString()
+        currentNonce = nonce
+        return nonce
+    }
+
     func handleAppleSignIn(result: Result<ASAuthorization, Error>) async {
         error = nil
         switch result {
@@ -76,9 +89,14 @@ final class AuthService {
                 return
             }
 
+            guard let nonce = currentNonce else {
+                error = "Invalid state: no nonce found"
+                return
+            }
+
             let credential = OAuthProvider.appleCredential(
                 withIDToken: tokenString,
-                rawNonce: nil,
+                rawNonce: nonce,
                 fullName: appleCredential.fullName
             )
 
@@ -89,7 +107,6 @@ final class AuthService {
             }
 
         case .failure(let error):
-            // Don't show error for user cancellation
             if (error as NSError).code != ASAuthorizationError.canceled.rawValue {
                 self.error = error.localizedDescription
             }
@@ -105,6 +122,25 @@ final class AuthService {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    // MARK: - Nonce Helpers
+
+    nonisolated private func randomNonceString(length: Int = 32) -> String {
+        precondition(length > 0)
+        var randomBytes = [UInt8](repeating: 0, count: length)
+        let errorCode = SecRandomCopyBytes(kSecRandomDefault, randomBytes.count, &randomBytes)
+        if errorCode != errSecSuccess {
+            fatalError("Unable to generate nonce. SecRandomCopyBytes failed with OSStatus \(errorCode)")
+        }
+        let charset: [Character] = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
+        return String(randomBytes.map { charset[Int($0) % charset.count] })
+    }
+
+    nonisolated static func sha256(_ input: String) -> String {
+        let inputData = Data(input.utf8)
+        let hashed = SHA256.hash(data: inputData)
+        return hashed.compactMap { String(format: "%02x", $0) }.joined()
     }
 }
 
