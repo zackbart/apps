@@ -20,6 +20,14 @@
 				<string>eater</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Google Sign-In</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.442022673530-7a4e31ftauv2q9re5n7fki2cfbhngrfv</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>
