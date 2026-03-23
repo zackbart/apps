@@ -7,6 +7,7 @@ struct TodayView: View {
     @Environment(BurnService.self) private var burnService
     @Environment(StepsService.self) private var stepsService
     @Environment(StravaService.self) private var stravaService
+    @Environment(HealthKitService.self) private var healthKit
 
     @State private var description = ""
     @State private var selectedPhoto: PhotosPickerItem?
@@ -46,10 +47,14 @@ struct TodayView: View {
 
     @ViewBuilder
     private var summaryCard: some View {
-        let budget = stepsService.totalBudget(activityCalories: burnService.todayActivityCalories)
+        // Use HealthKit total calories (basal + active) as budget if available,
+        // otherwise fall back to the manual steps-based estimate
+        let healthBudget = healthKit.todayTotalCalories
+        let stepsBudget = stepsService.totalBudget(activityCalories: burnService.todayActivityCalories)
+        let budget = healthBudget > 0 ? healthBudget : stepsBudget
         let consumed = mealService.todayCalories
         let remaining = budget - consumed
-        let hasBudget = stepsService.dailyStepCalories > 0
+        let hasBudget = budget > 0
 
         VStack(spacing: 12) {
             if hasBudget {
@@ -64,8 +69,17 @@ struct TodayView: View {
                 Text("\(consumed) eaten of \(budget) budget")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+
+                if healthBudget > 0 {
+                    HStack(spacing: 12) {
+                        Label("\(healthKit.todaySteps)", systemImage: "figure.walk")
+                        Label("\(healthKit.todayActiveCalories) active", systemImage: "flame.fill")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
             } else {
-                Text("Set your daily steps")
+                Text("Connect Apple Health")
                     .font(.headline)
                     .foregroundStyle(.secondary)
                 Text("to see your calorie budget")
@@ -205,7 +219,6 @@ struct TodayView: View {
             idToken: token
         )
         if mealService.latestResult != nil {
-            // Reset input on success
             imageData = nil
             selectedPhoto = nil
             description = ""
@@ -216,7 +229,11 @@ struct TodayView: View {
         guard let userId = auth.userId else { return }
         mealService.listenToMeals(userId: userId)
         burnService.listenToBurns(userId: userId)
+        stravaService.listenToConnection(userId: userId)
         await stepsService.loadSteps(userId: userId)
+
+        // Fetch HealthKit data
+        await healthKit.fetchTodaySummary()
 
         // Auto-sync Strava if stale
         if stravaService.isConnected && stravaService.shouldAutoSync() {
@@ -229,6 +246,6 @@ struct TodayView: View {
     private func refresh() async {
         guard let userId = auth.userId else { return }
         await stepsService.loadSteps(userId: userId)
+        await healthKit.fetchTodaySummary()
     }
 }
-

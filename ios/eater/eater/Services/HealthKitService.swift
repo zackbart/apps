@@ -10,6 +10,12 @@ final class HealthKitService {
     var error: String?
     var syncedCount: Int?
 
+    // Today's data from HealthKit
+    var todaySteps: Int = 0
+    var todayActiveCalories: Int = 0
+    var todayBasalCalories: Int = 0
+    var todayTotalCalories: Int { todayBasalCalories + todayActiveCalories }
+
     private let store = HKHealthStore()
     private let db = Firestore.firestore()
 
@@ -28,7 +34,9 @@ final class HealthKitService {
         let readTypes: Set<HKObjectType> = [
             HKObjectType.workoutType(),
             HKQuantityType(.activeEnergyBurned),
+            HKQuantityType(.basalEnergyBurned),
             HKQuantityType(.appleExerciseTime),
+            HKQuantityType(.stepCount),
         ]
 
         do {
@@ -40,12 +48,9 @@ final class HealthKitService {
     }
 
     func checkAuthorizationStatus() {
-        // HealthKit doesn't reveal read authorization status for privacy.
-        // We use sharing status as a proxy — if the user has seen the
-        // authorization dialog at all, sharingDenied or sharingAuthorized
-        // will be set. Since we request no write permissions, we check
-        // if the status is no longer .notDetermined to infer the user
-        // has interacted with the dialog.
+        // HealthKit doesn't reveal read authorization for privacy.
+        // We attempt a query — if data comes back, we're authorized.
+        // For now, check if we've previously synced successfully.
         let workoutStatus = store.authorizationStatus(for: HKObjectType.workoutType())
         switch workoutStatus {
         case .sharingAuthorized:
@@ -57,6 +62,44 @@ final class HealthKitService {
         default:
             isAuthorized = false
             isDenied = false
+        }
+    }
+
+    // MARK: - Read Today's Summary
+
+    func fetchTodaySummary() async {
+        let calendar = Calendar.current
+        let startOfDay = calendar.startOfDay(for: Date())
+
+        async let steps = fetchSum(type: .stepCount, from: startOfDay)
+        async let active = fetchSum(type: .activeEnergyBurned, from: startOfDay)
+        async let basal = fetchSum(type: .basalEnergyBurned, from: startOfDay)
+
+        let (s, a, b) = await (steps, active, basal)
+        todaySteps = Int(s)
+        todayActiveCalories = Int(a)
+        todayBasalCalories = Int(b)
+
+        if s > 0 || a > 0 || b > 0 {
+            isAuthorized = true
+        }
+    }
+
+    nonisolated private func fetchSum(type: HKQuantityTypeIdentifier, from startDate: Date) async -> Double {
+        let quantityType = HKQuantityType(type)
+        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: Date(), options: .strictStartDate)
+
+        return await withCheckedContinuation { continuation in
+            let query = HKStatisticsQuery(
+                quantityType: quantityType,
+                quantitySamplePredicate: predicate,
+                options: .cumulativeSum
+            ) { _, result, _ in
+                let unit: HKUnit = type == .stepCount ? .count() : .kilocalorie()
+                let value = result?.sumQuantity()?.doubleValue(for: unit) ?? 0
+                continuation.resume(returning: value)
+            }
+            store.execute(query)
         }
     }
 
@@ -177,6 +220,9 @@ final class HealthKitService {
             }
 
             isAuthorized = false
+            todaySteps = 0
+            todayActiveCalories = 0
+            todayBasalCalories = 0
         } catch {
             self.error = error.localizedDescription
         }
