@@ -9,7 +9,7 @@ final class MealService {
     var latestResult: Meal?
     var error: String?
 
-    private let db = Firestore.firestore()
+    private var db: Firestore { Firestore.firestore() }
     private var listener: ListenerRegistration?
 
     private static let maxImageBytes = 4 * 1024 * 1024 // 4 MB

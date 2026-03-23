@@ -8,7 +8,7 @@ final class StepsService {
     var isLoading = false
     var error: String?
 
-    private let db = Firestore.firestore()
+    private var db: Firestore { Firestore.firestore() }
 
     func loadSteps(userId: String) async {
         isLoading = true

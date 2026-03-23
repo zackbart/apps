@@ -10,7 +10,7 @@ final class StravaService {
     var error: String?
     var syncedCount: Int?
 
-    private let db = Firestore.firestore()
+    private var db: Firestore { Firestore.firestore() }
     private var listener: ListenerRegistration?
 
     static let callbackScheme = "eater"

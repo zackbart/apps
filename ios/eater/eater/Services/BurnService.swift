@@ -6,7 +6,7 @@ final class BurnService {
     var todayBurns: [Burn] = []
     var allBurns: [Burn] = []
 
-    private let db = Firestore.firestore()
+    private var db: Firestore { Firestore.firestore() }
     private var listener: ListenerRegistration?
 
     func listenToBurns(userId: String) {

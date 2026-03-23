@@ -17,7 +17,7 @@ final class HealthKitService {
     var todayTotalCalories: Int { todayBasalCalories + todayActiveCalories }
 
     private let store = HKHealthStore()
-    private let db = Firestore.firestore()
+    private var db: Firestore { Firestore.firestore() }
 
     var isAvailable: Bool {
         HKHealthStore.isHealthDataAvailable()
