@@ -1,0 +1,48 @@
+import { Hono } from 'hono'
+import { getDb } from '../lib/db'
+import { stepsToCalories } from '../lib/calories'
+import type { AuthEnv } from '../types'
+
+export const steps = new Hono<AuthEnv>()
+
+// GET /settings/steps
+steps.get('/', async (c) => {
+  const userId = c.get('userId')
+  const db = getDb()
+
+  try {
+    const doc = await db.collection('user_settings').doc(userId).get()
+    if (!doc.exists) return c.json(null)
+
+    const data = doc.data()!
+    const s = (data.dailySteps as number) ?? 0
+    return c.json({
+      steps: s,
+      calories: (data.dailyStepCalories as number) ?? stepsToCalories(s),
+    })
+  } catch (err) {
+    console.error('getDailySteps error:', err)
+    return c.json(null)
+  }
+})
+
+// POST /settings/steps
+steps.post('/', async (c) => {
+  const userId = c.get('userId')
+  const body = await c.req.json()
+  const { steps: stepsValue } = body as { steps: number }
+
+  if (stepsValue < 0 || stepsValue > 200_000) {
+    return c.json({ error: 'Steps must be between 0 and 200,000' }, 400)
+  }
+
+  const calories = stepsToCalories(stepsValue)
+  const db = getDb()
+
+  await db
+    .collection('user_settings')
+    .doc(userId)
+    .set({ dailySteps: stepsValue, dailyStepCalories: calories }, { merge: true })
+
+  return c.json({ steps: stepsValue, calories })
+})

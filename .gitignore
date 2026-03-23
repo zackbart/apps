@@ -11,3 +11,8 @@ dist-ssr
 .vinxi
 __unconfig*
 bun.lock
+
+# iOS
+ios/eater/Config.xcconfig
+ios/eater/eater/GoogleService-Info.plist
+*.xcuserdata

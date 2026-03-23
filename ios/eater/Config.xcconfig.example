@@ -1,0 +1,6 @@
+// Copy this file to Config.xcconfig and fill in your values.
+// Config.xcconfig is gitignored — never commit secrets.
+
+STRAVA_CLIENT_ID = your_strava_client_id
+STRAVA_CLIENT_SECRET = your_strava_client_secret
+API_BASE_URL = http:/$()/localhost:3000

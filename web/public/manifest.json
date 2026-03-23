@@ -1,0 +1,26 @@
+{
+  "name": "Eater – AI Food Macro Tracker",
+  "short_name": "Eater",
+  "description": "Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.",
+  "icons": [
+    {
+      "src": "favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "logo192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "logo512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#0c0c0e",
+  "background_color": "#0c0c0e"
+}

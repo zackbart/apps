@@ -1,0 +1,42 @@
+import SwiftUI
+import FirebaseCore
+import GoogleSignIn
+
+@main
+struct eaterApp: App {
+    @State private var authService = AuthService()
+    @State private var mealService = MealService()
+    @State private var burnService = BurnService()
+    @State private var stepsService = StepsService()
+    @State private var stravaService = StravaService()
+    @State private var healthKitService = HealthKitService()
+
+    init() {
+        FirebaseApp.configure()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            Group {
+                if authService.isLoading {
+                    ProgressView()
+                        .tint(.brand)
+                } else if authService.isSignedIn {
+                    MainTabView()
+                } else {
+                    LoginView()
+                }
+            }
+            .environment(authService)
+            .environment(mealService)
+            .environment(burnService)
+            .environment(stepsService)
+            .environment(stravaService)
+            .environment(healthKitService)
+            .onOpenURL { url in
+                // Handle Google Sign-In callback
+                GIDSignIn.sharedInstance.handle(url)
+            }
+        }
+    }
+}
