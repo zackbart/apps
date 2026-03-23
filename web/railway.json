@@ -4,7 +4,7 @@
     "builder": "RAILPACK"
   },
   "deploy": {
-    "startCommand": "node dist/server/server.js",
+    "startCommand": "node server.mjs",
     "healthcheckPath": "/",
     "healthcheckTimeout": 10
   }
