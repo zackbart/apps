@@ -6,6 +6,8 @@ import {
 } from '@tanstack/react-router'
 
 import appCss from '../styles.css?url'
+// Initialize Firebase before any route renders
+import '#/db'
 
 export const Route = createRootRoute({
   head: () => ({

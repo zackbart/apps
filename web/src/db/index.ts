@@ -11,7 +11,15 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
 
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0]!
+// Only initialize on the client (SSR has no Firebase config)
+function ensureFirebase() {
+  if (typeof window === 'undefined') return
+  if (getApps().length === 0) {
+    initializeApp(firebaseConfig)
+  }
+}
 
-export const db = getFirestore(app)
-export const auth = getAuth(app)
+ensureFirebase()
+
+export const auth = typeof window !== 'undefined' ? getAuth() : (null as any)
+export const db = typeof window !== 'undefined' ? getFirestore() : (null as any)
