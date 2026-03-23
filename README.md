@@ -2,7 +2,7 @@
 
 AI-powered food macro tracker. Upload a photo of your meal and get instant calorie/protein/carb/fat estimates powered by Claude (Anthropic).
 
-**Stack:** TanStack Start · Firebase/Firestore · Anthropic API · Tailwind CSS v4
+**Stack:** Hono (Bun) · TanStack Start · SwiftUI · Firebase/Firestore · Anthropic API · Tailwind CSS v4
 
 ---
 
@@ -10,108 +10,107 @@ AI-powered food macro tracker. Upload a photo of your meal and get instant calor
 
 - Upload a food photo with an optional text description
 - Claude analyzes the image, estimates portion size, returns structured macros
-- View results: calories, protein, carbs, fat, confidence level, and portion reasoning
-- Today's totals displayed on the home page
-- History page with all meals grouped by day with daily totals
-- Google sign-in with multi-user support
-- All entries persisted to Firestore (per-user isolation)
+- Today's calorie budget based on daily steps (TDEE formula)
+- History page with meals and burns grouped by day
+- Strava integration for automatic activity/calorie sync
+- Apple Health (HealthKit) integration on iOS
+- Google and Apple sign-in
+- Native iOS app + web app sharing the same backend
 
 ---
 
-## Quick Start (Development)
+## Quick Start
 
 ### 1. Clone and install
 
 ```bash
 git clone <repo>
 cd eater
-npm install
+
+# Install both packages
+cd api && bun install && cd ..
+cd web && bun install && cd ..
 ```
 
 ### 2. Set environment variables
 
-```bash
-cp .env.example .env
-# Edit .env and fill in your keys
-```
+Create `api/.env` and `web/.env` — see Environment Variables below.
 
-### 3. Start dev server
+### 3. Start dev servers
 
 ```bash
-npm run dev
+# Terminal 1: API on port 3001
+cd api && bun dev
+
+# Terminal 2: Web on port 3000
+cd web && bun dev
 ```
 
 Visit [http://localhost:3000](http://localhost:3000)
 
 ---
 
-## Environment Variables
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `ANTHROPIC_API_KEY` | Yes | – | Your Anthropic API key |
-| `FIREBASE_API_KEY` | Yes | – | Firebase API key |
-| `FIREBASE_AUTH_DOMAIN` | Yes | – | Firebase auth domain |
-| `FIREBASE_PROJECT_ID` | Yes | – | Firebase project ID |
-| `FIREBASE_STORAGE_BUCKET` | Yes | – | Firebase storage bucket |
-| `FIREBASE_MESSAGING_SENDER_ID` | Yes | – | Firebase messaging sender ID |
-| `FIREBASE_APP_ID` | Yes | – | Firebase app ID |
-| `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries (e.g. `America/New_York`) |
-| `SESSION_SECRET` | Yes | – | Min 32 char secret for session cookies (`openssl rand -hex 32`) |
-| `PORT` | No | `3000` | HTTP server port |
-
----
-
-## Production Build
-
-```bash
-npm run build   # Vite build → dist/
-npm run start   # node server.mjs (port 3000)
-```
-
----
-
-## Deployment (Railway)
-
-The app is configured for Railway with Railpack (`railway.json`). Set your environment variables in the Railway dashboard and deploy.
-
----
-
 ## Project Structure
 
 ```
-src/
-  db/
-    schema.ts               # Meal type definition
-    index.ts                # Firebase/Firestore client
-  routes/
-    __root.tsx              # SSR root layout (html/head/body)
-    login.tsx               # Google sign-in page
-    _authenticated.tsx      # Auth gate layout (redirects to /login)
-    _authenticated/
-      index.tsx             # Home: upload form + today's totals + macro results
-      history.tsx           # History: meals grouped by day
-  server-functions/
-    auth.ts                 # Session create/read/destroy server functions
-    analyze-meal.ts         # Anthropic vision API → Firestore insert (per-user)
-    get-meals.ts            # Firestore query → user's meals
-    get-today-totals.ts     # Firestore query → user's today totals
-  router.tsx                # TanStack Router factory (getRouter)
-  styles.css                # Tailwind CSS
-server.mjs                  # Production HTTP server (static files + SSR)
-railway.json                # Railway deployment config
+eater/
+├── api/              ← Hono REST API (Bun)
+│   └── src/
+│       ├── index.ts          # App entry, route mounting, CORS
+│       ├── middleware/auth.ts # Firebase ID token verification
+│       ├── routes/            # meals, burns, steps, strava, connections
+│       ├── lib/               # db, day-boundary, calories
+│       └── types.ts
+├── web/              ← TanStack Start frontend
+│   └── src/
+│       ├── routes/           # File-based routing (auto-discovered)
+│       ├── components/       # UI components (shadcn/ui)
+│       ├── lib/api.ts        # Fetch wrapper with Firebase ID token
+│       └── db/index.ts       # Firebase client SDK
+├── ios/              ← Native SwiftUI app
+│   └── eater/eater/
+│       ├── Models/           # Firestore-backed Codable structs
+│       ├── Services/         # Auth, Meals, Burns, Steps, Strava, HealthKit
+│       ├── Views/            # SwiftUI screens
+│       └── Utilities/        # Day boundary, colors, config
+└── firestore.rules           # Firestore security rules
 ```
 
 ---
 
-## How It Works
+## Environment Variables
 
-1. User uploads a food photo (optionally adds a text description)
-2. On submit, the `analyzeMeal` server function is called
-3. The function sends the base64-encoded image + description to `claude-sonnet-4-6`
-4. The system prompt instructs Claude to act as a nutrition expert:
-   - First reason about portion size from visual cues (plate size, utensils, etc.)
-   - Then estimate macronutrients for that portion
-   - Return **strict JSON** with: `name`, `calories`, `protein_g`, `carbs_g`, `fat_g`, `confidence` (low/medium/high), `portion_notes`
-5. The result is saved to Firestore and displayed to the user
-6. The history page queries all meals, groups them by day, and sums daily totals
+### API (`api/.env`)
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `ANTHROPIC_API_KEY` | Yes | – | Anthropic API key |
+| `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes* | – | Firebase service account JSON string |
+| `FIREBASE_PROJECT_ID` | Yes* | – | Firebase project ID (alternative to service account key) |
+| `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries |
+| `SESSION_SECRET` | Yes | – | Min 32 chars, for Strava OAuth state signing |
+| `STRAVA_CLIENT_ID` | No | – | Strava API client ID |
+| `STRAVA_CLIENT_SECRET` | No | – | Strava API client secret |
+| `PORT` | No | `3001` | HTTP port |
+
+*One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required.
+
+### Web (`web/.env`)
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `VITE_FIREBASE_API_KEY` | Yes | – | Firebase API key |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Yes | – | Firebase auth domain |
+| `VITE_FIREBASE_PROJECT_ID` | Yes | – | Firebase project ID |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Yes | – | Firebase storage bucket |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Yes | – | Firebase messaging sender ID |
+| `VITE_FIREBASE_APP_ID` | Yes | – | Firebase app ID |
+| `VITE_API_BASE_URL` | No | `http://localhost:3001` | API server URL |
+
+---
+
+## Deployment
+
+Two Railway services, each with their own `railway.json`:
+- **api/** — `bun src/index.ts`, healthcheck at `/health`
+- **web/** — `node dist/server/server.js`, healthcheck at `/`

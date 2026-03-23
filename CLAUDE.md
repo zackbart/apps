@@ -8,11 +8,13 @@ Eater is an AI-powered food macro tracker. Users upload a meal photo (or provide
 
 ## Project Structure
 
+Three independent packages — no monorepo workspace, each has its own `package.json`:
+
 ```
 eater/
 ├── api/       ← Hono backend (Bun) — all server logic
-├── web/       ← TanStack Start frontend — UI only
-├── ios/       ← Native SwiftUI iOS app
+├── web/       ← TanStack Start frontend — UI only, calls API via fetch
+├── ios/       ← Native SwiftUI iOS app — reads Firestore directly, calls API for meal analysis
 └── firestore.rules
 ```
 
@@ -22,7 +24,8 @@ eater/
 ```bash
 cd api && bun install
 bun dev              # Dev server with --watch on port 3001
-bun start            # Production server
+bun start            # Production server (bun src/index.ts)
+npx tsc --noEmit     # Type-check
 ```
 
 ### Web (`web/`)
@@ -31,48 +34,67 @@ cd web && bun install
 bun dev              # Vite dev server on port 3000
 bun run build        # Production build → dist/
 bun start            # Production server (node dist/server/server.js)
+npx tsc --noEmit     # Type-check
+bun test             # Run tests (vitest)
 ```
+
+### iOS (`ios/eater/`)
+```bash
+xcodebuild -scheme eater -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+```
+SPM dependencies managed in Xcode. See `ios/SETUP.md` for full setup.
 
 ## Architecture
 
+### Auth — Firebase ID Tokens Everywhere
+Both web and iOS authenticate via `Authorization: Bearer <firebase-id-token>`. No session cookies. The API's auth middleware (`api/src/middleware/auth.ts`) verifies tokens using Firebase Admin SDK and sets `userId` on the Hono context (`c.get('userId')`). The web client gets tokens from `getAuth().currentUser.getIdToken()` via the wrapper in `web/src/lib/api.ts`.
+
 ### API (Hono + Bun)
-Lightweight REST API at `api/src/`. Routes in `api/src/routes/`, auth middleware in `api/src/middleware/auth.ts`. All Firestore operations, Anthropic API calls, and Strava integration live here.
+Routes in `api/src/routes/`, each exported as a Hono sub-app and mounted in `api/src/index.ts`. The `/health` endpoint is unauthenticated; everything else requires a valid token.
 
-**Auth:** Firebase ID tokens via `Authorization: Bearer` header. The auth middleware verifies tokens using Firebase Admin SDK and sets `userId` on the Hono context. No session cookies — both web and iOS use the same token-based auth.
-
-**Routes:**
-- `POST /meals/analyze` — Anthropic vision API + Firestore write
-- `GET /meals` — All meals for user
-- `GET /meals/today` — Today's macro totals (4AM day boundary)
-- `GET /burns` — All burns for user
-- `GET /burns/today` — Today's burn totals (baseline from steps + activity)
-- `GET /settings/steps` — Daily steps setting
-- `POST /settings/steps` — Update daily steps
-- `POST /strava/auth-url` — Generate Strava OAuth URL
-- `POST /strava/callback` — Exchange Strava OAuth code
-- `POST /strava/sync` — Sync Strava activities
-- `POST /strava/auto-sync` — Auto-sync if stale (>1 hour)
-- `GET /connections` — List connections
-- `POST /connections/:provider/disconnect` — Disconnect provider
-- `POST /api/analyze-meal` — iOS backward-compat alias
+Key route files:
+- `meals.ts` — `POST /meals/analyze` (Anthropic API call), `GET /meals`, `GET /meals/today`
+- `burns.ts` — `GET /burns`, `GET /burns/today`
+- `steps.ts` — `GET/POST /settings/steps`
+- `strava.ts` — OAuth flow + activity sync with `performSync()` shared helper
+- `connections.ts` — List/disconnect providers
+- `POST /api/analyze-meal` — iOS backward-compat alias (in index.ts), delegates to `analyzeMealHandler`
 
 ### Web (TanStack Start)
-Client-side SPA for authenticated routes. Routes in `web/src/routes/`, components in `web/src/components/`. Calls the API via `web/src/lib/api.ts` (fetch wrapper with Firebase ID token). Firebase client SDK handles auth (Google sign-in). The `_authenticated` layout uses client-side Firebase auth state.
+Authenticated routes are **client-rendered only** (no SSR loaders for auth pages). The `_authenticated.tsx` layout uses `onAuthStateChanged` to gate access client-side. Route components fetch data in `useEffect` via `api.get()`/`api.post()` from `web/src/lib/api.ts`.
+
+Path alias: `#/*` maps to `./src/*` (configured in `tsconfig.json` and `package.json` imports). The route tree at `web/src/routeTree.gen.ts` is auto-generated — do not edit manually.
 
 ### iOS (SwiftUI)
-Native app using Firebase iOS SDK for auth and direct Firestore reads. Calls `POST /meals/analyze` on the API for meal analysis. HealthKit + Strava integration built in. See `ios/SETUP.md`.
+Uses Firebase iOS SDK for auth and **direct Firestore reads** (not through the API). Only calls the API for meal analysis (`POST /meals/analyze`). Services are `@Observable @MainActor` classes injected via SwiftUI `.environment()`. Firestore listeners use `nonisolated(unsafe)` for `deinit` cleanup. Config values (API URL, Strava creds) come from xcconfig → Info.plist → `Config.swift`.
+
+## Key Business Logic
+
+**Day boundary:** Days run 4:00 AM to 3:59 AM (configurable via `TIMEZONE` env var). Implemented in `api/src/lib/day-boundary.ts` (server) and `web/src/routes/_authenticated/history.tsx` (client-side `logicalDay()` function).
+
+**Calorie budget:** `baselineCalories = round(1500 + dailySteps × 0.035)`. Stored in `user_settings/{userId}` as `dailySteps` + `dailyStepCalories`. Total budget = baseline + activity burns from Strava/HealthKit.
+
+**Strava OAuth CSRF:** Uses HMAC-signed state parameter (`api/src/routes/strava.ts`) instead of session cookies. State contains `userId:timestamp:signature`, verified with `SESSION_SECRET`.
+
+**Meal analysis:** Sends image (base64) + description to Claude Sonnet 4.6 with a nutritionist system prompt. Response is JSON: `{ name, calories, protein_g, carbs_g, fat_g, confidence, portion_notes }`. Saved to Firestore with camelCase field names (`proteinG`, `carbsG`, `fatG`).
 
 ## Database
 
-Firestore collections: `meals`, `burns`, `connections`, `user_settings`. All scoped by `userId`. Security rules in `firestore.rules`.
+Firestore collections, all scoped by `userId` field:
+- `meals` — `userId`, `name`, `description`, `calories`, `proteinG`, `carbsG`, `fatG`, `confidence`, `portionNotes`, `createdAt` (ISO 8601 UTC string)
+- `burns` — `userId`, `source` (`'strava' | 'api' | 'healthkit'`), `activityName`, `calories`, `durationMinutes`, `createdAt`, `externalId`
+- `connections` — `userId`, `provider`, `accessToken`, `refreshToken`, `expiresAt`, `athleteId`, `lastSyncedAt`
+- `user_settings` — doc ID is `userId`, fields: `dailySteps`, `dailyStepCalories`
+
+All `createdAt` values are ISO 8601 UTC strings (not Firestore Timestamps), enabling lexicographic range queries for the day boundary.
 
 ## Environment Variables
 
 ### API (`api/`)
 - `ANTHROPIC_API_KEY` (required)
-- `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID`
-- `TIMEZONE` — IANA timezone, defaults to `UTC`
-- `SESSION_SECRET` — Used for Strava OAuth state signing
+- `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` (one required)
+- `TIMEZONE` — IANA timezone for day boundaries, defaults to `UTC`
+- `SESSION_SECRET` — min 32 chars, used for Strava OAuth state HMAC signing
 - `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`
 - `PORT` — defaults to `3001`
 
@@ -84,5 +106,5 @@ Firestore collections: `meals`, `burns`, `connections`, `user_settings`. All sco
 ## Deployment
 
 Two Railway services, each with their own `railway.json`:
-- `api/` — Bun server (`bun src/index.ts`)
-- `web/` — Node.js server (`node dist/server/server.js`)
+- `api/` — Bun server (`bun src/index.ts`), healthcheck at `/health`
+- `web/` — Node.js server (`node dist/server/server.js`), healthcheck at `/`
