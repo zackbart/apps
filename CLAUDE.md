@@ -103,6 +103,23 @@ All `createdAt` values are ISO 8601 UTC strings (not Firestore Timestamps), enab
 - `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
 - `VITE_API_BASE_URL` — API server URL (e.g. `http://localhost:3001`)
 
+## Skills
+
+Project-level skills in `.agents/skills/` — always invoke when working in a skill's domain.
+
+| Domain | Skill | When |
+|--------|-------|------|
+| Hono backend | `hono` | Routes, middleware, validation, testing |
+| TanStack Start | `tanstack-start` | Frontend pages, loaders, server functions |
+| TanStack Router | `tanstack-router` | Route definitions, search params, navigation |
+| Firebase general | `firebase-basics` | Firebase platform setup and config |
+| Firebase Auth | `firebase-auth-basics` | Auth flows, tokens, ID token verification |
+| Firestore | `firebase-firestore-standard` | Collections, queries, security rules |
+| SwiftUI | `swiftui-expert-skill` | iOS app views, state management, patterns |
+| App Store Connect | `asc-cli-usage` | ASC CLI for builds, submissions, metadata |
+
+Global skills (available in all projects): `use-railway`, `sentry-fix-issues`, `deslop`, `code-review-excellence`, `defuddle`, `agent-browser`, `ui-design-ethos`, `emil-design-eng`.
+
 ## Deployment
 
 Two Railway services, each with their own `railway.json`:
