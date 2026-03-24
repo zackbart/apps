@@ -7,14 +7,16 @@ struct MacroGrid: View {
     let fat: Int
 
     var body: some View {
-        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-            GridRow {
-                MacroCell(value: "\(calories)", unit: "kcal", label: "Calories", highlighted: true)
-                MacroCell(value: "\(protein)g", unit: nil, label: "Protein")
-            }
-            GridRow {
-                MacroCell(value: "\(carbs)g", unit: nil, label: "Carbs")
-                MacroCell(value: "\(fat)g", unit: nil, label: "Fat")
+        GlassEffectContainer(spacing: 8) {
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    MacroCell(value: "\(calories)", unit: "kcal", label: "Calories", highlighted: true)
+                    MacroCell(value: "\(protein)g", unit: nil, label: "Protein")
+                }
+                GridRow {
+                    MacroCell(value: "\(carbs)g", unit: nil, label: "Carbs")
+                    MacroCell(value: "\(fat)g", unit: nil, label: "Fat")
+                }
             }
         }
     }
@@ -38,7 +40,7 @@ private struct MacroCell: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .glassEffect(.regular, in: .rect(cornerRadius: 10))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value)")
     }

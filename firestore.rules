@@ -33,6 +33,12 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    // Daily budgets: doc ID is {userId}_{date}
+    match /daily_budgets/{docId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create, update: if request.auth != null && request.resource.data.userId == request.auth.uid;
+    }
+
     // API tokens: users can only read/write their own
     match /apiTokens/{tokenId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;

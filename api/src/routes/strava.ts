@@ -6,7 +6,13 @@ export const strava = new Hono<AuthEnv>()
 
 const STRAVA_CLIENT_ID = () => process.env['STRAVA_CLIENT_ID'] ?? ''
 const STRAVA_CLIENT_SECRET = () => process.env['STRAVA_CLIENT_SECRET'] ?? ''
-const STATE_SECRET = () => process.env['SESSION_SECRET'] ?? 'default-dev-secret'
+const STATE_SECRET = () => {
+  const secret = process.env['SESSION_SECRET']
+  if (!secret || secret.length < 32) {
+    throw new Error('SESSION_SECRET must be set and at least 32 characters')
+  }
+  return secret
+}
 const ONE_HOUR_MS = 60 * 60 * 1000
 
 // Simple signed state: userId:timestamp:signature
@@ -94,7 +100,8 @@ async function performSync(userId: string): Promise<{ synced: number }> {
   )
 
   if (!activitiesRes.ok) {
-    throw new Error(`Strava API error: ${await activitiesRes.text()}`)
+    console.error('Strava API error:', activitiesRes.status, await activitiesRes.text())
+    throw new Error('Failed to fetch activities from Strava')
   }
 
   const activities = (await activitiesRes.json()) as Record<string, any>[]
@@ -178,7 +185,8 @@ strava.post('/callback', async (c) => {
   })
 
   if (!tokenRes.ok) {
-    return c.json({ error: `Strava token exchange failed: ${await tokenRes.text()}` }, 502)
+    console.error('Strava token exchange failed:', tokenRes.status, await tokenRes.text())
+    return c.json({ error: 'Failed to connect Strava' }, 502)
   }
 
   const tokenData = (await tokenRes.json()) as Record<string, any>

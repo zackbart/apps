@@ -5,7 +5,6 @@ import FirebaseFirestore
 @Observable @MainActor
 final class HealthKitService {
     var isAuthorized = false
-    var isDenied = false
     var isSyncing = false
     var error: String?
     var syncedCount: Int?
@@ -41,27 +40,44 @@ final class HealthKitService {
 
         do {
             try await store.requestAuthorization(toShare: [], read: readTypes)
+            hasRequestedAccess = true
             checkAuthorizationStatus()
         } catch {
             self.error = error.localizedDescription
         }
     }
 
+    /// HealthKit never reveals read-authorization status for privacy.
+    /// We probe by running a tiny query — if it returns data, we're authorized.
+    /// If the user denied access, the query succeeds but returns nothing,
+    /// which is indistinguishable from "no data yet." We track a flag
+    /// (`hasRequestedAccess`) so we know the user already went through the prompt.
+    var hasRequestedAccess = false
+
     func checkAuthorizationStatus() {
-        // HealthKit doesn't reveal read authorization for privacy.
-        // We attempt a query — if data comes back, we're authorized.
-        // For now, check if we've previously synced successfully.
-        let workoutStatus = store.authorizationStatus(for: HKObjectType.workoutType())
-        switch workoutStatus {
-        case .sharingAuthorized:
-            isAuthorized = true
-            isDenied = false
-        case .sharingDenied:
-            isAuthorized = false
-            isDenied = true
-        default:
-            isAuthorized = false
-            isDenied = false
+        Task {
+            let result = await fetchSum(type: .stepCount, from: Calendar.current.startOfDay(for: Date()))
+            if result > 0 {
+                isAuthorized = true
+                            } else if hasRequestedAccess {
+                // User went through the prompt but we got no data —
+                // treat as authorized (they may just have no steps yet today).
+                isAuthorized = true
+                            }
+        }
+    }
+
+    // MARK: - Sync Status to Firestore
+
+    /// Saves HealthKit connection status to user_settings so the web app knows
+    func syncConnectionStatus(userId: String) async {
+        do {
+            try await db.collection("user_settings").document(userId).setData([
+                "budgetSource": isAuthorized ? "healthkit" : "manual",
+            ], merge: true)
+        } catch {
+            // Non-critical
+            print("Failed to sync HealthKit status: \(error.localizedDescription)")
         }
     }
 

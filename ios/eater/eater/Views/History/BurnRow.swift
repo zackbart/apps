@@ -10,7 +10,7 @@ struct BurnRow: View {
                 .frame(width: 28, height: 28)
                 .background(.burn.opacity(0.15), in: Circle())
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(burn.activityName)
                     .font(.callout)
                     .fontWeight(.medium)
@@ -28,7 +28,7 @@ struct BurnRow: View {
 
             Spacer()
 
-            VStack(alignment: .trailing, spacing: 3) {
+            VStack(alignment: .trailing, spacing: Spacing.xs) {
                 Text("\(burn.calories) kcal")
                     .font(.callout)
                     .fontWeight(.semibold)
@@ -39,6 +39,8 @@ struct BurnRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(12)
+        .padding(Spacing.md)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(burn.activityName), \(burn.calories) calories burned, source: \(burn.source)")
     }
 }

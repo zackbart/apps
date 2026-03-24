@@ -19,8 +19,7 @@ type DayTotals = {
 type BurnTotals = {
   calories: number
   burnCount: number
-  baselineCalories: number
-  activityCalories: number
+  budgetSource?: string
 }
 
 type MacroResult = {
@@ -56,8 +55,6 @@ function HomePage() {
   useEffect(() => {
     async function load() {
       try {
-        // Auto-sync Strava first, then load data
-        await api.post('/strava/auto-sync').catch(() => {})
         const [t, b] = await Promise.all([
           api.get<DayTotals>('/meals/today'),
           api.get<BurnTotals>('/burns/today'),
@@ -138,9 +135,9 @@ function HomePage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Image upload */}
               <div>
-                <label className="mb-1.5 block text-sm font-medium">
+                <label className="mb-1.5 block text-sm font-semibold text-foreground">
                   Photo
-                  <span className="ml-1 font-normal text-muted-foreground">
+                  <span className="ml-1 font-normal text-foreground/40">
                     (optional)
                   </span>
                 </label>
@@ -184,10 +181,10 @@ function HomePage() {
               <div>
                 <label
                   htmlFor="description"
-                  className="mb-1.5 block text-sm font-medium"
+                  className="mb-1.5 block text-sm font-semibold text-foreground"
                 >
                   Description
-                  <span className="ml-1 font-normal text-muted-foreground">
+                  <span className="ml-1 font-normal text-foreground/40">
                     (required if no photo)
                   </span>
                 </label>
@@ -302,12 +299,13 @@ function MacroCell({
   return (
     <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
       <div
-        className={`text-lg font-semibold tabular-nums ${highlight ? 'text-primary' : ''}`}
+        className={`text-lg font-bold tabular-nums ${highlight ? 'text-primary' : 'text-foreground'}`}
       >
         {Math.round(value)}
+        <span className="text-xs font-medium text-foreground/40 ml-0.5">{unit}</span>
       </div>
-      <div className="mt-0.5 text-[11px] text-muted-foreground">
-        {label} ({unit})
+      <div className="mt-0.5 text-xs font-medium text-foreground/50">
+        {label}
       </div>
     </div>
   )
@@ -325,43 +323,40 @@ function TodayTotals({
 
   return (
     <Card className="mb-6">
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-sm font-medium">Today</CardTitle>
-          {!hasBurns && (
-            <Link to="/connect" className="text-xs text-primary hover:underline">
-              Log steps
-            </Link>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {hasBurns && (
-          <div className="text-center">
+      <CardContent className="p-5">
+        {hasBurns ? (
+          <div className="flex flex-col items-center text-center">
             <div
-              className={`text-4xl font-bold tabular-nums ${
-                remaining > 0 ? 'text-success' : remaining < 0 ? 'text-destructive' : 'text-muted-foreground'
+              className={`text-5xl font-bold tabular-nums tracking-tight ${
+                remaining > 0 ? 'text-success' : remaining < 0 ? 'text-destructive' : 'text-foreground'
               }`}
             >
-              {remaining > 0 ? Math.round(remaining).toLocaleString() : Math.round(Math.abs(remaining)).toLocaleString()}
+              {Math.round(Math.abs(remaining)).toLocaleString()}
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1.5 text-sm font-medium text-foreground/60">
               {remaining > 0
                 ? 'calories remaining'
                 : remaining < 0
                   ? 'calories over budget'
-                  : 'calories — right on target'}
+                  : 'right on target'}
             </p>
-            <div className="mt-2 flex items-center justify-center gap-4 text-xs text-muted-foreground">
-              <span><span className="font-medium text-foreground">{Math.round(totals.calories).toLocaleString()}</span> eaten</span>
-              <span>of</span>
-              <span><span className="font-medium text-foreground">{Math.round(burns.calories).toLocaleString()}</span> budget</span>
+            <div className="mt-3 flex items-center gap-6 text-sm">
+              <span className="text-foreground/50"><span className="font-semibold tabular-nums text-foreground">{Math.round(totals.calories).toLocaleString()}</span> eaten</span>
+              <span className="text-foreground/30">·</span>
+              <span className="text-foreground/50"><span className="font-semibold tabular-nums text-foreground">{Math.round(burns.calories).toLocaleString()}</span> budget</span>
             </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center text-center py-2">
+            <p className="text-sm text-foreground/50">No calorie budget set</p>
+            <Link to="/connect" className="mt-1 text-sm font-medium text-primary hover:underline">
+              Set up budget →
+            </Link>
           </div>
         )}
 
         {totals.mealCount > 0 && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <MacroCell label="Calories" value={totals.calories} unit="kcal" highlight />
             <MacroCell label="Protein" value={totals.proteinG} unit="g" />
             <MacroCell label="Carbs" value={totals.carbsG} unit="g" />

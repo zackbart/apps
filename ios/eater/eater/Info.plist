@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>GIDClientID</key>
+	<string>442022673530-7a4e31ftauv2q9re5n7fki2cfbhngrfv.apps.googleusercontent.com</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Eater reads your step count, active calories, resting energy, and workout data to calculate your daily calorie budget and track activity.</string>
 	<key>NSCameraUsageDescription</key>
@@ -12,14 +14,6 @@
 	<string>$(API_BASE_URL)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>Strava OAuth</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>eater</string>
-			</array>
-		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
 			<string>Google Sign-In</string>

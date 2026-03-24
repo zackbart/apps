@@ -8,6 +8,7 @@ final class MealService {
     var isAnalyzing = false
     var latestResult: Meal?
     var error: String?
+    var deleteError: String?
 
     private var db: Firestore { Firestore.firestore() }
     private var listener: ListenerRegistration?
@@ -52,6 +53,17 @@ final class MealService {
     var todayProtein: Int { todayMeals.reduce(0) { $0 + $1.proteinG } }
     var todayCarbs: Int { todayMeals.reduce(0) { $0 + $1.carbsG } }
     var todayFat: Int { todayMeals.reduce(0) { $0 + $1.fatG } }
+
+    // MARK: - Delete Meal
+
+    func deleteMeal(mealId: String) async {
+        deleteError = nil
+        do {
+            try await db.collection("meals").document(mealId).delete()
+        } catch {
+            deleteError = error.localizedDescription
+        }
+    }
 
     // MARK: - Analyze Meal via Backend API
 

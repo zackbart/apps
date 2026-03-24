@@ -6,15 +6,25 @@ import { burns } from './routes/burns'
 import { steps } from './routes/steps'
 import { strava } from './routes/strava'
 import { connections } from './routes/connections'
+import { profile } from './routes/profile'
 import type { AuthEnv } from './types'
 
 const app = new Hono()
 
 // CORS for web + iOS clients
+// CORS — restrict to known origins
+const allowedOrigins = (process.env['ALLOWED_ORIGINS'] ?? 'http://localhost:3000,http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim())
+
 app.use(
   '*',
   cors({
-    origin: '*',
+    origin: (origin) => {
+      // Allow iOS (no origin header) and whitelisted web origins
+      if (!origin) return '*'
+      return allowedOrigins.includes(origin) ? origin : ''
+    },
     allowMethods: ['GET', 'POST', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
   }),
@@ -31,6 +41,7 @@ api.route('/burns', burns)
 api.route('/settings/steps', steps)
 api.route('/strava', strava)
 api.route('/connections', connections)
+api.route('/profile', profile)
 
 // iOS backward compatibility alias
 api.post('/api/analyze-meal', analyzeMealHandler)

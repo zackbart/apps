@@ -2,7 +2,9 @@ import SwiftUI
 
 struct MainTabView: View {
     @Environment(AuthService.self) private var auth
-    @State private var showingProfile = false
+    @Environment(MealService.self) private var mealService
+    @Environment(BurnService.self) private var burnService
+    @Environment(BudgetService.self) private var budgetService
 
     var body: some View {
         TabView {
@@ -14,31 +16,17 @@ struct MainTabView: View {
                 HistoryView()
             }
 
-            Tab("Activity", systemImage: "flame.fill") {
-                ActivityView()
+            Tab("Settings", systemImage: "gearshape.fill") {
+                SettingsView()
             }
         }
         .tint(.brand)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showingProfile = true } label: {
-                    AsyncImage(url: auth.photoURL) { image in
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    } placeholder: {
-                        Image(systemName: "person.circle.fill")
-                            .resizable()
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(width: 28, height: 28)
-                    .clipShape(Circle())
-                }
-            }
-        }
-        .sheet(isPresented: $showingProfile) {
-            ProfileSheet()
-                .presentationDetents([.medium])
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .task {
+            guard let userId = auth.userId else { return }
+            mealService.listenToMeals(userId: userId)
+            burnService.listenToBurns(userId: userId)
+            budgetService.listenToBudgets(userId: userId)
         }
     }
 }

@@ -4,6 +4,7 @@ struct HistoryView: View {
     @Environment(AuthService.self) private var auth
     @Environment(MealService.self) private var mealService
     @Environment(BurnService.self) private var burnService
+    @Environment(BudgetService.self) private var budgetService
 
     var body: some View {
         NavigationStack {
@@ -15,6 +16,14 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("History")
+            .alert("Delete Error", isPresented: Binding(
+                get: { mealService.deleteError != nil },
+                set: { if !$0 { mealService.deleteError = nil } }
+            )) {
+                Button("OK") { mealService.deleteError = nil }
+            } message: {
+                Text(mealService.deleteError ?? "")
+            }
         }
     }
 
@@ -31,7 +40,7 @@ struct HistoryView: View {
         let subtitle = "\(mealService.allMeals.count) meals · \(burnService.allBurns.count) burns"
 
         return ScrollView {
-            LazyVStack(spacing: 20, pinnedViews: .sectionHeaders) {
+            LazyVStack(spacing: Spacing.lg, pinnedViews: .sectionHeaders) {
                 Text(subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -39,11 +48,14 @@ struct HistoryView: View {
                     .padding(.horizontal)
 
                 ForEach(groups, id: \.date) { group in
-                    DaySection(group: group)
+                    DaySection(group: group) { mealId in
+                        Task { await mealService.deleteMeal(mealId: mealId) }
+                    }
                 }
             }
-            .padding(.vertical)
+            .padding(.vertical, Spacing.md)
         }
+        .animation(.smooth, value: mealService.allMeals.count)
     }
 
     // MARK: - Grouping Logic
@@ -67,6 +79,11 @@ struct HistoryView: View {
             dayMap[day]!.burns.append(burn)
         }
 
+        // Attach budget data from stored snapshots
+        for key in dayMap.keys {
+            dayMap[key]!.budget = budgetService.budget(for: key)
+        }
+
         return dayMap.values.sorted { $0.date > $1.date }
     }
 }
@@ -75,13 +92,19 @@ struct DayGroup {
     let date: Date
     var meals: [Meal] = []
     var burns: [Burn] = []
+    var budget: Int? = nil
 
     var consumedCalories: Int { meals.reduce(0) { $0 + $1.calories } }
     var burnedCalories: Int { burns.reduce(0) { $0 + $1.calories } }
-    var netCalories: Int { consumedCalories - burnedCalories }
     var totalProtein: Int { meals.reduce(0) { $0 + $1.proteinG } }
     var totalCarbs: Int { meals.reduce(0) { $0 + $1.carbsG } }
     var totalFat: Int { meals.reduce(0) { $0 + $1.fatG } }
+
+    /// Remaining calories if budget is known
+    var remaining: Int? {
+        guard let budget else { return nil }
+        return budget - consumedCalories
+    }
 
     /// Combined and sorted by time, newest first
     var entries: [DayEntry] {

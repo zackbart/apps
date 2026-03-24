@@ -1,14 +1,32 @@
 import SwiftUI
-import UIKit
 
-struct CameraView: UIViewControllerRepresentable {
+struct CameraView: View {
     @Binding var imageData: Data?
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            CameraRepresentable(imageData: $imageData, dismiss: dismiss)
+                .ignoresSafeArea()
+        }
+    }
+}
+
+/// Thin UIKit wrapper — UIImagePickerController is still the simplest way
+/// to get a camera capture in SwiftUI. Styled to fill the screen cleanly.
+private struct CameraRepresentable: UIViewControllerRepresentable {
+    @Binding var imageData: Data?
+    let dismiss: DismissAction
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.cameraDevice = .rear
         picker.delegate = context.coordinator
+        picker.modalPresentationStyle = .fullScreen
         return picker
     }
 
@@ -19,9 +37,9 @@ struct CameraView: UIViewControllerRepresentable {
     }
 
     class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: CameraView
+        let parent: CameraRepresentable
 
-        init(_ parent: CameraView) {
+        init(_ parent: CameraRepresentable) {
             self.parent = parent
         }
 

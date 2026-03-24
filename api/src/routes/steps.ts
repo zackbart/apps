@@ -16,9 +16,23 @@ steps.get('/', async (c) => {
 
     const data = doc.data()!
     const s = (data.dailySteps as number) ?? 0
+    const budgetSource = (data.budgetSource as string) ?? 'manual'
+
+    // If budget is managed by HealthKit, try to get today's stored budget
+    let todayBudget: number | null = null
+    if (budgetSource === 'healthkit') {
+      const today = new Date().toISOString().split('T')[0]
+      const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${today}`).get()
+      if (budgetDoc.exists) {
+        todayBudget = (budgetDoc.data()!.budget as number) ?? null
+      }
+    }
+
     return c.json({
       steps: s,
       calories: (data.dailyStepCalories as number) ?? stepsToCalories(s),
+      budgetSource,
+      todayBudget,
     })
   } catch (err) {
     console.error('getDailySteps error:', err)

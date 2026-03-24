@@ -62,7 +62,8 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
 
   const apiKey = process.env['ANTHROPIC_API_KEY']
   if (!apiKey) {
-    return c.json({ error: 'ANTHROPIC_API_KEY is not configured' }, 500)
+    console.error('ANTHROPIC_API_KEY is not configured')
+    return c.json({ error: 'Service temporarily unavailable' }, 503)
   }
 
   const client = new Anthropic({ apiKey })
@@ -107,7 +108,8 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
       .trim()
     result = JSON.parse(cleaned)
   } catch {
-    return c.json({ error: `Failed to parse AI response: ${textContent.text}` }, 500)
+    console.error('Failed to parse AI response:', textContent.text)
+    return c.json({ error: 'Failed to analyze meal. Please try again.' }, 500)
   }
 
   const createdAt = new Date().toISOString()

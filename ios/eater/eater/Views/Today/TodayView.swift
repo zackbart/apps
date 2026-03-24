@@ -6,29 +6,34 @@ struct TodayView: View {
     @Environment(MealService.self) private var mealService
     @Environment(BurnService.self) private var burnService
     @Environment(StepsService.self) private var stepsService
-    @Environment(StravaService.self) private var stravaService
     @Environment(HealthKitService.self) private var healthKit
+    @Environment(BudgetService.self) private var budgetService
 
     @State private var description = ""
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var imageData: Data?
     @State private var showingCamera = false
     @State private var showingImageSource = false
+    @State private var showingPhotoPicker = false
+    @State private var showingResult = false
+
+    private var budget: Int {
+        let healthBudget = healthKit.todayTotalCalories
+        let stepsBudget = stepsService.totalBudget(activityCalories: burnService.todayActivityCalories)
+        return healthBudget > 0 ? healthBudget : stepsBudget
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
+                VStack(spacing: Spacing.md) {
                     summaryCard
-                    photoSection
-                    descriptionSection
-                    analyzeButton
-                    if let result = mealService.latestResult {
-                        MealResultCard(meal: result)
-                    }
+                    analyzeSection
+                        .animation(.smooth, value: mealService.isAnalyzing)
                 }
-                .padding()
+                .padding(Spacing.md)
             }
+            .scrollDismissesKeyboard(.interactively)
             .refreshable { await refresh() }
             .navigationTitle("Today")
             .task { await onAppear() }
@@ -40,6 +45,19 @@ struct TodayView: View {
                     }
                 }
             }
+            .alert("Delete Failed", isPresented: .init(
+                get: { mealService.deleteError != nil },
+                set: { if !$0 { mealService.deleteError = nil } }
+            )) {
+                Button("OK") { mealService.deleteError = nil }
+            } message: {
+                Text(mealService.deleteError ?? "")
+            }
+            .sheet(isPresented: $showingResult) {
+                if let meal = mealService.latestResult {
+                    MealResultSheet(meal: meal)
+                }
+            }
         }
     }
 
@@ -47,45 +65,10 @@ struct TodayView: View {
 
     @ViewBuilder
     private var summaryCard: some View {
-        // Use HealthKit total calories (basal + active) as budget if available,
-        // otherwise fall back to the manual steps-based estimate
-        let healthBudget = healthKit.todayTotalCalories
-        let stepsBudget = stepsService.totalBudget(activityCalories: burnService.todayActivityCalories)
-        let budget = healthBudget > 0 ? healthBudget : stepsBudget
         let consumed = mealService.todayCalories
-        let remaining = budget - consumed
-        let hasBudget = budget > 0
 
-        VStack(spacing: 12) {
-            if hasBudget {
-                Text("\(abs(remaining))")
-                    .font(.system(size: 48, weight: .bold, design: .rounded))
-                    .foregroundStyle(remaining > 10 ? .green : remaining < -10 ? .red : .secondary)
-
-                Text(remaining > 10 ? "calories remaining" : remaining < -10 ? "calories over budget" : "calories — right on target")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-
-                Text("\(consumed) eaten of \(budget) budget")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-
-                if healthBudget > 0 {
-                    HStack(spacing: 12) {
-                        Label("\(healthKit.todaySteps)", systemImage: "figure.walk")
-                        Label("\(healthKit.todayActiveCalories) active", systemImage: "flame.fill")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-            } else {
-                Text("Connect Apple Health")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                Text("to see your calorie budget")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
-            }
+        VStack(spacing: Spacing.md) {
+            CalorieRingView(consumed: consumed, budget: budget)
 
             if !mealService.todayMeals.isEmpty {
                 MacroGrid(
@@ -94,12 +77,27 @@ struct TodayView: View {
                     carbs: mealService.todayCarbs,
                     fat: mealService.todayFat
                 )
-                .padding(.top, 4)
+                .padding(.top, Spacing.xs)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard()
+    }
+
+    // MARK: - Analyze Section
+
+    @ViewBuilder
+    private var analyzeSection: some View {
+        if mealService.isAnalyzing {
+            AnalyzingOverlay()
+                .transition(.opacity)
+        } else {
+            VStack(spacing: Spacing.md) {
+                photoSection
+                descriptionSection
+                analyzeButton
+            }
+            .transition(.opacity)
+        }
     }
 
     // MARK: - Photo Section
@@ -112,7 +110,7 @@ struct TodayView: View {
                     .resizable()
                     .scaledToFill()
                     .frame(height: 200)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.md))
 
                 Button {
                     self.imageData = nil
@@ -123,37 +121,48 @@ struct TodayView: View {
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, .black.opacity(0.6))
                 }
-                .padding(8)
+                .padding(Spacing.sm)
             }
+        } else if selectedPhoto != nil {
+            // Photo selected but data not loaded yet
+            RoundedRectangle(cornerRadius: CornerRadius.md)
+                .fill(.quaternary.opacity(0.5))
+                .frame(height: 200)
+                .overlay {
+                    ProgressView()
+                        .tint(.secondary)
+                }
         } else {
             Button { showingImageSource = true } label: {
-                VStack(spacing: 8) {
+                VStack(spacing: Spacing.sm) {
                     Image(systemName: "camera.fill")
-                        .font(.title)
+                        .font(.title2)
+                        .foregroundStyle(.brand.opacity(0.6))
                     Text("Tap to snap a meal")
                         .font(.callout)
+                        .fontWeight(.medium)
+                        .foregroundStyle(.primary.opacity(0.5))
                     Text("or add from photo library")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.primary.opacity(0.3))
                 }
-                .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 140)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8]))
-                        .foregroundStyle(.quaternary)
+                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+                .overlay(
+                    RoundedRectangle(cornerRadius: CornerRadius.md)
+                        .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [8]))
+                        .foregroundStyle(.primary.opacity(0.12))
                 )
             }
             .confirmationDialog("Add Photo", isPresented: $showingImageSource) {
                 Button("Take Photo") { showingCamera = true }
-                PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                    Text("Choose from Library")
-                }
+                Button("Choose from Library") { showingPhotoPicker = true }
             }
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraView(imageData: $imageData)
             }
+            .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto, matching: .images)
         }
     }
 
@@ -162,7 +171,8 @@ struct TodayView: View {
     private var descriptionSection: some View {
         TextField("Describe your meal...", text: $description, axis: .vertical)
             .lineLimit(2...4)
-            .textFieldStyle(.roundedBorder)
+            .padding(Spacing.md)
+            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
     }
 
     // MARK: - Analyze Button
@@ -172,22 +182,15 @@ struct TodayView: View {
         if let error = mealService.error {
             Text(error)
                 .font(.caption)
-                .foregroundStyle(.red)
+                .foregroundStyle(.error)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
 
         Button {
             Task { await analyzeMeal() }
         } label: {
-            Group {
-                if mealService.isAnalyzing {
-                    ProgressView()
-                        .tint(.white)
-                } else {
-                    Text("Analyze Meal")
-                        .fontWeight(.semibold)
-                }
-            }
+            Text("Analyze Meal")
+                .fontWeight(.semibold)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
         }
@@ -222,30 +225,29 @@ struct TodayView: View {
             imageData = nil
             selectedPhoto = nil
             description = ""
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            showingResult = true
         }
     }
 
     private func onAppear() async {
         guard let userId = auth.userId else { return }
-        mealService.listenToMeals(userId: userId)
-        burnService.listenToBurns(userId: userId)
-        stravaService.listenToConnection(userId: userId)
         await stepsService.loadSteps(userId: userId)
-
-        // Fetch HealthKit data
         await healthKit.fetchTodaySummary()
 
-        // Auto-sync Strava if stale
-        if stravaService.isConnected && stravaService.shouldAutoSync() {
-            if let token = try? await auth.getIDToken() {
-                await stravaService.sync(idToken: token)
-            }
-        }
+        // Save today's budget snapshot and sync HealthKit status
+        await budgetService.saveTodayBudget(budget, userId: userId)
+        await healthKit.syncConnectionStatus(userId: userId)
     }
 
     private func refresh() async {
         guard let userId = auth.userId else { return }
         await stepsService.loadSteps(userId: userId)
         await healthKit.fetchTodaySummary()
+
+        // Update budget snapshot
+        if let userId = auth.userId {
+            await budgetService.saveTodayBudget(budget, userId: userId)
+        }
     }
 }

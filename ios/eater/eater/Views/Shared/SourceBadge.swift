@@ -5,7 +5,7 @@ struct SourceBadge: View {
 
     private var color: Color {
         switch source {
-        case "strava": Color(red: 0.99, green: 0.30, blue: 0.01) // Strava orange #FC4C02
+        case "strava": .strava
         case "healthkit": .red
         default: .secondary
         }

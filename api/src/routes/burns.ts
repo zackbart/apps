@@ -37,31 +37,46 @@ burns.get('/today', async (c) => {
   const db = getDb()
 
   try {
-    // Get daily step setting for baseline burn
     const settingsDoc = await db.collection('user_settings').doc(userId).get()
-    const dailySteps = settingsDoc.exists
-      ? ((settingsDoc.data()!.dailySteps as number) ?? 0)
-      : 0
-    const baselineCalories = dailySteps > 0 ? stepsToCalories(dailySteps) : 0
+    const settingsData = settingsDoc.exists ? settingsDoc.data()! : {}
+    const budgetSource = (settingsData.budgetSource as string) ?? 'manual'
+    const dailySteps = (settingsData.dailySteps as number) ?? 0
 
-    // Get activity burns for today
-    const activitySnapshot = await db
-      .collection('burns')
-      .where('userId', '==', userId)
-      .where('createdAt', '>=', start)
-      .where('createdAt', '<=', end)
-      .get()
+    let totalBudget = 0
 
-    let activityCalories = 0
-    activitySnapshot.forEach((doc) => {
-      activityCalories += (doc.data().calories as number) ?? 0
-    })
+    if (budgetSource === 'healthkit') {
+      // Use stored daily budget from iOS HealthKit sync
+      const today = new Date().toISOString().split('T')[0]
+      const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${today}`).get()
+      if (budgetDoc.exists) {
+        totalBudget = (budgetDoc.data()!.budget as number) ?? 0
+      }
+    }
+
+    if (totalBudget === 0 && dailySteps > 0) {
+      // Fallback to steps-based estimate
+      const baselineCalories = stepsToCalories(dailySteps)
+
+      // Get activity burns for today
+      const activitySnapshot = await db
+        .collection('burns')
+        .where('userId', '==', userId)
+        .where('createdAt', '>=', start)
+        .where('createdAt', '<=', end)
+        .get()
+
+      let activityCalories = 0
+      activitySnapshot.forEach((doc) => {
+        activityCalories += (doc.data().calories as number) ?? 0
+      })
+
+      totalBudget = baselineCalories + activityCalories
+    }
 
     return c.json({
-      calories: baselineCalories + activityCalories,
-      burnCount: (dailySteps > 0 ? 1 : 0) + activitySnapshot.size,
-      baselineCalories,
-      activityCalories,
+      calories: totalBudget,
+      burnCount: totalBudget > 0 ? 1 : 0,
+      budgetSource,
     })
   } catch (err) {
     console.error('getTodayBurns error:', err)

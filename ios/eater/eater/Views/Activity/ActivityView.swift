@@ -1,110 +1,175 @@
 import SwiftUI
+import FirebaseFirestore
 
-struct ActivityView: View {
+struct SettingsView: View {
     @Environment(AuthService.self) private var auth
     @Environment(StepsService.self) private var stepsService
-    @Environment(StravaService.self) private var stravaService
-    @Environment(BurnService.self) private var burnService
     @Environment(HealthKitService.self) private var healthKit
+    @Environment(\.dismiss) private var dismiss
 
+    @State private var displayName = ""
     @State private var stepsInput = ""
+    @State private var isSavingName = false
+    @State private var savedName = false
     @State private var showStepsSaved = false
-    @State private var showSyncSuccess = false
+    @State private var showSignOutConfirmation = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    if let error = stepsService.error ?? stravaService.error ?? healthKit.error {
+                VStack(spacing: Spacing.lg) {
+                    if let error = stepsService.error ?? healthKit.error {
                         errorBanner(error)
                     }
-                    if showStepsSaved {
-                        successBanner("Steps saved!")
-                    }
-                    if showSyncSuccess {
-                        successBanner("Synced \(stravaService.syncedCount ?? 0) activities!")
-                    }
 
-                    stepsCard
-                    stravaCard
-                    healthKitCard
-                    recentBurnsSection
+                    nameSection
+                    budgetSection
+                    healthKitSection
+                    signOutSection
                 }
-                .padding()
+                .padding(Spacing.md)
             }
-            .navigationTitle("Activity")
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Settings")
             .task {
                 guard let userId = auth.userId else { return }
                 await stepsService.loadSteps(userId: userId)
-                stravaService.listenToConnection(userId: userId)
+                await loadName()
                 if healthKit.isAvailable {
                     healthKit.checkAuthorizationStatus()
+                    await healthKit.fetchTodaySummary()
                 }
+            }
+            .alert("Sign Out", isPresented: $showSignOutConfirmation) {
+                Button("Sign Out", role: .destructive) {
+                    auth.signOut()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Are you sure you want to sign out?")
             }
         }
     }
 
-    // MARK: - Banners
+    // MARK: - Name Section
 
-    private func errorBanner(_ message: String) -> some View {
-        Text(message)
-            .font(.caption)
-            .foregroundStyle(.white)
-            .padding(10)
-            .frame(maxWidth: .infinity)
-            .background(.red, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func successBanner(_ message: String) -> some View {
-        Text(message)
-            .font(.caption)
-            .foregroundStyle(.white)
-            .padding(10)
-            .frame(maxWidth: .infinity)
-            .background(.green, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    // MARK: - Steps Card
-
-    private var stepsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "figure.walk")
-                    .font(.title3)
-                    .foregroundStyle(.burn)
-                    .frame(width: 36, height: 36)
-                    .background(.burn.opacity(0.15), in: Circle())
-
-                VStack(alignment: .leading) {
-                    Text("Daily Steps")
-                        .font(.headline)
-                    Text("Estimates total daily burn (BMR + activity) · applies to all days")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
+    private var nameSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text("Display Name")
+                .font(.headline)
 
             HStack {
-                TextField("Steps per day", text: $stepsInput)
-                    .keyboardType(.numberPad)
-                    .textFieldStyle(.roundedBorder)
+                TextField("Your name", text: $displayName)
+                    .textContentType(.name)
+                    .autocorrectionDisabled()
+                    .padding(Spacing.md)
+                    .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
 
-                Button("Save") {
-                    Task { await saveSteps() }
+                Button {
+                    Task { await saveName() }
+                } label: {
+                    if isSavingName {
+                        ProgressView()
+                    } else if savedName {
+                        Image(systemName: "checkmark")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.brand)
+                    } else {
+                        Text("Save")
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.brand)
-                .disabled(stepsInput.isEmpty)
+                .disabled(displayName.trimmingCharacters(in: .whitespaces).isEmpty || isSavingName)
             }
 
-            if stepsService.dailySteps > 0 {
-                Text("Current: \(stepsService.dailySteps.formatted()) steps/day → \(stepsService.dailyStepCalories.formatted()) kcal/day")
+            Text(auth.email)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .glassCard(alignment: .leading)
+    }
+
+    // MARK: - Budget Section
+
+    @ViewBuilder
+    private var budgetSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text("Calorie Budget")
+                .font(.headline)
+
+            if healthKit.isAuthorized {
+                HStack(spacing: Spacing.sm) {
+                    Image(systemName: "heart.circle.fill")
+                        .foregroundStyle(.red)
+                    Text("Powered by Apple Health")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                if healthKit.todayTotalCalories > 0 {
+                    HStack(spacing: Spacing.lg) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(healthKit.todayTotalCalories)")
+                                .font(.title2)
+                                .fontWeight(.bold)
+                                .foregroundStyle(.brand)
+                            Text("kcal today")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("\(healthKit.todaySteps)")
+                                .font(.callout)
+                                .fontWeight(.semibold)
+                            Text("steps")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("\(healthKit.todayActiveCalories)")
+                                .font(.callout)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.burn)
+                            Text("active")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } else {
+                // Manual steps fallback
+                if showStepsSaved {
+                    successBanner("Steps saved!")
+                }
+
+                HStack {
+                    TextField("Steps per day", text: $stepsInput)
+                        .keyboardType(.numberPad)
+                        .padding(Spacing.md)
+                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+
+                    Button("Save") {
+                        Task { await saveSteps() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.brand)
+                    .disabled(stepsInput.isEmpty)
+                }
+
+                if stepsService.dailySteps > 0 {
+                    Text("\(stepsService.dailySteps.formatted()) steps/day → \(stepsService.dailyStepCalories.formatted()) kcal/day")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("Connect Apple Health below for automatic budget tracking.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
-        .padding()
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard(alignment: .leading)
         .onAppear {
             if stepsService.dailySteps > 0 {
                 stepsInput = "\(stepsService.dailySteps)"
@@ -112,139 +177,41 @@ struct ActivityView: View {
         }
     }
 
-    // MARK: - Strava Card
+    // MARK: - HealthKit Section
 
-    private var stravaCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Text("S")
-                    .font(.title3)
-                    .fontWeight(.heavy)
-                    .foregroundStyle(Color(red: 0.99, green: 0.30, blue: 0.01))
-                    .frame(width: 36, height: 36)
-                    .background(Color(red: 0.99, green: 0.30, blue: 0.01).opacity(0.15), in: Circle())
+    private var healthKitSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            HStack {
+                Text("Apple Health")
+                    .font(.headline)
 
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("Strava")
-                            .font(.headline)
-                        if stravaService.isConnected {
-                            Text("Connected")
-                                .font(.caption2)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.green)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.green.opacity(0.15), in: Capsule())
-                        }
-                    }
-                    Text("Sync activities and calorie burns")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Spacer()
+
+                if healthKit.isAuthorized {
+                    Text("Connected")
+                        .font(.caption2)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, Spacing.sm)
+                        .padding(.vertical, 2)
+                        .background(.green.opacity(0.15), in: Capsule())
                 }
             }
 
-            if stravaService.isConnected {
-                if let lastSynced = stravaService.lastSyncedDisplay {
-                    Text("Last synced \(lastSynced)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                HStack(spacing: 8) {
-                    Button {
-                        Task {
-                            guard let token = try? await auth.getIDToken() else { return }
-                            await stravaService.sync(idToken: token)
-                            showSyncSuccess = stravaService.error == nil
-                        }
-                    } label: {
-                        Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.brand)
-                    .disabled(stravaService.isSyncing)
-
-                    Button(role: .destructive) {
-                        Task {
-                            guard let token = try? await auth.getIDToken() else { return }
-                            await stravaService.disconnect(idToken: token)
-                        }
-                    } label: {
-                        Text("Disconnect")
-                    }
-                    .buttonStyle(.bordered)
-                }
-            } else {
-                Button {
-                    Task {
-                        guard let token = try? await auth.getIDToken() else { return }
-                        await stravaService.connect(idToken: token)
-                    }
-                } label: {
-                    Text(stravaService.isConnecting ? "Connecting..." : "Connect Strava")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.brand)
-                .disabled(stravaService.isConnecting)
-            }
-        }
-        .padding()
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    // MARK: - HealthKit Card
-
-    private var healthKitCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "heart.fill")
-                    .font(.title3)
-                    .foregroundStyle(.red)
-                    .frame(width: 36, height: 36)
-                    .background(.red.opacity(0.15), in: Circle())
-
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("Apple Health")
-                            .font(.headline)
-                        if healthKit.isAuthorized {
-                            Text("Connected")
-                                .font(.caption2)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.green)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.green.opacity(0.15), in: Capsule())
-                        }
-                    }
-                    Text("Sync workouts and active calories")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if healthKit.isDenied {
-                Text("Health access was denied. Enable in Settings → Privacy → Health → Eater")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.brand)
-            } else if healthKit.isAuthorized {
-                HStack(spacing: 8) {
+            if healthKit.isAuthorized {
+                HStack(spacing: Spacing.sm) {
                     Button {
                         Task {
                             guard let userId = auth.userId else { return }
                             await healthKit.syncWorkouts(userId: userId)
+                            await healthKit.fetchTodaySummary()
                         }
                     } label: {
-                        Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                        if healthKit.isSyncing {
+                            ProgressView()
+                        } else {
+                            Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.brand)
@@ -269,7 +236,7 @@ struct ActivityView: View {
                         }
                     }
                 } label: {
-                    Text("Connect Health")
+                    Text("Connect Apple Health")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -280,44 +247,87 @@ struct ActivityView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding()
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard(alignment: .leading)
     }
 
-    // MARK: - Recent Burns
+    // MARK: - Sign Out
 
-    @ViewBuilder
-    private var recentBurnsSection: some View {
-        let recentBurns = Array(burnService.allBurns.prefix(10))
-        if !recentBurns.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Recent Burns")
-                    .font(.headline)
-                    .padding(.horizontal, 4)
-
-                VStack(spacing: 0) {
-                    ForEach(recentBurns) { burn in
-                        BurnRow(burn: burn)
-                        if burn.id != recentBurns.last?.id {
-                            Divider()
-                        }
-                    }
-                }
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    private var signOutSection: some View {
+        Button(role: .destructive) {
+            showSignOutConfirmation = true
+        } label: {
+            HStack {
+                Image(systemName: "rectangle.portrait.and.arrow.right")
+                Text("Sign Out")
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Spacing.sm)
         }
+        .buttonStyle(.bordered)
+        .tint(.red)
+    }
+
+    // MARK: - Banners
+
+    private func errorBanner(_ message: String) -> some View {
+        Text(message)
+            .font(.caption)
+            .foregroundStyle(.white)
+            .padding(Spacing.sm)
+            .frame(maxWidth: .infinity)
+            .background(.red, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+    }
+
+    private func successBanner(_ message: String) -> some View {
+        Text(message)
+            .font(.caption)
+            .foregroundStyle(.white)
+            .padding(Spacing.sm)
+            .frame(maxWidth: .infinity)
+            .background(.green, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
     }
 
     // MARK: - Actions
 
+    private func loadName() async {
+        guard let userId = auth.userId else { return }
+        let db = Firestore.firestore()
+        if let doc = try? await db.collection("user_settings").document(userId).getDocument(),
+           let name = doc.data()?["displayName"] as? String {
+            displayName = name
+        } else {
+            displayName = auth.displayName
+        }
+    }
+
+    private func saveName() async {
+        guard let userId = auth.userId else { return }
+        let trimmed = displayName.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+
+        isSavingName = true
+        let db = Firestore.firestore()
+        try? await db.collection("user_settings").document(userId).setData([
+            "displayName": trimmed,
+        ], merge: true)
+        isSavingName = false
+        savedName = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            savedName = false
+        }
+    }
+
     private func saveSteps() async {
         guard let steps = Int(stepsInput), let userId = auth.userId else { return }
         await stepsService.saveSteps(steps, userId: userId)
-        showStepsSaved = stepsService.error == nil
+        withAnimation {
+            showStepsSaved = stepsService.error == nil
+        }
         if showStepsSaved {
             Task {
                 try? await Task.sleep(for: .seconds(3))
-                showStepsSaved = false
+                withAnimation { showStepsSaved = false }
             }
         }
     }

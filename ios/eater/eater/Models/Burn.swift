@@ -12,6 +12,6 @@ struct Burn: Identifiable, Codable {
     var externalId: String?
 
     var date: Date {
-        ISO8601DateFormatter().date(from: createdAt) ?? Date()
+        DayBoundary.parseDate(from: createdAt)
     }
 }

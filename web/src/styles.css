@@ -17,7 +17,7 @@
   --color-card: oklch(1 0 0);
   --color-card-foreground: oklch(0.145 0.015 285);
   --color-muted: oklch(0.965 0.003 285);
-  --color-muted-foreground: oklch(0.52 0.015 285);
+  --color-muted-foreground: oklch(0.45 0.015 285);
   --color-border: oklch(0.915 0.005 285);
   --color-input: oklch(0.915 0.005 285);
   --color-ring: oklch(0.55 0.15 160);

@@ -1,21 +1,14 @@
-import { Link, useNavigate } from '@tanstack/react-router'
-import { signOut, getAuth } from 'firebase/auth'
+import { Link } from '@tanstack/react-router'
+import { getAuth } from 'firebase/auth'
 import { Button } from '#/components/ui/button'
 import { Avatar, AvatarImage, AvatarFallback } from '#/components/ui/avatar'
-import { LogOut } from 'lucide-react'
 
 export function Nav({
   currentPage,
 }: {
-  currentPage: 'home' | 'history' | 'connect'
+  currentPage: 'home' | 'history' | 'connect' | 'profile'
 }) {
-  const navigate = useNavigate()
   const user = getAuth().currentUser
-
-  async function handleSignOut() {
-    await signOut(getAuth())
-    navigate({ to: '/login' })
-  }
 
   return (
     <nav className="border-b border-border bg-card">
@@ -44,13 +37,13 @@ export function Nav({
               size="sm"
               asChild
             >
-              <Link to="/connect">Connect</Link>
+              <Link to="/connect">Activity</Link>
             </Button>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Avatar className="h-7 w-7">
+        <Link to="/profile">
+          <Avatar className={`h-8 w-8 ring-2 transition ${currentPage === 'profile' ? 'ring-primary' : 'ring-transparent hover:ring-border'}`}>
             {user?.photoURL && (
               <AvatarImage
                 src={user.photoURL}
@@ -62,15 +55,7 @@ export function Nav({
               {user?.displayName?.[0]?.toUpperCase() ?? 'U'}
             </AvatarFallback>
           </Avatar>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleSignOut}
-            className="h-7 w-7 text-muted-foreground"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-          </Button>
-        </div>
+        </Link>
       </div>
     </nav>
   )
