@@ -32,8 +32,14 @@ final class MealService {
                         return
                     }
                     guard let snapshot else { return }
-                    let meals = snapshot.documents.compactMap { doc in
-                        try? doc.data(as: Meal.self)
+                    let meals = snapshot.documents.compactMap { doc -> Meal? in
+                        do {
+                            return try doc.data(as: Meal.self)
+                        } catch {
+                            print("⚠️ Failed to decode meal \(doc.documentID): \(error)")
+                            print("   Raw data: \(doc.data())")
+                            return nil
+                        }
                     }
                     self.allMeals = meals
                     self.updateTodayMeals()

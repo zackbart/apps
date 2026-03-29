@@ -300,7 +300,7 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   const items = toMealItems(result.items ?? [])
   const totals = result.items?.length
     ? sumItems(result.items)
-    : { calories: result.calories ?? 0, proteinG: result.protein_g ?? 0, carbsG: result.carbs_g ?? 0, fatG: result.fat_g ?? 0 }
+    : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0) }
 
   const questions = (result.questions ?? []) as Array<{
     id: string
@@ -424,7 +424,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   const items = toMealItems(result.items ?? [])
   const totals = result.items?.length
     ? sumItems(result.items)
-    : { calories: result.calories ?? 0, proteinG: result.protein_g ?? 0, carbsG: result.carbs_g ?? 0, fatG: result.fat_g ?? 0 }
+    : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0) }
 
   const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high')
 
