@@ -15,11 +15,26 @@
 
 /* Begin PBXFileReference section */
 		D89ABA112F71B797000A060B /* eater.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = eater.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D8A0B0012F85A000000A060B /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		D8A0B0022F85A000000A060B /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		D8705E3D2F71DFE4004C7A4C /* Exceptions for "eater" folder in "eater" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = D89ABA102F71B797000A060B /* eater */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		D89ABA132F71B797000A060B /* eater */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				D8705E3D2F71DFE4004C7A4C /* Exceptions for "eater" folder in "eater" target */,
+			);
 			path = eater;
 			sourceTree = "<group>";
 		};
@@ -43,6 +58,8 @@
 		D89ABA082F71B797000A060B = {
 			isa = PBXGroup;
 			children = (
+				D8A0B0012F85A000000A060B /* Debug.xcconfig */,
+				D8A0B0022F85A000000A060B /* Release.xcconfig */,
 				D89ABA132F71B797000A060B /* eater */,
 				D89ABA122F71B797000A060B /* Products */,
 			);
@@ -267,14 +284,18 @@
 		};
 		D89ABA1D2F71B798000A060B /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D8A0B0012F85A000000A060B /* Debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = eater/eater.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = eater/Info.plist;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Eater reads your workout data and active calories to track daily calorie burn.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -299,14 +320,18 @@
 		};
 		D89ABA1E2F71B798000A060B /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D8A0B0022F85A000000A060B /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = eater/eater.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = eater/Info.plist;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Eater reads your workout data and active calories to track daily calorie burn.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
