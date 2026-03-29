@@ -1,6 +1,7 @@
 import {
   createRootRoute,
   HeadContent,
+  Link,
   Outlet,
   Scripts,
 } from '@tanstack/react-router'
@@ -49,7 +50,22 @@ export const Route = createRootRoute({
     ],
   }),
   component: RootComponent,
+  notFoundComponent: NotFound,
 })
+
+function NotFound() {
+  return (
+    <div className="flex min-h-full items-center justify-center px-4">
+      <div className="text-center">
+        <p className="text-6xl font-bold text-primary">404</p>
+        <p className="mt-2 text-lg text-muted-foreground">Page not found</p>
+        <Link to="/" className="mt-4 inline-block text-sm font-medium text-primary hover:underline">
+          Go home
+        </Link>
+      </div>
+    </div>
+  )
+}
 
 function RootComponent() {
   return (
