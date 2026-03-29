@@ -2,7 +2,6 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import { api } from '#/lib/api'
 import type { Meal, Burn } from '#/db/schema'
-import { Nav } from '#/components/Nav'
 import { Card, CardContent } from '#/components/ui/card'
 import { Badge } from '#/components/ui/badge'
 import { ChevronDown, Flame } from 'lucide-react'
@@ -102,50 +101,37 @@ function HistoryPage() {
 
   if (loading) {
     return (
-      <div className="min-h-full">
-        <Nav currentPage="history" />
-        <main className="mx-auto max-w-2xl px-4 py-8">
-          <div className="flex justify-center py-12">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          </div>
-        </main>
+      <div className="flex justify-center py-12">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-full">
-      <Nav currentPage="history" />
+    <div className="px-4 py-6">
+      <div className="mb-6">
+        <h1 className="text-xl font-semibold">History</h1>
+      </div>
 
-      <main className="mx-auto max-w-2xl px-4 py-8">
-        <div className="mb-6">
-          <h1 className="text-xl font-semibold">History</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {meals.length} meal{meals.length !== 1 ? 's' : ''}
-            {burns.length > 0 && ` · ${burns.length} burn${burns.length !== 1 ? 's' : ''}`}
-          </p>
+      {totalEntries === 0 ? (
+        <Card className="py-12 text-center">
+          <CardContent>
+            <p className="text-muted-foreground">No meals logged yet.</p>
+            <Link
+              to="/"
+              className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
+            >
+              Log your first meal
+            </Link>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-5">
+          {days.map((day) => (
+            <DaySection key={day.date} day={day} />
+          ))}
         </div>
-
-        {totalEntries === 0 ? (
-          <Card className="py-12 text-center">
-            <CardContent>
-              <p className="text-muted-foreground">No meals logged yet.</p>
-              <Link
-                to="/"
-                className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
-              >
-                Log your first meal
-              </Link>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-6">
-            {days.map((day) => (
-              <DaySection key={day.date} day={day} />
-            ))}
-          </div>
-        )}
-      </main>
+      )}
     </div>
   )
 }
@@ -153,54 +139,42 @@ function HistoryPage() {
 function DaySection({ day }: { day: DayGroup }) {
   const label = formatDate(day.date)
   const hasBurns = day.burns.length > 0
+
   return (
     <section>
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-medium">{label}</h2>
-        <div className="flex gap-3 text-xs text-muted-foreground">
-          <span>
-            <span className="font-semibold text-primary tabular-nums">
-              {Math.round(day.consumed)}
-            </span>{' '}
-            kcal
+      {/* Day header */}
+      <div className="mb-2">
+        <h2 className="text-sm font-bold">{label}</h2>
+        <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+          <span className="font-semibold text-primary">
+            {Math.round(day.consumed)} kcal
           </span>
           {hasBurns && (
-            <span>
-              <span className="font-semibold text-warning tabular-nums">
-                -{Math.round(day.burned)}
-              </span>{' '}
-              burned
-            </span>
+            <>
+              <span className="font-semibold text-warning">
+                -{Math.round(day.burned)} burned
+              </span>
+              <span className={`font-semibold ${day.net < 0 ? 'text-success' : day.net > 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+                {day.net > 0 ? '+' : ''}{Math.round(day.net)} net
+              </span>
+            </>
           )}
-          {hasBurns && (
-            <span>
-              <span className={`font-semibold tabular-nums ${day.net < 0 ? 'text-success' : day.net > 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
-                {day.net > 0 ? '+' : ''}{Math.round(day.net)}
-              </span>{' '}
-              net
-            </span>
-          )}
-          <span className="tabular-nums">
-            <span className="font-medium text-foreground">
-              {Math.round(day.totals.proteinG)}g
-            </span>{' '}
-            P
-          </span>
-          <span className="hidden tabular-nums sm:inline">
-            <span className="font-medium text-foreground">
-              {Math.round(day.totals.carbsG)}g
-            </span>{' '}
-            C
-          </span>
-          <span className="hidden tabular-nums sm:inline">
-            <span className="font-medium text-foreground">
-              {Math.round(day.totals.fatG)}g
-            </span>{' '}
-            F
-          </span>
+        </div>
+        {/* Macro summary row */}
+        <div className="mt-1.5 flex gap-2">
+          <Badge variant="protein" className="text-[10px]">
+            P {Math.round(day.totals.proteinG)}g
+          </Badge>
+          <Badge variant="carbs" className="text-[10px]">
+            C {Math.round(day.totals.carbsG)}g
+          </Badge>
+          <Badge variant="fat" className="text-[10px]">
+            F {Math.round(day.totals.fatG)}g
+          </Badge>
         </div>
       </div>
 
+      {/* Entries */}
       <Card>
         <CardContent className="divide-y divide-border p-0">
           {day.meals.map((meal) => (
@@ -228,51 +202,43 @@ function MealRow({ meal }: { meal: Meal }) {
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-start gap-4 px-4 py-3 text-left transition-colors hover:bg-muted/50"
+        className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50"
       >
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <p className="truncate text-sm font-medium">{meal.name}</p>
+          <p className="truncate text-sm font-semibold">{meal.name}</p>
+          <div className="mt-0.5 flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-primary">
+              {Math.round(meal.calories)} kcal
+            </span>
+            <span className="text-muted-foreground/30">·</span>
+            <span className="text-[11px] text-muted-foreground">
+              {formatTime(meal.createdAt)}
+            </span>
             <Badge
               variant={confidenceVariant[meal.confidence]}
-              className="shrink-0 text-[10px]"
+              className="ml-1 shrink-0 text-[9px] px-1.5 py-0"
             >
               {meal.confidence}
             </Badge>
           </div>
-          {meal.description && (
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">
-              {meal.description}
-            </p>
-          )}
         </div>
-        <div className="flex shrink-0 items-start gap-2">
-          <div className="text-right">
-            <p className="text-sm font-semibold tabular-nums text-primary">
-              {Math.round(meal.calories)} kcal
-            </p>
-            <p className="text-[11px] tabular-nums text-muted-foreground">
-              {formatTime(meal.createdAt)}
-            </p>
-          </div>
-          <ChevronDown
-            className={`mt-0.5 h-4 w-4 text-muted-foreground/50 transition-transform ${expanded ? 'rotate-180' : ''}`}
-          />
-        </div>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+        />
       </button>
 
       {expanded && (
         <div className="border-t border-border bg-muted/30 px-4 py-3 space-y-3">
           <div className="grid grid-cols-4 gap-2">
-            <MacroCell label="Calories" value={meal.calories} unit="kcal" highlight />
-            <MacroCell label="Protein" value={meal.proteinG} unit="g" />
-            <MacroCell label="Carbs" value={meal.carbsG} unit="g" />
-            <MacroCell label="Fat" value={meal.fatG} unit="g" />
+            <MacroCell label="Cal" value={meal.calories} unit="kcal" macro="calories" />
+            <MacroCell label="Protein" value={meal.proteinG} unit="g" macro="protein" />
+            <MacroCell label="Carbs" value={meal.carbsG} unit="g" macro="carbs" />
+            <MacroCell label="Fat" value={meal.fatG} unit="g" macro="fat" />
           </div>
 
           {meal.portionNotes && (
-            <div className="rounded-lg bg-card px-3 py-2.5 border border-border">
-              <p className="mb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="rounded-xl bg-card px-3 py-2.5 border border-border">
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Portion notes
               </p>
               <p className="text-sm leading-relaxed">{meal.portionNotes}</p>
@@ -286,55 +252,61 @@ function MealRow({ meal }: { meal: Meal }) {
 
 function BurnRow({ burn }: { burn: Burn }) {
   return (
-    <div className="flex w-full items-center gap-4 px-4 py-3">
+    <div className="flex w-full items-center gap-3 px-4 py-3">
       <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-warning/10">
         <Flame className="h-3.5 w-3.5 text-warning" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-medium">{burn.activityName}</p>
-          <Badge variant="secondary" className="shrink-0 text-[10px]">
+        <p className="truncate text-sm font-semibold">{burn.activityName}</p>
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-warning">
+            -{Math.round(burn.calories)} kcal
+          </span>
+          <span className="text-muted-foreground/30">·</span>
+          <span className="text-[11px] text-muted-foreground">
+            {formatTime(burn.createdAt)}
+          </span>
+          {burn.durationMinutes && (
+            <>
+              <span className="text-muted-foreground/30">·</span>
+              <span className="text-[11px] text-muted-foreground">
+                {burn.durationMinutes} min
+              </span>
+            </>
+          )}
+          <Badge variant="secondary" className="ml-1 shrink-0 text-[9px] px-1.5 py-0">
             {burn.source}
           </Badge>
         </div>
-        {burn.durationMinutes && (
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {burn.durationMinutes} min
-          </p>
-        )}
-      </div>
-      <div className="text-right">
-        <p className="text-sm font-semibold tabular-nums text-warning">
-          -{Math.round(burn.calories)} kcal
-        </p>
-        <p className="text-[11px] tabular-nums text-muted-foreground">
-          {formatTime(burn.createdAt)}
-        </p>
       </div>
     </div>
   )
 }
 
+const macroColors = {
+  calories: 'bg-primary/10 text-primary',
+  protein: 'bg-[var(--color-protein)]/10 text-[var(--color-protein)]',
+  carbs: 'bg-[var(--color-carbs)]/10 text-[var(--color-carbs)]',
+  fat: 'bg-[var(--color-fat)]/10 text-[var(--color-fat)]',
+} as const
+
 function MacroCell({
   label,
   value,
-  unit,
-  highlight,
+  macro = 'calories',
 }: {
   label: string
   value: number
-  unit: string
-  highlight?: boolean
+  unit?: string
+  macro?: keyof typeof macroColors
 }) {
   return (
-    <div className="rounded-md bg-card px-2 py-2 text-center border border-border">
-      <div
-        className={`text-sm font-semibold tabular-nums ${highlight ? 'text-primary' : ''}`}
-      >
+    <div className={`rounded-xl px-2 py-2 text-center ${macroColors[macro]}`}>
+      <div className="text-sm font-bold">
         {Math.round(value)}
       </div>
-      <div className="text-[10px] text-muted-foreground">
-        {label} ({unit})
+      <div className="text-[10px] font-semibold opacity-70">
+        {label}
       </div>
     </div>
   )

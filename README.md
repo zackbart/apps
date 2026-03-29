@@ -109,6 +109,12 @@ eater/
 
 ---
 
+## Design
+
+See [`DESIGN-GUIDELINES.md`](./DESIGN-GUIDELINES.md) for the shared design system used across web and iOS. This is the single source of truth for colors, typography, spacing, components, and animation patterns.
+
+---
+
 ## Deployment
 
 Two Railway services, each with their own `railway.json`:

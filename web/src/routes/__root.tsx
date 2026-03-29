@@ -13,10 +13,10 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+      { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
       { title: 'Eater – AI Food Macro Tracker' },
       { name: 'description', content: 'Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.' },
-      { name: 'theme-color', content: '#0c0c0e' },
+      { name: 'theme-color', content: '#3d6b3d' },
       // Open Graph
       { property: 'og:type', content: 'website' },
       { property: 'og:title', content: 'Eater – AI Food Macro Tracker' },
@@ -44,7 +44,7 @@ export const Route = createRootRoute({
       },
       {
         rel: 'stylesheet',
-        href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap',
+        href: 'https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&display=swap',
       },
     ],
   }),

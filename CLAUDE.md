@@ -88,6 +88,10 @@ Firestore collections, all scoped by `userId` field:
 
 All `createdAt` values are ISO 8601 UTC strings (not Firestore Timestamps), enabling lexicographic range queries for the day boundary.
 
+## Design System
+
+See `DESIGN-GUIDELINES.md` in the project root — the shared design system for web and iOS. Always reference this when making visual/styling changes to either platform. It defines the color palette (earthy greens, macro nutrient colors), typography (Nunito), spacing, component patterns, and animation guidelines.
+
 ## Environment Variables
 
 ### API (`api/`)

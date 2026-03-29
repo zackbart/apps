@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import Anthropic from '@anthropic-ai/sdk'
 import { getDb } from '../lib/db'
+import { FieldValue } from 'firebase-admin/firestore'
 import { getDayRange } from '../lib/day-boundary'
 import type { AuthEnv, Meal, DayTotals } from '../types'
 
@@ -114,7 +115,12 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
 
   const createdAt = new Date().toISOString()
   const db = getDb()
-  const docRef = await db.collection('meals').add({
+
+  // Batch write: meal doc + daily summary upsert (atomic)
+  const batch = db.batch()
+
+  const mealRef = db.collection('meals').doc()
+  batch.set(mealRef, {
     userId,
     name: result.name,
     description: desc || null,
@@ -127,7 +133,27 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
     createdAt,
   })
 
-  return c.json({ ...result, id: docRef.id, createdAt })
+  // Upsert daily summary with increments (safe for concurrent writes)
+  const logicalDate = getDayRange().start.slice(0, 10)
+  const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
+  batch.set(
+    summaryRef,
+    {
+      userId,
+      date: logicalDate,
+      calories: FieldValue.increment(result.calories),
+      proteinG: FieldValue.increment(result.protein_g),
+      carbsG: FieldValue.increment(result.carbs_g),
+      fatG: FieldValue.increment(result.fat_g),
+      mealCount: FieldValue.increment(1),
+      updatedAt: createdAt,
+    },
+    { merge: true },
+  )
+
+  await batch.commit()
+
+  return c.json({ ...result, id: mealRef.id, createdAt })
 }
 
 export const meals = new Hono<AuthEnv>()

@@ -30,7 +30,7 @@ steps.get('/', async (c) => {
 
     return c.json({
       steps: s,
-      calories: (data.dailyStepCalories as number) ?? stepsToCalories(s),
+      calories: stepsToCalories(s),
       budgetSource,
       todayBudget,
     })
@@ -56,7 +56,7 @@ steps.post('/', async (c) => {
   await db
     .collection('user_settings')
     .doc(userId)
-    .set({ dailySteps: stepsValue, dailyStepCalories: calories }, { merge: true })
+    .set({ dailySteps: stepsValue }, { merge: true })
 
   return c.json({ steps: stepsValue, calories })
 })

@@ -1,12 +1,12 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useRef, useState, useEffect } from 'react'
 import { api } from '#/lib/api'
-import { Nav } from '#/components/Nav'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
 import { Textarea } from '#/components/ui/textarea'
 import { Badge } from '#/components/ui/badge'
 import { Loader2, Upload, RotateCcw } from 'lucide-react'
+import { CalorieBar } from '#/components/CalorieBar'
 
 type DayTotals = {
   calories: number
@@ -117,10 +117,7 @@ function HomePage() {
   }
 
   return (
-    <div className="min-h-full">
-      <Nav currentPage="home" />
-
-      <main className="mx-auto max-w-2xl px-4 py-8">
+    <div className="px-4 py-6">
         <div className="mb-6">
           <h1 className="text-xl font-semibold">Log a meal</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -229,7 +226,6 @@ function HomePage() {
         </Card>
 
         {result && <MacroResultCard result={result} />}
-      </main>
     </div>
   )
 }
@@ -266,10 +262,10 @@ function MacroResultCard({ result }: { result: MacroResult }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <MacroCell label="Calories" value={result.calories} unit="kcal" highlight />
-          <MacroCell label="Protein" value={result.protein_g} unit="g" />
-          <MacroCell label="Carbs" value={result.carbs_g} unit="g" />
-          <MacroCell label="Fat" value={result.fat_g} unit="g" />
+          <MacroCell label="Calories" value={result.calories} unit="kcal" macro="calories" />
+          <MacroCell label="Protein" value={result.protein_g} unit="g" macro="protein" />
+          <MacroCell label="Carbs" value={result.carbs_g} unit="g" macro="carbs" />
+          <MacroCell label="Fat" value={result.fat_g} unit="g" macro="fat" />
         </div>
 
         {result.portion_notes && (
@@ -285,26 +281,31 @@ function MacroResultCard({ result }: { result: MacroResult }) {
   )
 }
 
+const macroColors = {
+  calories: 'bg-primary/10 text-primary',
+  protein: 'bg-[var(--color-protein)]/10 text-[var(--color-protein)]',
+  carbs: 'bg-[var(--color-carbs)]/10 text-[var(--color-carbs)]',
+  fat: 'bg-[var(--color-fat)]/10 text-[var(--color-fat)]',
+} as const
+
 function MacroCell({
   label,
   value,
   unit,
-  highlight,
+  macro = 'calories',
 }: {
   label: string
   value: number
   unit: string
-  highlight?: boolean
+  macro?: keyof typeof macroColors
 }) {
   return (
-    <div className="rounded-lg bg-muted/60 px-3 py-3 text-center">
-      <div
-        className={`text-lg font-bold tabular-nums ${highlight ? 'text-primary' : 'text-foreground'}`}
-      >
+    <div className={`rounded-xl px-3 py-3 text-center ${macroColors[macro]}`}>
+      <div className="text-lg font-bold">
         {Math.round(value)}
-        <span className="text-xs font-medium text-foreground/40 ml-0.5">{unit}</span>
+        <span className="text-xs font-medium opacity-50 ml-0.5">{unit}</span>
       </div>
-      <div className="mt-0.5 text-xs font-medium text-foreground/50">
+      <div className="mt-0.5 text-xs font-semibold opacity-70">
         {label}
       </div>
     </div>
@@ -319,37 +320,16 @@ function TodayTotals({
   burns: BurnTotals
 }) {
   const hasBurns = burns.burnCount > 0
-  const remaining = burns.calories - totals.calories
 
   return (
     <Card className="mb-6">
       <CardContent className="p-5">
         {hasBurns ? (
-          <div className="flex flex-col items-center text-center">
-            <div
-              className={`text-5xl font-bold tabular-nums tracking-tight ${
-                remaining > 0 ? 'text-success' : remaining < 0 ? 'text-destructive' : 'text-foreground'
-              }`}
-            >
-              {Math.round(Math.abs(remaining)).toLocaleString()}
-            </div>
-            <p className="mt-1.5 text-sm font-medium text-foreground/60">
-              {remaining > 0
-                ? 'calories remaining'
-                : remaining < 0
-                  ? 'calories over budget'
-                  : 'right on target'}
-            </p>
-            <div className="mt-3 flex items-center gap-6 text-sm">
-              <span className="text-foreground/50"><span className="font-semibold tabular-nums text-foreground">{Math.round(totals.calories).toLocaleString()}</span> eaten</span>
-              <span className="text-foreground/30">·</span>
-              <span className="text-foreground/50"><span className="font-semibold tabular-nums text-foreground">{Math.round(burns.calories).toLocaleString()}</span> budget</span>
-            </div>
-          </div>
+          <CalorieBar eaten={totals.calories} budget={burns.calories} />
         ) : (
           <div className="flex flex-col items-center text-center py-2">
-            <p className="text-sm text-foreground/50">No calorie budget set</p>
-            <Link to="/connect" className="mt-1 text-sm font-medium text-primary hover:underline">
+            <p className="text-sm text-muted-foreground">No calorie budget set</p>
+            <Link to="/profile" className="mt-1 text-sm font-medium text-primary hover:underline">
               Set up budget →
             </Link>
           </div>
@@ -357,10 +337,10 @@ function TodayTotals({
 
         {totals.mealCount > 0 && (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <MacroCell label="Calories" value={totals.calories} unit="kcal" highlight />
-            <MacroCell label="Protein" value={totals.proteinG} unit="g" />
-            <MacroCell label="Carbs" value={totals.carbsG} unit="g" />
-            <MacroCell label="Fat" value={totals.fatG} unit="g" />
+            <MacroCell label="Calories" value={totals.calories} unit="kcal" macro="calories" />
+            <MacroCell label="Protein" value={totals.proteinG} unit="g" macro="protein" />
+            <MacroCell label="Carbs" value={totals.carbsG} unit="g" macro="carbs" />
+            <MacroCell label="Fat" value={totals.fatG} unit="g" macro="fat" />
           </div>
         )}
       </CardContent>
