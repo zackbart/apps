@@ -43,7 +43,7 @@ struct DaySection: View {
                     Text(remaining >= 0 ? "\(remaining) left" : "\(abs(remaining)) over")
                         .font(.caption)
                         .fontWeight(.semibold)
-                        .foregroundStyle(remaining >= 0 ? .brand : .red)
+                        .foregroundStyle(remaining >= 0 ? .brand : .error)
                 }
             }
 
@@ -60,9 +60,9 @@ struct DaySection: View {
 
                 Spacer()
 
-                macroPill("P", value: group.totalProtein, color: .blue)
-                macroPill("C", value: group.totalCarbs, color: .orange)
-                macroPill("F", value: group.totalFat, color: .purple)
+                macroPill("P", value: group.totalProtein, color: .protein)
+                macroPill("C", value: group.totalCarbs, color: .carbs)
+                macroPill("F", value: group.totalFat, color: .fat)
             }
         }
         .padding(.horizontal, Spacing.md)

@@ -101,7 +101,7 @@ struct SettingsView: View {
             if healthKit.isAuthorized {
                 HStack(spacing: Spacing.sm) {
                     Image(systemName: "heart.circle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.error)
                     Text("Powered by Apple Health")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -191,10 +191,10 @@ struct SettingsView: View {
                     Text("Connected")
                         .font(.caption2)
                         .fontWeight(.semibold)
-                        .foregroundStyle(.green)
+                        .foregroundStyle(.success)
                         .padding(.horizontal, Spacing.sm)
                         .padding(.vertical, 2)
-                        .background(.green.opacity(0.15), in: Capsule())
+                        .background(Color.success.opacity(0.15), in: Capsule())
                 }
             }
 
@@ -264,7 +264,7 @@ struct SettingsView: View {
             .padding(.vertical, Spacing.sm)
         }
         .buttonStyle(.bordered)
-        .tint(.red)
+        .tint(.error)
     }
 
     // MARK: - Banners
@@ -275,7 +275,7 @@ struct SettingsView: View {
             .foregroundStyle(.white)
             .padding(Spacing.sm)
             .frame(maxWidth: .infinity)
-            .background(.red, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+            .background(Color.error, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
     }
 
     private func successBanner(_ message: String) -> some View {
@@ -284,7 +284,7 @@ struct SettingsView: View {
             .foregroundStyle(.white)
             .padding(Spacing.sm)
             .frame(maxWidth: .infinity)
-            .background(.green, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+            .background(Color.success, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
     }
 
     // MARK: - Actions

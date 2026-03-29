@@ -7,16 +7,14 @@ struct MacroGrid: View {
     let fat: Int
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                GridRow {
-                    MacroCell(value: "\(calories)", unit: "kcal", label: "Calories", highlighted: true)
-                    MacroCell(value: "\(protein)g", unit: nil, label: "Protein")
-                }
-                GridRow {
-                    MacroCell(value: "\(carbs)g", unit: nil, label: "Carbs")
-                    MacroCell(value: "\(fat)g", unit: nil, label: "Fat")
-                }
+        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+                MacroCell(value: "\(calories)", label: "Calories", color: .brand)
+                MacroCell(value: "\(protein)g", label: "Protein", color: .protein)
+            }
+            GridRow {
+                MacroCell(value: "\(carbs)g", label: "Carbs", color: .carbs)
+                MacroCell(value: "\(fat)g", label: "Fat", color: .fat)
             }
         }
     }
@@ -24,23 +22,24 @@ struct MacroGrid: View {
 
 private struct MacroCell: View {
     let value: String
-    let unit: String?
     let label: String
-    var highlighted: Bool = false
+    let color: Color
 
     var body: some View {
         VStack(spacing: 4) {
             Text(value)
                 .font(.title2)
                 .fontWeight(.bold)
-                .foregroundStyle(highlighted ? Color.brand : .primary)
+                .monospacedDigit()
+                .foregroundStyle(color)
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .fontWeight(.semibold)
+                .foregroundStyle(color.opacity(0.7))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 10))
+        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: CornerRadius.lg))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value)")
     }

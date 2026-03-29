@@ -47,9 +47,9 @@ struct MealRow: View {
                         Spacer()
 
                         HStack(spacing: Spacing.sm) {
-                            macroPill("P", value: meal.proteinG, color: .blue)
-                            macroPill("C", value: meal.carbsG, color: .orange)
-                            macroPill("F", value: meal.fatG, color: .purple)
+                            macroPill("P", value: meal.proteinG, color: .protein)
+                            macroPill("C", value: meal.carbsG, color: .carbs)
+                            macroPill("F", value: meal.fatG, color: .fat)
                         }
                     }
                 }

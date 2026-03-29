@@ -68,7 +68,7 @@ struct TodayView: View {
         let consumed = mealService.todayCalories
 
         VStack(spacing: Spacing.md) {
-            CalorieRingView(consumed: consumed, budget: budget)
+            CalorieBarView(consumed: consumed, budget: budget)
 
             if !mealService.todayMeals.isEmpty {
                 MacroGrid(

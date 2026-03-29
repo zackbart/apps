@@ -5,9 +5,9 @@ struct ConfidenceBadge: View {
 
     private var color: Color {
         switch confidence {
-        case "high": .green
-        case "medium": .yellow
-        case "low": .red
+        case "high": .success
+        case "medium": .warning
+        case "low": .error
         default: .secondary
         }
     }

@@ -48,7 +48,7 @@ struct LoginView: View {
                     if let error = auth.error {
                         Text(error)
                             .font(.caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(.error)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
                     }
