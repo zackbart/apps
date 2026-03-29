@@ -31,7 +31,9 @@ struct MainTabView: View {
             // When this task is cancelled (sign-out or userId change), stop listeners
             await withTaskCancellationHandler {
                 // Task body has already run above; just suspend until cancelled
-                try? await Task.sleep(for: .seconds(.infinity))
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(86400))
+                }
             } onCancel: {
                 Task { @MainActor in
                     mealService.stopListening()

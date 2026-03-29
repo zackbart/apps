@@ -92,9 +92,9 @@ final class HealthKitService {
         async let basal = fetchSum(type: .basalEnergyBurned, from: startOfDay)
 
         let (s, a, b) = await (steps, active, basal)
-        todaySteps = Int(s)
-        todayActiveCalories = Int(a)
-        todayBasalCalories = Int(b)
+        todaySteps = s.isFinite ? Int(s) : 0
+        todayActiveCalories = a.isFinite ? Int(a) : 0
+        todayBasalCalories = b.isFinite ? Int(b) : 0
 
         if s > 0 || a > 0 || b > 0 {
             isAuthorized = true
@@ -140,10 +140,12 @@ final class HealthKitService {
 
                 if !existing.documents.isEmpty { continue }
 
-                let calories = Int(totalCalories(for: workout))
+                let rawCalories = totalCalories(for: workout)
+                let calories = rawCalories.isFinite ? Int(rawCalories) : 0
                 guard calories > 0 else { continue }
 
-                let duration = Int(workout.duration / 60)
+                let rawDuration = workout.duration / 60
+                let duration = rawDuration.isFinite ? Int(rawDuration) : 0
 
                 let burnData: [String: Any] = [
                     "userId": userId,
