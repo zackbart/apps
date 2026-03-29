@@ -5,7 +5,30 @@ struct DaySection: View {
     var onDeleteMeal: ((String) -> Void)?
 
     var body: some View {
-        Section {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            // Day header
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Text(DayBoundary.displayString(for: group.date))
+                    .font(.headline)
+
+                HStack(spacing: Spacing.xs) {
+                    Text("\(group.consumedCalories)")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.brand)
+                    Text("kcal consumed")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+
+                HStack(spacing: Spacing.sm) {
+                    macroBadge("P \(group.totalProtein)g", color: .protein)
+                    macroBadge("C \(group.totalCarbs)g", color: .carbs)
+                    macroBadge("F \(group.totalFat)g", color: .fat)
+                }
+            }
+            .padding(.horizontal, Spacing.md)
+
+            // Entries card
             VStack(spacing: 0) {
                 ForEach(group.entries, id: \.id) { entry in
                     switch entry {
@@ -21,66 +44,23 @@ struct DaySection: View {
 
                     if entry.id != group.entries.last?.id {
                         Divider()
+                            .padding(.horizontal, Spacing.md)
                     }
                 }
             }
-            .glassEffect(.regular, in: .rect(cornerRadius: CornerRadius.md))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
             .padding(.horizontal)
-        } header: {
-            daySummaryHeader
         }
     }
 
-    private var daySummaryHeader: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            HStack {
-                Text(DayBoundary.displayString(for: group.date))
-                    .font(.headline)
-
-                Spacer()
-
-                if let remaining = group.remaining {
-                    Text(remaining >= 0 ? "\(remaining) left" : "\(abs(remaining)) over")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(remaining >= 0 ? .brand : .error)
-                }
-            }
-
-            HStack(spacing: Spacing.sm) {
-                if let budget = group.budget {
-                    Text("\(group.consumedCalories) of \(budget) kcal")
-                        .font(.caption)
-                        .foregroundStyle(.primary.opacity(0.5))
-                } else {
-                    Text("\(group.consumedCalories) kcal")
-                        .font(.caption)
-                        .foregroundStyle(.primary.opacity(0.5))
-                }
-
-                Spacer()
-
-                macroPill("P", value: group.totalProtein, color: .protein)
-                macroPill("C", value: group.totalCarbs, color: .carbs)
-                macroPill("F", value: group.totalFat, color: .fat)
-            }
-        }
-        .padding(.horizontal, Spacing.md)
-        .padding(.vertical, Spacing.sm)
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
-    }
-
-    private func macroPill(_ label: String, value: Int, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Circle()
-                .fill(color.opacity(0.7))
-                .frame(width: 6, height: 6)
-            Text("\(label) \(value)g")
-                .font(.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(.primary.opacity(0.5))
-        }
+    private func macroBadge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption)
+            .fontWeight(.semibold)
+            .foregroundStyle(color)
+            .padding(.horizontal, Spacing.sm)
+            .padding(.vertical, Spacing.xs)
+            .background(color.opacity(0.12), in: Capsule())
     }
 }
 

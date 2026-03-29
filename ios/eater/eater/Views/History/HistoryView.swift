@@ -37,16 +37,9 @@ struct HistoryView: View {
 
     private var dayList: some View {
         let groups = groupedByDay()
-        let subtitle = "\(mealService.allMeals.count) meals · \(burnService.allBurns.count) burns"
 
         return ScrollView {
             LazyVStack(spacing: Spacing.lg) {
-                Text(subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-
                 ForEach(groups, id: \.date) { group in
                     DaySection(group: group) { mealId in
                         Task { await mealService.deleteMeal(mealId: mealId) }

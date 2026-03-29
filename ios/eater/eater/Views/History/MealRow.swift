@@ -13,45 +13,37 @@ struct MealRow: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.snappy) { isExpanded.toggle() }
             } label: {
-                VStack(alignment: .leading, spacing: Spacing.sm) {
-                    HStack {
+                HStack {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(meal.name)
                             .font(.body)
                             .fontWeight(.medium)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
 
-                        Spacer()
-
-                        HStack(spacing: 2) {
-                            Text("\(meal.calories)")
-                                .font(.body)
-                                .fontWeight(.bold)
+                        HStack(spacing: 6) {
+                            Text("\(meal.calories) kcal")
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
                                 .foregroundStyle(.brand)
-                            Text("kcal")
+
+                            Text("·")
+                                .foregroundStyle(.quaternary)
+
+                            Text(meal.date, format: .dateTime.hour().minute())
                                 .font(.caption)
-                                .foregroundStyle(.primary.opacity(0.35))
-                        }
+                                .foregroundStyle(.secondary)
 
-                        Image(systemName: "chevron.right")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    }
-
-                    HStack(spacing: Spacing.sm) {
-                        Text(meal.date, format: .dateTime.hour().minute())
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Spacer()
-
-                        HStack(spacing: Spacing.sm) {
-                            macroPill("P", value: meal.proteinG, color: .protein)
-                            macroPill("C", value: meal.carbsG, color: .carbs)
-                            macroPill("F", value: meal.fatG, color: .fat)
+                            ConfidenceBadge(confidence: meal.confidence)
                         }
                     }
+
+                    Spacer()
+
+                    Image(systemName: "chevron.down")
+                        .font(.caption)
+                        .foregroundStyle(.quaternary)
+                        .rotationEffect(.degrees(isExpanded ? -180 : 0))
                 }
                 .padding(Spacing.md)
                 .contentShape(Rectangle())
@@ -120,20 +112,6 @@ struct MealRow: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This meal will be permanently removed.")
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func macroPill(_ label: String, value: Int, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Circle()
-                .fill(color.opacity(0.7))
-                .frame(width: 6, height: 6)
-            Text("\(label) \(value)g")
-                .font(.caption2)
-                .fontWeight(.semibold)
-                .foregroundStyle(.primary.opacity(0.5))
         }
     }
 }
