@@ -40,7 +40,7 @@ struct HistoryView: View {
         let subtitle = "\(mealService.allMeals.count) meals · \(burnService.allBurns.count) burns"
 
         return ScrollView {
-            LazyVStack(spacing: Spacing.lg, pinnedViews: .sectionHeaders) {
+            LazyVStack(spacing: Spacing.lg) {
                 Text(subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
