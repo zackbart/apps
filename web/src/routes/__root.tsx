@@ -57,7 +57,7 @@ function RootComponent() {
       <head>
         <HeadContent />
       </head>
-      <body className="h-full antialiased">
+      <body className="h-full antialiased" suppressHydrationWarning>
         <Outlet />
         <Scripts />
       </body>

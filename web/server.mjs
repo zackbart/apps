@@ -97,6 +97,8 @@ const server = createServer(async (req, res) => {
     for (const [key, value] of response.headers.entries()) {
       res.setHeader(key, value)
     }
+    // Allow Firebase signInWithPopup to close the auth popup window
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
 
     if (response.body) {
       const reader = response.body.getReader()

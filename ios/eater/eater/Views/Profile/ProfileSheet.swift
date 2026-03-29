@@ -142,3 +142,9 @@ struct ProfileSheet: View {
         }
     }
 }
+
+#Preview {
+    ProfileSheet()
+        .environment(AuthService.preview)
+        .environment(HealthKitService.preview)
+}

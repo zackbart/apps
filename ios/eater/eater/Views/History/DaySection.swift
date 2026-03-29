@@ -67,7 +67,8 @@ struct DaySection: View {
         }
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.sm)
-        .glassEffect(.regular, in: .rect(cornerRadius: CornerRadius.sm))
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
     }
 
     private func macroPill(_ label: String, value: Int, color: Color) -> some View {
@@ -80,5 +81,18 @@ struct DaySection: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(.primary.opacity(0.5))
         }
+    }
+}
+
+#Preview {
+    ScrollView {
+        DaySection(
+            group: DayGroup(
+                date: Date(),
+                meals: PreviewData.meals,
+                burns: PreviewData.burns,
+                budget: 1800
+            )
+        ) { _ in }
     }
 }

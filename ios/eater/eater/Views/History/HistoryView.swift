@@ -114,6 +114,19 @@ struct DayGroup {
     }
 }
 
+#Preview("With Data") {
+    HistoryView()
+        .previewEnvironment()
+}
+
+#Preview("Empty") {
+    HistoryView()
+        .environment(AuthService.preview)
+        .environment(MealService.previewEmpty)
+        .environment(BurnService())
+        .environment(BudgetService.preview)
+}
+
 enum DayEntry {
     case meal(Meal)
     case burn(Burn)

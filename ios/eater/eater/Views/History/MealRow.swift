@@ -137,3 +137,8 @@ struct MealRow: View {
         }
     }
 }
+
+#Preview {
+    MealRow(meal: PreviewData.meal) {}
+        .padding()
+}

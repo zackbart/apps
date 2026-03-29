@@ -332,3 +332,17 @@ struct SettingsView: View {
         }
     }
 }
+
+#Preview("HealthKit Connected") {
+    SettingsView()
+        .environment(AuthService.preview)
+        .environment(StepsService.preview)
+        .environment(HealthKitService.preview)
+}
+
+#Preview("Manual Steps") {
+    SettingsView()
+        .environment(AuthService.preview)
+        .environment(StepsService.preview)
+        .environment(HealthKitService.previewDisconnected)
+}

@@ -69,3 +69,7 @@ struct MealResultSheet: View {
         }
     }
 }
+
+#Preview {
+    MealResultSheet(meal: PreviewData.meal)
+}

@@ -70,3 +70,8 @@ struct TodayMealRow: View {
         }
     }
 }
+
+#Preview {
+    TodayMealRow(meal: PreviewData.meal, onDelete: {})
+        .padding()
+}

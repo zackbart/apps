@@ -44,3 +44,8 @@ struct BurnRow: View {
         .accessibilityLabel("\(burn.activityName), \(burn.calories) calories burned, source: \(burn.source)")
     }
 }
+
+#Preview {
+    BurnRow(burn: PreviewData.burn)
+        .padding()
+}

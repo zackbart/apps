@@ -55,3 +55,7 @@ private struct CameraRepresentable: UIViewControllerRepresentable {
         }
     }
 }
+
+#Preview {
+    CameraView(imageData: .constant(nil))
+}
