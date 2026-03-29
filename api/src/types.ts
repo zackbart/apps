@@ -42,6 +42,20 @@ export type DayTotals = {
   mealCount: number
 }
 
+export type DailySummary = {
+  id: string
+  userId: string
+  date: string
+  calories: number
+  proteinG: number
+  carbsG: number
+  fatG: number
+  mealCount: number
+  budget: number
+  budgetSource: 'healthkit' | 'steps' | 'none'
+  updatedAt: string
+}
+
 // Hono context variables set by auth middleware
 export type AuthEnv = {
   Variables: {

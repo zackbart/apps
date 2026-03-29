@@ -4,6 +4,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { getDb } from '../lib/db'
 import { FieldValue } from 'firebase-admin/firestore'
 import { getDayRange } from '../lib/day-boundary'
+import { stepsToCalories } from '../lib/calories'
 import type { AuthEnv, Meal, DayTotals } from '../types'
 
 const SYSTEM_PROMPT = `You are a professional nutritionist and dietitian with expertise in food identification and macronutrient analysis. Your role is to analyze food photos and/or text descriptions to provide accurate nutritional estimates.
@@ -152,6 +153,53 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   )
 
   await batch.commit()
+
+  // Snapshot budget into daily_summaries (fire-and-forget, don't block response)
+  ;(async () => {
+    try {
+      const settingsDoc = await db.collection('user_settings').doc(userId).get()
+      const settingsData = settingsDoc.exists ? settingsDoc.data()! : {}
+      const budgetSource = (settingsData.budgetSource as string) ?? 'manual'
+      const dailySteps = (settingsData.dailySteps as number) ?? 0
+
+      let totalBudget = 0
+      let resolvedBudgetSource: 'healthkit' | 'steps' | 'none' = 'none'
+
+      if (budgetSource === 'healthkit') {
+        const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${logicalDate}`).get()
+        if (budgetDoc.exists) {
+          totalBudget = (budgetDoc.data()!.budget as number) ?? 0
+          resolvedBudgetSource = 'healthkit'
+        }
+      }
+
+      if (totalBudget === 0 && dailySteps > 0) {
+        const { start: s, end: e } = getDayRange()
+        const baselineCalories = stepsToCalories(dailySteps)
+        const activitySnapshot = await db
+          .collection('burns')
+          .where('userId', '==', userId)
+          .where('createdAt', '>=', s)
+          .where('createdAt', '<=', e)
+          .get()
+        let activityCalories = 0
+        activitySnapshot.forEach((doc) => {
+          activityCalories += (doc.data().calories as number) ?? 0
+        })
+        totalBudget = baselineCalories + activityCalories
+        resolvedBudgetSource = 'steps'
+      }
+
+      if (totalBudget > 0) {
+        await summaryRef.set(
+          { budget: totalBudget, budgetSource: resolvedBudgetSource },
+          { merge: true },
+        )
+      }
+    } catch (err) {
+      console.error('budget snapshot error in analyzeMeal:', err)
+    }
+  })()
 
   return c.json({ ...result, id: mealRef.id, createdAt })
 }

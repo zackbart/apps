@@ -1,0 +1,29 @@
+import { Hono } from 'hono'
+import { getDb } from '../lib/db'
+import type { AuthEnv, DailySummary } from '../types'
+
+export const dailySummaries = new Hono<AuthEnv>()
+
+// GET /daily-summaries
+dailySummaries.get('/', async (c) => {
+  const userId = c.get('userId')
+  const db = getDb()
+
+  try {
+    const snapshot = await db
+      .collection('daily_summaries')
+      .where('userId', '==', userId)
+      .orderBy('date', 'desc')
+      .get()
+
+    const data = snapshot.docs.map((doc) => ({
+      id: doc.id,
+      ...doc.data(),
+    })) as DailySummary[]
+
+    return c.json(data)
+  } catch (err) {
+    console.error('getDailySummaries error:', err)
+    return c.json([])
+  }
+})

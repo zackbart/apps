@@ -34,6 +34,7 @@ burns.get('/', async (c) => {
 burns.get('/today', async (c) => {
   const userId = c.get('userId')
   const { start, end } = getDayRange()
+  const logicalDate = start.slice(0, 10)
   const db = getDb()
 
   try {
@@ -43,13 +44,14 @@ burns.get('/today', async (c) => {
     const dailySteps = (settingsData.dailySteps as number) ?? 0
 
     let totalBudget = 0
+    let resolvedBudgetSource: 'healthkit' | 'steps' | 'none' = 'none'
 
     if (budgetSource === 'healthkit') {
       // Use stored daily budget from iOS HealthKit sync
-      const today = new Date().toISOString().split('T')[0]
-      const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${today}`).get()
+      const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${logicalDate}`).get()
       if (budgetDoc.exists) {
         totalBudget = (budgetDoc.data()!.budget as number) ?? 0
+        resolvedBudgetSource = 'healthkit'
       }
     }
 
@@ -71,15 +73,33 @@ burns.get('/today', async (c) => {
       })
 
       totalBudget = baselineCalories + activityCalories
+      resolvedBudgetSource = 'steps'
+    }
+
+    // Snapshot budget into daily_summaries (fire-and-forget)
+    if (totalBudget > 0) {
+      const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
+      summaryRef
+        .set(
+          {
+            userId,
+            date: logicalDate,
+            budget: totalBudget,
+            budgetSource: resolvedBudgetSource,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true },
+        )
+        .catch((err) => console.error('budget snapshot error:', err))
     }
 
     return c.json({
       calories: totalBudget,
       burnCount: totalBudget > 0 ? 1 : 0,
-      budgetSource,
+      budgetSource: resolvedBudgetSource,
     })
   } catch (err) {
     console.error('getTodayBurns error:', err)
-    return c.json({ calories: 0, burnCount: 0, baselineCalories: 0, activityCalories: 0 })
+    return c.json({ calories: 0, burnCount: 0, budgetSource: 'none' })
   }
 })

@@ -34,6 +34,20 @@ export type Connection = {
   lastSyncedAt: string | null
 }
 
+export type DailySummary = {
+  id: string
+  userId: string
+  date: string
+  calories: number
+  proteinG: number
+  carbsG: number
+  fatG: number
+  mealCount: number
+  budget: number
+  budgetSource: 'healthkit' | 'steps' | 'none'
+  updatedAt: string
+}
+
 export type ApiToken = {
   id: string
   userId: string

@@ -7,6 +7,7 @@ import { steps } from './routes/steps'
 import { strava } from './routes/strava'
 import { connections } from './routes/connections'
 import { profile } from './routes/profile'
+import { dailySummaries } from './routes/daily-summaries'
 import type { AuthEnv } from './types'
 
 const app = new Hono()
@@ -42,6 +43,7 @@ api.route('/settings/steps', steps)
 api.route('/strava', strava)
 api.route('/connections', connections)
 api.route('/profile', profile)
+api.route('/daily-summaries', dailySummaries)
 
 // iOS backward compatibility alias
 api.post('/api/analyze-meal', analyzeMealHandler)
