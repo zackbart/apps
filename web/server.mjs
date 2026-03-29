@@ -32,7 +32,9 @@ const MIME_TYPES = {
 }
 
 async function serveStaticFile(req, res) {
-  const filePath = join(clientDir, req.url)
+  // Strip query strings — req.url can be "/assets/style.css?v=1"
+  const pathname = new URL(req.url, 'http://localhost').pathname
+  const filePath = join(clientDir, pathname)
   try {
     const fileStat = await stat(filePath)
     if (!fileStat.isFile()) return false
@@ -42,7 +44,7 @@ async function serveStaticFile(req, res) {
     const data = await readFile(filePath)
 
     res.setHeader('Content-Type', contentType)
-    if (req.url.startsWith('/assets/')) {
+    if (pathname.startsWith('/assets/')) {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
     }
     res.statusCode = 200

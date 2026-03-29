@@ -6,8 +6,14 @@ import { BottomNav } from '#/components/BottomNav'
 function AuthGuard() {
   const navigate = useNavigate()
   const [ready, setReady] = useState(false)
+  const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  useEffect(() => {
+    if (!mounted) return
     const unsubscribe = onAuthStateChanged(getAuth(), (user) => {
       if (!user) {
         navigate({ to: '/login' })
@@ -16,8 +22,9 @@ function AuthGuard() {
       }
     })
     return unsubscribe
-  }, [navigate])
+  }, [mounted, navigate])
 
+  // SSR and initial client render both produce the spinner — no hydration mismatch
   return (
     <div className="mx-auto flex h-full w-full max-w-[430px] flex-col border-x border-border/50 bg-background shadow-sm">
       {!ready ? (

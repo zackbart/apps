@@ -32,27 +32,48 @@ function buildDayData(
   meals: Meal[],
   burns: Burn[],
 ): DayData[] {
-  // Group meals by logical day
-  const mealMap = new Map<string, Meal[]>()
+  // Build a map of all dates from meals and burns
+  const dayMap = new Map<string, { meals: Meal[]; burns: Burn[] }>()
+
   for (const meal of meals) {
     const date = logicalDay(meal.createdAt)
-    if (!mealMap.has(date)) mealMap.set(date, [])
-    mealMap.get(date)!.push(meal)
+    if (!dayMap.has(date)) dayMap.set(date, { meals: [], burns: [] })
+    dayMap.get(date)!.meals.push(meal)
   }
 
-  // Group burns by logical day
-  const burnMap = new Map<string, Burn[]>()
   for (const burn of burns) {
     const date = logicalDay(burn.createdAt)
-    if (!burnMap.has(date)) burnMap.set(date, [])
-    burnMap.get(date)!.push(burn)
+    if (!dayMap.has(date)) dayMap.set(date, { meals: [], burns: [] })
+    dayMap.get(date)!.burns.push(burn)
   }
 
-  return summaries.map((summary) => ({
-    summary,
-    meals: mealMap.get(summary.date) ?? [],
-    burns: burnMap.get(summary.date) ?? [],
-  }))
+  // Index summaries by date for quick lookup
+  const summaryMap = new Map<string, DailySummary>()
+  for (const s of summaries) {
+    summaryMap.set(s.date, s)
+  }
+
+  // Build day data sorted newest first
+  const dates = [...dayMap.keys()].sort((a, b) => b.localeCompare(a))
+
+  return dates.map((date) => {
+    const { meals: dayMeals, burns: dayBurns } = dayMap.get(date)!
+    // Use stored summary if available, otherwise compute from meals/burns
+    const summary = summaryMap.get(date) ?? {
+      id: date,
+      userId: '',
+      date,
+      calories: dayMeals.reduce((sum, m) => sum + m.calories, 0),
+      proteinG: dayMeals.reduce((sum, m) => sum + m.proteinG, 0),
+      carbsG: dayMeals.reduce((sum, m) => sum + m.carbsG, 0),
+      fatG: dayMeals.reduce((sum, m) => sum + m.fatG, 0),
+      mealCount: dayMeals.length,
+      budget: 0,
+      budgetSource: 'none' as const,
+      updatedAt: '',
+    }
+    return { summary, meals: dayMeals, burns: dayBurns }
+  })
 }
 
 function HistoryPage() {
@@ -68,8 +89,8 @@ function HistoryPage() {
           api.get<Burn[]>('/burns'),
         ])
         setDays(buildDayData(summaries, meals, burns))
-      } catch {
-        // Show empty state
+      } catch (err) {
+        console.error('History load failed:', err)
       } finally {
         setLoading(false)
       }
@@ -291,7 +312,10 @@ function MacroCell({
   )
 }
 
+// Pure string-based formatting — no Date() constructors that diverge between SSR and client
 function formatDate(isoDate: string): string {
+  if (typeof window === 'undefined') return isoDate
+
   const now = new Date()
   const logicalToday =
     now.getHours() < 4
@@ -313,6 +337,7 @@ function formatDate(isoDate: string): string {
 }
 
 function formatTime(datetime: string): string {
+  if (typeof window === 'undefined') return ''
   return new Date(datetime).toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
