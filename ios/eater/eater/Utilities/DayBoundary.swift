@@ -70,7 +70,8 @@ enum DayBoundary {
         dateFormatter.dateFormat = "yyyy-MM-dd"
 
         let startStr = "\(dateFormatter.string(from: dayStartDate))T04:00:00"
-        let endStr = "\(dateFormatter.string(from: dayEndDate))T03:59:59"
+        // Use T04:00:00 as exclusive upper bound (compared with <, not <=)
+        let endStr = "\(dateFormatter.string(from: dayEndDate))T04:00:00"
 
         return (startStr, endStr)
     }

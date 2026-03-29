@@ -51,16 +51,18 @@ final class BudgetService {
         listener = db.collection("daily_budgets")
             .whereField("userId", isEqualTo: userId)
             .addSnapshotListener { [weak self] snapshot, error in
-                guard let self, let snapshot, error == nil else { return }
-                var budgets: [String: Int] = [:]
-                for doc in snapshot.documents {
-                    let data = doc.data()
-                    if let date = data["date"] as? String,
-                       let budget = data["budget"] as? Int {
-                        budgets[date] = budget
+                Task { @MainActor in
+                    guard let self, let snapshot, error == nil else { return }
+                    var budgets: [String: Int] = [:]
+                    for doc in snapshot.documents {
+                        let data = doc.data()
+                        if let date = data["date"] as? String,
+                           let budget = data["budget"] as? Int {
+                            budgets[date] = budget
+                        }
                     }
+                    self.dailyBudgets = budgets
                 }
-                self.dailyBudgets = budgets
             }
     }
 

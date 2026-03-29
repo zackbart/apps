@@ -6,6 +6,8 @@ final class MealService {
     var todayMeals: [Meal] = []
     var allMeals: [Meal] = []
     var isAnalyzing = false
+    var isConfirming = false
+    var latestAnalysis: AnalysisResult?
     var latestResult: Meal?
     var error: String?
     var deleteError: String?
@@ -23,17 +25,19 @@ final class MealService {
             .whereField("userId", isEqualTo: userId)
             .order(by: "createdAt", descending: true)
             .addSnapshotListener { [weak self] snapshot, error in
-                guard let self else { return }
-                if let error {
-                    self.error = error.localizedDescription
-                    return
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let error {
+                        self.error = error.localizedDescription
+                        return
+                    }
+                    guard let snapshot else { return }
+                    let meals = snapshot.documents.compactMap { doc in
+                        try? doc.data(as: Meal.self)
+                    }
+                    self.allMeals = meals
+                    self.updateTodayMeals()
                 }
-                guard let snapshot else { return }
-                let meals = snapshot.documents.compactMap { doc in
-                    try? doc.data(as: Meal.self)
-                }
-                self.allMeals = meals
-                self.updateTodayMeals()
             }
     }
 
@@ -45,7 +49,7 @@ final class MealService {
     private func updateTodayMeals() {
         let (start, end) = DayBoundary.todayQueryRange()
         todayMeals = allMeals.filter { meal in
-            meal.createdAt >= start && meal.createdAt <= end
+            meal.createdAt >= start && meal.createdAt < end
         }
     }
 
@@ -54,22 +58,42 @@ final class MealService {
     var todayCarbs: Int { todayMeals.reduce(0) { $0 + $1.carbsG } }
     var todayFat: Int { todayMeals.reduce(0) { $0 + $1.fatG } }
 
-    // MARK: - Delete Meal
+    // MARK: - Delete Meal (via API for daily_summaries consistency)
 
-    func deleteMeal(mealId: String) async {
+    func deleteMeal(mealId: String, idToken: String) async {
         deleteError = nil
         do {
-            try await db.collection("meals").document(mealId).delete()
+            guard let url = URL(string: "\(Self.apiBaseURL)/meals/\(mealId)") else {
+                throw MealError.invalidResponse
+            }
+
+            var request = URLRequest(url: url)
+            request.httpMethod = "DELETE"
+            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            request.timeoutInterval = 15
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw MealError.invalidResponse
+            }
+
+            guard httpResponse.statusCode == 200 else {
+                let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                let message = errorBody?["error"] as? String ?? "Delete failed"
+                throw MealError.serverError(message)
+            }
         } catch {
             deleteError = error.localizedDescription
         }
     }
 
-    // MARK: - Analyze Meal via Backend API
+    // MARK: - Phase 1: Analyze Meal (does not save unless high confidence)
 
     func analyzeMeal(imageData: Data?, mimeType: String?, description: String, idToken: String) async {
         isAnalyzing = true
         error = nil
+        latestAnalysis = nil
         latestResult = nil
 
         do {
@@ -82,7 +106,7 @@ final class MealService {
                 body["mimeType"] = mimeType ?? "image/jpeg"
             }
 
-            guard let url = URL(string: "\(Self.apiBaseURL)/api/analyze-meal") else {
+            guard let url = URL(string: "\(Self.apiBaseURL)/meals/analyze") else {
                 throw MealError.invalidResponse
             }
 
@@ -105,28 +129,82 @@ final class MealService {
                 throw MealError.serverError(message)
             }
 
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw MealError.invalidResponse
-            }
+            let result = try JSONDecoder().decode(AnalysisResult.self, from: data)
 
-            latestResult = Meal(
-                id: json["id"] as? String,
-                userId: "",
-                createdAt: json["createdAt"] as? String ?? ISO8601DateFormatter().string(from: Date()),
-                name: json["name"] as? String ?? "Unknown",
-                description: description.isEmpty ? nil : description,
-                calories: json["calories"] as? Int ?? 0,
-                proteinG: json["protein_g"] as? Int ?? 0,
-                carbsG: json["carbs_g"] as? Int ?? 0,
-                fatG: json["fat_g"] as? Int ?? 0,
-                confidence: json["confidence"] as? String ?? "low",
-                portionNotes: json["portion_notes"] as? String
-            )
+            if result.saved {
+                // High confidence, auto-saved
+                latestResult = result.toMeal()
+            } else {
+                // Needs clarification
+                latestAnalysis = result
+            }
         } catch {
             self.error = error.localizedDescription
         }
 
         isAnalyzing = false
+    }
+
+    // MARK: - Phase 2: Confirm Meal (re-calls Claude with answers, saves)
+
+    func confirmMeal(
+        imageData: Data?,
+        mimeType: String?,
+        description: String,
+        analysis: AnalysisResult,
+        answers: [String: String],
+        idToken: String
+    ) async {
+        isConfirming = true
+        error = nil
+
+        do {
+            var body: [String: Any] = [
+                "description": description,
+                "answers": answers,
+            ]
+
+            // Encode analysis as nested dict
+            let analysisData = try JSONEncoder().encode(analysis)
+            let analysisDict = try JSONSerialization.jsonObject(with: analysisData) as? [String: Any] ?? [:]
+            body["analysis"] = analysisDict
+
+            if let imageData {
+                body["imageBase64"] = imageData.base64EncodedString()
+                body["mimeType"] = mimeType ?? "image/jpeg"
+            }
+
+            guard let url = URL(string: "\(Self.apiBaseURL)/meals/confirm") else {
+                throw MealError.invalidResponse
+            }
+
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.timeoutInterval = 30
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw MealError.invalidResponse
+            }
+
+            guard httpResponse.statusCode == 200 else {
+                let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                let message = errorBody?["error"] as? String ?? "Server error \(httpResponse.statusCode)"
+                throw MealError.serverError(message)
+            }
+
+            let result = try JSONDecoder().decode(AnalysisResult.self, from: data)
+            latestResult = result.toMeal()
+            latestAnalysis = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+
+        isConfirming = false
     }
 }
 

@@ -42,7 +42,10 @@ struct HistoryView: View {
             LazyVStack(spacing: Spacing.lg) {
                 ForEach(groups, id: \.date) { group in
                     DaySection(group: group) { mealId in
-                        Task { await mealService.deleteMeal(mealId: mealId) }
+                        Task {
+                            guard let token = try? await auth.getIDToken() else { return }
+                            await mealService.deleteMeal(mealId: mealId, idToken: token)
+                        }
                     }
                 }
             }
@@ -146,8 +149,8 @@ enum DayEntry {
 
     var id: String {
         switch self {
-        case .meal(let m): "meal-\(m.id ?? UUID().uuidString)"
-        case .burn(let b): "burn-\(b.id ?? UUID().uuidString)"
+        case .meal(let m): "meal-\(m.id ?? m.createdAt)"
+        case .burn(let b): "burn-\(b.id ?? b.createdAt)"
         }
     }
 }

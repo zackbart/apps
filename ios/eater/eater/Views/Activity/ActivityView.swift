@@ -175,6 +175,11 @@ struct SettingsView: View {
                 stepsInput = "\(stepsService.dailySteps)"
             }
         }
+        .onChange(of: stepsService.dailySteps) { _, newValue in
+            if newValue > 0 && stepsInput.isEmpty {
+                stepsInput = "\(newValue)"
+            }
+        }
     }
 
     // MARK: - HealthKit Section

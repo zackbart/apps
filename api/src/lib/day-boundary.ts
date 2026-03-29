@@ -1,3 +1,16 @@
+/** Get the logical date (YYYY-MM-DD) for a given ISO timestamp, respecting the 4 AM day boundary and configured timezone. */
+export function getLogicalDate(isoTimestamp: string): string {
+  const tz = process.env['TIMEZONE'] ?? 'UTC'
+  const date = new Date(isoTimestamp)
+  const localHour = parseInt(
+    date.toLocaleTimeString('en-GB', { timeZone: tz, hour12: false }).slice(0, 2),
+  )
+  if (localHour < 4) {
+    return new Date(date.getTime() - 86400000).toLocaleDateString('en-CA', { timeZone: tz })
+  }
+  return date.toLocaleDateString('en-CA', { timeZone: tz })
+}
+
 export function getDayRange(): { start: string; end: string } {
   const tz = process.env['TIMEZONE'] ?? 'UTC'
   const now = new Date()

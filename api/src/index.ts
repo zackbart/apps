@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { authMiddleware } from './middleware/auth'
-import { meals, analyzeMealHandler } from './routes/meals'
+import { meals, analyzeMealHandler, confirmMealHandler } from './routes/meals'
 import { burns } from './routes/burns'
 import { steps } from './routes/steps'
 import { strava } from './routes/strava'
@@ -26,7 +26,7 @@ app.use(
       if (!origin) return '*'
       return allowedOrigins.includes(origin) ? origin : ''
     },
-    allowMethods: ['GET', 'POST', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
   }),
 )
@@ -45,8 +45,9 @@ api.route('/connections', connections)
 api.route('/profile', profile)
 api.route('/daily-summaries', dailySummaries)
 
-// iOS backward compatibility alias
+// iOS backward compatibility aliases
 api.post('/api/analyze-meal', analyzeMealHandler)
+api.post('/api/confirm-meal', confirmMealHandler)
 
 app.route('/', api)
 

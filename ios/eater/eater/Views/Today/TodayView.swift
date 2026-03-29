@@ -16,6 +16,8 @@ struct TodayView: View {
     @State private var showingImageSource = false
     @State private var showingPhotoPicker = false
     @State private var showingResult = false
+    @State private var showingClarification = false
+    @State private var pendingResultAfterClarification = false
 
     private var budget: Int {
         let healthBudget = healthKit.todayTotalCalories
@@ -56,6 +58,22 @@ struct TodayView: View {
             .sheet(isPresented: $showingResult) {
                 if let meal = mealService.latestResult {
                     MealResultSheet(meal: meal)
+                }
+            }
+            .sheet(isPresented: $showingClarification, onDismiss: {
+                if pendingResultAfterClarification {
+                    pendingResultAfterClarification = false
+                    showingResult = true
+                }
+            }) {
+                if let analysis = mealService.latestAnalysis {
+                    ClarificationSheet(
+                        analysis: analysis,
+                        onConfirm: { answers in
+                            Task { await confirmMeal(answers: answers) }
+                        },
+                        isConfirming: mealService.isConfirming
+                    )
                 }
             }
         }
@@ -204,6 +222,7 @@ struct TodayView: View {
                 selectedPhoto = nil
                 description = ""
                 mealService.latestResult = nil
+                mealService.latestAnalysis = nil
                 mealService.error = nil
             }
             .font(.callout)
@@ -213,21 +232,66 @@ struct TodayView: View {
 
     // MARK: - Actions
 
+    private func detectMimeType(_ data: Data?) -> String {
+        guard let data, data.count >= 4 else { return "image/jpeg" }
+        let bytes = [UInt8](data.prefix(4))
+        if bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 {
+            return "image/png"
+        }
+        if bytes[0] == 0x47, bytes[1] == 0x49, bytes[2] == 0x46 {
+            return "image/gif"
+        }
+        if bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46 {
+            return "image/webp"
+        }
+        return "image/jpeg"
+    }
+
     private func analyzeMeal() async {
         guard let token = try? await auth.getIDToken() else { return }
+        let mime = detectMimeType(imageData)
         await mealService.analyzeMeal(
             imageData: imageData,
-            mimeType: "image/jpeg",
+            mimeType: mime,
             description: description,
             idToken: token
         )
         if mealService.latestResult != nil {
-            imageData = nil
-            selectedPhoto = nil
-            description = ""
+            // High confidence — auto-saved
+            clearInputs()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             showingResult = true
+        } else if mealService.latestAnalysis != nil {
+            // Needs clarification
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            showingClarification = true
         }
+    }
+
+    private func confirmMeal(answers: [String: String]) async {
+        guard let token = try? await auth.getIDToken(),
+              let analysis = mealService.latestAnalysis else { return }
+        let mime = detectMimeType(imageData)
+        await mealService.confirmMeal(
+            imageData: imageData,
+            mimeType: mime,
+            description: description,
+            analysis: analysis,
+            answers: answers,
+            idToken: token
+        )
+        if mealService.latestResult != nil {
+            clearInputs()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            pendingResultAfterClarification = true
+            showingClarification = false
+        }
+    }
+
+    private func clearInputs() {
+        imageData = nil
+        selectedPhoto = nil
+        description = ""
     }
 
     private func onAppear() async {
@@ -244,11 +308,7 @@ struct TodayView: View {
         guard let userId = auth.userId else { return }
         await stepsService.loadSteps(userId: userId)
         await healthKit.fetchTodaySummary()
-
-        // Update budget snapshot
-        if let userId = auth.userId {
-            await budgetService.saveTodayBudget(budget, userId: userId)
-        }
+        await budgetService.saveTodayBudget(budget, userId: userId)
     }
 }
 

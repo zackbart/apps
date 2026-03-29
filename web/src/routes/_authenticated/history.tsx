@@ -5,7 +5,8 @@ import type { Meal, Burn, DailySummary } from '#/db/schema'
 import { Card, CardContent } from '#/components/ui/card'
 import { Badge } from '#/components/ui/badge'
 import { CalorieBar } from '#/components/CalorieBar'
-import { ChevronDown, Flame } from 'lucide-react'
+import { MacroCell } from '#/components/MacroCell'
+import { ChevronDown, Flame, Trash2 } from 'lucide-react'
 
 export const Route = createFileRoute('/_authenticated/history')({
   component: HistoryPage,
@@ -32,7 +33,6 @@ function buildDayData(
   meals: Meal[],
   burns: Burn[],
 ): DayData[] {
-  // Build a map of all dates from meals and burns
   const dayMap = new Map<string, { meals: Meal[]; burns: Burn[] }>()
 
   for (const meal of meals) {
@@ -47,23 +47,19 @@ function buildDayData(
     dayMap.get(date)!.burns.push(burn)
   }
 
-  // Also seed days from summaries (e.g. budget-only days with no individual records)
   for (const s of summaries) {
     if (!dayMap.has(s.date)) dayMap.set(s.date, { meals: [], burns: [] })
   }
 
-  // Index summaries by date for quick lookup
   const summaryMap = new Map<string, DailySummary>()
   for (const s of summaries) {
     summaryMap.set(s.date, s)
   }
 
-  // Build day data sorted newest first
   const dates = [...dayMap.keys()].sort((a, b) => b.localeCompare(a))
 
   return dates.map((date) => {
     const { meals: dayMeals, burns: dayBurns } = dayMap.get(date)!
-    // Use stored summary if available, otherwise compute from meals/burns
     const summary = summaryMap.get(date) ?? {
       id: date,
       userId: '',
@@ -85,23 +81,31 @@ function HistoryPage() {
   const [days, setDays] = useState<DayData[]>([])
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const [summaries, meals, burns] = await Promise.all([
-          api.get<DailySummary[]>('/daily-summaries'),
-          api.get<Meal[]>('/meals'),
-          api.get<Burn[]>('/burns'),
-        ])
-        setDays(buildDayData(summaries, meals, burns))
-      } catch (err) {
-        console.error('History load failed:', err)
-      } finally {
-        setLoading(false)
-      }
+  async function load() {
+    try {
+      const [summaries, meals, burns] = await Promise.all([
+        api.get<DailySummary[]>('/daily-summaries'),
+        api.get<Meal[]>('/meals'),
+        api.get<Burn[]>('/burns'),
+      ])
+      setDays(buildDayData(summaries, meals, burns))
+    } catch (err) {
+      console.error('History load failed:', err)
+    } finally {
+      setLoading(false)
     }
-    load()
-  }, [])
+  }
+
+  useEffect(() => { load() }, [])
+
+  async function handleDeleteMeal(mealId: string) {
+    try {
+      await api.delete(`/meals/${mealId}`)
+      await load()
+    } catch (err) {
+      console.error('Delete failed:', err)
+    }
+  }
 
   if (loading) {
     return (
@@ -132,7 +136,7 @@ function HistoryPage() {
       ) : (
         <div className="space-y-5">
           {days.map((day) => (
-            <DaySection key={day.summary.date} day={day} />
+            <DaySection key={day.summary.date} day={day} onDeleteMeal={handleDeleteMeal} />
           ))}
         </div>
       )}
@@ -140,18 +144,16 @@ function HistoryPage() {
   )
 }
 
-function DaySection({ day }: { day: DayData }) {
+function DaySection({ day, onDeleteMeal }: { day: DayData; onDeleteMeal: (id: string) => void }) {
   const { summary, meals, burns } = day
   const label = formatDate(summary.date)
   const hasBudget = summary.budget > 0
 
   return (
     <section>
-      {/* Day header */}
       <div className="mb-2">
         <h2 className="text-sm font-bold">{label}</h2>
 
-        {/* Budget bar or consumed-only */}
         {hasBudget ? (
           <div className="mt-2">
             <CalorieBar eaten={summary.calories} budget={summary.budget} />
@@ -165,7 +167,6 @@ function DaySection({ day }: { day: DayData }) {
           </p>
         )}
 
-        {/* Macro summary pills */}
         <div className="mt-2 flex gap-2">
           <Badge variant="protein" className="text-[10px]">
             P {Math.round(summary.proteinG)}g
@@ -179,12 +180,11 @@ function DaySection({ day }: { day: DayData }) {
         </div>
       </div>
 
-      {/* Entries (hidden for budget-only days with no meals or burns) */}
       {(meals.length > 0 || burns.length > 0) && (
         <Card>
           <CardContent className="divide-y divide-border p-0">
             {meals.map((meal) => (
-              <MealRow key={meal.id} meal={meal} />
+              <MealRow key={meal.id} meal={meal} onDelete={onDeleteMeal} />
             ))}
             {burns.map((burn) => (
               <BurnRow key={burn.id} burn={burn} />
@@ -196,12 +196,21 @@ function DaySection({ day }: { day: DayData }) {
   )
 }
 
-function MealRow({ meal }: { meal: Meal }) {
+function MealRow({ meal, onDelete }: { meal: Meal; onDelete: (id: string) => void }) {
   const [expanded, setExpanded] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const confidenceVariant = {
     low: 'destructive' as const,
     medium: 'warning' as const,
     high: 'success' as const,
+  }
+
+  async function handleDelete() {
+    if (!confirmingDelete) {
+      setConfirmingDelete(true)
+      return
+    }
+    onDelete(meal.id)
   }
 
   return (
@@ -236,21 +245,78 @@ function MealRow({ meal }: { meal: Meal }) {
 
       {expanded && (
         <div className="border-t border-border bg-muted/30 px-4 py-3 space-y-3">
-          <div className="grid grid-cols-4 gap-2">
-            <MacroCell label="Cal" value={meal.calories} macro="calories" />
-            <MacroCell label="Protein" value={meal.proteinG} macro="protein" />
-            <MacroCell label="Carbs" value={meal.carbsG} macro="carbs" />
-            <MacroCell label="Fat" value={meal.fatG} macro="fat" />
-          </div>
+          {/* Item breakdown (new meals) or flat macros (old meals) */}
+          {meal.items && meal.items.length > 0 ? (
+            <>
+              <div className="grid grid-cols-4 gap-2">
+                <MacroCell label="Cal" value={meal.calories} macro="calories" compact />
+                <MacroCell label="Protein" value={meal.proteinG} macro="protein" compact />
+                <MacroCell label="Carbs" value={meal.carbsG} macro="carbs" compact />
+                <MacroCell label="Fat" value={meal.fatG} macro="fat" compact />
+              </div>
+              <div className="rounded-lg border border-border divide-y divide-border">
+                {meal.items.map((item, i) => (
+                  <div key={i} className="px-3 py-2">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">{item.name}</p>
+                        <p className="text-[11px] text-muted-foreground">{item.quantity}</p>
+                      </div>
+                      <span className="shrink-0 text-xs font-bold text-primary">
+                        {Math.round(item.calories)} kcal
+                      </span>
+                    </div>
+                    <div className="mt-1 flex gap-3">
+                      <span className="text-[10px] font-medium text-[var(--color-protein)]">
+                        P {Math.round(item.proteinG)}g
+                      </span>
+                      <span className="text-[10px] font-medium text-[var(--color-carbs)]">
+                        C {Math.round(item.carbsG)}g
+                      </span>
+                      <span className="text-[10px] font-medium text-[var(--color-fat)]">
+                        F {Math.round(item.fatG)}g
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-4 gap-2">
+                <MacroCell label="Cal" value={meal.calories} macro="calories" compact />
+                <MacroCell label="Protein" value={meal.proteinG} macro="protein" compact />
+                <MacroCell label="Carbs" value={meal.carbsG} macro="carbs" compact />
+                <MacroCell label="Fat" value={meal.fatG} macro="fat" compact />
+              </div>
 
-          {meal.portionNotes && (
-            <div className="rounded-xl bg-card px-3 py-2.5 border border-border">
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Portion notes
-              </p>
-              <p className="text-sm leading-relaxed">{meal.portionNotes}</p>
-            </div>
+              {meal.portionNotes && (
+                <div className="rounded-xl bg-card px-3 py-2.5 border border-border">
+                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Portion notes
+                  </p>
+                  <p className="text-sm leading-relaxed">{meal.portionNotes}</p>
+                </div>
+              )}
+            </>
           )}
+
+          {/* Delete button */}
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={handleDelete}
+              onBlur={() => setConfirmingDelete(false)}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                confirmingDelete
+                  ? 'bg-destructive/10 text-destructive'
+                  : 'text-muted-foreground hover:text-destructive hover:bg-destructive/5'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {confirmingDelete ? 'Tap again to delete' : 'Delete'}
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -290,36 +356,6 @@ function BurnRow({ burn }: { burn: Burn }) {
   )
 }
 
-const macroColors = {
-  calories: 'bg-primary/10 text-primary',
-  protein: 'bg-[var(--color-protein)]/10 text-[var(--color-protein)]',
-  carbs: 'bg-[var(--color-carbs)]/10 text-[var(--color-carbs)]',
-  fat: 'bg-[var(--color-fat)]/10 text-[var(--color-fat)]',
-} as const
-
-function MacroCell({
-  label,
-  value,
-  macro = 'calories',
-}: {
-  label: string
-  value: number
-  unit?: string
-  macro?: keyof typeof macroColors
-}) {
-  return (
-    <div className={`rounded-xl px-2 py-2 text-center ${macroColors[macro]}`}>
-      <div className="text-sm font-bold">
-        {Math.round(value)}
-      </div>
-      <div className="text-[10px] font-semibold opacity-70">
-        {label}
-      </div>
-    </div>
-  )
-}
-
-// Pure string-based formatting — no Date() constructors that diverge between SSR and client
 function formatDate(isoDate: string): string {
   if (typeof window === 'undefined') return isoDate
 

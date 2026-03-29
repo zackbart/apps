@@ -3,37 +3,59 @@ import type { Context } from 'hono'
 import Anthropic from '@anthropic-ai/sdk'
 import { getDb } from '../lib/db'
 import { FieldValue } from 'firebase-admin/firestore'
-import { getDayRange } from '../lib/day-boundary'
+import { getDayRange, getLogicalDate } from '../lib/day-boundary'
 import { stepsToCalories } from '../lib/calories'
-import type { AuthEnv, Meal, DayTotals } from '../types'
+import type { AuthEnv, MealItem, AnalyzeResponse, DayTotals } from '../types'
 
 const SYSTEM_PROMPT = `You are a professional nutritionist and dietitian with expertise in food identification and macronutrient analysis. Your role is to analyze food photos and/or text descriptions to provide accurate nutritional estimates.
 
 When analyzing a food item:
 1. Identify the food from the image and/or description
-2. Estimate the portion size based on visual cues (if image provided) or typical serving sizes (if text only)
-3. Calculate macronutrients based on that portion estimate
-4. Provide a confidence level based on how clearly identifiable the food and portion size are
+2. Break the meal into individual components (e.g. protein, starch, vegetables, sauces)
+3. Estimate portion size for each component based on visual cues (if image provided) or typical serving sizes (if text only)
+4. Calculate macronutrients for each component separately
+5. Assess your overall confidence and generate clarification questions if uncertain
+
+IMPORTANT: Only return an empty questions array if you are extremely confident — you would bet money that every macro is within 10% of the true value. For composed meals, multiple components, ambiguous portions, or unclear preparation methods, ALWAYS generate 1-3 clarification questions. Err on the side of asking.
+
+Each question should:
+- Target the most impactful uncertainties (portion size, preparation method, ingredient identity)
+- Include 3-4 specific options with your best guess marked as "assumed"
+- Reference which item it relates to via item_index (0-based index into the items array)
 
 Always respond with valid JSON only, no markdown, no explanation outside the JSON object.`
 
 const JSON_FORMAT = `{
-  "name": "descriptive name of the food",
-  "calories": <number>,
-  "protein_g": <number>,
-  "carbs_g": <number>,
-  "fat_g": <number>,
+  "name": "descriptive name of the meal",
+  "items": [
+    {
+      "name": "component name",
+      "quantity": "estimated quantity (e.g. ~6 oz, ~1.5 cups)",
+      "calories": <number>,
+      "protein_g": <number>,
+      "carbs_g": <number>,
+      "fat_g": <number>
+    }
+  ],
   "confidence": "low" | "medium" | "high",
-  "portion_notes": "explanation of portion size reasoning and how you estimated it"
+  "questions": [
+    {
+      "id": "q1",
+      "question": "question text",
+      "options": ["option1", "option2", "option3"],
+      "assumed": "option1",
+      "item_index": 0
+    }
+  ]
 }`
 
 function buildUserPrompt(description: string, hasImage: boolean): string {
   if (hasImage) {
     return `Analyze this food photo${description ? ` (described as: "${description}")` : ''}.
 
-First, reason about the portion size based on what you can see in the image - look for visual cues like plate size, utensils, or other reference objects.
+Break the meal into individual components. For each component, estimate the portion size based on visual cues (plate size, utensils, reference objects) and calculate its macronutrients separately.
 
-Then estimate the macronutrients for the identified portion.
+If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
 
 Respond with ONLY a JSON object in this exact format:
 ${JSON_FORMAT}`
@@ -41,100 +63,127 @@ ${JSON_FORMAT}`
 
   return `Analyze this meal based on the description: "${description}".
 
-Reason about a typical portion size for this meal, considering standard serving sizes and common preparations.
+Break the meal into individual components. For each component, estimate a typical portion size and calculate its macronutrients separately.
 
-Then estimate the macronutrients for that portion.
+If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
 
 Respond with ONLY a JSON object in this exact format:
 ${JSON_FORMAT}`
 }
 
-export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
-  const userId = c.get('userId')
-  const body = await c.req.json()
-  const { imageBase64, mimeType, description } = body as {
-    imageBase64?: string
-    mimeType?: string
-    description?: string
-  }
+function buildClarifyPrompt(answers: Record<string, string>): string {
+  const lines = Object.entries(answers)
+    .map(([id, answer]) => `- ${id}: ${answer}`)
+    .join('\n')
 
-  if (!imageBase64 && (!description || description.trim() === '')) {
-    return c.json({ error: 'Provide an image or a description' }, 400)
-  }
+  return `The user has provided the following answers to your clarification questions:
 
-  const apiKey = process.env['ANTHROPIC_API_KEY']
-  if (!apiKey) {
-    console.error('ANTHROPIC_API_KEY is not configured')
-    return c.json({ error: 'Service temporarily unavailable' }, 503)
-  }
+${lines}
 
-  const client = new Anthropic({ apiKey })
+Based on these answers, provide an updated analysis with revised item breakdowns and macronutrients. Return the same JSON format but with an empty questions array and confidence set to "high".
+
+Respond with ONLY a JSON object in the same format as before.`
+}
+
+type ClaudeContent = Anthropic.MessageParam['content']
+
+function buildUserContent(
+  imageBase64: string | undefined,
+  mimeType: string | undefined,
+  description: string,
+): ClaudeContent {
   const hasImage = !!imageBase64
-  const desc = description ?? ''
-
-  const userContent: Anthropic.MessageParam['content'] = hasImage
-    ? [
-        {
-          type: 'image',
-          source: {
-            type: 'base64',
-            media_type: (mimeType ?? 'image/jpeg') as
-              | 'image/jpeg'
-              | 'image/png'
-              | 'image/gif'
-              | 'image/webp',
-            data: imageBase64!,
-          },
+  if (hasImage) {
+    return [
+      {
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: (mimeType ?? 'image/jpeg') as
+            | 'image/jpeg'
+            | 'image/png'
+            | 'image/gif'
+            | 'image/webp',
+          data: imageBase64!,
         },
-        { type: 'text', text: buildUserPrompt(desc, true) },
-      ]
-    : [{ type: 'text', text: buildUserPrompt(desc, false) }]
-
-  const response = await client.messages.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 512,
-    system: SYSTEM_PROMPT,
-    messages: [{ role: 'user', content: userContent }],
-  })
-
-  const textContent = response.content.find((c) => c.type === 'text')
-  if (!textContent || textContent.type !== 'text') {
-    return c.json({ error: 'No text response from AI' }, 500)
+      },
+      { type: 'text', text: buildUserPrompt(description, true) },
+    ]
   }
+  return [{ type: 'text', text: buildUserPrompt(description, false) }]
+}
 
-  let result
-  try {
-    const cleaned = textContent.text
-      .replace(/^```(?:json)?\s*/m, '')
-      .replace(/\s*```$/m, '')
-      .trim()
-    result = JSON.parse(cleaned)
-  } catch {
-    console.error('Failed to parse AI response:', textContent.text)
-    return c.json({ error: 'Failed to analyze meal. Please try again.' }, 500)
+function parseClaudeResponse(text: string) {
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/m, '')
+    .replace(/\s*```$/m, '')
+    .trim()
+  return JSON.parse(cleaned)
+}
+
+function sumItems(items: Array<{ calories: number; protein_g: number; carbs_g: number; fat_g: number }>): {
+  calories: number
+  proteinG: number
+  carbsG: number
+  fatG: number
+} {
+  const raw = items.reduce(
+    (acc, item) => ({
+      calories: acc.calories + item.calories,
+      proteinG: acc.proteinG + item.protein_g,
+      carbsG: acc.carbsG + item.carbs_g,
+      fatG: acc.fatG + item.fat_g,
+    }),
+    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+  )
+  // Round to integers — iOS decodes as Int, fractional values would cause decode failures
+  return {
+    calories: Math.round(raw.calories),
+    proteinG: Math.round(raw.proteinG),
+    carbsG: Math.round(raw.carbsG),
+    fatG: Math.round(raw.fatG),
   }
+}
 
+function toMealItems(rawItems: Array<{ name: string; quantity: string; calories: number; protein_g: number; carbs_g: number; fat_g: number }>): MealItem[] {
+  return rawItems.map((item) => ({
+    name: item.name,
+    quantity: item.quantity,
+    calories: Math.round(item.calories),
+    proteinG: Math.round(item.protein_g),
+    carbsG: Math.round(item.carbs_g),
+    fatG: Math.round(item.fat_g),
+  }))
+}
+
+async function saveMeal(
+  userId: string,
+  name: string,
+  description: string | null,
+  items: MealItem[],
+  totals: { calories: number; proteinG: number; carbsG: number; fatG: number },
+  confidence: string,
+) {
   const createdAt = new Date().toISOString()
   const db = getDb()
 
-  // Batch write: meal doc + daily summary upsert (atomic)
   const batch = db.batch()
 
   const mealRef = db.collection('meals').doc()
   batch.set(mealRef, {
     userId,
-    name: result.name,
-    description: desc || null,
-    calories: result.calories,
-    proteinG: result.protein_g,
-    carbsG: result.carbs_g,
-    fatG: result.fat_g,
-    confidence: result.confidence,
-    portionNotes: result.portion_notes,
+    name,
+    description: description || null,
+    calories: totals.calories,
+    proteinG: totals.proteinG,
+    carbsG: totals.carbsG,
+    fatG: totals.fatG,
+    confidence,
+    portionNotes: null,
+    items,
     createdAt,
   })
 
-  // Upsert daily summary with increments (safe for concurrent writes)
   const logicalDate = getDayRange().start.slice(0, 10)
   const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
   batch.set(
@@ -142,10 +191,10 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
     {
       userId,
       date: logicalDate,
-      calories: FieldValue.increment(result.calories),
-      proteinG: FieldValue.increment(result.protein_g),
-      carbsG: FieldValue.increment(result.carbs_g),
-      fatG: FieldValue.increment(result.fat_g),
+      calories: FieldValue.increment(totals.calories),
+      proteinG: FieldValue.increment(totals.proteinG),
+      carbsG: FieldValue.increment(totals.carbsG),
+      fatG: FieldValue.increment(totals.fatG),
       mealCount: FieldValue.increment(1),
       updatedAt: createdAt,
     },
@@ -154,7 +203,7 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
 
   await batch.commit()
 
-  // Snapshot budget into daily_summaries (fire-and-forget, don't block response)
+  // Snapshot budget (fire-and-forget)
   ;(async () => {
     try {
       const settingsDoc = await db.collection('user_settings').doc(userId).get()
@@ -197,17 +246,255 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
         )
       }
     } catch (err) {
-      console.error('budget snapshot error in analyzeMeal:', err)
+      console.error('budget snapshot error in saveMeal:', err)
     }
   })()
 
-  return c.json({ ...result, id: mealRef.id, createdAt })
+  return { id: mealRef.id, createdAt }
+}
+
+// Phase 1: Analyze meal — returns structured breakdown + questions, does NOT save unless high confidence
+export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
+  const userId = c.get('userId')
+  const body = await c.req.json()
+  const { imageBase64, mimeType, description } = body as {
+    imageBase64?: string
+    mimeType?: string
+    description?: string
+  }
+
+  if (!imageBase64 && (!description || description.trim() === '')) {
+    return c.json({ error: 'Provide an image or a description' }, 400)
+  }
+
+  const apiKey = process.env['ANTHROPIC_API_KEY']
+  if (!apiKey) {
+    console.error('ANTHROPIC_API_KEY is not configured')
+    return c.json({ error: 'Service temporarily unavailable' }, 503)
+  }
+
+  const client = new Anthropic({ apiKey })
+  const desc = description ?? ''
+  const userContent = buildUserContent(imageBase64, mimeType, desc)
+
+  const response = await client.messages.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 1536,
+    system: SYSTEM_PROMPT,
+    messages: [{ role: 'user', content: userContent }],
+  })
+
+  const textContent = response.content.find((c) => c.type === 'text')
+  if (!textContent || textContent.type !== 'text') {
+    return c.json({ error: 'No text response from AI' }, 500)
+  }
+
+  let result
+  try {
+    result = parseClaudeResponse(textContent.text)
+  } catch {
+    console.error('Failed to parse AI response:', textContent.text)
+    return c.json({ error: 'Failed to analyze meal. Please try again.' }, 500)
+  }
+
+  const items = toMealItems(result.items ?? [])
+  const totals = result.items?.length
+    ? sumItems(result.items)
+    : { calories: result.calories ?? 0, proteinG: result.protein_g ?? 0, carbsG: result.carbs_g ?? 0, fatG: result.fat_g ?? 0 }
+
+  const questions = (result.questions ?? []) as Array<{
+    id: string
+    question: string
+    options: string[]
+    assumed: string
+    item_index?: number
+  }>
+
+  const isHighConfidence = result.confidence === 'high' && questions.length === 0
+
+  const analyzeResponse: AnalyzeResponse = {
+    name: result.name,
+    items,
+    ...totals,
+    confidence: result.confidence,
+    questions: questions.map((q) => ({
+      id: q.id,
+      question: q.question,
+      options: q.options,
+      assumed: q.assumed,
+      itemIndex: q.item_index,
+    })),
+    saved: false,
+  }
+
+  // Auto-save if high confidence with no questions
+  if (isHighConfidence) {
+    const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence)
+    analyzeResponse.saved = true
+    analyzeResponse.id = id
+    analyzeResponse.createdAt = createdAt
+  }
+
+  return c.json(analyzeResponse)
+}
+
+// Phase 2: Confirm meal — re-calls Claude with user answers, saves result
+export const confirmMealHandler = async (c: Context<AuthEnv>) => {
+  const userId = c.get('userId')
+  const body = await c.req.json()
+  const { imageBase64, mimeType, description, analysis, answers } = body as {
+    imageBase64?: string
+    mimeType?: string
+    description?: string
+    analysis: AnalyzeResponse
+    answers: Record<string, string>
+  }
+
+  if (!analysis) {
+    return c.json({ error: 'Missing analysis data' }, 400)
+  }
+
+  const desc = description ?? ''
+  const hasAnswers = Object.keys(answers ?? {}).length > 0
+
+  // If user accepted defaults (no answers changed), save the analysis as-is
+  if (!hasAnswers) {
+    const totals = {
+      calories: analysis.calories,
+      proteinG: analysis.proteinG,
+      carbsG: analysis.carbsG,
+      fatG: analysis.fatG,
+    }
+    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, analysis.confidence)
+    return c.json({ ...analysis, saved: true, id, createdAt, confidence: 'high' as const, questions: [] })
+  }
+
+  // Re-call Claude with the answers for a refined estimate
+  const apiKey = process.env['ANTHROPIC_API_KEY']
+  if (!apiKey) {
+    return c.json({ error: 'Service temporarily unavailable' }, 503)
+  }
+
+  const client = new Anthropic({ apiKey })
+  const userContent = buildUserContent(imageBase64, mimeType, desc)
+
+  // Build multi-turn conversation: original analysis → user answers
+  const response = await client.messages.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 1536,
+    system: SYSTEM_PROMPT,
+    messages: [
+      { role: 'user', content: userContent },
+      { role: 'assistant', content: JSON.stringify({
+        name: analysis.name,
+        items: analysis.items.map((item) => ({
+          name: item.name,
+          quantity: item.quantity,
+          calories: item.calories,
+          protein_g: item.proteinG,
+          carbs_g: item.carbsG,
+          fat_g: item.fatG,
+        })),
+        confidence: analysis.confidence,
+        questions: analysis.questions.map((q) => ({
+          id: q.id,
+          question: q.question,
+          options: q.options,
+          assumed: q.assumed,
+          item_index: q.itemIndex,
+        })),
+      }) },
+      { role: 'user', content: buildClarifyPrompt(answers) },
+    ],
+  })
+
+  const textContent = response.content.find((c) => c.type === 'text')
+  if (!textContent || textContent.type !== 'text') {
+    return c.json({ error: 'No text response from AI' }, 500)
+  }
+
+  let result
+  try {
+    result = parseClaudeResponse(textContent.text)
+  } catch {
+    console.error('Failed to parse refined AI response:', textContent.text)
+    return c.json({ error: 'Failed to refine analysis. Please try again.' }, 500)
+  }
+
+  const items = toMealItems(result.items ?? [])
+  const totals = result.items?.length
+    ? sumItems(result.items)
+    : { calories: result.calories ?? 0, proteinG: result.protein_g ?? 0, carbsG: result.carbs_g ?? 0, fatG: result.fat_g ?? 0 }
+
+  const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high')
+
+  const confirmResponse: AnalyzeResponse = {
+    name: result.name,
+    items,
+    ...totals,
+    confidence: result.confidence ?? 'high',
+    questions: [],
+    saved: true,
+    id,
+    createdAt,
+  }
+
+  return c.json(confirmResponse)
 }
 
 export const meals = new Hono<AuthEnv>()
 
-// POST /meals/analyze
+// POST /meals/analyze — Phase 1
 meals.post('/analyze', analyzeMealHandler)
+
+// POST /meals/confirm — Phase 2
+meals.post('/confirm', confirmMealHandler)
+
+// DELETE /meals/:id
+meals.delete('/:id', async (c) => {
+  const userId = c.get('userId')
+  const mealId = c.req.param('id')
+  const db = getDb()
+
+  const mealRef = db.collection('meals').doc(mealId)
+  const mealDoc = await mealRef.get()
+
+  if (!mealDoc.exists) {
+    return c.json({ error: 'Meal not found' }, 404)
+  }
+
+  const mealData = mealDoc.data()!
+  if (mealData.userId !== userId) {
+    return c.json({ error: 'Not authorized' }, 403)
+  }
+
+  // Determine the logical date for the summary decrement (timezone-aware)
+  const createdAt = mealData.createdAt as string
+  const logicalDate = getLogicalDate(createdAt)
+
+  const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
+
+  // Use a transaction to safely decrement (prevent negative values)
+  await db.runTransaction(async (tx) => {
+    const summaryDoc = await tx.get(summaryRef)
+
+    tx.delete(mealRef)
+
+    if (summaryDoc.exists) {
+      const data = summaryDoc.data()!
+      tx.update(summaryRef, {
+        calories: Math.max(0, (data.calories ?? 0) - (mealData.calories ?? 0)),
+        proteinG: Math.max(0, (data.proteinG ?? 0) - (mealData.proteinG ?? 0)),
+        carbsG: Math.max(0, (data.carbsG ?? 0) - (mealData.carbsG ?? 0)),
+        fatG: Math.max(0, (data.fatG ?? 0) - (mealData.fatG ?? 0)),
+        mealCount: Math.max(0, (data.mealCount ?? 0) - 1),
+        updatedAt: new Date().toISOString(),
+      })
+    }
+  })
+
+  return c.json({ ok: true })
+})
 
 // GET /meals
 meals.get('/', async (c) => {
@@ -223,7 +510,7 @@ meals.get('/', async (c) => {
   const data = snapshot.docs.map((doc) => ({
     id: doc.id,
     ...doc.data(),
-  })) as Meal[]
+  }))
 
   return c.json(data)
 })

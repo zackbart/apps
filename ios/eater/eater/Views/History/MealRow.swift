@@ -59,7 +59,14 @@ struct MealRow: View {
                         fat: meal.fatG
                     )
 
-                    if let notes = meal.portionNotes, !notes.isEmpty {
+                    // Item breakdown (new meals)
+                    if let items = meal.items, !items.isEmpty {
+                        ItemBreakdownView(items: items)
+                    }
+
+                    // Portion notes (old meals without items)
+                    if meal.items == nil || meal.items?.isEmpty == true,
+                       let notes = meal.portionNotes, !notes.isEmpty {
                         VStack(alignment: .leading, spacing: Spacing.xs) {
                             Text("Portion Notes")
                                 .font(.caption)

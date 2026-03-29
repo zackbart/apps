@@ -1,12 +1,14 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useRef, useState, useEffect } from 'react'
 import { api } from '#/lib/api'
+import type { AnalyzeResponse, MealItem } from '#/db/schema'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
 import { Textarea } from '#/components/ui/textarea'
 import { Badge } from '#/components/ui/badge'
-import { Loader2, Upload, RotateCcw } from 'lucide-react'
+import { Loader2, Upload, RotateCcw, Check } from 'lucide-react'
 import { CalorieBar } from '#/components/CalorieBar'
+import { MacroCell } from '#/components/MacroCell'
 
 type DayTotals = {
   calories: number
@@ -22,18 +24,6 @@ type BurnTotals = {
   budgetSource?: string
 }
 
-type MacroResult = {
-  name: string
-  calories: number
-  protein_g: number
-  carbs_g: number
-  fat_g: number
-  confidence: 'low' | 'medium' | 'high'
-  portion_notes: string
-  id: string
-  createdAt: string
-}
-
 export const Route = createFileRoute('/_authenticated/')({
   component: HomePage,
 })
@@ -47,8 +37,10 @@ function HomePage() {
     mimeType: string
   } | null>(null)
   const [description, setDescription] = useState('')
-  const [result, setResult] = useState<MacroResult | null>(null)
+  const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null)
+  const [savedResult, setSavedResult] = useState<AnalyzeResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [isConfirming, setIsConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -66,7 +58,7 @@ function HomePage() {
       }
     }
     load()
-  }, [result]) // Re-fetch when a new meal is analyzed
+  }, [savedResult]) // Re-fetch when a meal is saved
 
   function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -80,7 +72,8 @@ function HomePage() {
       setImageData({ base64: base64 ?? '', mimeType })
     }
     reader.readAsDataURL(file)
-    setResult(null)
+    setAnalysis(null)
+    setSavedResult(null)
     setError(null)
   }
 
@@ -92,14 +85,21 @@ function HomePage() {
     }
     setIsLoading(true)
     setError(null)
-    setResult(null)
+    setAnalysis(null)
+    setSavedResult(null)
     try {
-      const data = await api.post<MacroResult>('/meals/analyze', {
+      const data = await api.post<AnalyzeResponse>('/meals/analyze', {
         imageBase64: imageData?.base64,
         mimeType: imageData?.mimeType,
         description,
       })
-      setResult(data)
+      if (data.saved) {
+        // High confidence — auto-saved
+        setSavedResult(data)
+      } else {
+        // Needs clarification
+        setAnalysis(data)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Analysis failed.')
     } finally {
@@ -107,11 +107,33 @@ function HomePage() {
     }
   }
 
+  async function handleConfirm(answers: Record<string, string>) {
+    if (!analysis) return
+    setIsConfirming(true)
+    setError(null)
+    try {
+      const data = await api.post<AnalyzeResponse>('/meals/confirm', {
+        imageBase64: imageData?.base64,
+        mimeType: imageData?.mimeType,
+        description,
+        analysis,
+        answers,
+      })
+      setSavedResult(data)
+      setAnalysis(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save meal.')
+    } finally {
+      setIsConfirming(false)
+    }
+  }
+
   function handleReset() {
     setImagePreview(null)
     setImageData(null)
     setDescription('')
-    setResult(null)
+    setAnalysis(null)
+    setSavedResult(null)
     setError(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
@@ -203,7 +225,7 @@ function HomePage() {
               <div className="flex gap-2">
                 <Button
                   type="submit"
-                  disabled={isLoading || (!imageData && !description.trim())}
+                  disabled={isLoading || isConfirming || (!imageData && !description.trim())}
                   className="flex-1"
                 >
                   {isLoading ? (
@@ -215,7 +237,7 @@ function HomePage() {
                     'Analyze Meal'
                   )}
                 </Button>
-                {(imagePreview || description || result) && (
+                {(imagePreview || description || analysis || savedResult) && (
                   <Button type="button" variant="outline" onClick={handleReset}>
                     <RotateCcw className="h-4 w-4" />
                   </Button>
@@ -225,7 +247,236 @@ function HomePage() {
           </CardContent>
         </Card>
 
-        {result && <MacroResultCard result={result} />}
+        {analysis && (
+          <ClarificationCard
+            analysis={analysis}
+            onConfirm={handleConfirm}
+            isConfirming={isConfirming}
+          />
+        )}
+
+        {savedResult && <MealResultCard result={savedResult} />}
+    </div>
+  )
+}
+
+// --- Clarification Card ---
+
+function ClarificationCard({
+  analysis,
+  onConfirm,
+  isConfirming,
+}: {
+  analysis: AnalyzeResponse
+  onConfirm: (answers: Record<string, string>) => void
+  isConfirming: boolean
+}) {
+  const [answers, setAnswers] = useState<Record<string, string>>(() => {
+    const defaults: Record<string, string> = {}
+    for (const q of analysis.questions) {
+      defaults[q.id] = q.assumed
+    }
+    return defaults
+  })
+  const [customInputs, setCustomInputs] = useState<Record<string, string>>({})
+  const [showCustom, setShowCustom] = useState<Record<string, boolean>>({})
+
+  function selectOption(questionId: string, option: string) {
+    setAnswers((prev) => ({ ...prev, [questionId]: option }))
+    setShowCustom((prev) => ({ ...prev, [questionId]: false }))
+  }
+
+  function toggleCustom(questionId: string) {
+    setShowCustom((prev) => ({ ...prev, [questionId]: !prev[questionId] }))
+    if (!showCustom[questionId] && customInputs[questionId]) {
+      setAnswers((prev) => ({ ...prev, [questionId]: customInputs[questionId]! }))
+    }
+  }
+
+  function handleCustomChange(questionId: string, value: string) {
+    setCustomInputs((prev) => ({ ...prev, [questionId]: value }))
+    setAnswers((prev) => ({ ...prev, [questionId]: value }))
+  }
+
+  const hasChanges = analysis.questions.some((q) => answers[q.id] !== q.assumed)
+
+  return (
+    <Card className="mt-6">
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">{analysis.name}</CardTitle>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Review the breakdown and answer any questions
+            </p>
+          </div>
+          <ConfidenceBadge level={analysis.confidence} />
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {/* Item breakdown */}
+        <ItemBreakdown items={analysis.items} totals={analysis} />
+
+        {/* Questions */}
+        {analysis.questions.length > 0 && (
+          <div className="space-y-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Quick questions
+            </p>
+            {analysis.questions.map((q) => (
+              <div key={q.id} className="space-y-2">
+                <p className="text-sm font-medium">{q.question}</p>
+                <div className="flex flex-wrap gap-2">
+                  {q.options.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => selectOption(q.id, option)}
+                      className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                        answers[q.id] === option && !showCustom[q.id]
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => toggleCustom(q.id)}
+                    className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                      showCustom[q.id]
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                    }`}
+                  >
+                    Other...
+                  </button>
+                </div>
+                {showCustom[q.id] && (
+                  <input
+                    type="text"
+                    value={customInputs[q.id] ?? ''}
+                    onChange={(e) => handleCustomChange(q.id, e.target.value)}
+                    placeholder="Type your answer..."
+                    className="w-full rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm focus:border-primary focus:outline-none"
+                    autoFocus
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Action buttons */}
+        <div className="flex gap-2 pt-2">
+          <Button
+            onClick={() => onConfirm(hasChanges ? answers : {})}
+            disabled={isConfirming}
+            className="flex-1"
+          >
+            {isConfirming ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Saving...
+              </>
+            ) : hasChanges ? (
+              'Update & Save'
+            ) : (
+              <>
+                <Check className="h-4 w-4" />
+                Looks Good
+              </>
+            )}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+// --- Saved Result Card ---
+
+function MealResultCard({ result }: { result: AnalyzeResponse }) {
+  return (
+    <Card className="mt-6">
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">{result.name}</CardTitle>
+            {result.createdAt && (
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {new Date(result.createdAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="success" className="text-[10px]">
+              <Check className="mr-0.5 h-3 w-3" />
+              Saved
+            </Badge>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <ItemBreakdown items={result.items} totals={result} />
+      </CardContent>
+    </Card>
+  )
+}
+
+// --- Shared Components ---
+
+function ItemBreakdown({
+  items,
+  totals,
+}: {
+  items: MealItem[]
+  totals: { calories: number; proteinG: number; carbsG: number; fatG: number }
+}) {
+  return (
+    <div className="space-y-3">
+      {/* Summary totals */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <MacroCell label="Calories" value={totals.calories} unit="kcal" macro="calories" />
+        <MacroCell label="Protein" value={totals.proteinG} unit="g" macro="protein" />
+        <MacroCell label="Carbs" value={totals.carbsG} unit="g" macro="carbs" />
+        <MacroCell label="Fat" value={totals.fatG} unit="g" macro="fat" />
+      </div>
+
+      {/* Individual items */}
+      {items.length > 0 && (
+        <div className="rounded-lg border border-border divide-y divide-border">
+          {items.map((item, i) => (
+            <div key={i} className="px-3 py-2.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold truncate">{item.name}</p>
+                  <p className="text-[11px] text-muted-foreground">{item.quantity}</p>
+                </div>
+                <span className="shrink-0 text-sm font-bold text-primary">
+                  {Math.round(item.calories)}
+                  <span className="text-[10px] font-medium opacity-50 ml-0.5">kcal</span>
+                </span>
+              </div>
+              <div className="mt-1.5 flex gap-3">
+                <span className="text-[11px] font-medium text-[var(--color-protein)]">
+                  P {Math.round(item.proteinG)}g
+                </span>
+                <span className="text-[11px] font-medium text-[var(--color-carbs)]">
+                  C {Math.round(item.carbsG)}g
+                </span>
+                <span className="text-[11px] font-medium text-[var(--color-fat)]">
+                  F {Math.round(item.fatG)}g
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -240,75 +491,6 @@ function ConfidenceBadge({ level }: { level: 'low' | 'medium' | 'high' }) {
     <Badge variant={variantMap[level]} className="capitalize">
       {level}
     </Badge>
-  )
-}
-
-function MacroResultCard({ result }: { result: MacroResult }) {
-  return (
-    <Card className="mt-6">
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-base">{result.name}</CardTitle>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {new Date(result.createdAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </p>
-          </div>
-          <ConfidenceBadge level={result.confidence} />
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <MacroCell label="Calories" value={result.calories} unit="kcal" macro="calories" />
-          <MacroCell label="Protein" value={result.protein_g} unit="g" macro="protein" />
-          <MacroCell label="Carbs" value={result.carbs_g} unit="g" macro="carbs" />
-          <MacroCell label="Fat" value={result.fat_g} unit="g" macro="fat" />
-        </div>
-
-        {result.portion_notes && (
-          <div className="rounded-lg bg-muted px-4 py-3">
-            <p className="mb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Portion notes
-            </p>
-            <p className="text-sm leading-relaxed">{result.portion_notes}</p>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
-const macroColors = {
-  calories: 'bg-primary/10 text-primary',
-  protein: 'bg-[var(--color-protein)]/10 text-[var(--color-protein)]',
-  carbs: 'bg-[var(--color-carbs)]/10 text-[var(--color-carbs)]',
-  fat: 'bg-[var(--color-fat)]/10 text-[var(--color-fat)]',
-} as const
-
-function MacroCell({
-  label,
-  value,
-  unit,
-  macro = 'calories',
-}: {
-  label: string
-  value: number
-  unit: string
-  macro?: keyof typeof macroColors
-}) {
-  return (
-    <div className={`rounded-xl px-3 py-3 text-center ${macroColors[macro]}`}>
-      <div className="text-lg font-bold">
-        {Math.round(value)}
-        <span className="text-xs font-medium opacity-50 ml-0.5">{unit}</span>
-      </div>
-      <div className="mt-0.5 text-xs font-semibold opacity-70">
-        {label}
-      </div>
-    </div>
   )
 }
 

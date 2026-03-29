@@ -16,7 +16,12 @@ enum PreviewData {
             carbsG: 12,
             fatG: 22,
             confidence: "high",
-            portionNotes: "About 6oz chicken breast with 2 cups mixed greens"
+            portionNotes: "About 6oz chicken breast with 2 cups mixed greens",
+            items: [
+                MealItem(name: "Grilled chicken breast", quantity: "~6 oz", calories: 280, proteinG: 32, carbsG: 0, fatG: 12),
+                MealItem(name: "Mixed greens", quantity: "~2 cups", calories: 20, proteinG: 2, carbsG: 4, fatG: 0),
+                MealItem(name: "Olive oil dressing", quantity: "~1 tbsp", calories: 120, proteinG: 0, carbsG: 0, fatG: 14),
+            ]
         ),
         Meal(
             id: "meal-2",

@@ -33,8 +33,14 @@ struct MealResultSheet: View {
                         fat: meal.fatG
                     )
 
-                    // Portion notes
-                    if let notes = meal.portionNotes, !notes.isEmpty {
+                    // Item breakdown
+                    if let items = meal.items, !items.isEmpty {
+                        ItemBreakdownView(items: items)
+                    }
+
+                    // Portion notes (backward compat for old meals)
+                    if meal.items == nil || meal.items?.isEmpty == true,
+                       let notes = meal.portionNotes, !notes.isEmpty {
                         VStack(alignment: .leading, spacing: Spacing.sm) {
                             Text("Portion Notes")
                                 .font(.subheadline)
@@ -48,13 +54,6 @@ struct MealResultSheet: View {
                         .padding(Spacing.md)
                         .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
                     }
-
-                    // Logged confirmation
-                    Label("Saved to your log", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .foregroundStyle(.brand)
-                        .padding(.top, Spacing.sm)
                 }
                 .padding(Spacing.lg)
             }

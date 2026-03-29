@@ -22,11 +22,23 @@ struct MainTabView: View {
         }
         .tint(.brand)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .task {
+        .task(id: auth.userId) {
             guard let userId = auth.userId else { return }
             mealService.listenToMeals(userId: userId)
             burnService.listenToBurns(userId: userId)
             budgetService.listenToBudgets(userId: userId)
+
+            // When this task is cancelled (sign-out or userId change), stop listeners
+            await withTaskCancellationHandler {
+                // Task body has already run above; just suspend until cancelled
+                try? await Task.sleep(for: .seconds(.infinity))
+            } onCancel: {
+                Task { @MainActor in
+                    mealService.stopListening()
+                    burnService.stopListening()
+                    budgetService.stopListening()
+                }
+            }
         }
     }
 }

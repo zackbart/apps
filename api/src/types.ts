@@ -1,3 +1,34 @@
+export type MealItem = {
+  name: string
+  quantity: string
+  calories: number
+  proteinG: number
+  carbsG: number
+  fatG: number
+}
+
+export type ClarificationQuestion = {
+  id: string
+  question: string
+  options: string[]
+  assumed: string
+  itemIndex?: number
+}
+
+export type AnalyzeResponse = {
+  name: string
+  items: MealItem[]
+  calories: number
+  proteinG: number
+  carbsG: number
+  fatG: number
+  confidence: 'low' | 'medium' | 'high'
+  questions: ClarificationQuestion[]
+  saved: boolean
+  id?: string
+  createdAt?: string
+}
+
 export type Meal = {
   id: string
   userId: string
@@ -10,6 +41,7 @@ export type Meal = {
   fatG: number
   confidence: 'low' | 'medium' | 'high'
   portionNotes: string | null
+  items?: MealItem[]
 }
 
 export type Burn = {
