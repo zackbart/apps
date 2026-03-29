@@ -28,28 +28,30 @@ struct DaySection: View {
             }
             .padding(.horizontal, Spacing.md)
 
-            // Entries card
-            VStack(spacing: 0) {
-                ForEach(group.entries, id: \.id) { entry in
-                    switch entry {
-                    case .meal(let meal):
-                        MealRow(meal: meal) {
-                            if let id = meal.id {
-                                onDeleteMeal?(id)
+            // Entries card (hidden when no meals or burns, e.g. budget-only days)
+            if !group.entries.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(group.entries, id: \.id) { entry in
+                        switch entry {
+                        case .meal(let meal):
+                            MealRow(meal: meal) {
+                                if let id = meal.id {
+                                    onDeleteMeal?(id)
+                                }
                             }
+                        case .burn(let burn):
+                            BurnRow(burn: burn)
                         }
-                    case .burn(let burn):
-                        BurnRow(burn: burn)
-                    }
 
-                    if entry.id != group.entries.last?.id {
-                        Divider()
-                            .padding(.horizontal, Spacing.md)
+                        if entry.id != group.entries.last?.id {
+                            Divider()
+                                .padding(.horizontal, Spacing.md)
+                        }
                     }
                 }
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+                .padding(.horizontal)
             }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
-            .padding(.horizontal)
         }
     }
 

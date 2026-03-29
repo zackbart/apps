@@ -47,6 +47,11 @@ function buildDayData(
     dayMap.get(date)!.burns.push(burn)
   }
 
+  // Also seed days from summaries (e.g. budget-only days with no individual records)
+  for (const s of summaries) {
+    if (!dayMap.has(s.date)) dayMap.set(s.date, { meals: [], burns: [] })
+  }
+
   // Index summaries by date for quick lookup
   const summaryMap = new Map<string, DailySummary>()
   for (const s of summaries) {
@@ -115,12 +120,12 @@ function HistoryPage() {
       {days.length === 0 ? (
         <Card className="py-12 text-center">
           <CardContent>
-            <p className="text-muted-foreground">No meals logged yet.</p>
+            <p className="text-muted-foreground">No activity yet.</p>
             <Link
               to="/"
               className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
             >
-              Log your first meal
+              Log your first meal to get started
             </Link>
           </CardContent>
         </Card>
@@ -174,17 +179,19 @@ function DaySection({ day }: { day: DayData }) {
         </div>
       </div>
 
-      {/* Entries */}
-      <Card>
-        <CardContent className="divide-y divide-border p-0">
-          {meals.map((meal) => (
-            <MealRow key={meal.id} meal={meal} />
-          ))}
-          {burns.map((burn) => (
-            <BurnRow key={burn.id} burn={burn} />
-          ))}
-        </CardContent>
-      </Card>
+      {/* Entries (hidden for budget-only days with no meals or burns) */}
+      {(meals.length > 0 || burns.length > 0) && (
+        <Card>
+          <CardContent className="divide-y divide-border p-0">
+            {meals.map((meal) => (
+              <MealRow key={meal.id} meal={meal} />
+            ))}
+            {burns.map((burn) => (
+              <BurnRow key={burn.id} burn={burn} />
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </section>
   )
 }

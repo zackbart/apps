@@ -9,7 +9,7 @@ struct HistoryView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if mealService.allMeals.isEmpty && burnService.allBurns.isEmpty {
+                if mealService.allMeals.isEmpty && burnService.allBurns.isEmpty && budgetService.dailyBudgets.isEmpty {
                     emptyState
                 } else {
                     dayList
@@ -29,9 +29,9 @@ struct HistoryView: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label("No meals yet", systemImage: "fork.knife")
+            Label("No activity yet", systemImage: "fork.knife")
         } description: {
-            Text("Log your first meal to see it here.")
+            Text("Log your first meal to get started.")
         }
     }
 
@@ -70,6 +70,19 @@ struct HistoryView: View {
                 dayMap[day] = DayGroup(date: day)
             }
             dayMap[day]!.burns.append(burn)
+        }
+
+        // Seed days from budget data (e.g. days with only health activity, no meals/burns)
+        let budgetFormatter = DateFormatter()
+        budgetFormatter.dateFormat = "yyyy-MM-dd"
+        budgetFormatter.timeZone = .current
+        for dateKey in budgetService.dailyBudgets.keys {
+            if let date = budgetFormatter.date(from: dateKey) {
+                let day = Calendar.current.startOfDay(for: date)
+                if dayMap[day] == nil {
+                    dayMap[day] = DayGroup(date: day)
+                }
+            }
         }
 
         // Attach budget data from stored snapshots
