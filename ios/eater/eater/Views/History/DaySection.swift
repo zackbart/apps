@@ -70,11 +70,11 @@ struct DaySection: View {
                                 if let id = meal.id {
                                     try await onEditMeal?(id, prompt)
                                 }
-                            }) {
+                            }, onDelete: {
                                 if let id = meal.id {
                                     onDeleteMeal?(id)
                                 }
-                            }
+                            })
                         case .burn(let burn):
                             BurnRow(burn: burn)
                         }
@@ -111,6 +111,7 @@ struct DaySection: View {
                 burns: PreviewData.burns,
                 budget: 1800
             )
-        ) { _ in }
+            , onDeleteMeal: { _ in }
+        )
     }
 }

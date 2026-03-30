@@ -148,6 +148,6 @@ struct MealRow: View {
 }
 
 #Preview {
-    MealRow(meal: PreviewData.meal) {}
+    MealRow(meal: PreviewData.meal, onDelete: {})
         .padding()
 }
