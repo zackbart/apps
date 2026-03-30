@@ -10,6 +10,7 @@ struct ClarificationSheet: View {
     @State private var customInputs: [String: String] = [:]
     @State private var showingCustom: Set<String> = []
     @State private var mealType: String?
+    @State private var currentStep = 0
 
     private static let mealTypes = ["breakfast", "lunch", "dinner", "snack"]
 
@@ -23,231 +24,393 @@ struct ClarificationSheet: View {
         }
     }
 
+    /// Total steps: questions + meal type + review
+    private var totalSteps: Int {
+        analysis.questions.count + 2
+    }
+
+    private var isOnQuestion: Bool {
+        currentStep < analysis.questions.count
+    }
+
+    private var isOnMealType: Bool {
+        currentStep == analysis.questions.count
+    }
+
+    private var isOnReview: Bool {
+        currentStep == analysis.questions.count + 1
+    }
+
+    private var progress: CGFloat {
+        CGFloat(currentStep + 1) / CGFloat(totalSteps)
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: Spacing.lg) {
-                    // Meal name + confidence
-                    VStack(spacing: Spacing.sm) {
-                        Text(analysis.name)
-                            .font(.title2)
-                            .fontWeight(.bold)
-                            .multilineTextAlignment(.center)
-
-                        ConfidenceBadge(confidence: analysis.confidence)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, Spacing.sm)
-
-                    // Macro totals
-                    MacroGrid(
-                        calories: analysis.calories,
-                        protein: analysis.proteinG,
-                        carbs: analysis.carbsG,
-                        fat: analysis.fatG
-                    )
-
-                    // Item breakdown
-                    if !analysis.items.isEmpty {
-                        ItemBreakdownView(items: analysis.items)
-                    }
-
-                    // Questions
-                    if !analysis.questions.isEmpty {
-                        VStack(alignment: .leading, spacing: Spacing.md) {
-                            Text("Quick Questions")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.secondary)
-
-                            ForEach(analysis.questions) { question in
-                                QuestionView(
-                                    question: question,
-                                    selectedAnswer: answers[question.id] ?? question.assumed,
-                                    isShowingCustom: showingCustom.contains(question.id),
-                                    customInput: customInputs[question.id] ?? "",
-                                    onSelectOption: { option in
-                                        answers[question.id] = option
-                                        showingCustom.remove(question.id)
-                                    },
-                                    onToggleCustom: {
-                                        if showingCustom.contains(question.id) {
-                                            showingCustom.remove(question.id)
-                                        } else {
-                                            showingCustom.insert(question.id)
-                                            if let custom = customInputs[question.id], !custom.isEmpty {
-                                                answers[question.id] = custom
-                                            }
-                                        }
-                                    },
-                                    onCustomInputChange: { value in
-                                        customInputs[question.id] = value
-                                        answers[question.id] = value
-                                    }
-                                )
-                            }
+            VStack(spacing: 0) {
+                // Progress bar
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(Color(.systemGray5))
+                        .frame(height: 4)
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.brand)
+                                .frame(width: geo.size.width * progress, height: 4)
+                                .animation(.smooth(duration: 0.3), value: progress)
                         }
-                        .padding(Spacing.md)
-                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
-                    }
-
-                    // Meal type picker
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        Text("Meal Type")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
-
-                        HStack(spacing: Spacing.sm) {
-                            ForEach(Self.mealTypes, id: \.self) { type in
-                                Button {
-                                    mealType = mealType == type ? nil : type
-                                } label: {
-                                    Text(type.capitalized)
-                                        .font(.subheadline)
-                                        .fontWeight(.medium)
-                                        .padding(.horizontal, Spacing.md)
-                                        .padding(.vertical, Spacing.sm)
-                                        .background(
-                                            mealType == type
-                                                ? AnyShapeStyle(.brand)
-                                                : AnyShapeStyle(.fill.quaternary)
-                                        )
-                                        .foregroundStyle(
-                                            mealType == type ? .white : .primary
-                                        )
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-
-                    // Confirm button
-                    Button {
-                        let changedAnswers = answers.filter { key, value in
-                            analysis.questions.first(where: { $0.id == key })?.assumed != value
-                        }
-                        onConfirm(changedAnswers, mealType)
-                    } label: {
-                        Group {
-                            if isConfirming {
-                                HStack(spacing: Spacing.sm) {
-                                    ProgressView()
-                                        .tint(.white)
-                                    Text("Saving...")
-                                }
-                            } else if hasChanges {
-                                Text("Update & Save")
-                            } else {
-                                Label("Looks Good", systemImage: "checkmark")
-                            }
-                        }
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.brand)
-                    .disabled(isConfirming)
                 }
-                .padding(Spacing.lg)
+                .frame(height: 4)
+                .padding(.horizontal, Spacing.lg)
+                .padding(.top, Spacing.sm)
+
+                // Step content
+                TabView(selection: $currentStep) {
+                    // Question steps
+                    ForEach(Array(analysis.questions.enumerated()), id: \.element.id) { index, question in
+                        questionStep(question: question, index: index)
+                            .tag(index)
+                    }
+
+                    // Meal type step
+                    mealTypeStep
+                        .tag(analysis.questions.count)
+
+                    // Review step
+                    reviewStep
+                        .tag(analysis.questions.count + 1)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .animation(.smooth(duration: 0.3), value: currentStep)
             }
-            .navigationTitle("Review Meal")
+            .navigationTitle(stepTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    if currentStep > 0 {
+                        Button {
+                            withAnimation { currentStep -= 1 }
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .fontWeight(.semibold)
+                        }
+                    } else {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+
+                ToolbarItem(placement: .principal) {
+                    Text(stepTitle)
+                        .font(.headline)
+                        .contentTransition(.numericText())
                 }
             }
         }
         .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(isConfirming)
         .onAppear {
-            // Initialize answers with assumed values
             for q in analysis.questions {
                 answers[q.id] = q.assumed
             }
             mealType = Self.suggestMealType()
+            // Skip questions if none
+            if analysis.questions.isEmpty {
+                currentStep = analysis.questions.count // meal type step
+            }
+        }
+    }
+
+    private var stepTitle: String {
+        if isOnQuestion {
+            return "Question \(currentStep + 1) of \(analysis.questions.count)"
+        } else if isOnMealType {
+            return "Meal Type"
+        } else {
+            return "Review"
+        }
+    }
+
+    // MARK: - Question Step
+
+    private func questionStep(question: ClarificationQuestion, index: Int) -> some View {
+        ScrollView {
+            VStack(spacing: Spacing.lg) {
+                // Related item context
+                if let itemIndex = question.itemIndex,
+                   itemIndex < analysis.items.count {
+                    let item = analysis.items[itemIndex]
+                    HStack(spacing: Spacing.sm) {
+                        Image(systemName: "fork.knife")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(item.name)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, Spacing.md)
+                    .padding(.vertical, Spacing.sm)
+                    .background(.fill.quaternary, in: Capsule())
+                }
+
+                // Question text
+                Text(question.question)
+                    .font(.title3)
+                    .fontWeight(.semibold)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+
+                // Option pills
+                let selectedAnswer = answers[question.id] ?? question.assumed
+                let isCustom = showingCustom.contains(question.id)
+
+                VStack(spacing: Spacing.sm) {
+                    ForEach(question.options, id: \.self) { option in
+                        Button {
+                            answers[question.id] = option
+                            showingCustom.remove(question.id)
+                            autoAdvance()
+                        } label: {
+                            Text(option)
+                                .font(.body)
+                                .fontWeight(.medium)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, Spacing.md)
+                                .background(
+                                    selectedAnswer == option && !isCustom
+                                        ? AnyShapeStyle(.brand)
+                                        : AnyShapeStyle(.fill.quaternary)
+                                )
+                                .foregroundStyle(
+                                    selectedAnswer == option && !isCustom
+                                        ? .white
+                                        : .primary
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.md))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        if showingCustom.contains(question.id) {
+                            showingCustom.remove(question.id)
+                        } else {
+                            showingCustom.insert(question.id)
+                            if let custom = customInputs[question.id], !custom.isEmpty {
+                                answers[question.id] = custom
+                            }
+                        }
+                    } label: {
+                        Text("Other...")
+                            .font(.body)
+                            .fontWeight(.medium)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, Spacing.md)
+                            .background(
+                                isCustom
+                                    ? AnyShapeStyle(.brand)
+                                    : AnyShapeStyle(.fill.quaternary)
+                            )
+                            .foregroundStyle(isCustom ? .white : .primary)
+                            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.md))
+                    }
+                    .buttonStyle(.plain)
+
+                    if isCustom {
+                        HStack(spacing: Spacing.sm) {
+                            TextField("Type your answer...", text: Binding(
+                                get: { customInputs[question.id] ?? "" },
+                                set: { newValue in
+                                    customInputs[question.id] = newValue
+                                    answers[question.id] = newValue
+                                }
+                            ))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.body)
+
+                            Button {
+                                autoAdvance()
+                            } label: {
+                                Image(systemName: "arrow.right.circle.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(.brand)
+                            }
+                        }
+                    }
+                }
+
+                // Skip button
+                Button {
+                    advanceStep()
+                } label: {
+                    Text("Skip")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, Spacing.sm)
+            }
+            .padding(Spacing.lg)
+            .padding(.top, Spacing.md)
+        }
+    }
+
+    // MARK: - Meal Type Step
+
+    private var mealTypeStep: some View {
+        ScrollView {
+            VStack(spacing: Spacing.lg) {
+                Text("What type of meal is this?")
+                    .font(.title3)
+                    .fontWeight(.semibold)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+
+                VStack(spacing: Spacing.sm) {
+                    ForEach(Self.mealTypes, id: \.self) { type in
+                        Button {
+                            mealType = mealType == type ? nil : type
+                            autoAdvance()
+                        } label: {
+                            HStack {
+                                Image(systemName: mealTypeIcon(type))
+                                    .font(.body)
+                                    .frame(width: 24)
+                                Text(type.capitalized)
+                                    .font(.body)
+                                    .fontWeight(.medium)
+                                Spacer()
+                                if mealType == type {
+                                    Image(systemName: "checkmark")
+                                        .font(.callout)
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                            .padding(.vertical, Spacing.md)
+                            .padding(.horizontal, Spacing.lg)
+                            .background(
+                                mealType == type
+                                    ? AnyShapeStyle(.brand)
+                                    : AnyShapeStyle(.fill.quaternary)
+                            )
+                            .foregroundStyle(
+                                mealType == type ? .white : .primary
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.md))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Button {
+                    advanceStep()
+                } label: {
+                    Text("Skip")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, Spacing.sm)
+            }
+            .padding(Spacing.lg)
+            .padding(.top, Spacing.md)
+        }
+    }
+
+    // MARK: - Review Step
+
+    private var reviewStep: some View {
+        ScrollView {
+            VStack(spacing: Spacing.lg) {
+                // Meal name
+                Text(analysis.name)
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+
+                // Meal type badge
+                if let mealType {
+                    Text(mealType.capitalized)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .padding(.horizontal, Spacing.md)
+                        .padding(.vertical, Spacing.sm)
+                        .background(.fill.quaternary, in: Capsule())
+                        .foregroundStyle(.secondary)
+                }
+
+                // Macro totals
+                MacroGrid(
+                    calories: analysis.calories,
+                    protein: analysis.proteinG,
+                    carbs: analysis.carbsG,
+                    fat: analysis.fatG
+                )
+
+                // Item breakdown
+                if !analysis.items.isEmpty {
+                    ItemBreakdownView(items: analysis.items)
+                }
+
+                // Confirm button
+                Button {
+                    let changedAnswers = answers.filter { key, value in
+                        analysis.questions.first(where: { $0.id == key })?.assumed != value
+                    }
+                    onConfirm(changedAnswers, mealType)
+                } label: {
+                    Group {
+                        if isConfirming {
+                            HStack(spacing: Spacing.sm) {
+                                ProgressView()
+                                    .tint(.white)
+                                Text("Saving...")
+                            }
+                        } else if hasChanges {
+                            Text("Update & Save")
+                        } else {
+                            Label("Looks Good", systemImage: "checkmark")
+                        }
+                    }
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.brand)
+                .disabled(isConfirming)
+            }
+            .padding(Spacing.lg)
+            .padding(.top, Spacing.sm)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func autoAdvance() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            withAnimation { advanceStep() }
+        }
+    }
+
+    private func advanceStep() {
+        if currentStep < totalSteps - 1 {
+            currentStep += 1
+        }
+    }
+
+    private func mealTypeIcon(_ type: String) -> String {
+        switch type {
+        case "breakfast": return "sunrise"
+        case "lunch": return "sun.max"
+        case "dinner": return "moon.stars"
+        case "snack": return "leaf"
+        default: return "fork.knife"
         }
     }
 
     private var hasChanges: Bool {
         analysis.questions.contains { q in
             answers[q.id] != q.assumed
-        }
-    }
-}
-
-// MARK: - Question View
-
-private struct QuestionView: View {
-    let question: ClarificationQuestion
-    let selectedAnswer: String
-    let isShowingCustom: Bool
-    let customInput: String
-    let onSelectOption: (String) -> Void
-    let onToggleCustom: () -> Void
-    let onCustomInputChange: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text(question.question)
-                .font(.callout)
-                .fontWeight(.medium)
-
-            // Option pills
-            FlowLayout(spacing: Spacing.sm) {
-                ForEach(question.options, id: \.self) { option in
-                    Button {
-                        onSelectOption(option)
-                    } label: {
-                        Text(option)
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .padding(.horizontal, Spacing.md)
-                            .padding(.vertical, Spacing.sm)
-                            .background(
-                                selectedAnswer == option && !isShowingCustom
-                                    ? AnyShapeStyle(.brand)
-                                    : AnyShapeStyle(.fill.quaternary)
-                            )
-                            .foregroundStyle(
-                                selectedAnswer == option && !isShowingCustom
-                                    ? .white
-                                    : .primary
-                            )
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Button {
-                    onToggleCustom()
-                } label: {
-                    Text("Other...")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, Spacing.md)
-                        .padding(.vertical, Spacing.sm)
-                        .background(
-                            isShowingCustom
-                                ? AnyShapeStyle(.brand)
-                                : AnyShapeStyle(.fill.quaternary)
-                        )
-                        .foregroundStyle(isShowingCustom ? .white : .primary)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-
-            if isShowingCustom {
-                TextField("Type your answer...", text: Binding(
-                    get: { customInput },
-                    set: { onCustomInputChange($0) }
-                ))
-                .textFieldStyle(.roundedBorder)
-                .font(.subheadline)
-            }
         }
     }
 }
