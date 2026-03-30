@@ -1,5 +1,7 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { bodyLimit } from 'hono/body-limit'
+import { secureHeaders } from 'hono/secure-headers'
 import { authMiddleware } from './middleware/auth'
 import { meals, analyzeMealHandler, confirmMealHandler } from './routes/meals'
 import { burns } from './routes/burns'
@@ -18,18 +20,21 @@ const allowedOrigins = (process.env['ALLOWED_ORIGINS'] ?? 'http://localhost:3000
   .split(',')
   .map((o) => o.trim())
 
+app.use('*', secureHeaders())
 app.use(
   '*',
   cors({
     origin: (origin) => {
-      // Allow iOS (no origin header) and whitelisted web origins
-      if (!origin) return '*'
+      // iOS/native apps send no origin — allow but don't reflect wildcard
+      if (!origin) return allowedOrigins[0] ?? ''
       return allowedOrigins.includes(origin) ? origin : ''
     },
     allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
   }),
 )
+// 6 MB body limit (accommodates base64 images up to ~4.5 MB decoded)
+app.use('*', bodyLimit({ maxSize: 6 * 1024 * 1024 }))
 
 // Health check (no auth)
 app.get('/health', (c) => c.json({ ok: true }))

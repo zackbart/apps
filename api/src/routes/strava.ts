@@ -150,6 +150,26 @@ strava.post('/auth-url', async (c) => {
   const body = await c.req.json()
   const { redirectUri } = body as { redirectUri: string }
 
+  // Validate redirect URI against allowed origins
+  const allowedOrigins = (process.env['ALLOWED_ORIGINS'] ?? 'http://localhost:3000,http://localhost:5173')
+    .split(',')
+    .map((o) => o.trim())
+
+  let redirectAllowed = false
+  try {
+    const redirectUrl = new URL(redirectUri)
+    redirectAllowed = allowedOrigins.some((origin) => {
+      const allowed = new URL(origin)
+      return redirectUrl.origin === allowed.origin
+    })
+  } catch {
+    return c.json({ error: 'Invalid redirect URI' }, 400)
+  }
+
+  if (!redirectAllowed) {
+    return c.json({ error: 'Redirect URI not allowed' }, 400)
+  }
+
   const state = createState(userId)
 
   const params = new URLSearchParams({

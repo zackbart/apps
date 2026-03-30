@@ -262,6 +262,16 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
     return c.json({ error: 'Provide an image or a description' }, 400)
   }
 
+  // Validate image size (max ~4 MB decoded = ~5.3 MB base64)
+  if (imageBase64 && imageBase64.length > 5_600_000) {
+    return c.json({ error: 'Image is too large. Please use a smaller photo.' }, 400)
+  }
+
+  // Validate description length
+  if (description && description.length > 2000) {
+    return c.json({ error: 'Description is too long' }, 400)
+  }
+
   const apiKey = process.env['ANTHROPIC_API_KEY']
   if (!apiKey) {
     console.error('ANTHROPIC_API_KEY is not configured')
@@ -289,7 +299,7 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   try {
     result = parseClaudeResponse(textContent.text)
   } catch {
-    console.error('Failed to parse AI response:', textContent.text)
+    console.error('Failed to parse AI response')
     return c.json({ error: 'Failed to analyze meal. Please try again.' }, 500)
   }
 
@@ -351,6 +361,9 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
     return c.json({ error: 'Missing analysis data' }, 400)
   }
 
+  const validMealTypes = new Set(['breakfast', 'lunch', 'dinner', 'snack'])
+  const validatedMealType = mealType && validMealTypes.has(mealType) ? mealType : undefined
+
   const desc = description ?? ''
   const hasAnswers = Object.keys(answers ?? {}).length > 0
 
@@ -362,8 +375,8 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
       carbsG: analysis.carbsG,
       fatG: analysis.fatG,
     }
-    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, 'high', mealType)
-    return c.json({ ...analysis, saved: true, id, createdAt, confidence: 'high' as const, questions: [], mealType: mealType || null })
+    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, 'high', validatedMealType)
+    return c.json({ ...analysis, saved: true, id, createdAt, confidence: 'high' as const, questions: [], mealType: validatedMealType || null })
   }
 
   // Re-call Claude with the answers for a refined estimate
@@ -415,7 +428,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   try {
     result = parseClaudeResponse(textContent.text)
   } catch {
-    console.error('Failed to parse refined AI response:', textContent.text)
+    console.error('Failed to parse refined AI response')
     return c.json({ error: 'Failed to refine analysis. Please try again.' }, 500)
   }
 
@@ -424,7 +437,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
     ? sumItems(result.items)
     : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0) }
 
-  const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high', mealType)
+  const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high', validatedMealType)
 
   const confirmResponse: AnalyzeResponse = {
     name: result.name,
@@ -507,6 +520,10 @@ meals.post('/:id/edit', async (c) => {
     return c.json({ error: 'Provide an edit prompt' }, 400)
   }
 
+  if (prompt.length > 1000) {
+    return c.json({ error: 'Edit prompt is too long' }, 400)
+  }
+
   const mealRef = db.collection('meals').doc(mealId)
   const mealDoc = await mealRef.get()
 
@@ -554,7 +571,7 @@ meals.post('/:id/edit', async (c) => {
   try {
     rawResult = parseClaudeResponse(textContent.text)
   } catch {
-    console.error('Failed to parse AI edit response:', textContent.text)
+    console.error('Failed to parse AI edit response')
     return c.json({ error: 'Failed to parse edit result. Please try again.' }, 500)
   }
 
@@ -566,41 +583,52 @@ meals.post('/:id/edit', async (c) => {
   const logicalDate = getLogicalDate(createdAt)
   const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
 
-  const calDiff = calories - (mealData.calories as number)
-  const proteinDiff = proteinG - (mealData.proteinG as number)
-  const carbsDiff = carbsG - (mealData.carbsG as number)
-  const fatDiff = fatG - (mealData.fatG as number)
-
   const updatedAt = new Date().toISOString()
 
-  const batch = db.batch()
+  await db.runTransaction(async (tx) => {
+    // Re-read inside transaction to avoid race conditions
+    const freshMealDoc = await tx.get(mealRef)
+    if (!freshMealDoc.exists) throw new Error('Meal deleted during edit')
+    const freshData = freshMealDoc.data()!
 
-  batch.update(mealRef, {
-    name,
-    items,
-    calories,
-    proteinG,
-    carbsG,
-    fatG,
-    confidence,
-    updatedAt,
-  })
+    const calDiff = calories - (freshData.calories as number)
+    const proteinDiff = proteinG - (freshData.proteinG as number)
+    const carbsDiff = carbsG - (freshData.carbsG as number)
+    const fatDiff = fatG - (freshData.fatG as number)
 
-  batch.set(
-    summaryRef,
-    {
-      userId,
-      date: logicalDate,
-      calories: FieldValue.increment(calDiff),
-      proteinG: FieldValue.increment(proteinDiff),
-      carbsG: FieldValue.increment(carbsDiff),
-      fatG: FieldValue.increment(fatDiff),
+    tx.update(mealRef, {
+      name,
+      items,
+      calories,
+      proteinG,
+      carbsG,
+      fatG,
+      confidence,
       updatedAt,
-    },
-    { merge: true },
-  )
+    })
 
-  await batch.commit()
+    const summaryDoc = await tx.get(summaryRef)
+    if (summaryDoc.exists) {
+      tx.update(summaryRef, {
+        calories: FieldValue.increment(calDiff),
+        proteinG: FieldValue.increment(proteinDiff),
+        carbsG: FieldValue.increment(carbsDiff),
+        fatG: FieldValue.increment(fatDiff),
+        updatedAt,
+      })
+    } else {
+      tx.set(summaryRef, {
+        userId,
+        date: logicalDate,
+        calories,
+        proteinG,
+        carbsG,
+        fatG,
+        mealCount: 1,
+        updatedAt,
+      })
+    }
+  })
 
   return c.json({
     id: mealId,
