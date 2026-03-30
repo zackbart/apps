@@ -2,10 +2,12 @@ import SwiftUI
 
 struct MealRow: View {
     let meal: Meal
+    var onEdit: ((String) async throws -> Void)?
     var onDelete: (() -> Void)?
 
     @State private var isExpanded = false
     @State private var showDeleteConfirmation = false
+    @State private var showEditSheet = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -81,14 +83,24 @@ struct MealRow: View {
                         .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
                     }
 
-                    if onDelete != nil {
-                        Button(role: .destructive) {
-                            showDeleteConfirmation = true
-                        } label: {
-                            Label("Delete Meal", systemImage: "trash")
-                                .font(.caption)
+                    HStack {
+                        Spacer()
+                        if onEdit != nil {
+                            Button {
+                                showEditSheet = true
+                            } label: {
+                                Label("Edit Meal", systemImage: "pencil")
+                                    .font(.caption)
+                            }
                         }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        if onDelete != nil {
+                            Button(role: .destructive) {
+                                showDeleteConfirmation = true
+                            } label: {
+                                Label("Delete Meal", systemImage: "trash")
+                                    .font(.caption)
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, Spacing.md)
@@ -100,12 +112,24 @@ struct MealRow: View {
             }
         }
         .contextMenu {
+            if onEdit != nil {
+                Button {
+                    showEditSheet = true
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+            }
             if onDelete != nil {
                 Button(role: .destructive) {
                     showDeleteConfirmation = true
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
+            }
+        }
+        .sheet(isPresented: $showEditSheet) {
+            EditMealSheet(meal: meal) { prompt in
+                try await onEdit?(prompt)
             }
         }
         .confirmationDialog(

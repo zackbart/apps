@@ -94,6 +94,35 @@ final class MealService {
         }
     }
 
+    // MARK: - Edit Meal
+
+    func editMeal(mealId: String, prompt: String, idToken: String) async throws {
+        guard let url = URL(string: "\(Self.apiBaseURL)/meals/\(mealId)/edit") else {
+            throw MealError.invalidResponse
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 30
+
+        let body: [String: Any] = ["prompt": prompt]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw MealError.invalidResponse
+        }
+
+        guard httpResponse.statusCode == 200 else {
+            let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let message = errorBody?["error"] as? String ?? "Edit failed"
+            throw MealError.serverError(message)
+        }
+    }
+
     // MARK: - Phase 1: Analyze Meal (does not save unless high confidence)
 
     func analyzeMeal(imageData: Data?, mimeType: String?, description: String, idToken: String) async {

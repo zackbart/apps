@@ -5,6 +5,7 @@ import { getDb } from '../lib/db'
 import { FieldValue } from 'firebase-admin/firestore'
 import { getDayRange, getLogicalDate } from '../lib/day-boundary'
 import { stepsToCalories } from '../lib/calories'
+import { getSystemPrompt, buildEditPrompt, parseClaudeResponse, validateMealResponse } from '../lib/prompts'
 import type { AuthEnv, MealItem, AnalyzeResponse, DayTotals } from '../types'
 
 const SYSTEM_PROMPT = `You are a professional nutritionist and dietitian with expertise in food identification and macronutrient analysis. Your role is to analyze food photos and/or text descriptions to provide accurate nutritional estimates.
@@ -111,14 +112,6 @@ function buildUserContent(
     ]
   }
   return [{ type: 'text', text: buildUserPrompt(description, false) }]
-}
-
-function parseClaudeResponse(text: string) {
-  const cleaned = text
-    .replace(/^```(?:json)?\s*/m, '')
-    .replace(/\s*```$/m, '')
-    .trim()
-  return JSON.parse(cleaned)
 }
 
 function sumItems(items: Array<{ calories: number; protein_g: number; carbs_g: number; fat_g: number }>): {
@@ -291,7 +284,8 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
     return c.json({ error: 'No text response from AI' }, 500)
   }
 
-  let result
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let result: any
   try {
     result = parseClaudeResponse(textContent.text)
   } catch {
@@ -416,7 +410,8 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
     return c.json({ error: 'No text response from AI' }, 500)
   }
 
-  let result
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let result: any
   try {
     result = parseClaudeResponse(textContent.text)
   } catch {
@@ -497,6 +492,127 @@ meals.delete('/:id', async (c) => {
   })
 
   return c.json({ ok: true })
+})
+
+// POST /meals/:id/edit
+meals.post('/:id/edit', async (c) => {
+  const userId = c.get('userId')
+  const mealId = c.req.param('id')
+  const db = getDb()
+
+  const body = await c.req.json()
+  const { prompt } = body as { prompt?: string }
+
+  if (!prompt || prompt.trim() === '') {
+    return c.json({ error: 'Provide an edit prompt' }, 400)
+  }
+
+  const mealRef = db.collection('meals').doc(mealId)
+  const mealDoc = await mealRef.get()
+
+  if (!mealDoc.exists) {
+    return c.json({ error: 'Meal not found' }, 404)
+  }
+
+  const mealData = mealDoc.data()!
+  if (mealData.userId !== userId) {
+    return c.json({ error: 'Not authorized' }, 403)
+  }
+
+  const apiKey = process.env['ANTHROPIC_API_KEY']
+  if (!apiKey) {
+    console.error('ANTHROPIC_API_KEY is not configured')
+    return c.json({ error: 'Service temporarily unavailable' }, 503)
+  }
+
+  const currentMeal = {
+    name: mealData.name as string,
+    items: (mealData.items ?? []) as MealItem[],
+    calories: mealData.calories as number,
+    proteinG: mealData.proteinG as number,
+    carbsG: mealData.carbsG as number,
+    fatG: mealData.fatG as number,
+    confidence: mealData.confidence as string,
+  }
+
+  const client = new Anthropic({ apiKey })
+  const editPromptText = buildEditPrompt(currentMeal, prompt.trim())
+
+  const response = await client.messages.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 1536,
+    system: getSystemPrompt('edit'),
+    messages: [{ role: 'user', content: editPromptText }],
+  })
+
+  const textContent = response.content.find((block) => block.type === 'text')
+  if (!textContent || textContent.type !== 'text') {
+    return c.json({ error: 'No text response from AI' }, 500)
+  }
+
+  let rawResult: Record<string, unknown>
+  try {
+    rawResult = parseClaudeResponse(textContent.text)
+  } catch {
+    console.error('Failed to parse AI edit response:', textContent.text)
+    return c.json({ error: 'Failed to parse edit result. Please try again.' }, 500)
+  }
+
+  const validated = validateMealResponse(rawResult)
+  const { name, items, calories, proteinG, carbsG, fatG, confidence } = validated
+
+  // Compute diff against the old values
+  const createdAt = mealData.createdAt as string
+  const logicalDate = getLogicalDate(createdAt)
+  const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
+
+  const calDiff = calories - (mealData.calories as number)
+  const proteinDiff = proteinG - (mealData.proteinG as number)
+  const carbsDiff = carbsG - (mealData.carbsG as number)
+  const fatDiff = fatG - (mealData.fatG as number)
+
+  const updatedAt = new Date().toISOString()
+
+  const batch = db.batch()
+
+  batch.update(mealRef, {
+    name,
+    items,
+    calories,
+    proteinG,
+    carbsG,
+    fatG,
+    confidence,
+    updatedAt,
+  })
+
+  batch.set(
+    summaryRef,
+    {
+      userId,
+      date: logicalDate,
+      calories: FieldValue.increment(calDiff),
+      proteinG: FieldValue.increment(proteinDiff),
+      carbsG: FieldValue.increment(carbsDiff),
+      fatG: FieldValue.increment(fatDiff),
+      updatedAt,
+    },
+    { merge: true },
+  )
+
+  await batch.commit()
+
+  return c.json({
+    id: mealId,
+    name,
+    items,
+    calories,
+    proteinG,
+    carbsG,
+    fatG,
+    confidence,
+    createdAt,
+  })
 })
 
 // GET /meals

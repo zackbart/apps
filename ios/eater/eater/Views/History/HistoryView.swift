@@ -41,7 +41,13 @@ struct HistoryView: View {
         return ScrollView {
             LazyVStack(spacing: Spacing.lg) {
                 ForEach(groups, id: \.date) { group in
-                    DaySection(group: group) { mealId in
+                    DaySection(
+                        group: group,
+                        onEditMeal: { mealId, prompt in
+                            guard let token = try? await auth.getIDToken() else { return }
+                            try await mealService.editMeal(mealId: mealId, prompt: prompt, idToken: token)
+                        }
+                    ) { mealId in
                         Task {
                             guard let token = try? await auth.getIDToken() else { return }
                             await mealService.deleteMeal(mealId: mealId, idToken: token)

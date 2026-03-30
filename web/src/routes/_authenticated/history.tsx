@@ -4,9 +4,8 @@ import { api } from '#/lib/api'
 import type { Meal, Burn, DailySummary } from '#/db/schema'
 import { Card, CardContent } from '#/components/ui/card'
 import { Badge } from '#/components/ui/badge'
-import { CalorieBar } from '#/components/CalorieBar'
 import { MacroCell } from '#/components/MacroCell'
-import { ChevronDown, Flame, Trash2 } from 'lucide-react'
+import { ChevronDown, Flame, Loader2, Pencil, Trash2 } from 'lucide-react'
 
 export const Route = createFileRoute('/_authenticated/history')({
   component: HistoryPage,
@@ -107,6 +106,11 @@ function HistoryPage() {
     }
   }
 
+  async function handleEditMeal(mealId: string, prompt: string) {
+    await api.post(`/meals/${mealId}/edit`, { prompt })
+    await load()
+  }
+
   if (loading) {
     return (
       <div className="flex justify-center py-12">
@@ -136,7 +140,7 @@ function HistoryPage() {
       ) : (
         <div className="space-y-5">
           {days.map((day) => (
-            <DaySection key={day.summary.date} day={day} onDeleteMeal={handleDeleteMeal} />
+            <DaySection key={day.summary.date} day={day} onDeleteMeal={handleDeleteMeal} onEditMeal={handleEditMeal} />
           ))}
         </div>
       )}
@@ -144,30 +148,39 @@ function HistoryPage() {
   )
 }
 
-function DaySection({ day, onDeleteMeal }: { day: DayData; onDeleteMeal: (id: string) => void }) {
+function DaySection({ day, onDeleteMeal, onEditMeal }: { day: DayData; onDeleteMeal: (id: string) => void; onEditMeal: (id: string, prompt: string) => Promise<void> }) {
   const { summary, meals, burns } = day
   const label = formatDate(summary.date)
   const hasBudget = summary.budget > 0
+  const isOver = hasBudget && summary.calories > summary.budget
 
   return (
     <section>
       <div className="mb-2">
-        <h2 className="text-sm font-bold">{label}</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold">{label}</h2>
+          {hasBudget ? (
+            <span className="text-xs text-muted-foreground">
+              <span className={`font-bold ${isOver ? 'text-destructive' : 'text-primary'}`}>
+                {Math.round(summary.calories).toLocaleString()}
+              </span>
+              {' / '}
+              <span className="font-bold text-foreground">
+                {Math.round(summary.budget).toLocaleString()}
+              </span>
+              {' kcal'}
+            </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              <span className="font-bold text-primary">
+                {Math.round(summary.calories).toLocaleString()}
+              </span>
+              {' kcal'}
+            </span>
+          )}
+        </div>
 
-        {hasBudget ? (
-          <div className="mt-2">
-            <CalorieBar eaten={summary.calories} budget={summary.budget} />
-          </div>
-        ) : (
-          <p className="mt-1 text-xs text-muted-foreground">
-            <span className="font-semibold text-primary">
-              {Math.round(summary.calories)} kcal
-            </span>{' '}
-            consumed
-          </p>
-        )}
-
-        <div className="mt-2 flex gap-2">
+        <div className="mt-1.5 flex items-center gap-2">
           <Badge variant="protein" className="text-[10px]">
             P {Math.round(summary.proteinG)}g
           </Badge>
@@ -177,6 +190,14 @@ function DaySection({ day, onDeleteMeal }: { day: DayData; onDeleteMeal: (id: st
           <Badge variant="fat" className="text-[10px]">
             F {Math.round(summary.fatG)}g
           </Badge>
+          {hasBudget && (
+            <div className="ml-auto h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+              <div
+                className={`h-full rounded-full ${isOver ? 'bg-destructive' : 'bg-primary'}`}
+                style={{ width: `${Math.min((summary.calories / summary.budget) * 100, 100)}%` }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -184,7 +205,7 @@ function DaySection({ day, onDeleteMeal }: { day: DayData; onDeleteMeal: (id: st
         <Card>
           <CardContent className="divide-y divide-border p-0">
             {meals.map((meal) => (
-              <MealRow key={meal.id} meal={meal} onDelete={onDeleteMeal} />
+              <MealRow key={meal.id} meal={meal} onDelete={onDeleteMeal} onEdit={onEditMeal} />
             ))}
             {burns.map((burn) => (
               <BurnRow key={burn.id} burn={burn} />
@@ -196,9 +217,13 @@ function DaySection({ day, onDeleteMeal }: { day: DayData; onDeleteMeal: (id: st
   )
 }
 
-function MealRow({ meal, onDelete }: { meal: Meal; onDelete: (id: string) => void }) {
+function MealRow({ meal, onDelete, onEdit }: { meal: Meal; onDelete: (id: string) => void; onEdit: (id: string, prompt: string) => Promise<void> }) {
   const [expanded, setExpanded] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [editPrompt, setEditPrompt] = useState('')
+  const [editLoading, setEditLoading] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
   const confidenceVariant = {
     low: 'destructive' as const,
     medium: 'warning' as const,
@@ -211,6 +236,21 @@ function MealRow({ meal, onDelete }: { meal: Meal; onDelete: (id: string) => voi
       return
     }
     onDelete(meal.id)
+  }
+
+  async function handleEdit() {
+    if (!editPrompt.trim()) return
+    setEditLoading(true)
+    setEditError(null)
+    try {
+      await onEdit(meal.id, editPrompt.trim())
+      setEditing(false)
+      setEditPrompt('')
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Failed to update meal')
+    } finally {
+      setEditLoading(false)
+    }
   }
 
   return (
@@ -301,8 +341,69 @@ function MealRow({ meal, onDelete }: { meal: Meal; onDelete: (id: string) => voi
             </>
           )}
 
-          {/* Delete button */}
-          <div className="flex justify-end pt-1">
+          {/* Edit form */}
+          {editing && (
+            <div className="space-y-2">
+              <textarea
+                value={editPrompt}
+                onChange={(e) => setEditPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    handleEdit()
+                  }
+                }}
+                placeholder='e.g. "I only ate half the rice" or "add a side of broccoli"'
+                className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
+                rows={2}
+                disabled={editLoading}
+                autoFocus
+              />
+              {editError && (
+                <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  {editError}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setEditing(false); setEditPrompt(''); setEditError(null) }}
+                  disabled={editLoading}
+                  className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEdit}
+                  disabled={editLoading || !editPrompt.trim()}
+                  className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition disabled:opacity-50"
+                >
+                  {editLoading ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Updating...
+                    </>
+                  ) : (
+                    'Update Meal'
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Action buttons */}
+          <div className="flex justify-end gap-2 pt-1">
+            {!editing && (
+              <button
+                type="button"
+                onClick={() => { setEditing(true); setConfirmingDelete(false) }}
+                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-primary hover:bg-primary/5 transition"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </button>
+            )}
             <button
               type="button"
               onClick={handleDelete}
