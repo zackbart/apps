@@ -6,7 +6,7 @@ import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
 import { Textarea } from '#/components/ui/textarea'
 import { Badge } from '#/components/ui/badge'
-import { Loader2, Upload, RotateCcw, Check, UtensilsCrossed } from 'lucide-react'
+import { Loader2, Upload, RotateCcw, Check, UtensilsCrossed, ChevronLeft, ArrowRight, Sunrise, Sun, Moon, Leaf } from 'lucide-react'
 import { CalorieBar } from '#/components/CalorieBar'
 import { MacroCell } from '#/components/MacroCell'
 
@@ -288,89 +288,99 @@ function ClarificationCard({
   onConfirm: (answers: Record<string, string>, mealType?: string) => void
   isConfirming: boolean
 }) {
-  const [answers, setAnswers] = useState<Record<string, string>>(() => {
-    const defaults: Record<string, string> = {}
-    for (const q of analysis.questions) {
-      defaults[q.id] = q.assumed
-    }
-    return defaults
-  })
+  const [answers, setAnswers] = useState<Record<string, string>>({})
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({})
   const [showCustom, setShowCustom] = useState<Record<string, boolean>>({})
   const [mealType, setMealType] = useState<MealType | null>(() => suggestMealType())
+  const [currentStep, setCurrentStep] = useState(() =>
+    analysis.questions.length > 0 ? 0 : analysis.questions.length,
+  )
 
-  function selectOption(questionId: string, option: string) {
-    setAnswers((prev) => ({ ...prev, [questionId]: option }))
-    setShowCustom((prev) => ({ ...prev, [questionId]: false }))
+  const totalSteps = analysis.questions.length + 2 // questions + meal type + review
+  const isOnQuestion = currentStep < analysis.questions.length
+  const isOnMealType = currentStep === analysis.questions.length
+  const isOnReview = currentStep === analysis.questions.length + 1
+  const progress = ((currentStep + 1) / totalSteps) * 100
+
+  function autoAdvance() {
+    setTimeout(() => {
+      if (currentStep < totalSteps - 1) setCurrentStep((s) => s + 1)
+    }, 250)
   }
 
-  function toggleCustom(questionId: string) {
-    setShowCustom((prev) => ({ ...prev, [questionId]: !prev[questionId] }))
-    if (!showCustom[questionId] && customInputs[questionId]) {
-      setAnswers((prev) => ({ ...prev, [questionId]: customInputs[questionId]! }))
-    }
-  }
+  const hasChanges = analysis.questions.some((q) => answers[q.id] !== undefined && answers[q.id] !== q.assumed)
 
-  function handleCustomChange(questionId: string, value: string) {
-    setCustomInputs((prev) => ({ ...prev, [questionId]: value }))
-    setAnswers((prev) => ({ ...prev, [questionId]: value }))
+  const mealTypeIcons: Record<string, typeof Sunrise> = {
+    breakfast: Sunrise,
+    lunch: Sun,
+    dinner: Moon,
+    snack: Leaf,
   }
-
-  const hasChanges = analysis.questions.some((q) => answers[q.id] !== q.assumed)
 
   return (
     <Card className="mt-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-base">{analysis.name}</CardTitle>
-            <ConfidenceBadge level={analysis.confidence} />
+      <CardContent className="p-5">
+        {/* Progress bar */}
+        <div className="mb-5 flex items-center gap-3">
+          {currentStep > 0 && (
+            <button
+              type="button"
+              onClick={() => setCurrentStep((s) => s - 1)}
+              className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-foreground hover:bg-muted transition"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          )}
+          <div className="flex-1">
+            <div className="h-1 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
           </div>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        {/* Meal type selector */}
-        <div className="space-y-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Meal type
-          </p>
-          <div className="flex gap-2">
-            {MEAL_TYPES.map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setMealType(mealType === type ? null : type)}
-                className={`rounded-full px-3 py-1.5 text-sm font-medium capitalize transition ${
-                  mealType === type
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                }`}
-              >
-                {type}
-              </button>
-            ))}
-          </div>
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            {isOnQuestion
+              ? `${currentStep + 1}/${analysis.questions.length}`
+              : isOnMealType
+                ? 'Type'
+                : 'Review'}
+          </span>
         </div>
 
-        {/* Questions — shown before nutrition since they're actionable */}
-        {analysis.questions.length > 0 && (
-          <div className="space-y-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Quick questions
-            </p>
-            {analysis.questions.map((q) => (
-              <div key={q.id} className="space-y-2">
-                <p className="text-sm font-medium">{q.question}</p>
-                <div className="flex flex-wrap gap-2">
+        {/* Step content */}
+        <div className="min-h-[200px]">
+          {isOnQuestion && (() => {
+            const q = analysis.questions[currentStep]!
+            const selected = answers[q.id]
+            const isCustom = showCustom[q.id]
+            return (
+              <div key={q.id} className="animate-in fade-in duration-200 space-y-4">
+                {/* Related item context */}
+                {q.itemIndex !== undefined && q.itemIndex < analysis.items.length && (
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+                      {analysis.items[q.itemIndex]!.name}
+                    </span>
+                  </div>
+                )}
+
+                <p className="text-center text-lg font-semibold">{q.question}</p>
+
+                <div className="space-y-2">
                   {q.options.map((option) => (
                     <button
                       key={option}
                       type="button"
-                      onClick={() => selectOption(q.id, option)}
-                      className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                        answers[q.id] === option && !showCustom[q.id]
+                      onClick={() => {
+                        setAnswers((prev) => ({ ...prev, [q.id]: option }))
+                        setShowCustom((prev) => ({ ...prev, [q.id]: false }))
+                        autoAdvance()
+                      }}
+                      className={`w-full rounded-lg px-4 py-3 text-sm font-medium transition ${
+                        selected === option && !isCustom
                           ? 'bg-primary text-primary-foreground'
-                          : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                          : 'bg-muted text-foreground hover:bg-muted/80'
                       }`}
                     >
                       {option}
@@ -378,57 +388,128 @@ function ClarificationCard({
                   ))}
                   <button
                     type="button"
-                    onClick={() => toggleCustom(q.id)}
-                    className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                      showCustom[q.id]
+                    onClick={() => {
+                      setShowCustom((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
+                      if (!showCustom[q.id] && customInputs[q.id]) {
+                        setAnswers((prev) => ({ ...prev, [q.id]: customInputs[q.id]! }))
+                      }
+                    }}
+                    className={`w-full rounded-lg px-4 py-3 text-sm font-medium transition ${
+                      isCustom
                         ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                        : 'bg-muted text-foreground hover:bg-muted/80'
                     }`}
                   >
                     Other...
                   </button>
+                  {isCustom && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={customInputs[q.id] ?? ''}
+                        onChange={(e) => {
+                          setCustomInputs((prev) => ({ ...prev, [q.id]: e.target.value }))
+                          setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') autoAdvance()
+                        }}
+                        placeholder="Type your answer..."
+                        className="flex-1 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm focus:border-primary focus:outline-none"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={autoAdvance}
+                        className="shrink-0 rounded-lg bg-primary p-2 text-primary-foreground transition hover:bg-primary/90"
+                      >
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {showCustom[q.id] && (
-                  <input
-                    type="text"
-                    value={customInputs[q.id] ?? ''}
-                    onChange={(e) => handleCustomChange(q.id, e.target.value)}
-                    placeholder="Type your answer..."
-                    className="w-full rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm focus:border-primary focus:outline-none"
-                    autoFocus
-                  />
+
+                <button
+                  type="button"
+                  onClick={() => setCurrentStep((s) => s + 1)}
+                  className="mx-auto block text-sm text-muted-foreground hover:text-foreground transition"
+                >
+                  Skip
+                </button>
+              </div>
+            )
+          })()}
+
+          {isOnMealType && (
+            <div className="animate-in fade-in duration-200 space-y-4">
+              <p className="text-center text-lg font-semibold">What type of meal is this?</p>
+              <div className="space-y-2">
+                {MEAL_TYPES.map((type) => {
+                  const Icon = mealTypeIcons[type]!
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => {
+                        setMealType(type)
+                        autoAdvance()
+                      }}
+                      className={`flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium capitalize transition ${
+                        mealType === type
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted text-foreground hover:bg-muted/80'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {type}
+                      {mealType === type && <Check className="ml-auto h-4 w-4" />}
+                    </button>
+                  )
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCurrentStep((s) => s + 1)}
+                className="mx-auto block text-sm text-muted-foreground hover:text-foreground transition"
+              >
+                Skip
+              </button>
+            </div>
+          )}
+
+          {isOnReview && (
+            <div className="animate-in fade-in duration-200 space-y-4">
+              <div className="text-center">
+                <p className="text-lg font-semibold">{analysis.name}</p>
+                {mealType && (
+                  <span className="mt-1 inline-block rounded-full bg-muted px-3 py-1 text-xs font-medium capitalize text-muted-foreground">
+                    {mealType}
+                  </span>
                 )}
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* Nutrition breakdown */}
-        <div className="space-y-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            {analysis.questions.length > 0 ? 'Estimated nutrition' : 'Nutrition'}
-          </p>
-          <ItemBreakdown items={analysis.items} totals={analysis} />
-        </div>
-
-        {/* Save button */}
-        <Button
-          onClick={() => onConfirm(hasChanges ? answers : {}, mealType ?? undefined)}
-          disabled={isConfirming}
-          className="w-full"
-        >
-          {isConfirming ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Saving...
-            </>
-          ) : (
-            <>
-              <Check className="h-4 w-4" />
-              Save Meal
-            </>
+              <ItemBreakdown items={analysis.items} totals={analysis} />
+              <Button
+                onClick={() => onConfirm(hasChanges ? answers : {}, mealType ?? undefined)}
+                disabled={isConfirming}
+                className="w-full"
+              >
+                {isConfirming ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : hasChanges ? (
+                  'Update & Save'
+                ) : (
+                  <>
+                    <Check className="h-4 w-4" />
+                    Looks Good
+                  </>
+                )}
+              </Button>
+            </div>
           )}
-        </Button>
+        </div>
       </CardContent>
     </Card>
   )
@@ -517,19 +598,6 @@ function ItemBreakdown({
         </div>
       )}
     </div>
-  )
-}
-
-function ConfidenceBadge({ level }: { level: 'low' | 'medium' | 'high' }) {
-  const variantMap = {
-    low: 'destructive' as const,
-    medium: 'warning' as const,
-    high: 'success' as const,
-  }
-  return (
-    <Badge variant={variantMap[level]} className="capitalize">
-      {level}
-    </Badge>
   )
 }
 
