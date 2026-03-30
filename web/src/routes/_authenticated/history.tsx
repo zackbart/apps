@@ -266,10 +266,6 @@ function MealRow({ meal, onDelete, onEdit }: { meal: Meal; onDelete: (id: string
             <span className="text-xs font-semibold text-primary">
               {Math.round(meal.calories)} kcal
             </span>
-            <span className="text-muted-foreground/30">·</span>
-            <span className="text-[11px] text-muted-foreground">
-              {formatTime(meal.createdAt)}
-            </span>
             <Badge
               variant={confidenceVariant[meal.confidence]}
               className="ml-1 shrink-0 text-[9px] px-1.5 py-0"
@@ -294,10 +290,10 @@ function MealRow({ meal, onDelete, onEdit }: { meal: Meal; onDelete: (id: string
           {meal.items && meal.items.length > 0 ? (
             <>
               <div className="grid grid-cols-4 gap-2">
-                <MacroCell label="Cal" value={meal.calories} macro="calories" compact />
-                <MacroCell label="Protein" value={meal.proteinG} macro="protein" compact />
-                <MacroCell label="Carbs" value={meal.carbsG} macro="carbs" compact />
-                <MacroCell label="Fat" value={meal.fatG} macro="fat" compact />
+                <MacroCell label="Cal" value={meal.calories} macro="calories" />
+                <MacroCell label="Protein" value={meal.proteinG} macro="protein" />
+                <MacroCell label="Carbs" value={meal.carbsG} macro="carbs" />
+                <MacroCell label="Fat" value={meal.fatG} macro="fat" />
               </div>
               <div className="rounded-lg border border-border divide-y divide-border">
                 {meal.items.map((item, i) => (
@@ -329,10 +325,10 @@ function MealRow({ meal, onDelete, onEdit }: { meal: Meal; onDelete: (id: string
           ) : (
             <>
               <div className="grid grid-cols-4 gap-2">
-                <MacroCell label="Cal" value={meal.calories} macro="calories" compact />
-                <MacroCell label="Protein" value={meal.proteinG} macro="protein" compact />
-                <MacroCell label="Carbs" value={meal.carbsG} macro="carbs" compact />
-                <MacroCell label="Fat" value={meal.fatG} macro="fat" compact />
+                <MacroCell label="Cal" value={meal.calories} macro="calories" />
+                <MacroCell label="Protein" value={meal.proteinG} macro="protein" />
+                <MacroCell label="Carbs" value={meal.carbsG} macro="carbs" />
+                <MacroCell label="Fat" value={meal.fatG} macro="fat" />
               </div>
 
               {meal.portionNotes && (

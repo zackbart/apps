@@ -4,9 +4,8 @@ import { api } from '#/lib/api'
 import type { AnalyzeResponse, MealItem } from '#/db/schema'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
-import { Textarea } from '#/components/ui/textarea'
 import { Badge } from '#/components/ui/badge'
-import { Loader2, Upload, RotateCcw, Check, UtensilsCrossed, ChevronLeft, ArrowRight, Sunrise, Sun, Moon, Leaf } from 'lucide-react'
+import { Loader2, Check, UtensilsCrossed, ChevronLeft, ArrowRight, Sunrise, Sun, Moon, Leaf, Camera, ArrowUp, X } from 'lucide-react'
 import { CalorieBar } from '#/components/CalorieBar'
 import { MacroCell } from '#/components/MacroCell'
 
@@ -139,13 +138,12 @@ function HomePage() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
+  const hasInput = !!imageData || !!description.trim()
+
   return (
     <div className="px-4 py-6">
         <div className="mb-6">
           <h1 className="text-xl font-semibold">Log a meal</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Upload a photo or describe what you ate.
-          </p>
         </div>
 
         {totals && burns && <TodayTotals totals={totals} burns={burns} />}
@@ -161,96 +159,94 @@ function HomePage() {
             </CardContent>
           </Card>
         ) : (
-          <Card className="animate-in fade-in duration-300">
-            <CardContent className="p-5">
-              <form onSubmit={handleSubmit} className="space-y-4">
-                {/* Image upload */}
-                <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-foreground">
-                    Photo
-                    <span className="ml-1 font-normal text-foreground/40">
-                      (optional)
-                    </span>
-                  </label>
-                  <div
-                    className="relative cursor-pointer rounded-lg border border-dashed border-border bg-muted/50 transition hover:border-primary/40 hover:bg-muted"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    {imagePreview ? (
-                      <div className="relative overflow-hidden rounded-lg">
-                        <img
-                          src={imagePreview}
-                          alt="Food preview"
-                          className="max-h-56 w-full object-cover"
-                        />
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 transition hover:opacity-100">
-                          <span className="rounded-md bg-card/90 px-3 py-1.5 text-xs font-medium">
-                            Click to change
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center py-10 text-muted-foreground">
-                        <Upload className="mb-2 h-8 w-8 opacity-40" />
-                        <p className="text-sm font-medium">Upload a food photo</p>
-                        <p className="mt-0.5 text-xs opacity-60">
-                          JPEG, PNG, WebP, GIF
-                        </p>
-                      </div>
-                    )}
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      onChange={handleImageChange}
-                      className="hidden"
-                    />
-                  </div>
-                </div>
+          <form onSubmit={handleSubmit} className="space-y-3 animate-in fade-in duration-300">
+            {/* Photo area */}
+            {imagePreview ? (
+              <div className="relative overflow-hidden rounded-2xl">
+                <img
+                  src={imagePreview}
+                  alt="Food preview"
+                  className="h-56 w-full object-cover cursor-pointer"
+                  onClick={() => fileInputRef.current?.click()}
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setImagePreview(null)
+                    setImageData(null)
+                    if (fileInputRef.current) fileInputRef.current.value = ''
+                  }}
+                  className="absolute top-2 right-2 rounded-full bg-black/50 p-1.5 text-white transition hover:bg-black/70"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-primary/15 bg-card py-10 transition hover:border-primary/30 hover:bg-muted/50"
+              >
+                <Camera className="h-7 w-7 text-primary" />
+                <span className="text-sm font-semibold text-foreground/70">
+                  Snap your meal
+                </span>
+              </button>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={handleImageChange}
+              className="hidden"
+            />
 
-                {/* Description */}
-                <div>
-                  <label
-                    htmlFor="description"
-                    className="mb-1.5 block text-sm font-semibold text-foreground"
-                  >
-                    Description
-                    <span className="ml-1 font-normal text-foreground/40">
-                      (required if no photo)
-                    </span>
-                  </label>
-                  <Textarea
-                    id="description"
-                    rows={2}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="e.g. grilled chicken breast with steamed broccoli and brown rice"
-                  />
-                </div>
+            {/* Composer bar */}
+            <div className="flex items-center gap-2 rounded-full border border-border/60 bg-card px-4 py-2 shadow-sm">
+              <input
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && hasInput) {
+                    e.preventDefault()
+                    handleSubmit(e)
+                  }
+                }}
+                placeholder="or just describe it..."
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/50"
+              />
+              <button
+                type="submit"
+                disabled={isLoading || isConfirming || !hasInput}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
+                  hasInput
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-muted text-muted-foreground/30'
+                }`}
+              >
+                <ArrowUp className="h-4 w-4" />
+              </button>
+            </div>
 
-                {error && (
-                  <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                    {error}
-                  </div>
-                )}
+            {error && (
+              <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {error}
+              </div>
+            )}
 
-                <div className="flex gap-2">
-                  <Button
-                    type="submit"
-                    disabled={isLoading || isConfirming || (!imageData && !description.trim())}
-                    className="flex-1"
-                  >
-                    Analyze Meal
-                  </Button>
-                  {(imagePreview || description || analysis || savedResult) && (
-                    <Button type="button" variant="outline" onClick={handleReset}>
-                      <RotateCcw className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-              </form>
-            </CardContent>
-          </Card>
+            {hasInput && (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="mx-auto flex items-center gap-1 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+              >
+                <X className="h-3 w-3" />
+                Clear
+              </button>
+            )}
+          </form>
         )}
 
         {analysis && (
