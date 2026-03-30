@@ -66,6 +66,7 @@ struct MealResultSheet: View {
                 }
             }
         }
+        .presentationDetents([.medium, .large])
     }
 }
 

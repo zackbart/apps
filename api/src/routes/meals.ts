@@ -163,6 +163,7 @@ async function saveMeal(
   items: MealItem[],
   totals: { calories: number; proteinG: number; carbsG: number; fatG: number },
   confidence: string,
+  mealType?: string | null,
 ) {
   const createdAt = new Date().toISOString()
   const db = getDb()
@@ -181,6 +182,7 @@ async function saveMeal(
     confidence,
     portionNotes: null,
     items,
+    mealType: mealType || null,
     createdAt,
   })
 
@@ -342,12 +344,13 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
 export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   const userId = c.get('userId')
   const body = await c.req.json()
-  const { imageBase64, mimeType, description, analysis, answers } = body as {
+  const { imageBase64, mimeType, description, analysis, answers, mealType } = body as {
     imageBase64?: string
     mimeType?: string
     description?: string
     analysis: AnalyzeResponse
     answers: Record<string, string>
+    mealType?: string
   }
 
   if (!analysis) {
@@ -365,8 +368,8 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
       carbsG: analysis.carbsG,
       fatG: analysis.fatG,
     }
-    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, analysis.confidence)
-    return c.json({ ...analysis, saved: true, id, createdAt, confidence: 'high' as const, questions: [] })
+    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, analysis.confidence, mealType)
+    return c.json({ ...analysis, saved: true, id, createdAt, confidence: 'high' as const, questions: [], mealType: mealType || null })
   }
 
   // Re-call Claude with the answers for a refined estimate
@@ -426,7 +429,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
     ? sumItems(result.items)
     : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0) }
 
-  const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high')
+  const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high', mealType)
 
   const confirmResponse: AnalyzeResponse = {
     name: result.name,

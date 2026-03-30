@@ -107,7 +107,7 @@ function HomePage() {
     }
   }
 
-  async function handleConfirm(answers: Record<string, string>) {
+  async function handleConfirm(answers: Record<string, string>, mealType?: string) {
     if (!analysis) return
     setIsConfirming(true)
     setError(null)
@@ -118,6 +118,7 @@ function HomePage() {
         description,
         analysis,
         answers,
+        mealType: mealType || undefined,
       })
       setSavedResult(data)
       setAnalysis(null)
@@ -262,13 +263,24 @@ function HomePage() {
 
 // --- Clarification Card ---
 
+const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack'] as const
+type MealType = (typeof MEAL_TYPES)[number]
+
+function suggestMealType(): MealType {
+  const hour = new Date().getHours()
+  if (hour < 11) return 'breakfast'
+  if (hour < 15) return 'lunch'
+  if (hour < 17) return 'snack'
+  return 'dinner'
+}
+
 function ClarificationCard({
   analysis,
   onConfirm,
   isConfirming,
 }: {
   analysis: AnalyzeResponse
-  onConfirm: (answers: Record<string, string>) => void
+  onConfirm: (answers: Record<string, string>, mealType?: string) => void
   isConfirming: boolean
 }) {
   const [answers, setAnswers] = useState<Record<string, string>>(() => {
@@ -280,6 +292,7 @@ function ClarificationCard({
   })
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({})
   const [showCustom, setShowCustom] = useState<Record<string, boolean>>({})
+  const [mealType, setMealType] = useState<MealType | null>(() => suggestMealType())
 
   function selectOption(questionId: string, option: string) {
     setAnswers((prev) => ({ ...prev, [questionId]: option }))
@@ -306,18 +319,35 @@ function ClarificationCard({
         <div className="flex items-start justify-between gap-3">
           <div>
             <CardTitle className="text-base">{analysis.name}</CardTitle>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Review the breakdown and answer any questions
-            </p>
+            <ConfidenceBadge level={analysis.confidence} />
           </div>
-          <ConfidenceBadge level={analysis.confidence} />
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {/* Item breakdown */}
-        <ItemBreakdown items={analysis.items} totals={analysis} />
+      <CardContent className="space-y-5">
+        {/* Meal type selector */}
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Meal type
+          </p>
+          <div className="flex gap-2">
+            {MEAL_TYPES.map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setMealType(mealType === type ? null : type)}
+                className={`rounded-full px-3 py-1.5 text-sm font-medium capitalize transition ${
+                  mealType === type
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                }`}
+              >
+                {type}
+              </button>
+            ))}
+          </div>
+        </div>
 
-        {/* Questions */}
+        {/* Questions — shown before nutrition since they're actionable */}
         {analysis.questions.length > 0 && (
           <div className="space-y-4">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -368,28 +398,32 @@ function ClarificationCard({
           </div>
         )}
 
-        {/* Action buttons */}
-        <div className="flex gap-2 pt-2">
-          <Button
-            onClick={() => onConfirm(hasChanges ? answers : {})}
-            disabled={isConfirming}
-            className="flex-1"
-          >
-            {isConfirming ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Saving...
-              </>
-            ) : hasChanges ? (
-              'Update & Save'
-            ) : (
-              <>
-                <Check className="h-4 w-4" />
-                Looks Good
-              </>
-            )}
-          </Button>
+        {/* Nutrition breakdown */}
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {analysis.questions.length > 0 ? 'Estimated nutrition' : 'Nutrition'}
+          </p>
+          <ItemBreakdown items={analysis.items} totals={analysis} />
         </div>
+
+        {/* Save button */}
+        <Button
+          onClick={() => onConfirm(hasChanges ? answers : {}, mealType ?? undefined)}
+          disabled={isConfirming}
+          className="w-full"
+        >
+          {isConfirming ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Saving...
+            </>
+          ) : (
+            <>
+              <Check className="h-4 w-4" />
+              Save Meal
+            </>
+          )}
+        </Button>
       </CardContent>
     </Card>
   )

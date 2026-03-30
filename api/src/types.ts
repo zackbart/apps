@@ -42,6 +42,7 @@ export type Meal = {
   confidence: 'low' | 'medium' | 'high'
   portionNotes: string | null
   items?: MealItem[]
+  mealType?: 'breakfast' | 'lunch' | 'dinner' | 'snack' | null
 }
 
 export type Burn = {

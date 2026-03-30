@@ -116,6 +116,7 @@ struct ClarificationSheet: View {
                 }
             }
         }
+        .presentationDetents([.medium, .large])
         .onAppear {
             // Initialize answers with assumed values
             for q in analysis.questions {
