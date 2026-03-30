@@ -34,7 +34,7 @@ cd web && bun install && cd ..
 
 ### 2. Set environment variables
 
-Create `api/.env` and `web/.env` — see Environment Variables below.
+Create `api/.env` and `web/.env` - see Environment Variables below.
 
 ### 3. Start dev servers
 
@@ -118,5 +118,5 @@ See [`DESIGN-GUIDELINES.md`](./DESIGN-GUIDELINES.md) for the shared design syste
 ## Deployment
 
 Two Railway services, each with their own `railway.json`:
-- **api/** — `bun src/index.ts`, healthcheck at `/health`
-- **web/** — `node dist/server/server.js`, healthcheck at `/`
+- **api/** - `bun src/index.ts`, healthcheck at `/health`
+- **web/** - `node dist/server/server.js`, healthcheck at `/`
