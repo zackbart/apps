@@ -37,6 +37,15 @@ struct MealRow: View {
                                 .foregroundStyle(.secondary)
 
                             ConfidenceBadge(confidence: meal.confidence)
+
+                            if let mealType = meal.mealType {
+                                Text(mealType.capitalized)
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.fill.quaternary, in: Capsule())
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
 

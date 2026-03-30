@@ -276,6 +276,11 @@ function MealRow({ meal, onDelete, onEdit }: { meal: Meal; onDelete: (id: string
             >
               {meal.confidence}
             </Badge>
+            {meal.mealType && (
+              <Badge variant="secondary" className="shrink-0 text-[9px] px-1.5 py-0">
+                {meal.mealType}
+              </Badge>
+            )}
           </div>
         </div>
         <ChevronDown
