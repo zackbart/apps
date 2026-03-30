@@ -84,22 +84,34 @@ struct MealRow: View {
                     }
 
                     HStack {
-                        Spacer()
                         if onEdit != nil {
                             Button {
                                 showEditSheet = true
                             } label: {
-                                Label("Edit Meal", systemImage: "pencil")
+                                Label("Edit", systemImage: "pencil")
                                     .font(.caption)
+                                    .fontWeight(.medium)
+                                    .padding(.horizontal, Spacing.sm)
+                                    .padding(.vertical, Spacing.xs)
                             }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .tint(.secondary)
                         }
+                        Spacer()
                         if onDelete != nil {
                             Button(role: .destructive) {
                                 showDeleteConfirmation = true
                             } label: {
-                                Label("Delete Meal", systemImage: "trash")
+                                Label("Delete", systemImage: "trash")
                                     .font(.caption)
+                                    .fontWeight(.medium)
+                                    .padding(.horizontal, Spacing.sm)
+                                    .padding(.vertical, Spacing.xs)
                             }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .tint(.red)
                         }
                     }
                 }

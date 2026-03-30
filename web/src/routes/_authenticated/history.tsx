@@ -393,28 +393,28 @@ function MealRow({ meal, onDelete, onEdit }: { meal: Meal; onDelete: (id: string
           )}
 
           {/* Action buttons */}
-          <div className="flex justify-end gap-2 pt-1">
-            {!editing && (
+          <div className="flex justify-between pt-1">
+            {!editing ? (
               <button
                 type="button"
                 onClick={() => { setEditing(true); setConfirmingDelete(false) }}
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-primary hover:bg-primary/5 transition"
+                className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-primary hover:border-primary/30 hover:bg-primary/5 transition"
               >
-                <Pencil className="h-3.5 w-3.5" />
+                <Pencil className="h-3 w-3" />
                 Edit
               </button>
-            )}
+            ) : <div />}
             <button
               type="button"
               onClick={handleDelete}
               onBlur={() => setConfirmingDelete(false)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                 confirmingDelete
-                  ? 'bg-destructive/10 text-destructive'
-                  : 'text-muted-foreground hover:text-destructive hover:bg-destructive/5'
+                  ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                  : 'border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5'
               }`}
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3 w-3" />
               {confirmingDelete ? 'Tap again to delete' : 'Delete'}
             </button>
           </div>
