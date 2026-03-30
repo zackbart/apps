@@ -27,7 +27,7 @@ Each question should:
 Always respond with valid JSON only, no markdown, no explanation outside the JSON object.`
 
 const JSON_FORMAT = `{
-  "name": "descriptive name of the meal",
+  "name": "short display name for the meal (2-5 words, e.g. 'Chicken Rice Bowl')",
   "items": [
     {
       "name": "component name",

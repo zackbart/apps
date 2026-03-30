@@ -45,7 +45,7 @@ export function getSystemPrompt(mode: 'analyze' | 'confirm' | 'edit'): string {
 // ---------------------------------------------------------------------------
 
 export const JSON_FORMAT = `{
-  "name": "descriptive name of the meal",
+  "name": "short display name for the meal (2-5 words, e.g. 'Chicken Rice Bowl')",
   "items": [
     {
       "name": "component name",
