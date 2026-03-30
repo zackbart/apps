@@ -69,8 +69,8 @@ struct TodayView: View {
                 if let analysis = mealService.latestAnalysis {
                     ClarificationSheet(
                         analysis: analysis,
-                        onConfirm: { answers in
-                            Task { await confirmMeal(answers: answers) }
+                        onConfirm: { answers, mealType in
+                            Task { await confirmMeal(answers: answers, mealType: mealType) }
                         },
                         isConfirming: mealService.isConfirming
                     )
@@ -268,7 +268,7 @@ struct TodayView: View {
         }
     }
 
-    private func confirmMeal(answers: [String: String]) async {
+    private func confirmMeal(answers: [String: String], mealType: String?) async {
         guard let token = try? await auth.getIDToken(),
               let analysis = mealService.latestAnalysis else { return }
         let mime = detectMimeType(imageData)
@@ -278,6 +278,7 @@ struct TodayView: View {
             description: description,
             analysis: analysis,
             answers: answers,
+            mealType: mealType,
             idToken: token
         )
         if mealService.latestResult != nil {

@@ -42,6 +42,7 @@ struct Meal: Identifiable, Codable {
     var confidence: String // "low" | "medium" | "high"
     var portionNotes: String?
     var items: [MealItem]?
+    var mealType: String?
 
     var date: Date {
         DayBoundary.parseDate(from: createdAt)
@@ -49,7 +50,7 @@ struct Meal: Identifiable, Codable {
 
     init(id: String? = nil, userId: String, createdAt: String, name: String, description: String? = nil,
          calories: Int, proteinG: Int, carbsG: Int, fatG: Int, confidence: String,
-         portionNotes: String? = nil, items: [MealItem]? = nil) {
+         portionNotes: String? = nil, items: [MealItem]? = nil, mealType: String? = nil) {
         self.id = id
         self.userId = userId
         self.createdAt = createdAt
@@ -62,6 +63,7 @@ struct Meal: Identifiable, Codable {
         self.confidence = confidence
         self.portionNotes = portionNotes
         self.items = items
+        self.mealType = mealType
     }
 
     init(from decoder: Decoder) throws {
@@ -78,5 +80,6 @@ struct Meal: Identifiable, Codable {
         confidence = try container.decode(String.self, forKey: .confidence)
         portionNotes = try container.decodeIfPresent(String.self, forKey: .portionNotes)
         items = try container.decodeIfPresent([MealItem].self, forKey: .items)
+        mealType = try container.decodeIfPresent(String.self, forKey: .mealType)
     }
 }

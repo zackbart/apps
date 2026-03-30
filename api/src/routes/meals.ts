@@ -362,7 +362,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
       carbsG: analysis.carbsG,
       fatG: analysis.fatG,
     }
-    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, analysis.confidence, mealType)
+    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, 'high', mealType)
     return c.json({ ...analysis, saved: true, id, createdAt, confidence: 'high' as const, questions: [], mealType: mealType || null })
   }
 

@@ -188,6 +188,7 @@ final class MealService {
         description: String,
         analysis: AnalysisResult,
         answers: [String: String],
+        mealType: String?,
         idToken: String
     ) async {
         isConfirming = true
@@ -198,6 +199,9 @@ final class MealService {
                 "description": description,
                 "answers": answers,
             ]
+            if let mealType {
+                body["mealType"] = mealType
+            }
 
             // Encode analysis as nested dict
             let analysisData = try JSONEncoder().encode(analysis)

@@ -2,13 +2,26 @@ import SwiftUI
 
 struct ClarificationSheet: View {
     let analysis: AnalysisResult
-    let onConfirm: ([String: String]) -> Void
+    let onConfirm: ([String: String], String?) -> Void
     let isConfirming: Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var answers: [String: String] = [:]
     @State private var customInputs: [String: String] = [:]
     @State private var showingCustom: Set<String> = []
+    @State private var mealType: String?
+
+    private static let mealTypes = ["breakfast", "lunch", "dinner", "snack"]
+
+    private static func suggestMealType() -> String? {
+        let hour = Calendar.current.component(.hour, from: Date())
+        switch hour {
+        case 5..<11: return "breakfast"
+        case 11..<14: return "lunch"
+        case 17..<21: return "dinner"
+        default: return "snack"
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -78,12 +91,44 @@ struct ClarificationSheet: View {
                         .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
                     }
 
+                    // Meal type picker
+                    VStack(alignment: .leading, spacing: Spacing.sm) {
+                        Text("Meal Type")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: Spacing.sm) {
+                            ForEach(Self.mealTypes, id: \.self) { type in
+                                Button {
+                                    mealType = mealType == type ? nil : type
+                                } label: {
+                                    Text(type.capitalized)
+                                        .font(.subheadline)
+                                        .fontWeight(.medium)
+                                        .padding(.horizontal, Spacing.md)
+                                        .padding(.vertical, Spacing.sm)
+                                        .background(
+                                            mealType == type
+                                                ? AnyShapeStyle(.brand)
+                                                : AnyShapeStyle(.fill.quaternary)
+                                        )
+                                        .foregroundStyle(
+                                            mealType == type ? .white : .primary
+                                        )
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
                     // Confirm button
                     Button {
                         let changedAnswers = answers.filter { key, value in
                             analysis.questions.first(where: { $0.id == key })?.assumed != value
                         }
-                        onConfirm(changedAnswers)
+                        onConfirm(changedAnswers, mealType)
                     } label: {
                         Group {
                             if isConfirming {
@@ -122,6 +167,7 @@ struct ClarificationSheet: View {
             for q in analysis.questions {
                 answers[q.id] = q.assumed
             }
+            mealType = Self.suggestMealType()
         }
     }
 
@@ -331,7 +377,7 @@ struct FlowLayout: Layout {
             ],
             saved: false
         ),
-        onConfirm: { _ in },
+        onConfirm: { _, _ in },
         isConfirming: false
     )
 }
