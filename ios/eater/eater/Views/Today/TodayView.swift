@@ -26,14 +26,37 @@ struct TodayView: View {
         return healthBudget > 0 ? healthBudget : stepsBudget
     }
 
+    private var greeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        switch hour {
+        case 5..<12: return "Good morning"
+        case 12..<17: return "Good afternoon"
+        case 17..<22: return "Good evening"
+        default: return "Late night snack?"
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: Spacing.md) {
+                        // Greeting
+                        Text(greeting)
+                            .font(.title3)
+                            .fontWeight(.bold)
+                            .foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, Spacing.xs)
+                            .staggerIn(index: 0)
+
                         summaryCard
+                            .staggerIn(index: 1)
+
                         analyzeSection
                             .animation(.smooth, value: mealService.isAnalyzing)
+                            .staggerIn(index: 2)
+
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding(Spacing.md)
@@ -114,6 +137,10 @@ struct TodayView: View {
 
     // MARK: - Analyze Section
 
+    private var hasInput: Bool {
+        imageData != nil || !description.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     @ViewBuilder
     private var analyzeSection: some View {
         if mealService.isAnalyzing {
@@ -121,9 +148,61 @@ struct TodayView: View {
                 .transition(.opacity)
         } else {
             VStack(spacing: Spacing.md) {
+                // Photo area
                 photoSection
-                descriptionSection
-                analyzeButton
+
+                // Composer bar: text field with send button
+                HStack(spacing: Spacing.sm) {
+                    TextField("or just describe it...", text: $description, axis: .vertical)
+                        .lineLimit(1...3)
+                        .font(.callout)
+                        .focused($isDescriptionFocused)
+
+                    Button {
+                        Task { await analyzeMeal() }
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 32))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(
+                                hasInput ? .white : .secondary.opacity(0.3),
+                                hasInput ? Color.brand : .secondary.opacity(0.15)
+                            )
+                    }
+                    .disabled(mealService.isAnalyzing || !hasInput)
+                    .animation(.smooth(duration: 0.25), value: hasInput)
+                }
+                .padding(.leading, Spacing.md)
+                .padding(.trailing, 10)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24)
+                        .strokeBorder(.primary.opacity(0.06), lineWidth: 1)
+                )
+
+                if let error = mealService.error {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.error)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if hasInput {
+                    Button {
+                        imageData = nil
+                        selectedPhoto = nil
+                        description = ""
+                        mealService.latestResult = nil
+                        mealService.latestAnalysis = nil
+                        mealService.error = nil
+                    } label: {
+                        Label("Clear", systemImage: "xmark")
+                            .font(.caption)
+                            .fontWeight(.medium)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .transition(.opacity)
         }
@@ -138,8 +217,9 @@ struct TodayView: View {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
-                    .frame(height: 200)
-                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.md))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.lg))
 
                 Button {
                     self.imageData = nil
@@ -148,40 +228,36 @@ struct TodayView: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.title2)
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .black.opacity(0.6))
+                        .foregroundStyle(.white, .black.opacity(0.5))
                 }
                 .padding(Spacing.sm)
             }
         } else if selectedPhoto != nil {
-            // Photo selected but data not loaded yet
-            RoundedRectangle(cornerRadius: CornerRadius.md)
-                .fill(.quaternary.opacity(0.5))
-                .frame(height: 200)
+            RoundedRectangle(cornerRadius: CornerRadius.lg)
+                .fill(.ultraThinMaterial)
+                .frame(height: 220)
                 .overlay {
                     ProgressView()
-                        .tint(.secondary)
+                        .tint(.brand)
                 }
         } else {
             Button { showingImageSource = true } label: {
                 VStack(spacing: Spacing.sm) {
                     Image(systemName: "camera.fill")
-                        .font(.title2)
-                        .foregroundStyle(.brand.opacity(0.6))
-                    Text("Tap to snap a meal")
+                        .font(.system(size: 28))
+                        .foregroundStyle(.brand)
+
+                    Text("Snap your meal")
                         .font(.callout)
-                        .fontWeight(.medium)
-                        .foregroundStyle(.primary.opacity(0.5))
-                    Text("or add from photo library")
-                        .font(.caption)
-                        .foregroundStyle(.primary.opacity(0.3))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.primary.opacity(0.7))
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 140)
-                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+                .frame(height: 150)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.lg))
                 .overlay(
-                    RoundedRectangle(cornerRadius: CornerRadius.md)
-                        .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [8]))
-                        .foregroundStyle(.primary.opacity(0.12))
+                    RoundedRectangle(cornerRadius: CornerRadius.lg)
+                        .strokeBorder(Color.brand.opacity(0.15), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                 )
             }
             .confirmationDialog("Add Photo", isPresented: $showingImageSource) {
@@ -192,53 +268,6 @@ struct TodayView: View {
                 CameraView(imageData: $imageData)
             }
             .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto, matching: .images)
-        }
-    }
-
-    // MARK: - Description
-
-    private var descriptionSection: some View {
-        TextField("Describe your meal...", text: $description, axis: .vertical)
-            .lineLimit(2...4)
-            .focused($isDescriptionFocused)
-            .padding(Spacing.md)
-            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
-    }
-
-    // MARK: - Analyze Button
-
-    @ViewBuilder
-    private var analyzeButton: some View {
-        if let error = mealService.error {
-            Text(error)
-                .font(.caption)
-                .foregroundStyle(.error)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-
-        Button {
-            Task { await analyzeMeal() }
-        } label: {
-            Text("Analyze Meal")
-                .fontWeight(.semibold)
-            .frame(maxWidth: .infinity)
-            .frame(height: 44)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(.brand)
-        .disabled(mealService.isAnalyzing || (imageData == nil && description.trimmingCharacters(in: .whitespaces).isEmpty))
-
-        if imageData != nil || !description.isEmpty {
-            Button("Reset", systemImage: "arrow.counterclockwise") {
-                imageData = nil
-                selectedPhoto = nil
-                description = ""
-                mealService.latestResult = nil
-                mealService.latestAnalysis = nil
-                mealService.error = nil
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
         }
     }
 
@@ -269,12 +298,10 @@ struct TodayView: View {
             idToken: token
         )
         if mealService.latestResult != nil {
-            // High confidence — auto-saved
             clearInputs()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             showingResult = true
         } else if mealService.latestAnalysis != nil {
-            // Needs clarification
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             showingClarification = true
         }
@@ -312,7 +339,6 @@ struct TodayView: View {
         await stepsService.loadSteps(userId: userId)
         await healthKit.fetchTodaySummary()
 
-        // Save today's budget snapshot and sync HealthKit status
         await budgetService.saveTodayBudget(budget, userId: userId)
         await healthKit.syncConnectionStatus(userId: userId)
     }

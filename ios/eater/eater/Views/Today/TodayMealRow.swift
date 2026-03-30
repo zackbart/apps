@@ -8,6 +8,11 @@ struct TodayMealRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.sm) {
+            // Color accent bar
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.brand.opacity(0.4))
+                .frame(width: 3, height: 36)
+
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(meal.name)
                     .font(.callout)
@@ -37,12 +42,16 @@ struct TodayMealRow: View {
                     .foregroundStyle(.brand)
                 Text("kcal")
                     .font(.caption2)
-                    .foregroundStyle(.primary.opacity(0.35))
+                    .foregroundStyle(.secondary.opacity(0.6))
             }
         }
         .padding(.horizontal, Spacing.md)
-        .padding(.vertical, Spacing.sm)
+        .padding(.vertical, 10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.md)
+                .strokeBorder(.primary.opacity(0.04), lineWidth: 1)
+        )
         .contextMenu {
             Button(role: .destructive) {
                 showingDeleteConfirm = true
@@ -61,12 +70,12 @@ struct TodayMealRow: View {
     private func macroPill(_ label: String, value: Int, color: Color) -> some View {
         HStack(spacing: 3) {
             Circle()
-                .fill(color.opacity(0.7))
-                .frame(width: 6, height: 6)
+                .fill(color)
+                .frame(width: 5, height: 5)
             Text("\(label) \(value)g")
                 .font(.caption2)
                 .fontWeight(.semibold)
-                .foregroundStyle(.primary.opacity(0.5))
+                .foregroundStyle(.secondary)
         }
     }
 }

@@ -29,13 +29,6 @@ struct MealRow: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(.brand)
 
-                            Text("·")
-                                .foregroundStyle(.quaternary)
-
-                            Text(meal.date, format: .dateTime.hour().minute())
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
                             ConfidenceBadge(confidence: meal.confidence)
 
                             if let mealType = meal.mealType {

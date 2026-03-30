@@ -29,3 +29,43 @@ extension View {
             .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
     }
 }
+
+// MARK: - Warm Background
+
+extension View {
+    func warmBackground() -> some View {
+        self.background {
+            LinearGradient(
+                colors: [Color.warmCream, Color.warmSage],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+            .environment(\.colorScheme, .light)
+        }
+    }
+}
+
+// MARK: - Staggered Entrance
+
+struct StaggeredAppear: ViewModifier {
+    let index: Int
+    @State private var appeared = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared ? 0 : 12)
+            .animation(
+                .spring(duration: 0.45, bounce: 0.15).delay(Double(index) * 0.08),
+                value: appeared
+            )
+            .onAppear { appeared = true }
+    }
+}
+
+extension View {
+    func staggerIn(index: Int) -> some View {
+        modifier(StaggeredAppear(index: index))
+    }
+}

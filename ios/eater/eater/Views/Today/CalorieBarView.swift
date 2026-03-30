@@ -18,10 +18,11 @@ struct CalorieBarView: View {
             if hasBudget {
                 VStack(spacing: 2) {
                     Text("\(abs(remaining))")
-                        .font(.system(size: 32, weight: .heavy, design: .rounded))
+                        .font(.system(size: 44, weight: .heavy, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(isOver ? .error : isOnTarget ? .secondary : .brand)
+                        .foregroundStyle(heroGradient)
                         .contentTransition(.numericText())
+                        .shadow(color: heroShadowColor, radius: 12, y: 2)
 
                     Text(statusLabel)
                         .font(.subheadline)
@@ -40,7 +41,7 @@ struct CalorieBarView: View {
                 }
             }
 
-            // Stacked bar
+            // Progress bar
             if hasBudget {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -48,41 +49,78 @@ struct CalorieBarView: View {
                         Capsule()
                             .fill(Color.brand.opacity(0.12))
 
-                        // Filled segment
+                        // Filled segment with gradient
                         if isOver {
                             Capsule()
-                                .fill(Color.error)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [.error.opacity(0.85), .error],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
                                 .frame(width: mounted ? geo.size.width : 0)
+                                .shadow(color: .error.opacity(0.3), radius: 6, y: 2)
                         } else {
                             Capsule()
-                                .fill(Color.brand)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [.brand.opacity(0.7), .brand],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
                                 .frame(width: mounted ? geo.size.width * eatenPct : 0)
+                                .shadow(color: .brand.opacity(0.25), radius: 6, y: 2)
                         }
                     }
                 }
-                .frame(height: 12)
+                .frame(height: 14)
                 .clipShape(Capsule())
-                .animation(.easeOut(duration: 0.7), value: mounted)
+                .animation(.spring(duration: 0.8, bounce: 0.1), value: mounted)
             }
 
             // Labels
             if hasBudget {
                 HStack(spacing: Spacing.md) {
-                    Text("\(consumed) eaten")
+                    Label("\(consumed) eaten", systemImage: "flame.fill")
                         .foregroundStyle(.secondary)
                     Text("·")
                         .foregroundStyle(.quaternary)
-                    Text("\(budget) budget")
+                    Label("\(budget) budget", systemImage: "target")
                         .foregroundStyle(.secondary)
                 }
                 .font(.footnote)
                 .fontWeight(.semibold)
                 .monospacedDigit()
+                .labelStyle(.titleAndIcon)
             }
         }
         .onAppear { mounted = true }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var heroGradient: some ShapeStyle {
+        if isOver {
+            return AnyShapeStyle(.error)
+        } else if isOnTarget {
+            return AnyShapeStyle(.secondary)
+        } else {
+            return AnyShapeStyle(
+                LinearGradient(
+                    colors: [.brand, .brand.opacity(0.7)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+        }
+    }
+
+    private var heroShadowColor: Color {
+        if isOver { return .error.opacity(0.15) }
+        if isOnTarget { return .clear }
+        return .brand.opacity(0.12)
     }
 
     private var statusLabel: String {
