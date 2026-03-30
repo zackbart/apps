@@ -271,14 +271,6 @@ function HomePage() {
 const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack'] as const
 type MealType = (typeof MEAL_TYPES)[number]
 
-function suggestMealType(): MealType {
-  const hour = new Date().getHours()
-  if (hour < 11) return 'breakfast'
-  if (hour < 15) return 'lunch'
-  if (hour < 17) return 'snack'
-  return 'dinner'
-}
-
 function ClarificationCard({
   analysis,
   onConfirm,
@@ -291,7 +283,7 @@ function ClarificationCard({
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({})
   const [showCustom, setShowCustom] = useState<Record<string, boolean>>({})
-  const [mealType, setMealType] = useState<MealType | null>(() => suggestMealType())
+  const [mealType, setMealType] = useState<MealType | null>(null)
   const [currentStep, setCurrentStep] = useState(() =>
     analysis.questions.length > 0 ? 0 : analysis.questions.length,
   )

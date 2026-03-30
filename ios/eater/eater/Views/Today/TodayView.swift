@@ -15,6 +15,7 @@ struct TodayView: View {
     @State private var showingCamera = false
     @State private var showingImageSource = false
     @State private var showingPhotoPicker = false
+    @FocusState private var isDescriptionFocused: Bool
     @State private var showingResult = false
     @State private var showingClarification = false
     @State private var pendingResultAfterClarification = false
@@ -27,15 +28,25 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: Spacing.md) {
-                    summaryCard
-                    analyzeSection
-                        .animation(.smooth, value: mealService.isAnalyzing)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: Spacing.md) {
+                        summaryCard
+                        analyzeSection
+                            .animation(.smooth, value: mealService.isAnalyzing)
+                        Color.clear.frame(height: 1).id("bottom")
+                    }
+                    .padding(Spacing.md)
                 }
-                .padding(Spacing.md)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: isDescriptionFocused) { _, focused in
+                    if focused {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            withAnimation { proxy.scrollTo("bottom") }
+                        }
+                    }
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
             .refreshable { await refresh() }
             .navigationTitle("Today")
             .task { await onAppear() }
@@ -189,6 +200,7 @@ struct TodayView: View {
     private var descriptionSection: some View {
         TextField("Describe your meal...", text: $description, axis: .vertical)
             .lineLimit(2...4)
+            .focused($isDescriptionFocused)
             .padding(Spacing.md)
             .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
     }
