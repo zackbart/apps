@@ -109,9 +109,8 @@ struct ClarificationSheet: View {
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(isConfirming)
         .onAppear {
-            for q in analysis.questions {
-                answers[q.id] = q.assumed
-            }
+            // Don't pre-select answers — let users make an active choice
+            // Assumed values are still sent if the user skips
             mealType = Self.suggestMealType()
             // Skip questions if none
             if analysis.questions.isEmpty {
@@ -159,8 +158,8 @@ struct ClarificationSheet: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
 
-                // Option pills
-                let selectedAnswer = answers[question.id] ?? question.assumed
+                // Option pills — no pre-selection, user picks actively
+                let selectedAnswer = answers[question.id]
                 let isCustom = showingCustom.contains(question.id)
 
                 VStack(spacing: Spacing.sm) {
@@ -267,7 +266,7 @@ struct ClarificationSheet: View {
                 VStack(spacing: Spacing.sm) {
                     ForEach(Self.mealTypes, id: \.self) { type in
                         Button {
-                            mealType = mealType == type ? nil : type
+                            mealType = type
                             autoAdvance()
                         } label: {
                             HStack {
