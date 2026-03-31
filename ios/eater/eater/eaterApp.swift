@@ -72,17 +72,22 @@ struct eaterApp: App {
             .onChange(of: budgetService.dailyBudgets) { _, _ in
                 updateWidget()
             }
+            .onAppear {
+                updateWidget()
+            }
         }
     }
 
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = .current
+        return f
+    }()
+
     private func updateWidget() {
         let consumed = mealService.todayCalories
-        let dateKey = {
-            let f = DateFormatter()
-            f.dateFormat = "yyyy-MM-dd"
-            f.timeZone = .current
-            return f.string(from: Date())
-        }()
+        let dateKey = Self.dateFormatter.string(from: Date())
         let budget = budgetService.dailyBudgets[dateKey] ?? 0
         WidgetDataManager.update(consumed: consumed, budget: budget)
     }

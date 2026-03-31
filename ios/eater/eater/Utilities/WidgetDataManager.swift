@@ -14,7 +14,6 @@ enum WidgetDataManager {
     }
 }
 
-// Matches CalorieWidgetData in the widget extension
 private struct WidgetPayload: Codable {
     var consumed: Int
     var budget: Int

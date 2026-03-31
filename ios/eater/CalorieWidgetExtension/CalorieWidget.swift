@@ -1,6 +1,14 @@
 import WidgetKit
 import SwiftUI
 
+// MARK: - Design Constants
+
+private enum WidgetColors {
+    static let brand = Color(red: 0.18, green: 0.42, blue: 0.25)       // forest green
+    static let success = Color(red: 0.23, green: 0.54, blue: 0.36)     // on-target green
+    static let destructive = Color(red: 0.78, green: 0.35, blue: 0.23) // muted coral
+}
+
 // MARK: - Timeline Provider
 
 struct CalorieTimelineProvider: TimelineProvider {
@@ -82,51 +90,57 @@ struct CalorieWidgetEntryView: View {
     }
 }
 
+// MARK: - Calorie Ring (shared between small & medium)
+
+private struct CalorieRing: View {
+    let entry: CalorieEntry
+    let lineWidth: CGFloat
+
+    private var ringColor: Color {
+        if entry.isOver { return WidgetColors.destructive }
+        if entry.isOnTarget { return WidgetColors.success }
+        return WidgetColors.brand
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.primary.opacity(0.12), lineWidth: lineWidth)
+
+            if entry.hasBudget {
+                Circle()
+                    .trim(from: 0, to: entry.progress)
+                    .stroke(ringColor, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+
+                if entry.isOver {
+                    let overshoot = min(Double(entry.consumed - entry.budget) / Double(entry.budget), 1.0)
+                    Circle()
+                        .trim(from: 0, to: overshoot)
+                        .stroke(WidgetColors.destructive, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Home Screen: Small Widget
 
 struct SmallCalorieView: View {
     let entry: CalorieEntry
 
-    private var ringColor: Color {
-        if entry.isOver { return Color(red: 0.78, green: 0.35, blue: 0.23) }
-        if entry.isOnTarget { return Color(red: 0.23, green: 0.54, blue: 0.36) }
-        return Color(red: 0.18, green: 0.42, blue: 0.25)
-    }
-
     var body: some View {
         VStack(spacing: 6) {
             ZStack {
-                // Track
-                Circle()
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 10)
+                CalorieRing(entry: entry, lineWidth: 10)
 
-                // Progress arc
-                if entry.hasBudget {
-                    Circle()
-                        .trim(from: 0, to: entry.progress)
-                        .stroke(ringColor, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-
-                    // Overshoot arc
-                    if entry.isOver {
-                        let overshoot = min(Double(entry.consumed - entry.budget) / Double(entry.budget), 1.0)
-                        Circle()
-                            .trim(from: 0, to: overshoot)
-                            .stroke(
-                                Color(red: 0.78, green: 0.35, blue: 0.23),
-                                style: StrokeStyle(lineWidth: 10, lineCap: .round)
-                            )
-                            .rotationEffect(.degrees(-90))
-                    }
-                }
-
-                // Center number
                 VStack(spacing: 0) {
                     if entry.hasBudget {
                         Text("\(abs(entry.remaining))")
                             .font(.system(size: 28, weight: .bold, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(entry.isOver ? Color(red: 0.78, green: 0.35, blue: 0.23) : .primary)
+                            .foregroundStyle(entry.isOver ? WidgetColors.destructive : .primary)
                             .minimumScaleFactor(0.6)
                             .lineLimit(1)
                     } else {
@@ -140,11 +154,10 @@ struct SmallCalorieView: View {
             }
             .frame(maxWidth: 100, maxHeight: 100)
 
-            // Status label
             if entry.hasBudget {
                 Text(entry.isOver ? "over" : entry.isOnTarget ? "on target" : "remaining")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(entry.isOver ? Color(red: 0.78, green: 0.35, blue: 0.23) : .secondary)
+                    .foregroundStyle(entry.isOver ? WidgetColors.destructive : .secondary)
             } else {
                 Text("calories")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -160,44 +173,23 @@ struct SmallCalorieView: View {
 struct MediumCalorieView: View {
     let entry: CalorieEntry
 
-    private var ringColor: Color {
-        if entry.isOver { return Color(red: 0.78, green: 0.35, blue: 0.23) }
-        if entry.isOnTarget { return Color(red: 0.23, green: 0.54, blue: 0.36) }
-        return Color(red: 0.18, green: 0.42, blue: 0.25)
+    private var barColor: Color {
+        if entry.isOver { return WidgetColors.destructive }
+        if entry.isOnTarget { return WidgetColors.success }
+        return WidgetColors.brand
     }
-
-    private var barColor: Color { ringColor }
 
     var body: some View {
         HStack(spacing: 16) {
             // Left: Ring
             ZStack {
-                Circle()
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 10)
-
-                if entry.hasBudget {
-                    Circle()
-                        .trim(from: 0, to: entry.progress)
-                        .stroke(ringColor, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-
-                    if entry.isOver {
-                        let overshoot = min(Double(entry.consumed - entry.budget) / Double(entry.budget), 1.0)
-                        Circle()
-                            .trim(from: 0, to: overshoot)
-                            .stroke(
-                                Color(red: 0.78, green: 0.35, blue: 0.23),
-                                style: StrokeStyle(lineWidth: 10, lineCap: .round)
-                            )
-                            .rotationEffect(.degrees(-90))
-                    }
-                }
+                CalorieRing(entry: entry, lineWidth: 10)
 
                 VStack(spacing: 0) {
                     Text("\(entry.hasBudget ? abs(entry.remaining) : entry.consumed)")
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(entry.isOver ? Color(red: 0.78, green: 0.35, blue: 0.23) : .primary)
+                        .foregroundStyle(entry.isOver ? WidgetColors.destructive : .primary)
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
 
@@ -210,28 +202,24 @@ struct MediumCalorieView: View {
 
             // Right: Details
             VStack(alignment: .leading, spacing: 8) {
-                // Progress bar
                 if entry.hasBudget {
-                    VStack(alignment: .leading, spacing: 4) {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.1))
-                                    .frame(height: 8)
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.1))
+                                .frame(height: 8)
 
-                                Capsule()
-                                    .fill(barColor)
-                                    .frame(
-                                        width: max(geo.size.width * entry.progress, 8),
-                                        height: 8
-                                    )
-                            }
+                            Capsule()
+                                .fill(barColor)
+                                .frame(
+                                    width: max(geo.size.width * entry.progress, 8),
+                                    height: 8
+                                )
                         }
-                        .frame(height: 8)
                     }
+                    .frame(height: 8)
                 }
 
-                // Stats
                 HStack(spacing: 4) {
                     Image(systemName: "fork.knife")
                         .font(.system(size: 11))
