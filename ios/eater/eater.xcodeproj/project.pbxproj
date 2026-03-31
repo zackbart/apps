@@ -11,12 +11,38 @@
 		D89ABA292F71BBD2000A060B /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = D89ABA282F71BBD2000A060B /* FirebaseFirestore */; };
 		D89ABA2C2F71BC00000A060B /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = D89ABA2B2F71BC00000A060B /* GoogleSignIn */; };
 		D89ABA2E2F71BC00000A060B /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = D89ABA2D2F71BC00000A060B /* GoogleSignInSwift */; };
+		D8CA100E2FA9A00E000A060B /* CalorieWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D8CA10012FA9A001000A060B /* CalorieWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D8CA100B2FA9A00B000A060B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D89ABA092F71B797000A060B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D8CA10022FA9A002000A060B;
+			remoteInfo = CalorieWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D8CA100D2FA9A00D000A060B /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D8CA100E2FA9A00E000A060B /* CalorieWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		D89ABA112F71B797000A060B /* eater.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = eater.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D8A0B0012F85A000000A060B /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		D8A0B0022F85A000000A060B /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		D8CA10012FA9A001000A060B /* CalorieWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CalorieWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -38,6 +64,11 @@
 			path = eater;
 			sourceTree = "<group>";
 		};
+		D8CA10092FA9A009000A060B /* CalorieWidgetExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CalorieWidgetExtension;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -52,6 +83,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D8CA10042FA9A004000A060B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -61,6 +99,7 @@
 				D8A0B0012F85A000000A060B /* Debug.xcconfig */,
 				D8A0B0022F85A000000A060B /* Release.xcconfig */,
 				D89ABA132F71B797000A060B /* eater */,
+				D8CA10092FA9A009000A060B /* CalorieWidgetExtension */,
 				D89ABA122F71B797000A060B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -69,6 +108,7 @@
 			isa = PBXGroup;
 			children = (
 				D89ABA112F71B797000A060B /* eater.app */,
+				D8CA10012FA9A001000A060B /* CalorieWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -83,10 +123,12 @@
 				D89ABA0D2F71B797000A060B /* Sources */,
 				D89ABA0E2F71B797000A060B /* Frameworks */,
 				D89ABA0F2F71B797000A060B /* Resources */,
+				D8CA100D2FA9A00D000A060B /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				D8CA100C2FA9A00C000A060B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				D89ABA132F71B797000A060B /* eater */,
@@ -102,6 +144,26 @@
 			productReference = D89ABA112F71B797000A060B /* eater.app */;
 			productType = "com.apple.product-type.application";
 		};
+		D8CA10022FA9A002000A060B /* CalorieWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D8CA10082FA9A008000A060B /* Build configuration list for PBXNativeTarget "CalorieWidgetExtension" */;
+			buildPhases = (
+				D8CA10032FA9A003000A060B /* Sources */,
+				D8CA10042FA9A004000A060B /* Frameworks */,
+				D8CA10052FA9A005000A060B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				D8CA10092FA9A009000A060B /* CalorieWidgetExtension */,
+			);
+			name = CalorieWidgetExtension;
+			productName = CalorieWidgetExtension;
+			productReference = D8CA10012FA9A001000A060B /* CalorieWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -113,6 +175,9 @@
 				LastUpgradeCheck = 2630;
 				TargetAttributes = {
 					D89ABA102F71B797000A060B = {
+						CreatedOnToolsVersion = 26.3;
+					};
+					D8CA10022FA9A002000A060B = {
 						CreatedOnToolsVersion = 26.3;
 					};
 				};
@@ -136,12 +201,20 @@
 			projectRoot = "";
 			targets = (
 				D89ABA102F71B797000A060B /* eater */,
+				D8CA10022FA9A002000A060B /* CalorieWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		D89ABA0F2F71B797000A060B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D8CA10052FA9A005000A060B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -158,7 +231,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D8CA10032FA9A003000A060B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		D8CA100C2FA9A00C000A060B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D8CA10022FA9A002000A060B /* CalorieWidgetExtension */;
+			targetProxy = D8CA100B2FA9A00B000A060B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		D89ABA1A2F71B798000A060B /* Debug */ = {
@@ -354,6 +442,62 @@
 			};
 			name = Release;
 		};
+		D8CA10062FA9A006000A060B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = CalorieWidgetExtension/CalorieWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 7;
+				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Calorie Widget";
+				INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier = "com.apple.widgetkit-extension";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater.CalorieWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D8CA10072FA9A007000A060B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = CalorieWidgetExtension/CalorieWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 7;
+				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Calorie Widget";
+				INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier = "com.apple.widgetkit-extension";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater.CalorieWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -371,6 +515,15 @@
 			buildConfigurations = (
 				D89ABA1D2F71B798000A060B /* Debug */,
 				D89ABA1E2F71B798000A060B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D8CA10082FA9A008000A060B /* Build configuration list for PBXNativeTarget "CalorieWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D8CA10062FA9A006000A060B /* Debug */,
+				D8CA10072FA9A007000A060B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
