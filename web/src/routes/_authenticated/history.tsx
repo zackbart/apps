@@ -79,9 +79,11 @@ function buildDayData(
 function HistoryPage() {
   const [days, setDays] = useState<DayData[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   async function load() {
     try {
+      setError(null)
       const [summaries, meals, burns] = await Promise.all([
         api.get<DailySummary[]>('/daily-summaries'),
         api.get<Meal[]>('/meals'),
@@ -90,6 +92,7 @@ function HistoryPage() {
       setDays(buildDayData(summaries, meals, burns))
     } catch (err) {
       console.error('History load failed:', err)
+      setError(err instanceof Error ? err.message : 'Failed to load history')
     } finally {
       setLoading(false)
     }
@@ -115,6 +118,21 @@ function HistoryPage() {
     return (
       <div className="flex justify-center py-12">
         <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="px-4 py-12 text-center">
+        <p className="text-sm text-destructive">{error}</p>
+        <button
+          type="button"
+          onClick={() => { setLoading(true); load() }}
+          className="mt-3 text-sm font-medium text-primary hover:underline"
+        >
+          Try again
+        </button>
       </div>
     )
   }

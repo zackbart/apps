@@ -468,25 +468,23 @@ meals.delete('/:id', async (c) => {
   const db = getDb()
 
   const mealRef = db.collection('meals').doc(mealId)
-  const mealDoc = await mealRef.get()
 
-  if (!mealDoc.exists) {
-    return c.json({ error: 'Meal not found' }, 404)
-  }
+  // Use a transaction so auth check + delete + summary update are atomic
+  const result = await db.runTransaction(async (tx) => {
+    const mealDoc = await tx.get(mealRef)
 
-  const mealData = mealDoc.data()!
-  if (mealData.userId !== userId) {
-    return c.json({ error: 'Not authorized' }, 403)
-  }
+    if (!mealDoc.exists) {
+      return { error: 'Meal not found', status: 404 as const }
+    }
 
-  // Determine the logical date for the summary decrement (timezone-aware)
-  const createdAt = mealData.createdAt as string
-  const logicalDate = getLogicalDate(createdAt)
+    const mealData = mealDoc.data()!
+    if (mealData.userId !== userId) {
+      return { error: 'Not authorized', status: 403 as const }
+    }
 
-  const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
-
-  // Use a transaction to safely decrement (prevent negative values)
-  await db.runTransaction(async (tx) => {
+    const createdAt = mealData.createdAt as string
+    const logicalDate = getLogicalDate(createdAt)
+    const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
     const summaryDoc = await tx.get(summaryRef)
 
     tx.delete(mealRef)
@@ -502,7 +500,13 @@ meals.delete('/:id', async (c) => {
         updatedAt: new Date().toISOString(),
       })
     }
+
+    return { ok: true }
   })
+
+  if ('error' in result) {
+    return c.json({ error: result.error }, result.status)
+  }
 
   return c.json({ ok: true })
 })
@@ -586,10 +590,11 @@ meals.post('/:id/edit', async (c) => {
   const updatedAt = new Date().toISOString()
 
   await db.runTransaction(async (tx) => {
-    // Re-read inside transaction to avoid race conditions
+    // All reads must happen before any writes in Firestore transactions
     const freshMealDoc = await tx.get(mealRef)
     if (!freshMealDoc.exists) throw new Error('Meal deleted during edit')
     const freshData = freshMealDoc.data()!
+    const summaryDoc = await tx.get(summaryRef)
 
     const calDiff = calories - (freshData.calories as number)
     const proteinDiff = proteinG - (freshData.proteinG as number)
@@ -607,7 +612,6 @@ meals.post('/:id/edit', async (c) => {
       updatedAt,
     })
 
-    const summaryDoc = await tx.get(summaryRef)
     if (summaryDoc.exists) {
       tx.update(summaryRef, {
         calories: FieldValue.increment(calDiff),
@@ -648,11 +652,20 @@ meals.get('/', async (c) => {
   const userId = c.get('userId')
   const db = getDb()
 
-  const snapshot = await db
+  const limit = Math.min(Number(c.req.query('limit')) || 100, 200)
+  const startAfter = c.req.query('startAfter')
+
+  let query = db
     .collection('meals')
     .where('userId', '==', userId)
     .orderBy('createdAt', 'desc')
-    .get()
+    .limit(limit)
+
+  if (startAfter) {
+    query = query.startAfter(startAfter)
+  }
+
+  const snapshot = await query.get()
 
   const data = snapshot.docs.map((doc) => ({
     id: doc.id,

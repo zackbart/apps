@@ -38,27 +38,26 @@ connections.post('/:provider/disconnect', async (c) => {
   const provider = c.req.param('provider')
   const db = getDb()
 
-  // Delete connections
-  const connSnapshot = await db
-    .collection('connections')
-    .where('userId', '==', userId)
-    .where('provider', '==', provider)
-    .get()
+  // Delete connections and associated burns in batches
+  const [connSnapshot, burnsSnapshot] = await Promise.all([
+    db.collection('connections')
+      .where('userId', '==', userId)
+      .where('provider', '==', provider)
+      .get(),
+    db.collection('burns')
+      .where('userId', '==', userId)
+      .where('source', '==', provider)
+      .get(),
+  ])
 
+  const batch = db.batch()
   for (const doc of connSnapshot.docs) {
-    await doc.ref.delete()
+    batch.delete(doc.ref)
   }
-
-  // Delete associated burns
-  const burnsSnapshot = await db
-    .collection('burns')
-    .where('userId', '==', userId)
-    .where('source', '==', provider)
-    .get()
-
   for (const doc of burnsSnapshot.docs) {
-    await doc.ref.delete()
+    batch.delete(doc.ref)
   }
+  await batch.commit()
 
   return c.json({ ok: true })
 })

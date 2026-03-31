@@ -55,15 +55,15 @@ final class HealthKitService {
     var hasRequestedAccess = false
 
     func checkAuthorizationStatus() {
-        Task {
+        Task { @MainActor in
             let result = await fetchSum(type: .stepCount, from: Calendar.current.startOfDay(for: Date()))
             if result > 0 {
                 isAuthorized = true
-                            } else if hasRequestedAccess {
+            } else if hasRequestedAccess {
                 // User went through the prompt but we got no data —
                 // treat as authorized (they may just have no steps yet today).
                 isAuthorized = true
-                            }
+            }
         }
     }
 

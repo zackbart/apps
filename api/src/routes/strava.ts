@@ -106,17 +106,23 @@ async function performSync(userId: string): Promise<{ synced: number }> {
 
   const activities = (await activitiesRes.json()) as Record<string, any>[]
 
+  // Pre-fetch existing burns for this user to avoid N+1 queries
+  const existingBurnsSnapshot = await db
+    .collection('burns')
+    .where('userId', '==', userId)
+    .where('source', '==', 'strava')
+    .select('externalId')
+    .get()
+
+  const existingExternalIds = new Set(
+    existingBurnsSnapshot.docs.map((doc) => doc.data().externalId as string),
+  )
+
   let synced = 0
   for (const activity of activities) {
     const externalId = String(activity.id)
 
-    const existingBurn = await db
-      .collection('burns')
-      .where('externalId', '==', externalId)
-      .where('userId', '==', userId)
-      .get()
-
-    if (!existingBurn.empty) continue
+    if (existingExternalIds.has(externalId)) continue
 
     const detailRes = await fetch(
       `https://www.strava.com/api/v3/activities/${activity.id}`,

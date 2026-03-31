@@ -10,10 +10,13 @@ dailySummaries.get('/', async (c) => {
   const db = getDb()
 
   try {
+    const limit = Math.min(Number(c.req.query('limit')) || 90, 365)
+
     const snapshot = await db
       .collection('daily_summaries')
       .where('userId', '==', userId)
       .orderBy('date', 'desc')
+      .limit(limit)
       .get()
 
     const data = snapshot.docs.map((doc) => ({

@@ -42,7 +42,7 @@ enum DayBoundary {
         let calendar = Calendar.current
         let hour = calendar.component(.hour, from: date)
         let adjustedDate = hour < 4
-            ? calendar.date(byAdding: .day, value: -1, to: date)!
+            ? (calendar.date(byAdding: .day, value: -1, to: date) ?? date)
             : date
         return calendar.startOfDay(for: adjustedDate)
     }
@@ -58,12 +58,13 @@ enum DayBoundary {
         let dayStartDate: Date
         let dayEndDate: Date
 
+        let startOfToday = calendar.startOfDay(for: now)
         if isBeforeFourAM {
-            dayStartDate = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now))!
-            dayEndDate = calendar.startOfDay(for: now)
+            dayStartDate = calendar.date(byAdding: .day, value: -1, to: startOfToday) ?? startOfToday
+            dayEndDate = startOfToday
         } else {
-            dayStartDate = calendar.startOfDay(for: now)
-            dayEndDate = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+            dayStartDate = startOfToday
+            dayEndDate = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday
         }
 
         let dateFormatter = DateFormatter()

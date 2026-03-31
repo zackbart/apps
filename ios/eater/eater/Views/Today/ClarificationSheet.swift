@@ -106,7 +106,7 @@ struct ClarificationSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .interactiveDismissDisabled(isConfirming)
         .onAppear {
             // Don't pre-select answers — let users make an active choice
@@ -299,14 +299,27 @@ struct ClarificationSheet: View {
                     }
                 }
 
-                Button {
-                    advanceStep()
-                } label: {
-                    Text("Skip")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                if mealType != nil {
+                    Button {
+                        advanceStep()
+                    } label: {
+                        Text("Continue")
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.brand)
+                } else {
+                    Button {
+                        advanceStep()
+                    } label: {
+                        Text("Skip")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, Spacing.sm)
                 }
-                .padding(.top, Spacing.sm)
             }
             .padding(Spacing.lg)
             .padding(.top, Spacing.md)

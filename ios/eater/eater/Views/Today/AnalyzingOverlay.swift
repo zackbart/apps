@@ -2,7 +2,6 @@ import SwiftUI
 
 struct AnalyzingOverlay: View {
     @State private var pulse = false
-    @State private var rotation = false
 
     var body: some View {
         VStack(spacing: Spacing.lg) {
@@ -39,9 +38,6 @@ struct AnalyzingOverlay: View {
         .glassCard()
         .onAppear {
             pulse = true
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                rotation = true
-            }
         }
     }
 }

@@ -455,13 +455,23 @@ function ClarificationCard({
                   )
                 })}
               </div>
-              <button
-                type="button"
-                onClick={() => setCurrentStep((s) => s + 1)}
-                className="mx-auto block text-sm text-muted-foreground hover:text-foreground transition"
-              >
-                Skip
-              </button>
+              {mealType ? (
+                <button
+                  type="button"
+                  onClick={() => setCurrentStep((s) => s + 1)}
+                  className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+                >
+                  Continue
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCurrentStep((s) => s + 1)}
+                  className="mx-auto block text-sm text-muted-foreground hover:text-foreground transition"
+                >
+                  Skip
+                </button>
+              )}
             </div>
           )}
 
