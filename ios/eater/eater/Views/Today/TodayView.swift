@@ -8,6 +8,7 @@ struct TodayView: View {
     @Environment(StepsService.self) private var stepsService
     @Environment(HealthKitService.self) private var healthKit
     @Environment(BudgetService.self) private var budgetService
+    @Environment(MacroGoalsService.self) private var macroGoals
 
     @State private var description = ""
     @State private var selectedPhoto: PhotosPickerItem?
@@ -127,7 +128,10 @@ struct TodayView: View {
                     calories: mealService.todayCalories,
                     protein: mealService.todayProtein,
                     carbs: mealService.todayCarbs,
-                    fat: mealService.todayFat
+                    fat: mealService.todayFat,
+                    proteinGoal: macroGoals.proteinGoalG,
+                    carbsGoal: macroGoals.carbsGoalG,
+                    fatGoal: macroGoals.fatGoalG
                 )
                 .padding(.top, Spacing.xs)
             }
@@ -336,8 +340,10 @@ struct TodayView: View {
 
     private func onAppear() async {
         guard let userId = auth.userId else { return }
-        await stepsService.loadSteps(userId: userId)
-        await healthKit.fetchTodaySummary()
+        async let stepsLoad: () = stepsService.loadSteps(userId: userId)
+        async let goalsLoad: () = macroGoals.loadGoals(userId: userId)
+        async let healthLoad: () = healthKit.fetchTodaySummary()
+        _ = await (stepsLoad, goalsLoad, healthLoad)
 
         await budgetService.saveTodayBudget(budget, userId: userId)
         await healthKit.syncConnectionStatus(userId: userId)
@@ -345,8 +351,10 @@ struct TodayView: View {
 
     private func refresh() async {
         guard let userId = auth.userId else { return }
-        await stepsService.loadSteps(userId: userId)
-        await healthKit.fetchTodaySummary()
+        async let stepsLoad: () = stepsService.loadSteps(userId: userId)
+        async let goalsLoad: () = macroGoals.loadGoals(userId: userId)
+        async let healthLoad: () = healthKit.fetchTodaySummary()
+        _ = await (stepsLoad, goalsLoad, healthLoad)
         await budgetService.saveTodayBudget(budget, userId: userId)
     }
 }

@@ -23,6 +23,16 @@ type BurnTotals = {
   budgetSource?: string
 }
 
+type MacroGoals = {
+  proteinG: number | null
+  carbsG: number | null
+  fatG: number | null
+}
+
+type ProfileData = {
+  macroGoals: MacroGoals
+}
+
 export const Route = createFileRoute('/_authenticated/')({
   component: HomePage,
 })
@@ -30,6 +40,7 @@ export const Route = createFileRoute('/_authenticated/')({
 function HomePage() {
   const [totals, setTotals] = useState<DayTotals | null>(null)
   const [burns, setBurns] = useState<BurnTotals | null>(null)
+  const [macroGoals, setMacroGoals] = useState<MacroGoals>({ proteinG: null, carbsG: null, fatG: null })
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageData, setImageData] = useState<{
     base64: string
@@ -46,12 +57,14 @@ function HomePage() {
   useEffect(() => {
     async function load() {
       try {
-        const [t, b] = await Promise.all([
+        const [t, b, p] = await Promise.all([
           api.get<DayTotals>('/meals/today'),
           api.get<BurnTotals>('/burns/today'),
+          api.get<ProfileData>('/profile').catch(() => null),
         ])
         setTotals(t)
         setBurns(b)
+        if (p?.macroGoals) setMacroGoals(p.macroGoals)
       } catch {
         // Silently fail — data will show empty
       }
@@ -146,7 +159,7 @@ function HomePage() {
           <h1 className="text-xl font-semibold">Log a meal</h1>
         </div>
 
-        {totals && burns && <TodayTotals totals={totals} burns={burns} />}
+        {totals && burns && <TodayTotals totals={totals} burns={burns} macroGoals={macroGoals} />}
 
         {isLoading ? (
           <Card className="animate-in fade-in duration-300">
@@ -599,18 +612,61 @@ function ItemBreakdown({
   )
 }
 
+function MacroProgressBar({
+  label,
+  value,
+  goal,
+  color,
+}: {
+  label: string
+  value: number
+  goal: number
+  color: string
+}) {
+  const pct = goal > 0 ? Math.min((value / goal) * 100, 100) : 0
+  const isOver = value > goal
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between">
+        <span className="text-xs font-semibold" style={{ color: `var(--color-${color})` }}>
+          {label}
+        </span>
+        <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="font-bold" style={{ color: isOver ? 'var(--color-destructive)' : `var(--color-${color})` }}>
+            {Math.round(value)}
+          </span>
+          <span className="opacity-60"> / {Math.round(goal)}g</span>
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted">
+        <div
+          className="h-full rounded-full transition-all duration-500 ease-out"
+          style={{
+            width: `${pct}%`,
+            backgroundColor: isOver ? 'var(--color-destructive)' : `var(--color-${color})`,
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
 function TodayTotals({
   totals,
   burns,
+  macroGoals,
 }: {
   totals: DayTotals
   burns: BurnTotals
+  macroGoals: MacroGoals
 }) {
   const hasBurns = burns.burnCount > 0
+  const hasGoals = macroGoals.proteinG != null || macroGoals.carbsG != null || macroGoals.fatG != null
 
   return (
     <Card className="mb-6">
-      <CardContent className="p-5">
+      <CardContent className="p-5 space-y-4">
         {hasBurns ? (
           <CalorieBar eaten={totals.calories} budget={burns.calories} />
         ) : (
@@ -622,14 +678,25 @@ function TodayTotals({
           </div>
         )}
 
-        {totals.mealCount > 0 && (
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <MacroCell label="Calories" value={totals.calories} unit="kcal" macro="calories" />
+        {totals.mealCount > 0 && hasGoals ? (
+          <div className="space-y-2.5">
+            {macroGoals.proteinG != null && (
+              <MacroProgressBar label="Protein" value={totals.proteinG} goal={macroGoals.proteinG} color="protein" />
+            )}
+            {macroGoals.carbsG != null && (
+              <MacroProgressBar label="Carbs" value={totals.carbsG} goal={macroGoals.carbsG} color="carbs" />
+            )}
+            {macroGoals.fatG != null && (
+              <MacroProgressBar label="Fat" value={totals.fatG} goal={macroGoals.fatG} color="fat" />
+            )}
+          </div>
+        ) : totals.mealCount > 0 ? (
+          <div className="grid grid-cols-3 gap-2">
             <MacroCell label="Protein" value={totals.proteinG} unit="g" macro="protein" />
             <MacroCell label="Carbs" value={totals.carbsG} unit="g" macro="carbs" />
             <MacroCell label="Fat" value={totals.fatG} unit="g" macro="fat" />
           </div>
-        )}
+        ) : null}
       </CardContent>
     </Card>
   )
