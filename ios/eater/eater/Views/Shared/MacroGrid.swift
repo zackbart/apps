@@ -8,6 +8,9 @@ struct MacroGrid: View {
     var proteinGoal: Int?
     var carbsGoal: Int?
     var fatGoal: Int?
+    var proteinRatio: Int?
+    var carbsRatio: Int?
+    var fatRatio: Int?
     var goalMode: MacroGoalMode = .none
 
     private var hasGoals: Bool {
@@ -18,13 +21,13 @@ struct MacroGrid: View {
         if hasGoals {
             VStack(spacing: 8) {
                 if let goal = proteinGoal {
-                    MacroProgressRow(label: "Protein", value: protein, goal: goal, unit: "g", color: .protein, icon: "fish.fill")
+                    MacroProgressRow(label: "Protein", value: protein, goal: goal, unit: "g", color: .protein, icon: "fish.fill", ratio: goalMode == .ratios ? proteinRatio : nil, totalCalories: goalMode == .ratios ? calories : nil, kcalPerGram: goalMode == .ratios ? 4 : nil)
                 }
                 if let goal = carbsGoal {
-                    MacroProgressRow(label: "Carbs", value: carbs, goal: goal, unit: "g", color: .carbs, icon: "leaf.fill")
+                    MacroProgressRow(label: "Carbs", value: carbs, goal: goal, unit: "g", color: .carbs, icon: "leaf.fill", ratio: goalMode == .ratios ? carbsRatio : nil, totalCalories: goalMode == .ratios ? calories : nil, kcalPerGram: goalMode == .ratios ? 4 : nil)
                 }
                 if let goal = fatGoal {
-                    MacroProgressRow(label: "Fat", value: fat, goal: goal, unit: "g", color: .fat, icon: "drop.fill")
+                    MacroProgressRow(label: "Fat", value: fat, goal: goal, unit: "g", color: .fat, icon: "drop.fill", ratio: goalMode == .ratios ? fatRatio : nil, totalCalories: goalMode == .ratios ? calories : nil, kcalPerGram: goalMode == .ratios ? 9 : nil)
                 }
             }
         } else {
@@ -49,13 +52,31 @@ private struct MacroProgressRow: View {
     let unit: String
     let color: Color
     let icon: String
+    var ratio: Int? = nil
+    var totalCalories: Int? = nil
+    var kcalPerGram: Int? = nil
+
+    private var isRatioMode: Bool {
+        ratio != nil && totalCalories != nil && kcalPerGram != nil
+    }
+
+    private var currentRatio: Int {
+        guard let totalCalories, let kcalPerGram, totalCalories > 0 else { return 0 }
+        return Int(round(Double(value * kcalPerGram) / Double(totalCalories) * 100))
+    }
 
     private var progress: Double {
+        if isRatioMode {
+            guard let ratio, ratio > 0 else { return 0 }
+            return min(Double(currentRatio) / Double(ratio), 1.0)
+        }
         guard goal > 0 else { return 0 }
         return min(Double(value) / Double(goal), 1.0)
     }
 
-    private var isOver: Bool { value > goal }
+    private var isOver: Bool {
+        isRatioMode ? currentRatio > (ratio ?? 0) : value > goal
+    }
 
     var body: some View {
         VStack(spacing: 4) {
@@ -71,14 +92,29 @@ private struct MacroProgressRow: View {
 
                 Spacer()
 
-                HStack(spacing: 2) {
-                    Text("\(value)")
-                        .font(.system(size: 12, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(isOver ? Color.error : color)
-                    Text("/ \(goal)\(unit)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                if isRatioMode {
+                    HStack(spacing: 2) {
+                        Text("\(currentRatio)%")
+                            .font(.system(size: 12, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(isOver ? Color.error : color)
+                        Text("/ \(ratio ?? 0)%")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Text("(\(value)g)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary.opacity(0.6))
+                    }
+                } else {
+                    HStack(spacing: 2) {
+                        Text("\(value)")
+                            .font(.system(size: 12, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(isOver ? Color.error : color)
+                        Text("/ \(goal)\(unit)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 

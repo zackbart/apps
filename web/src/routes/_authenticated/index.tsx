@@ -621,14 +621,28 @@ function MacroProgressBar({
   value,
   goal,
   color,
+  ratio,
+  totalCalories,
+  kcalPerGram,
 }: {
   label: string
   value: number
   goal: number
   color: string
+  ratio?: number | null
+  totalCalories?: number
+  kcalPerGram?: number
 }) {
-  const pct = goal > 0 ? Math.min((value / goal) * 100, 100) : 0
-  const isOver = value > goal
+  // In ratio mode, show current % vs target %
+  const isRatioMode = ratio != null && totalCalories != null && kcalPerGram != null
+  const currentRatio = isRatioMode && totalCalories > 0
+    ? Math.round((value * kcalPerGram) / totalCalories * 100)
+    : 0
+
+  const pct = isRatioMode
+    ? (ratio! > 0 ? Math.min(currentRatio / ratio!, 1.0) * 100 : 0)
+    : (goal > 0 ? Math.min((value / goal) * 100, 100) : 0)
+  const isOver = isRatioMode ? currentRatio > ratio! : value > goal
 
   return (
     <div className="space-y-1">
@@ -636,12 +650,22 @@ function MacroProgressBar({
         <span className="text-xs font-semibold" style={{ color: `var(--color-${color})` }}>
           {label}
         </span>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          <span className="font-bold" style={{ color: isOver ? 'var(--color-destructive)' : `var(--color-${color})` }}>
-            {Math.round(value)}
+        {isRatioMode ? (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            <span className="font-bold" style={{ color: isOver ? 'var(--color-destructive)' : `var(--color-${color})` }}>
+              {currentRatio}%
+            </span>
+            <span className="opacity-60"> / {ratio}%</span>
+            <span className="opacity-40 ml-1">({Math.round(value)}g)</span>
           </span>
-          <span className="opacity-60"> / {Math.round(goal)}g</span>
-        </span>
+        ) : (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            <span className="font-bold" style={{ color: isOver ? 'var(--color-destructive)' : `var(--color-${color})` }}>
+              {Math.round(value)}
+            </span>
+            <span className="opacity-60"> / {Math.round(goal)}g</span>
+          </span>
+        )}
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-muted">
         <div
@@ -698,13 +722,13 @@ function TodayTotals({
         {totals.mealCount > 0 && showProgressBars ? (
           <div className="space-y-2.5">
             {computedGoals.proteinG != null && (
-              <MacroProgressBar label="Protein" value={totals.proteinG} goal={computedGoals.proteinG} color="protein" />
+              <MacroProgressBar label="Protein" value={totals.proteinG} goal={computedGoals.proteinG} color="protein" ratio={macroGoals.mode === 'ratios' ? macroGoals.proteinRatio : undefined} totalCalories={macroGoals.mode === 'ratios' ? totals.calories : undefined} kcalPerGram={macroGoals.mode === 'ratios' ? 4 : undefined} />
             )}
             {computedGoals.carbsG != null && (
-              <MacroProgressBar label="Carbs" value={totals.carbsG} goal={computedGoals.carbsG} color="carbs" />
+              <MacroProgressBar label="Carbs" value={totals.carbsG} goal={computedGoals.carbsG} color="carbs" ratio={macroGoals.mode === 'ratios' ? macroGoals.carbsRatio : undefined} totalCalories={macroGoals.mode === 'ratios' ? totals.calories : undefined} kcalPerGram={macroGoals.mode === 'ratios' ? 4 : undefined} />
             )}
             {computedGoals.fatG != null && (
-              <MacroProgressBar label="Fat" value={totals.fatG} goal={computedGoals.fatG} color="fat" />
+              <MacroProgressBar label="Fat" value={totals.fatG} goal={computedGoals.fatG} color="fat" ratio={macroGoals.mode === 'ratios' ? macroGoals.fatRatio : undefined} totalCalories={macroGoals.mode === 'ratios' ? totals.calories : undefined} kcalPerGram={macroGoals.mode === 'ratios' ? 9 : undefined} />
             )}
           </div>
         ) : totals.mealCount > 0 ? (

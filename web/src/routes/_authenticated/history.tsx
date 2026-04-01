@@ -7,6 +7,17 @@ import { Badge } from '#/components/ui/badge'
 import { MacroCell } from '#/components/MacroCell'
 import { ChevronDown, Flame, Loader2, Pencil, Trash2 } from 'lucide-react'
 
+type MacroGoalMode = 'none' | 'ratios' | 'grams'
+type MacroGoals = {
+  mode: MacroGoalMode
+  proteinG: number | null
+  carbsG: number | null
+  fatG: number | null
+  proteinRatio: number | null
+  carbsRatio: number | null
+  fatRatio: number | null
+}
+
 export const Route = createFileRoute('/_authenticated/history')({
   component: HistoryPage,
 })
@@ -80,16 +91,19 @@ function HistoryPage() {
   const [days, setDays] = useState<DayData[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [macroGoals, setMacroGoals] = useState<MacroGoals>({ mode: 'none', proteinG: null, carbsG: null, fatG: null, proteinRatio: null, carbsRatio: null, fatRatio: null })
 
   async function load() {
     try {
       setError(null)
-      const [summaries, meals, burns] = await Promise.all([
+      const [summaries, meals, burns, profile] = await Promise.all([
         api.get<DailySummary[]>('/daily-summaries'),
         api.get<Meal[]>('/meals'),
         api.get<Burn[]>('/burns'),
+        api.get<{ macroGoals: MacroGoals }>('/profile').catch(() => null),
       ])
       setDays(buildDayData(summaries, meals, burns))
+      if (profile?.macroGoals) setMacroGoals(profile.macroGoals)
     } catch (err) {
       console.error('History load failed:', err)
       setError(err instanceof Error ? err.message : 'Failed to load history')
@@ -158,7 +172,7 @@ function HistoryPage() {
       ) : (
         <div className="space-y-5">
           {days.map((day) => (
-            <DaySection key={day.summary.date} day={day} onDeleteMeal={handleDeleteMeal} onEditMeal={handleEditMeal} />
+            <DaySection key={day.summary.date} day={day} macroGoals={macroGoals} onDeleteMeal={handleDeleteMeal} onEditMeal={handleEditMeal} />
           ))}
         </div>
       )}
@@ -166,11 +180,22 @@ function HistoryPage() {
   )
 }
 
-function DaySection({ day, onDeleteMeal, onEditMeal }: { day: DayData; onDeleteMeal: (id: string) => void; onEditMeal: (id: string, prompt: string) => Promise<void> }) {
+function DaySection({ day, macroGoals, onDeleteMeal, onEditMeal }: { day: DayData; macroGoals: MacroGoals; onDeleteMeal: (id: string) => void; onEditMeal: (id: string, prompt: string) => Promise<void> }) {
   const { summary, meals, burns } = day
   const label = formatDate(summary.date)
   const hasBudget = summary.budget > 0
   const isOver = hasBudget && summary.calories > summary.budget
+  const hasGoals = macroGoals.mode !== 'none'
+
+  // Compute effective goals for this day
+  const budget = summary.budget
+  const effectiveGoals = macroGoals.mode === 'ratios' && budget > 0
+    ? {
+        proteinG: macroGoals.proteinRatio != null ? Math.round(budget * macroGoals.proteinRatio / 100 / 4) : null,
+        carbsG: macroGoals.carbsRatio != null ? Math.round(budget * macroGoals.carbsRatio / 100 / 4) : null,
+        fatG: macroGoals.fatRatio != null ? Math.round(budget * macroGoals.fatRatio / 100 / 9) : null,
+      }
+    : { proteinG: macroGoals.proteinG, carbsG: macroGoals.carbsG, fatG: macroGoals.fatG }
 
   return (
     <section>
@@ -198,25 +223,63 @@ function DaySection({ day, onDeleteMeal, onEditMeal }: { day: DayData; onDeleteM
           )}
         </div>
 
-        <div className="mt-1.5 flex items-center gap-2">
-          <Badge variant="protein" className="text-[10px]">
-            P {Math.round(summary.proteinG)}g
-          </Badge>
-          <Badge variant="carbs" className="text-[10px]">
-            C {Math.round(summary.carbsG)}g
-          </Badge>
-          <Badge variant="fat" className="text-[10px]">
-            F {Math.round(summary.fatG)}g
-          </Badge>
-          {hasBudget && (
-            <div className="ml-auto h-1.5 w-24 overflow-hidden rounded-full bg-muted">
-              <div
-                className={`h-full rounded-full ${isOver ? 'bg-destructive' : 'bg-primary'}`}
-                style={{ width: `${Math.min((summary.calories / summary.budget) * 100, 100)}%` }}
-              />
-            </div>
-          )}
-        </div>
+        {hasGoals && summary.mealCount > 0 ? (
+          <div className="mt-2 space-y-1.5">
+            {macroGoals.mode === 'ratios' && budget > 0 ? (
+              <>
+                {macroGoals.proteinRatio != null && (
+                  <MiniMacroBar label="P" value={summary.proteinG} color="protein" ratio={macroGoals.proteinRatio} totalCalories={summary.calories} kcalPerGram={4} />
+                )}
+                {macroGoals.carbsRatio != null && (
+                  <MiniMacroBar label="C" value={summary.carbsG} color="carbs" ratio={macroGoals.carbsRatio} totalCalories={summary.calories} kcalPerGram={4} />
+                )}
+                {macroGoals.fatRatio != null && (
+                  <MiniMacroBar label="F" value={summary.fatG} color="fat" ratio={macroGoals.fatRatio} totalCalories={summary.calories} kcalPerGram={9} />
+                )}
+              </>
+            ) : macroGoals.mode === 'grams' ? (
+              <>
+                {effectiveGoals.proteinG != null && (
+                  <MiniMacroBar label="P" value={summary.proteinG} color="protein" goal={effectiveGoals.proteinG} />
+                )}
+                {effectiveGoals.carbsG != null && (
+                  <MiniMacroBar label="C" value={summary.carbsG} color="carbs" goal={effectiveGoals.carbsG} />
+                )}
+                {effectiveGoals.fatG != null && (
+                  <MiniMacroBar label="F" value={summary.fatG} color="fat" goal={effectiveGoals.fatG} />
+                )}
+              </>
+            ) : (
+              <div className="mt-1.5 flex items-center gap-2">
+                <Badge variant="protein" className="text-[10px]">P {Math.round(summary.proteinG)}g</Badge>
+                <Badge variant="carbs" className="text-[10px]">C {Math.round(summary.carbsG)}g</Badge>
+                <Badge variant="fat" className="text-[10px]">F {Math.round(summary.fatG)}g</Badge>
+              </div>
+            )}
+            {hasBudget && (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className={`h-full rounded-full ${isOver ? 'bg-destructive' : 'bg-primary'}`}
+                  style={{ width: `${Math.min((summary.calories / summary.budget) * 100, 100)}%` }}
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mt-1.5 flex items-center gap-2">
+            <Badge variant="protein" className="text-[10px]">P {Math.round(summary.proteinG)}g</Badge>
+            <Badge variant="carbs" className="text-[10px]">C {Math.round(summary.carbsG)}g</Badge>
+            <Badge variant="fat" className="text-[10px]">F {Math.round(summary.fatG)}g</Badge>
+            {hasBudget && (
+              <div className="ml-auto h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+                <div
+                  className={`h-full rounded-full ${isOver ? 'bg-destructive' : 'bg-primary'}`}
+                  style={{ width: `${Math.min((summary.calories / summary.budget) * 100, 100)}%` }}
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {(meals.length > 0 || burns.length > 0) && (
@@ -505,4 +568,62 @@ function formatTime(datetime: string): string {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+function MiniMacroBar({
+  label,
+  value,
+  color,
+  goal,
+  ratio,
+  totalCalories,
+  kcalPerGram,
+}: {
+  label: string
+  value: number
+  color: string
+  goal?: number
+  ratio?: number
+  totalCalories?: number
+  kcalPerGram?: number
+}) {
+  const isRatioMode = ratio != null && totalCalories != null && kcalPerGram != null
+  const currentRatio = isRatioMode && totalCalories > 0
+    ? Math.round((value * kcalPerGram) / totalCalories * 100)
+    : 0
+
+  const pct = isRatioMode
+    ? (ratio > 0 ? Math.min(currentRatio / ratio, 1.0) * 100 : 0)
+    : (goal && goal > 0 ? Math.min((value / goal) * 100, 100) : 0)
+  const isOver = isRatioMode ? currentRatio > ratio : (goal ? value > goal : false)
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-3 text-[10px] font-bold" style={{ color: `var(--color-${color})` }}>{label}</span>
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+        <div
+          className="h-full rounded-full transition-all duration-300"
+          style={{
+            width: `${pct}%`,
+            backgroundColor: isOver ? 'var(--color-destructive)' : `var(--color-${color})`,
+          }}
+        />
+      </div>
+      <span className="text-[10px] tabular-nums text-muted-foreground">
+        {isRatioMode ? (
+          <>
+            <span className="font-bold" style={{ color: isOver ? 'var(--color-destructive)' : `var(--color-${color})` }}>{currentRatio}%</span>
+            <span className="opacity-60">/{ratio}%</span>
+          </>
+        ) : goal ? (
+          <>
+            <span className="font-bold" style={{ color: isOver ? 'var(--color-destructive)' : `var(--color-${color})` }}>{Math.round(value)}</span>
+            <span className="opacity-60">/{goal}g</span>
+          </>
+        ) : (
+          <span className="font-bold" style={{ color: `var(--color-${color})` }}>{Math.round(value)}g</span>
+        )}
+      </span>
+    </div>
+  )
 }

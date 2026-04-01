@@ -156,6 +156,9 @@ struct TodayView: View {
                     proteinGoal: effectiveProteinGoal,
                     carbsGoal: effectiveCarbsGoal,
                     fatGoal: effectiveFatGoal,
+                    proteinRatio: macroGoals.proteinRatio,
+                    carbsRatio: macroGoals.carbsRatio,
+                    fatRatio: macroGoals.fatRatio,
                     goalMode: macroGoals.goalMode
                 )
                 .padding(.top, Spacing.xs)
