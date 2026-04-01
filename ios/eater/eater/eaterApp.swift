@@ -71,7 +71,13 @@ struct eaterApp: App {
             .onChange(of: mealService.todayCalories) { _, _ in
                 updateWidget()
             }
+            .onChange(of: mealService.todayProtein) { _, _ in
+                updateWidget()
+            }
             .onChange(of: budgetService.dailyBudgets) { _, _ in
+                updateWidget()
+            }
+            .onChange(of: macroGoalsService.goalMode) { _, _ in
                 updateWidget()
             }
             .onAppear {
@@ -91,6 +97,20 @@ struct eaterApp: App {
         let consumed = mealService.todayCalories
         let dateKey = Self.dateFormatter.string(from: Date())
         let budget = budgetService.dailyBudgets[dateKey] ?? 0
-        WidgetDataManager.update(consumed: consumed, budget: budget)
+        let goals = macroGoalsService
+        WidgetDataManager.update(
+            consumed: consumed,
+            budget: budget,
+            proteinG: mealService.todayProtein,
+            carbsG: mealService.todayCarbs,
+            fatG: mealService.todayFat,
+            goalMode: goals.goalMode.rawValue,
+            proteinGoalG: goals.proteinGoalG,
+            carbsGoalG: goals.carbsGoalG,
+            fatGoalG: goals.fatGoalG,
+            proteinRatio: goals.proteinRatio,
+            carbsRatio: goals.carbsRatio,
+            fatRatio: goals.fatRatio
+        )
     }
 }
