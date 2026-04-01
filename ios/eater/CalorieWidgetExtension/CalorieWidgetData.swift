@@ -1,0 +1,20 @@
+import Foundation
+
+struct CalorieWidgetData: Codable {
+    var consumed: Int
+    var budget: Int
+    var lastUpdated: Date
+
+    static let suiteName = "group.com.cursorkittens.eater"
+    static let key = "widgetData"
+
+    static func load() -> CalorieWidgetData {
+        guard let defaults = UserDefaults(suiteName: suiteName),
+              let data = defaults.data(forKey: key),
+              let decoded = try? JSONDecoder().decode(CalorieWidgetData.self, from: data)
+        else {
+            return CalorieWidgetData(consumed: 0, budget: 0, lastUpdated: Date())
+        }
+        return decoded
+    }
+}
