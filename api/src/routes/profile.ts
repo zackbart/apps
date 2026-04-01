@@ -16,10 +16,15 @@ profile.get('/', async (c) => {
     return c.json({
       displayName: (data.displayName as string) ?? null,
       budgetSource: (data.budgetSource as string) ?? 'manual',
+      macroGoals: {
+        proteinG: (data.proteinGoalG as number) ?? null,
+        carbsG: (data.carbsGoalG as number) ?? null,
+        fatG: (data.fatGoalG as number) ?? null,
+      },
     })
   } catch (err) {
     console.error('getProfile error:', err)
-    return c.json({ displayName: null, budgetSource: 'manual' })
+    return c.json({ displayName: null, budgetSource: 'manual', macroGoals: { proteinG: null, carbsG: null, fatG: null } })
   }
 })
 
@@ -27,12 +32,29 @@ profile.get('/', async (c) => {
 profile.post('/', async (c) => {
   const userId = c.get('userId')
   const body = await c.req.json()
-  const { displayName } = body as { displayName?: string }
+  const { displayName, macroGoals } = body as {
+    displayName?: string
+    macroGoals?: { proteinG?: number | null; carbsG?: number | null; fatG?: number | null }
+  }
   const db = getDb()
 
   const updates: Record<string, unknown> = {}
   if (displayName !== undefined) {
     updates.displayName = displayName.trim().slice(0, 100)
+  }
+  if (macroGoals !== undefined) {
+    if (macroGoals.proteinG !== undefined) {
+      const v = macroGoals.proteinG
+      updates.proteinGoalG = v !== null && !isNaN(v) ? Math.max(0, Math.min(1000, Math.round(v))) : null
+    }
+    if (macroGoals.carbsG !== undefined) {
+      const v = macroGoals.carbsG
+      updates.carbsGoalG = v !== null && !isNaN(v) ? Math.max(0, Math.min(2000, Math.round(v))) : null
+    }
+    if (macroGoals.fatG !== undefined) {
+      const v = macroGoals.fatG
+      updates.fatGoalG = v !== null && !isNaN(v) ? Math.max(0, Math.min(1000, Math.round(v))) : null
+    }
   }
 
   if (Object.keys(updates).length === 0) {

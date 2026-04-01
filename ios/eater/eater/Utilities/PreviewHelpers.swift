@@ -169,6 +169,16 @@ extension BudgetService {
     }
 }
 
+extension MacroGoalsService {
+    static var preview: MacroGoalsService {
+        let service = MacroGoalsService()
+        service.proteinGoalG = 150
+        service.carbsGoalG = 200
+        service.fatGoalG = 70
+        return service
+    }
+}
+
 // MARK: - Preview Environment Modifier
 
 extension View {
@@ -181,5 +191,6 @@ extension View {
             .environment(StepsService.preview)
             .environment(HealthKitService.preview)
             .environment(BudgetService.preview)
+            .environment(MacroGoalsService.preview)
     }
 }

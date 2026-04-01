@@ -6,11 +6,18 @@ import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
 import { Input } from '#/components/ui/input'
 import { Avatar, AvatarImage, AvatarFallback } from '#/components/ui/avatar'
-import { Loader2, LogOut, Check, Footprints, Heart } from 'lucide-react'
+import { Loader2, LogOut, Check, Footprints, Heart, Target } from 'lucide-react'
+
+type MacroGoals = {
+  proteinG: number | null
+  carbsG: number | null
+  fatG: number | null
+}
 
 type ProfileData = {
   displayName: string | null
   budgetSource: string
+  macroGoals: MacroGoals
 }
 
 type StepsInfo = {
@@ -41,6 +48,14 @@ function SettingsPage() {
   const [stepsResult, setStepsResult] = useState<string | null>(null)
   const [stepsError, setStepsError] = useState<string | null>(null)
 
+  // Macro goals state
+  const [proteinGoal, setProteinGoal] = useState('')
+  const [carbsGoal, setCarbsGoal] = useState('')
+  const [fatGoal, setFatGoal] = useState('')
+  const [isSavingMacros, setIsSavingMacros] = useState(false)
+  const [macrosSaved, setMacrosSaved] = useState(false)
+  const [macrosError, setMacrosError] = useState<string | null>(null)
+
   const isHealthKit = stepsSettings?.budgetSource === 'healthkit'
 
   useEffect(() => {
@@ -53,6 +68,11 @@ function SettingsPage() {
         setName(p?.displayName ?? user?.displayName ?? '')
         setStepsSettings(s)
         if (s?.steps) setSteps(s.steps.toString())
+        if (p?.macroGoals) {
+          if (p.macroGoals.proteinG != null) setProteinGoal(p.macroGoals.proteinG.toString())
+          if (p.macroGoals.carbsG != null) setCarbsGoal(p.macroGoals.carbsG.toString())
+          if (p.macroGoals.fatG != null) setFatGoal(p.macroGoals.fatG.toString())
+        }
       } catch {
         setName(user?.displayName ?? '')
       } finally {
@@ -95,6 +115,27 @@ function SettingsPage() {
       setStepsError(err instanceof Error ? err.message : 'Failed to save steps.')
     } finally {
       setIsSavingSteps(false)
+    }
+  }
+
+  async function handleSaveMacros(e: React.FormEvent) {
+    e.preventDefault()
+    setIsSavingMacros(true)
+    setMacrosError(null)
+    setMacrosSaved(false)
+    try {
+      const goals: MacroGoals = {
+        proteinG: proteinGoal.trim() !== '' ? parseInt(proteinGoal) : null,
+        carbsG: carbsGoal.trim() !== '' ? parseInt(carbsGoal) : null,
+        fatG: fatGoal.trim() !== '' ? parseInt(fatGoal) : null,
+      }
+      await api.post('/profile', { macroGoals: goals })
+      setMacrosSaved(true)
+      setTimeout(() => setMacrosSaved(false), 2000)
+    } catch (err) {
+      setMacrosError(err instanceof Error ? err.message : 'Failed to save macro goals.')
+    } finally {
+      setIsSavingMacros(false)
     }
   }
 
@@ -263,6 +304,96 @@ function SettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Macro Goals */}
+      <Card className="mb-4">
+        <CardHeader className="pb-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-protein)]/10">
+              <Target className="h-5 w-5 text-[var(--color-protein)]" />
+            </div>
+            <div>
+              <CardTitle className="text-sm">Macro Goals</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Set daily targets for protein, carbs, and fat
+              </p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-0 space-y-3">
+          {macrosError && (
+            <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {macrosError}
+            </div>
+          )}
+          <form onSubmit={handleSaveMacros} className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[var(--color-protein)]">
+                  Protein (g)
+                </label>
+                <Input
+                  type="number"
+                  placeholder="—"
+                  value={proteinGoal}
+                  onChange={(e) => setProteinGoal(e.target.value)}
+                  min="0"
+                  max="1000"
+                  className="text-center tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[var(--color-carbs)]">
+                  Carbs (g)
+                </label>
+                <Input
+                  type="number"
+                  placeholder="—"
+                  value={carbsGoal}
+                  onChange={(e) => setCarbsGoal(e.target.value)}
+                  min="0"
+                  max="2000"
+                  className="text-center tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[var(--color-fat)]">
+                  Fat (g)
+                </label>
+                <Input
+                  type="number"
+                  placeholder="—"
+                  value={fatGoal}
+                  onChange={(e) => setFatGoal(e.target.value)}
+                  min="0"
+                  max="1000"
+                  className="text-center tabular-nums"
+                />
+              </div>
+            </div>
+            <Button
+              type="submit"
+              size="sm"
+              className="w-full"
+              disabled={isSavingMacros}
+            >
+              {isSavingMacros ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : macrosSaved ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Saved
+                </>
+              ) : (
+                'Save Goals'
+              )}
+            </Button>
+          </form>
+          <p className="text-xs text-muted-foreground/70">
+            Leave a field empty to skip tracking that macro. Goals are shown on the home page.
+          </p>
+        </CardContent>
+      </Card>
 
       {/* Sign out */}
       <Button

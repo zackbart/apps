@@ -4,12 +4,20 @@ import FirebaseFirestore
 struct ProfileSheet: View {
     @Environment(AuthService.self) private var auth
     @Environment(HealthKitService.self) private var healthKit
+    @Environment(MacroGoalsService.self) private var macroGoals
     @Environment(\.dismiss) private var dismiss
 
     @State private var showSignOutConfirmation = false
     @State private var displayName = ""
     @State private var isSaving = false
     @State private var savedName = false
+
+    // Macro goal inputs
+    @State private var proteinGoal = ""
+    @State private var carbsGoal = ""
+    @State private var fatGoal = ""
+    @State private var isSavingMacros = false
+    @State private var savedMacros = false
 
     var body: some View {
         NavigationStack {
@@ -63,6 +71,88 @@ struct ProfileSheet: View {
                     .disabled(displayName.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
                 }
 
+                // Macro Goals
+                Section {
+                    HStack {
+                        Label {
+                            Text("Protein")
+                                .font(.callout)
+                        } icon: {
+                            Image(systemName: "fish.fill")
+                                .font(.caption)
+                                .foregroundStyle(.protein)
+                        }
+                        Spacer()
+                        TextField("—", text: $proteinGoal)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 60)
+                            .monospacedDigit()
+                        Text("g")
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack {
+                        Label {
+                            Text("Carbs")
+                                .font(.callout)
+                        } icon: {
+                            Image(systemName: "leaf.fill")
+                                .font(.caption)
+                                .foregroundStyle(.carbs)
+                        }
+                        Spacer()
+                        TextField("—", text: $carbsGoal)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 60)
+                            .monospacedDigit()
+                        Text("g")
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack {
+                        Label {
+                            Text("Fat")
+                                .font(.callout)
+                        } icon: {
+                            Image(systemName: "drop.fill")
+                                .font(.caption)
+                                .foregroundStyle(.fat)
+                        }
+                        Spacer()
+                        TextField("—", text: $fatGoal)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 60)
+                            .monospacedDigit()
+                        Text("g")
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Button {
+                        Task { await saveMacroGoals() }
+                    } label: {
+                        HStack {
+                            if isSavingMacros {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else if savedMacros {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.brand)
+                                Text("Saved")
+                            } else {
+                                Text("Save Goals")
+                            }
+                        }
+                    }
+                    .disabled(isSavingMacros)
+                } header: {
+                    Text("Macro Goals")
+                } footer: {
+                    Text("Set daily targets for each macro. Leave empty to skip tracking.")
+                }
+
                 // Info
                 Section {
                     HStack {
@@ -108,16 +198,19 @@ struct ProfileSheet: View {
             } message: {
                 Text("Are you sure you want to sign out?")
             }
-            .task { await loadName() }
+            .task { await loadSettings() }
         }
     }
 
-    private func loadName() async {
+    private func loadSettings() async {
         guard let userId = auth.userId else { return }
         let db = Firestore.firestore()
         if let doc = try? await db.collection("user_settings").document(userId).getDocument(),
-           let name = doc.data()?["displayName"] as? String {
-            displayName = name
+           let data = doc.data() {
+            displayName = (data["displayName"] as? String) ?? auth.displayName
+            if let p = data["proteinGoalG"] as? Int { proteinGoal = "\(p)" }
+            if let c = data["carbsGoalG"] as? Int { carbsGoal = "\(c)" }
+            if let f = data["fatGoalG"] as? Int { fatGoal = "\(f)" }
         } else {
             displayName = auth.displayName
         }
@@ -141,10 +234,30 @@ struct ProfileSheet: View {
             savedName = false
         }
     }
+
+    private func saveMacroGoals() async {
+        guard let userId = auth.userId else { return }
+        isSavingMacros = true
+
+        let protein = Int(proteinGoal)
+        let carbs = Int(carbsGoal)
+        let fat = Int(fatGoal)
+
+        await macroGoals.saveGoals(proteinG: protein, carbsG: carbs, fatG: fat, userId: userId)
+
+        isSavingMacros = false
+        savedMacros = true
+
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            savedMacros = false
+        }
+    }
 }
 
 #Preview {
     ProfileSheet()
         .environment(AuthService.preview)
         .environment(HealthKitService.preview)
+        .environment(MacroGoalsService())
 }
