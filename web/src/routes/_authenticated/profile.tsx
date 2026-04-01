@@ -125,9 +125,9 @@ function SettingsPage() {
     setMacrosSaved(false)
     try {
       const goals: MacroGoals = {
-        proteinG: proteinGoal ? parseInt(proteinGoal) : null,
-        carbsG: carbsGoal ? parseInt(carbsGoal) : null,
-        fatG: fatGoal ? parseInt(fatGoal) : null,
+        proteinG: proteinGoal.trim() !== '' ? parseInt(proteinGoal) : null,
+        carbsG: carbsGoal.trim() !== '' ? parseInt(carbsGoal) : null,
+        fatG: fatGoal.trim() !== '' ? parseInt(fatGoal) : null,
       }
       await api.post('/profile', { macroGoals: goals })
       setMacrosSaved(true)

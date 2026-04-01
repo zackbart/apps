@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(AuthService.self) private var auth
     @Environment(StepsService.self) private var stepsService
     @Environment(HealthKitService.self) private var healthKit
+    @Environment(MacroGoalsService.self) private var macroGoals
     @Environment(\.dismiss) private var dismiss
 
     @State private var displayName = ""
@@ -13,6 +14,13 @@ struct SettingsView: View {
     @State private var savedName = false
     @State private var showStepsSaved = false
     @State private var showSignOutConfirmation = false
+
+    // Macro goal inputs
+    @State private var proteinGoal = ""
+    @State private var carbsGoal = ""
+    @State private var fatGoal = ""
+    @State private var isSavingMacros = false
+    @State private var savedMacros = false
 
     var body: some View {
         NavigationStack {
@@ -24,6 +32,7 @@ struct SettingsView: View {
 
                     nameSection
                     budgetSection
+                    macroGoalsSection
                     healthKitSection
                     signOutSection
                 }
@@ -34,7 +43,9 @@ struct SettingsView: View {
             .task {
                 guard let userId = auth.userId else { return }
                 await stepsService.loadSteps(userId: userId)
+                await macroGoals.loadGoals(userId: userId)
                 await loadName()
+                loadMacroGoalInputs()
                 if healthKit.isAvailable {
                     healthKit.checkAuthorizationStatus()
                     await healthKit.fetchTodaySummary()
@@ -182,6 +193,88 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Macro Goals Section
+
+    private var macroGoalsSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text("Macro Goals")
+                .font(.headline)
+
+            if savedMacros {
+                successBanner("Goals saved!")
+            }
+
+            HStack(spacing: Spacing.sm) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "fish.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.protein)
+                        Text("Protein")
+                            .font(.caption)
+                            .foregroundStyle(.protein)
+                    }
+                    TextField("—", text: $proteinGoal)
+                        .keyboardType(.numberPad)
+                        .padding(Spacing.sm)
+                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                        .monospacedDigit()
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "leaf.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.carbs)
+                        Text("Carbs")
+                            .font(.caption)
+                            .foregroundStyle(.carbs)
+                    }
+                    TextField("—", text: $carbsGoal)
+                        .keyboardType(.numberPad)
+                        .padding(Spacing.sm)
+                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                        .monospacedDigit()
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "drop.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.fat)
+                        Text("Fat")
+                            .font(.caption)
+                            .foregroundStyle(.fat)
+                    }
+                    TextField("—", text: $fatGoal)
+                        .keyboardType(.numberPad)
+                        .padding(Spacing.sm)
+                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                        .monospacedDigit()
+                }
+            }
+
+            Button {
+                Task { await saveMacroGoals() }
+            } label: {
+                if isSavingMacros {
+                    ProgressView()
+                } else {
+                    Text("Save Goals")
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.brand)
+            .disabled(isSavingMacros)
+
+            Text("Leave empty to skip tracking that macro. Goals are shown on the Today tab.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .glassCard(alignment: .leading)
+    }
+
     // MARK: - HealthKit Section
 
     private var healthKitSection: some View {
@@ -323,6 +416,30 @@ struct SettingsView: View {
         }
     }
 
+    private func loadMacroGoalInputs() {
+        if let p = macroGoals.proteinGoalG { proteinGoal = "\(p)" }
+        if let c = macroGoals.carbsGoalG { carbsGoal = "\(c)" }
+        if let f = macroGoals.fatGoalG { fatGoal = "\(f)" }
+    }
+
+    private func saveMacroGoals() async {
+        guard let userId = auth.userId else { return }
+        isSavingMacros = true
+
+        let protein = Int(proteinGoal)
+        let carbs = Int(carbsGoal)
+        let fat = Int(fatGoal)
+
+        await macroGoals.saveGoals(proteinG: protein, carbsG: carbs, fatG: fat, userId: userId)
+
+        isSavingMacros = false
+        withAnimation { savedMacros = true }
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            withAnimation { savedMacros = false }
+        }
+    }
+
     private func saveSteps() async {
         guard let steps = Int(stepsInput), let userId = auth.userId else { return }
         await stepsService.saveSteps(steps, userId: userId)
@@ -343,6 +460,7 @@ struct SettingsView: View {
         .environment(AuthService.preview)
         .environment(StepsService.preview)
         .environment(HealthKitService.preview)
+        .environment(MacroGoalsService.preview)
 }
 
 #Preview("Manual Steps") {
@@ -350,4 +468,5 @@ struct SettingsView: View {
         .environment(AuthService.preview)
         .environment(StepsService.preview)
         .environment(HealthKitService.previewDisconnected)
+        .environment(MacroGoalsService())
 }

@@ -44,13 +44,16 @@ profile.post('/', async (c) => {
   }
   if (macroGoals !== undefined) {
     if (macroGoals.proteinG !== undefined) {
-      updates.proteinGoalG = macroGoals.proteinG !== null ? Math.max(0, Math.min(1000, Math.round(macroGoals.proteinG))) : null
+      const v = macroGoals.proteinG
+      updates.proteinGoalG = v !== null && !isNaN(v) ? Math.max(0, Math.min(1000, Math.round(v))) : null
     }
     if (macroGoals.carbsG !== undefined) {
-      updates.carbsGoalG = macroGoals.carbsG !== null ? Math.max(0, Math.min(2000, Math.round(macroGoals.carbsG))) : null
+      const v = macroGoals.carbsG
+      updates.carbsGoalG = v !== null && !isNaN(v) ? Math.max(0, Math.min(2000, Math.round(v))) : null
     }
     if (macroGoals.fatG !== undefined) {
-      updates.fatGoalG = macroGoals.fatG !== null ? Math.max(0, Math.min(1000, Math.round(macroGoals.fatG))) : null
+      const v = macroGoals.fatG
+      updates.fatGoalG = v !== null && !isNaN(v) ? Math.max(0, Math.min(1000, Math.round(v))) : null
     }
   }
 
