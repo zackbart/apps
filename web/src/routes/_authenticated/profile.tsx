@@ -8,10 +8,16 @@ import { Input } from '#/components/ui/input'
 import { Avatar, AvatarImage, AvatarFallback } from '#/components/ui/avatar'
 import { Loader2, LogOut, Check, Footprints, Heart, Target } from 'lucide-react'
 
+type MacroGoalMode = 'none' | 'ratios' | 'grams'
+
 type MacroGoals = {
+  mode: MacroGoalMode
   proteinG: number | null
   carbsG: number | null
   fatG: number | null
+  proteinRatio: number | null
+  carbsRatio: number | null
+  fatRatio: number | null
 }
 
 type ProfileData = {
@@ -49,9 +55,13 @@ function SettingsPage() {
   const [stepsError, setStepsError] = useState<string | null>(null)
 
   // Macro goals state
+  const [goalMode, setGoalMode] = useState<MacroGoalMode>('none')
   const [proteinGoal, setProteinGoal] = useState('')
   const [carbsGoal, setCarbsGoal] = useState('')
   const [fatGoal, setFatGoal] = useState('')
+  const [proteinRatio, setProteinRatio] = useState('')
+  const [carbsRatio, setCarbsRatio] = useState('')
+  const [fatRatio, setFatRatio] = useState('')
   const [isSavingMacros, setIsSavingMacros] = useState(false)
   const [macrosSaved, setMacrosSaved] = useState(false)
   const [macrosError, setMacrosError] = useState<string | null>(null)
@@ -69,9 +79,13 @@ function SettingsPage() {
         setStepsSettings(s)
         if (s?.steps) setSteps(s.steps.toString())
         if (p?.macroGoals) {
+          setGoalMode(p.macroGoals.mode ?? 'none')
           if (p.macroGoals.proteinG != null) setProteinGoal(p.macroGoals.proteinG.toString())
           if (p.macroGoals.carbsG != null) setCarbsGoal(p.macroGoals.carbsG.toString())
           if (p.macroGoals.fatG != null) setFatGoal(p.macroGoals.fatG.toString())
+          if (p.macroGoals.proteinRatio != null) setProteinRatio(p.macroGoals.proteinRatio.toString())
+          if (p.macroGoals.carbsRatio != null) setCarbsRatio(p.macroGoals.carbsRatio.toString())
+          if (p.macroGoals.fatRatio != null) setFatRatio(p.macroGoals.fatRatio.toString())
         }
       } catch {
         setName(user?.displayName ?? '')
@@ -125,9 +139,13 @@ function SettingsPage() {
     setMacrosSaved(false)
     try {
       const goals: MacroGoals = {
-        proteinG: proteinGoal.trim() !== '' ? parseInt(proteinGoal) : null,
-        carbsG: carbsGoal.trim() !== '' ? parseInt(carbsGoal) : null,
-        fatG: fatGoal.trim() !== '' ? parseInt(fatGoal) : null,
+        mode: goalMode,
+        proteinG: goalMode === 'grams' && proteinGoal.trim() !== '' ? parseInt(proteinGoal) : null,
+        carbsG: goalMode === 'grams' && carbsGoal.trim() !== '' ? parseInt(carbsGoal) : null,
+        fatG: goalMode === 'grams' && fatGoal.trim() !== '' ? parseInt(fatGoal) : null,
+        proteinRatio: goalMode === 'ratios' && proteinRatio.trim() !== '' ? parseInt(proteinRatio) : null,
+        carbsRatio: goalMode === 'ratios' && carbsRatio.trim() !== '' ? parseInt(carbsRatio) : null,
+        fatRatio: goalMode === 'ratios' && fatRatio.trim() !== '' ? parseInt(fatRatio) : null,
       }
       await api.post('/profile', { macroGoals: goals })
       setMacrosSaved(true)
@@ -143,6 +161,11 @@ function SettingsPage() {
     await signOut(getAuth())
     navigate({ to: '/login' })
   }
+
+  const ratioTotal =
+    (proteinRatio.trim() !== '' ? parseInt(proteinRatio) : 0) +
+    (carbsRatio.trim() !== '' ? parseInt(carbsRatio) : 0) +
+    (fatRatio.trim() !== '' ? parseInt(fatRatio) : 0)
 
   if (loading) {
     return (
@@ -326,72 +349,180 @@ function SettingsPage() {
               {macrosError}
             </div>
           )}
-          <form onSubmit={handleSaveMacros} className="space-y-3">
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-[var(--color-protein)]">
-                  Protein (g)
-                </label>
-                <Input
-                  type="number"
-                  placeholder="—"
-                  value={proteinGoal}
-                  onChange={(e) => setProteinGoal(e.target.value)}
-                  min="0"
-                  max="1000"
-                  className="text-center tabular-nums"
-                />
+
+          {/* Mode selector */}
+          <div className="flex rounded-lg overflow-hidden border border-border">
+            {(['none', 'ratios', 'grams'] as MacroGoalMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setGoalMode(mode)}
+                className={`flex-1 py-2 text-xs font-semibold capitalize transition ${
+                  goalMode === mode
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-muted text-foreground hover:bg-muted/80'
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+
+          {goalMode === 'none' && (
+            <p className="text-sm text-muted-foreground text-center py-2">
+              Macro goal tracking is off
+            </p>
+          )}
+
+          {goalMode === 'ratios' && (
+            <form onSubmit={handleSaveMacros} className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[var(--color-protein)]">
+                    Protein %
+                  </label>
+                  <div className="relative">
+                    <Input
+                      type="number"
+                      placeholder="—"
+                      value={proteinRatio}
+                      onChange={(e) => setProteinRatio(e.target.value)}
+                      min="0"
+                      max="100"
+                      className="text-center tabular-nums pr-6"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">%</span>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[var(--color-carbs)]">
+                    Carbs %
+                  </label>
+                  <div className="relative">
+                    <Input
+                      type="number"
+                      placeholder="—"
+                      value={carbsRatio}
+                      onChange={(e) => setCarbsRatio(e.target.value)}
+                      min="0"
+                      max="100"
+                      className="text-center tabular-nums pr-6"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">%</span>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[var(--color-fat)]">
+                    Fat %
+                  </label>
+                  <div className="relative">
+                    <Input
+                      type="number"
+                      placeholder="—"
+                      value={fatRatio}
+                      onChange={(e) => setFatRatio(e.target.value)}
+                      min="0"
+                      max="100"
+                      className="text-center tabular-nums pr-6"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">%</span>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-[var(--color-carbs)]">
-                  Carbs (g)
-                </label>
-                <Input
-                  type="number"
-                  placeholder="—"
-                  value={carbsGoal}
-                  onChange={(e) => setCarbsGoal(e.target.value)}
-                  min="0"
-                  max="2000"
-                  className="text-center tabular-nums"
-                />
+              <p className={`text-xs text-center tabular-nums ${ratioTotal === 100 ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
+                Total: {ratioTotal}%
+              </p>
+              <Button
+                type="submit"
+                size="sm"
+                className="w-full"
+                disabled={isSavingMacros}
+              >
+                {isSavingMacros ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : macrosSaved ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Saved
+                  </>
+                ) : (
+                  'Save Goals'
+                )}
+              </Button>
+              <p className="text-xs text-muted-foreground/70">
+                Set the percentage of your calorie budget for each macro. Goals are computed from your daily budget.
+              </p>
+            </form>
+          )}
+
+          {goalMode === 'grams' && (
+            <form onSubmit={handleSaveMacros} className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[var(--color-protein)]">
+                    Protein (g)
+                  </label>
+                  <Input
+                    type="number"
+                    placeholder="—"
+                    value={proteinGoal}
+                    onChange={(e) => setProteinGoal(e.target.value)}
+                    min="0"
+                    max="1000"
+                    className="text-center tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[var(--color-carbs)]">
+                    Carbs (g)
+                  </label>
+                  <Input
+                    type="number"
+                    placeholder="—"
+                    value={carbsGoal}
+                    onChange={(e) => setCarbsGoal(e.target.value)}
+                    min="0"
+                    max="2000"
+                    className="text-center tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[var(--color-fat)]">
+                    Fat (g)
+                  </label>
+                  <Input
+                    type="number"
+                    placeholder="—"
+                    value={fatGoal}
+                    onChange={(e) => setFatGoal(e.target.value)}
+                    min="0"
+                    max="1000"
+                    className="text-center tabular-nums"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-[var(--color-fat)]">
-                  Fat (g)
-                </label>
-                <Input
-                  type="number"
-                  placeholder="—"
-                  value={fatGoal}
-                  onChange={(e) => setFatGoal(e.target.value)}
-                  min="0"
-                  max="1000"
-                  className="text-center tabular-nums"
-                />
-              </div>
-            </div>
-            <Button
-              type="submit"
-              size="sm"
-              className="w-full"
-              disabled={isSavingMacros}
-            >
-              {isSavingMacros ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : macrosSaved ? (
-                <>
-                  <Check className="h-3.5 w-3.5" />
-                  Saved
-                </>
-              ) : (
-                'Save Goals'
-              )}
-            </Button>
-          </form>
-          <p className="text-xs text-muted-foreground/70">
-            Leave a field empty to skip tracking that macro. Goals are shown on the home page.
-          </p>
+              <Button
+                type="submit"
+                size="sm"
+                className="w-full"
+                disabled={isSavingMacros}
+              >
+                {isSavingMacros ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : macrosSaved ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Saved
+                  </>
+                ) : (
+                  'Save Goals'
+                )}
+              </Button>
+              <p className="text-xs text-muted-foreground/70">
+                Leave a field empty to skip tracking that macro. Goals are shown on the home page.
+              </p>
+            </form>
+          )}
         </CardContent>
       </Card>
 

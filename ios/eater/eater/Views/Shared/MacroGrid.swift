@@ -8,9 +8,10 @@ struct MacroGrid: View {
     var proteinGoal: Int?
     var carbsGoal: Int?
     var fatGoal: Int?
+    var goalMode: MacroGoalMode = .none
 
     private var hasGoals: Bool {
-        proteinGoal != nil || carbsGoal != nil || fatGoal != nil
+        goalMode != .none && (proteinGoal != nil || carbsGoal != nil || fatGoal != nil)
     }
 
     var body: some View {

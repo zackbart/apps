@@ -53,6 +53,13 @@
 			);
 			target = D89ABA102F71B797000A060B /* eater */;
 		};
+		D8CA100F2FA9A00F000A060B /* Exceptions for "CalorieWidgetExtension" folder in "CalorieWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = D8CA10022FA9A002000A060B /* CalorieWidgetExtension */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -66,6 +73,9 @@
 		};
 		D8CA10092FA9A009000A060B /* CalorieWidgetExtension */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				D8CA100F2FA9A00F000A060B /* Exceptions for "CalorieWidgetExtension" folder in "CalorieWidgetExtension" target */,
+			);
 			path = CalorieWidgetExtension;
 			sourceTree = "<group>";
 		};
@@ -451,6 +461,7 @@
 				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CalorieWidgetExtension/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Calorie Widget";
 				INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier = "com.apple.widgetkit-extension";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -480,6 +491,7 @@
 				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CalorieWidgetExtension/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Calorie Widget";
 				INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier = "com.apple.widgetkit-extension";
 				LD_RUNPATH_SEARCH_PATHS = (

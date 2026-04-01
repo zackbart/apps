@@ -24,9 +24,13 @@ type BurnTotals = {
 }
 
 type MacroGoals = {
+  mode: 'none' | 'ratios' | 'grams'
   proteinG: number | null
   carbsG: number | null
   fatG: number | null
+  proteinRatio: number | null
+  carbsRatio: number | null
+  fatRatio: number | null
 }
 
 type ProfileData = {
@@ -40,7 +44,7 @@ export const Route = createFileRoute('/_authenticated/')({
 function HomePage() {
   const [totals, setTotals] = useState<DayTotals | null>(null)
   const [burns, setBurns] = useState<BurnTotals | null>(null)
-  const [macroGoals, setMacroGoals] = useState<MacroGoals>({ proteinG: null, carbsG: null, fatG: null })
+  const [macroGoals, setMacroGoals] = useState<MacroGoals>({ mode: 'none', proteinG: null, carbsG: null, fatG: null, proteinRatio: null, carbsRatio: null, fatRatio: null })
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageData, setImageData] = useState<{
     base64: string
@@ -662,7 +666,20 @@ function TodayTotals({
   macroGoals: MacroGoals
 }) {
   const hasBurns = burns.burnCount > 0
-  const hasGoals = macroGoals.proteinG != null || macroGoals.carbsG != null || macroGoals.fatG != null
+  const hasGoals = macroGoals.mode !== 'none'
+
+  // Compute gram goals for ratios mode
+  const budget = burns.calories
+  const computedGoals = macroGoals.mode === 'ratios' && budget > 0
+    ? {
+        proteinG: macroGoals.proteinRatio != null ? Math.round(budget * macroGoals.proteinRatio / 100 / 4) : null,
+        carbsG: macroGoals.carbsRatio != null ? Math.round(budget * macroGoals.carbsRatio / 100 / 4) : null,
+        fatG: macroGoals.fatRatio != null ? Math.round(budget * macroGoals.fatRatio / 100 / 9) : null,
+      }
+    : macroGoals
+
+  // For ratios mode with no budget, fall back to plain cells
+  const showProgressBars = hasGoals && !(macroGoals.mode === 'ratios' && budget <= 0)
 
   return (
     <Card className="mb-6">
@@ -678,16 +695,16 @@ function TodayTotals({
           </div>
         )}
 
-        {totals.mealCount > 0 && hasGoals ? (
+        {totals.mealCount > 0 && showProgressBars ? (
           <div className="space-y-2.5">
-            {macroGoals.proteinG != null && (
-              <MacroProgressBar label="Protein" value={totals.proteinG} goal={macroGoals.proteinG} color="protein" />
+            {computedGoals.proteinG != null && (
+              <MacroProgressBar label="Protein" value={totals.proteinG} goal={computedGoals.proteinG} color="protein" />
             )}
-            {macroGoals.carbsG != null && (
-              <MacroProgressBar label="Carbs" value={totals.carbsG} goal={macroGoals.carbsG} color="carbs" />
+            {computedGoals.carbsG != null && (
+              <MacroProgressBar label="Carbs" value={totals.carbsG} goal={computedGoals.carbsG} color="carbs" />
             )}
-            {macroGoals.fatG != null && (
-              <MacroProgressBar label="Fat" value={totals.fatG} goal={macroGoals.fatG} color="fat" />
+            {computedGoals.fatG != null && (
+              <MacroProgressBar label="Fat" value={totals.fatG} goal={computedGoals.fatG} color="fat" />
             )}
           </div>
         ) : totals.mealCount > 0 ? (

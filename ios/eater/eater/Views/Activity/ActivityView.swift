@@ -16,9 +16,13 @@ struct SettingsView: View {
     @State private var showSignOutConfirmation = false
 
     // Macro goal inputs
+    @State private var goalMode: MacroGoalMode = .none
     @State private var proteinGoal = ""
     @State private var carbsGoal = ""
     @State private var fatGoal = ""
+    @State private var proteinRatio = ""
+    @State private var carbsRatio = ""
+    @State private var fatRatio = ""
     @State private var isSavingMacros = false
     @State private var savedMacros = false
 
@@ -204,54 +208,144 @@ struct SettingsView: View {
                 successBanner("Goals saved!")
             }
 
-            HStack(spacing: Spacing.sm) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "fish.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.protein)
-                        Text("Protein")
-                            .font(.caption)
-                            .foregroundStyle(.protein)
+            Picker("Mode", selection: $goalMode) {
+                Text("None").tag(MacroGoalMode.none)
+                Text("Ratios").tag(MacroGoalMode.ratios)
+                Text("Grams").tag(MacroGoalMode.grams)
+            }
+            .pickerStyle(.segmented)
+
+            switch goalMode {
+            case .none:
+                Text("Macro tracking is off. Select a mode above to set goals.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+            case .grams:
+                HStack(spacing: Spacing.sm) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "fish.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.protein)
+                            Text("Protein")
+                                .font(.caption)
+                                .foregroundStyle(.protein)
+                        }
+                        TextField("—", text: $proteinGoal)
+                            .keyboardType(.numberPad)
+                            .padding(Spacing.sm)
+                            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                            .monospacedDigit()
                     }
-                    TextField("—", text: $proteinGoal)
-                        .keyboardType(.numberPad)
-                        .padding(Spacing.sm)
-                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
-                        .monospacedDigit()
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "leaf.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.carbs)
+                            Text("Carbs")
+                                .font(.caption)
+                                .foregroundStyle(.carbs)
+                        }
+                        TextField("—", text: $carbsGoal)
+                            .keyboardType(.numberPad)
+                            .padding(Spacing.sm)
+                            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                            .monospacedDigit()
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "drop.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.fat)
+                            Text("Fat")
+                                .font(.caption)
+                                .foregroundStyle(.fat)
+                        }
+                        TextField("—", text: $fatGoal)
+                            .keyboardType(.numberPad)
+                            .padding(Spacing.sm)
+                            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                            .monospacedDigit()
+                    }
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "leaf.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.carbs)
-                        Text("Carbs")
-                            .font(.caption)
-                            .foregroundStyle(.carbs)
+                Text("Leave empty to skip tracking that macro. Goals are shown on the Today tab.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+            case .ratios:
+                HStack(spacing: Spacing.sm) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "fish.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.protein)
+                            Text("Protein")
+                                .font(.caption)
+                                .foregroundStyle(.protein)
+                        }
+                        HStack(spacing: 2) {
+                            TextField("—", text: $proteinRatio)
+                                .keyboardType(.numberPad)
+                                .padding(Spacing.sm)
+                                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                                .monospacedDigit()
+                            Text("%")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    TextField("—", text: $carbsGoal)
-                        .keyboardType(.numberPad)
-                        .padding(Spacing.sm)
-                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
-                        .monospacedDigit()
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "leaf.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.carbs)
+                            Text("Carbs")
+                                .font(.caption)
+                                .foregroundStyle(.carbs)
+                        }
+                        HStack(spacing: 2) {
+                            TextField("—", text: $carbsRatio)
+                                .keyboardType(.numberPad)
+                                .padding(Spacing.sm)
+                                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                                .monospacedDigit()
+                            Text("%")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "drop.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.fat)
+                            Text("Fat")
+                                .font(.caption)
+                                .foregroundStyle(.fat)
+                        }
+                        HStack(spacing: 2) {
+                            TextField("—", text: $fatRatio)
+                                .keyboardType(.numberPad)
+                                .padding(Spacing.sm)
+                                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
+                                .monospacedDigit()
+                            Text("%")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "drop.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.fat)
-                        Text("Fat")
-                            .font(.caption)
-                            .foregroundStyle(.fat)
-                    }
-                    TextField("—", text: $fatGoal)
-                        .keyboardType(.numberPad)
-                        .padding(Spacing.sm)
-                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.sm))
-                        .monospacedDigit()
-                }
+                let sum = (Int(proteinRatio) ?? 0) + (Int(carbsRatio) ?? 0) + (Int(fatRatio) ?? 0)
+                Text("Sum: \(sum)% (should equal 100%)")
+                    .font(.caption)
+                    .foregroundStyle(sum == 100 ? Color.success : .secondary)
             }
 
             Button {
@@ -267,10 +361,6 @@ struct SettingsView: View {
             .buttonStyle(.borderedProminent)
             .tint(.brand)
             .disabled(isSavingMacros)
-
-            Text("Leave empty to skip tracking that macro. Goals are shown on the Today tab.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .glassCard(alignment: .leading)
     }
@@ -417,9 +507,13 @@ struct SettingsView: View {
     }
 
     private func loadMacroGoalInputs() {
+        goalMode = macroGoals.goalMode
         if let p = macroGoals.proteinGoalG { proteinGoal = "\(p)" }
         if let c = macroGoals.carbsGoalG { carbsGoal = "\(c)" }
         if let f = macroGoals.fatGoalG { fatGoal = "\(f)" }
+        if let p = macroGoals.proteinRatio { proteinRatio = "\(p)" }
+        if let c = macroGoals.carbsRatio { carbsRatio = "\(c)" }
+        if let f = macroGoals.fatRatio { fatRatio = "\(f)" }
     }
 
     private func saveMacroGoals() async {
@@ -429,8 +523,20 @@ struct SettingsView: View {
         let protein = Int(proteinGoal)
         let carbs = Int(carbsGoal)
         let fat = Int(fatGoal)
+        let pRatio = Int(proteinRatio)
+        let cRatio = Int(carbsRatio)
+        let fRatio = Int(fatRatio)
 
-        await macroGoals.saveGoals(proteinG: protein, carbsG: carbs, fatG: fat, userId: userId)
+        await macroGoals.saveGoals(
+            mode: goalMode,
+            proteinG: goalMode == .grams ? protein : nil,
+            carbsG: goalMode == .grams ? carbs : nil,
+            fatG: goalMode == .grams ? fat : nil,
+            proteinRatioVal: goalMode == .ratios ? pRatio : nil,
+            carbsRatioVal: goalMode == .ratios ? cRatio : nil,
+            fatRatioVal: goalMode == .ratios ? fRatio : nil,
+            userId: userId
+        )
 
         isSavingMacros = false
         withAnimation { savedMacros = true }

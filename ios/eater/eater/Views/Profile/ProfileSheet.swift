@@ -13,9 +13,13 @@ struct ProfileSheet: View {
     @State private var savedName = false
 
     // Macro goal inputs
+    @State private var goalMode: MacroGoalMode = .none
     @State private var proteinGoal = ""
     @State private var carbsGoal = ""
     @State private var fatGoal = ""
+    @State private var proteinRatio = ""
+    @State private var carbsRatio = ""
+    @State private var fatRatio = ""
     @State private var isSavingMacros = false
     @State private var savedMacros = false
 
@@ -73,61 +77,137 @@ struct ProfileSheet: View {
 
                 // Macro Goals
                 Section {
-                    HStack {
-                        Label {
-                            Text("Protein")
-                                .font(.callout)
-                        } icon: {
-                            Image(systemName: "fish.fill")
-                                .font(.caption)
-                                .foregroundStyle(.protein)
-                        }
-                        Spacer()
-                        TextField("—", text: $proteinGoal)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 60)
-                            .monospacedDigit()
-                        Text("g")
-                            .foregroundStyle(.secondary)
+                    Picker("Mode", selection: $goalMode) {
+                        Text("None").tag(MacroGoalMode.none)
+                        Text("Ratios").tag(MacroGoalMode.ratios)
+                        Text("Grams").tag(MacroGoalMode.grams)
                     }
+                    .pickerStyle(.segmented)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
 
-                    HStack {
-                        Label {
-                            Text("Carbs")
-                                .font(.callout)
-                        } icon: {
-                            Image(systemName: "leaf.fill")
-                                .font(.caption)
-                                .foregroundStyle(.carbs)
-                        }
-                        Spacer()
-                        TextField("—", text: $carbsGoal)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 60)
-                            .monospacedDigit()
-                        Text("g")
+                    if goalMode == .none {
+                        Text("Macro tracking is off.")
                             .foregroundStyle(.secondary)
-                    }
+                            .font(.callout)
+                    } else if goalMode == .grams {
+                        HStack {
+                            Label {
+                                Text("Protein")
+                                    .font(.callout)
+                            } icon: {
+                                Image(systemName: "fish.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.protein)
+                            }
+                            Spacer()
+                            TextField("—", text: $proteinGoal)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 60)
+                                .monospacedDigit()
+                            Text("g")
+                                .foregroundStyle(.secondary)
+                        }
 
-                    HStack {
-                        Label {
-                            Text("Fat")
-                                .font(.callout)
-                        } icon: {
-                            Image(systemName: "drop.fill")
-                                .font(.caption)
-                                .foregroundStyle(.fat)
+                        HStack {
+                            Label {
+                                Text("Carbs")
+                                    .font(.callout)
+                            } icon: {
+                                Image(systemName: "leaf.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.carbs)
+                            }
+                            Spacer()
+                            TextField("—", text: $carbsGoal)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 60)
+                                .monospacedDigit()
+                            Text("g")
+                                .foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        TextField("—", text: $fatGoal)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 60)
-                            .monospacedDigit()
-                        Text("g")
-                            .foregroundStyle(.secondary)
+
+                        HStack {
+                            Label {
+                                Text("Fat")
+                                    .font(.callout)
+                            } icon: {
+                                Image(systemName: "drop.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.fat)
+                            }
+                            Spacer()
+                            TextField("—", text: $fatGoal)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 60)
+                                .monospacedDigit()
+                            Text("g")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if goalMode == .ratios {
+                        HStack {
+                            Label {
+                                Text("Protein")
+                                    .font(.callout)
+                            } icon: {
+                                Image(systemName: "fish.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.protein)
+                            }
+                            Spacer()
+                            TextField("—", text: $proteinRatio)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 60)
+                                .monospacedDigit()
+                            Text("%")
+                                .foregroundStyle(.secondary)
+                        }
+
+                        HStack {
+                            Label {
+                                Text("Carbs")
+                                    .font(.callout)
+                            } icon: {
+                                Image(systemName: "leaf.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.carbs)
+                            }
+                            Spacer()
+                            TextField("—", text: $carbsRatio)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 60)
+                                .monospacedDigit()
+                            Text("%")
+                                .foregroundStyle(.secondary)
+                        }
+
+                        HStack {
+                            Label {
+                                Text("Fat")
+                                    .font(.callout)
+                            } icon: {
+                                Image(systemName: "drop.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.fat)
+                            }
+                            Spacer()
+                            TextField("—", text: $fatRatio)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 60)
+                                .monospacedDigit()
+                            Text("%")
+                                .foregroundStyle(.secondary)
+                        }
+
+                        let sum = (Int(proteinRatio) ?? 0) + (Int(carbsRatio) ?? 0) + (Int(fatRatio) ?? 0)
+                        Text("Sum: \(sum)% (should equal 100%)")
+                            .font(.caption)
+                            .foregroundStyle(sum == 100 ? Color.success : .secondary)
                     }
 
                     Button {
@@ -211,6 +291,15 @@ struct ProfileSheet: View {
             if let p = data["proteinGoalG"] as? Int { proteinGoal = "\(p)" }
             if let c = data["carbsGoalG"] as? Int { carbsGoal = "\(c)" }
             if let f = data["fatGoalG"] as? Int { fatGoal = "\(f)" }
+            if let modeStr = data["macroGoalMode"] as? String,
+               let mode = MacroGoalMode(rawValue: modeStr) {
+                goalMode = mode
+            } else if data["proteinGoalG"] != nil || data["carbsGoalG"] != nil || data["fatGoalG"] != nil {
+                goalMode = .grams
+            }
+            if let p = data["proteinRatio"] as? Int { proteinRatio = "\(p)" }
+            if let c = data["carbsRatio"] as? Int { carbsRatio = "\(c)" }
+            if let f = data["fatRatio"] as? Int { fatRatio = "\(f)" }
         } else {
             displayName = auth.displayName
         }
@@ -242,8 +331,20 @@ struct ProfileSheet: View {
         let protein = Int(proteinGoal)
         let carbs = Int(carbsGoal)
         let fat = Int(fatGoal)
+        let pRatio = Int(proteinRatio)
+        let cRatio = Int(carbsRatio)
+        let fRatio = Int(fatRatio)
 
-        await macroGoals.saveGoals(proteinG: protein, carbsG: carbs, fatG: fat, userId: userId)
+        await macroGoals.saveGoals(
+            mode: goalMode,
+            proteinG: goalMode == .grams ? protein : nil,
+            carbsG: goalMode == .grams ? carbs : nil,
+            fatG: goalMode == .grams ? fat : nil,
+            proteinRatioVal: goalMode == .ratios ? pRatio : nil,
+            carbsRatioVal: goalMode == .ratios ? cRatio : nil,
+            fatRatioVal: goalMode == .ratios ? fRatio : nil,
+            userId: userId
+        )
 
         isSavingMacros = false
         savedMacros = true

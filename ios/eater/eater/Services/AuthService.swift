@@ -14,7 +14,7 @@ final class AuthService {
     /// Stores the unhashed nonce for the current Apple Sign-In flow
     var currentNonce: String?
 
-    nonisolated(unsafe) private var authStateHandle: AuthStateDidChangeListenerHandle?
+    @ObservationIgnored private var authStateHandle: AuthStateDidChangeListenerHandle?
 
     init() {
         authStateHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in

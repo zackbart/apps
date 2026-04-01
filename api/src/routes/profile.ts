@@ -4,6 +4,20 @@ import type { AuthEnv } from '../types'
 
 export const profile = new Hono<AuthEnv>()
 
+const VALID_MODES = ['none', 'ratios', 'grams'] as const
+type MacroGoalMode = (typeof VALID_MODES)[number]
+
+function inferMode(data: Record<string, unknown>): MacroGoalMode {
+  if (VALID_MODES.includes(data.macroGoalMode as MacroGoalMode)) {
+    return data.macroGoalMode as MacroGoalMode
+  }
+  // Legacy: infer from presence of gram goals
+  if (data.proteinGoalG != null || data.carbsGoalG != null || data.fatGoalG != null) {
+    return 'grams'
+  }
+  return 'none'
+}
+
 // GET /profile
 profile.get('/', async (c) => {
   const userId = c.get('userId')
@@ -17,14 +31,30 @@ profile.get('/', async (c) => {
       displayName: (data.displayName as string) ?? null,
       budgetSource: (data.budgetSource as string) ?? 'manual',
       macroGoals: {
+        mode: inferMode(data),
         proteinG: (data.proteinGoalG as number) ?? null,
         carbsG: (data.carbsGoalG as number) ?? null,
         fatG: (data.fatGoalG as number) ?? null,
+        proteinRatio: (data.proteinRatio as number) ?? null,
+        carbsRatio: (data.carbsRatio as number) ?? null,
+        fatRatio: (data.fatRatio as number) ?? null,
       },
     })
   } catch (err) {
     console.error('getProfile error:', err)
-    return c.json({ displayName: null, budgetSource: 'manual', macroGoals: { proteinG: null, carbsG: null, fatG: null } })
+    return c.json({
+      displayName: null,
+      budgetSource: 'manual',
+      macroGoals: {
+        mode: 'none' as MacroGoalMode,
+        proteinG: null,
+        carbsG: null,
+        fatG: null,
+        proteinRatio: null,
+        carbsRatio: null,
+        fatRatio: null,
+      },
+    })
   }
 })
 
@@ -34,15 +64,32 @@ profile.post('/', async (c) => {
   const body = await c.req.json()
   const { displayName, macroGoals } = body as {
     displayName?: string
-    macroGoals?: { proteinG?: number | null; carbsG?: number | null; fatG?: number | null }
+    macroGoals?: {
+      mode?: string
+      proteinG?: number | null
+      carbsG?: number | null
+      fatG?: number | null
+      proteinRatio?: number | null
+      carbsRatio?: number | null
+      fatRatio?: number | null
+    }
   }
   const db = getDb()
 
   const updates: Record<string, unknown> = {}
+
   if (displayName !== undefined) {
     updates.displayName = displayName.trim().slice(0, 100)
   }
+
   if (macroGoals !== undefined) {
+    if (macroGoals.mode !== undefined) {
+      if (!VALID_MODES.includes(macroGoals.mode as MacroGoalMode)) {
+        return c.json({ error: `mode must be one of: ${VALID_MODES.join(', ')}` }, 400)
+      }
+      updates.macroGoalMode = macroGoals.mode
+    }
+
     if (macroGoals.proteinG !== undefined) {
       const v = macroGoals.proteinG
       updates.proteinGoalG = v !== null && !isNaN(v) ? Math.max(0, Math.min(1000, Math.round(v))) : null
@@ -54,6 +101,19 @@ profile.post('/', async (c) => {
     if (macroGoals.fatG !== undefined) {
       const v = macroGoals.fatG
       updates.fatGoalG = v !== null && !isNaN(v) ? Math.max(0, Math.min(1000, Math.round(v))) : null
+    }
+
+    if (macroGoals.proteinRatio !== undefined) {
+      const v = macroGoals.proteinRatio
+      updates.proteinRatio = v !== null && !isNaN(v) ? Math.max(0, Math.min(100, Math.round(v))) : null
+    }
+    if (macroGoals.carbsRatio !== undefined) {
+      const v = macroGoals.carbsRatio
+      updates.carbsRatio = v !== null && !isNaN(v) ? Math.max(0, Math.min(100, Math.round(v))) : null
+    }
+    if (macroGoals.fatRatio !== undefined) {
+      const v = macroGoals.fatRatio
+      updates.fatRatio = v !== null && !isNaN(v) ? Math.max(0, Math.min(100, Math.round(v))) : null
     }
   }
 

@@ -37,6 +37,30 @@ struct TodayView: View {
         }
     }
 
+    private var effectiveProteinGoal: Int? {
+        switch macroGoals.goalMode {
+        case .grams: return macroGoals.proteinGoalG
+        case .ratios: return macroGoals.computedGramGoals(budget: budget)?.protein
+        case .none: return nil
+        }
+    }
+
+    private var effectiveCarbsGoal: Int? {
+        switch macroGoals.goalMode {
+        case .grams: return macroGoals.carbsGoalG
+        case .ratios: return macroGoals.computedGramGoals(budget: budget)?.carbs
+        case .none: return nil
+        }
+    }
+
+    private var effectiveFatGoal: Int? {
+        switch macroGoals.goalMode {
+        case .grams: return macroGoals.fatGoalG
+        case .ratios: return macroGoals.computedGramGoals(budget: budget)?.fat
+        case .none: return nil
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
@@ -129,9 +153,10 @@ struct TodayView: View {
                     protein: mealService.todayProtein,
                     carbs: mealService.todayCarbs,
                     fat: mealService.todayFat,
-                    proteinGoal: macroGoals.proteinGoalG,
-                    carbsGoal: macroGoals.carbsGoalG,
-                    fatGoal: macroGoals.fatGoalG
+                    proteinGoal: effectiveProteinGoal,
+                    carbsGoal: effectiveCarbsGoal,
+                    fatGoal: effectiveFatGoal,
+                    goalMode: macroGoals.goalMode
                 )
                 .padding(.top, Spacing.xs)
             }
