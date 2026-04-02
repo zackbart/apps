@@ -18,6 +18,7 @@ final class MealService {
     private static let maxImageBytes = 4 * 1024 * 1024 // 4 MB
 
     static var apiBaseURL: String { Config.apiBaseURL }
+    private static var deviceTimezone: String { TimeZone.current.identifier }
 
     func listenToMeals(userId: String) {
         listener?.remove()
@@ -76,6 +77,7 @@ final class MealService {
             var request = URLRequest(url: url)
             request.httpMethod = "DELETE"
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            request.setValue(Self.deviceTimezone, forHTTPHeaderField: "X-Timezone")
             request.timeoutInterval = 15
 
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -105,6 +107,7 @@ final class MealService {
         request.httpMethod = "POST"
         request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(Self.deviceTimezone, forHTTPHeaderField: "X-Timezone")
         request.timeoutInterval = 30
 
         let body: [String: Any] = ["prompt": prompt]
@@ -149,6 +152,7 @@ final class MealService {
             request.httpMethod = "POST"
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(Self.deviceTimezone, forHTTPHeaderField: "X-Timezone")
             request.timeoutInterval = 30
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -221,6 +225,7 @@ final class MealService {
             request.httpMethod = "POST"
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(Self.deviceTimezone, forHTTPHeaderField: "X-Timezone")
             request.timeoutInterval = 30
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
 

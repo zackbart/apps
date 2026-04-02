@@ -19,6 +19,7 @@ async function request<T>(
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
+      'X-Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...options.headers,
     },
   })

@@ -1,33 +1,40 @@
-/** Get the logical date (YYYY-MM-DD) for a given ISO timestamp, respecting the 4 AM day boundary and configured timezone. */
-export function getLogicalDate(isoTimestamp: string): string {
-  const tz = process.env['TIMEZONE'] ?? 'UTC'
-  const date = new Date(isoTimestamp)
-  const localHour = parseInt(
-    date.toLocaleTimeString('en-GB', { timeZone: tz, hour12: false }).slice(0, 2),
-  )
-  if (localHour < 4) {
-    return new Date(date.getTime() - 86400000).toLocaleDateString('en-CA', { timeZone: tz })
-  }
-  return date.toLocaleDateString('en-CA', { timeZone: tz })
+/** Get the logical date (YYYY-MM-DD) for a given ISO timestamp in the given timezone. */
+export function getLogicalDate(isoTimestamp: string, tz?: string): string {
+  const timezone = tz ?? process.env['TIMEZONE'] ?? 'UTC'
+  return new Date(isoTimestamp).toLocaleDateString('en-CA', { timeZone: timezone })
 }
 
-export function getDayRange(): { start: string; end: string } {
-  const tz = process.env['TIMEZONE'] ?? 'UTC'
+/** Get the UTC ISO string boundaries for today's midnight-to-midnight range in the given timezone. */
+export function getDayRange(tz?: string): { start: string; end: string } {
+  const timezone = tz ?? process.env['TIMEZONE'] ?? 'UTC'
   const now = new Date()
-  const localHour = parseInt(
-    now.toLocaleTimeString('en-GB', { timeZone: tz, hour12: false }).slice(0, 2),
-  )
-  const isBeforeFourAM = localHour < 4
 
-  const dayStartDate = isBeforeFourAM
-    ? new Date(now.getTime() - 86400000).toLocaleDateString('en-CA', { timeZone: tz })
-    : now.toLocaleDateString('en-CA', { timeZone: tz })
-  const dayEndDate = isBeforeFourAM
-    ? now.toLocaleDateString('en-CA', { timeZone: tz })
-    : new Date(now.getTime() + 86400000).toLocaleDateString('en-CA', { timeZone: tz })
+  // Get today's and tomorrow's date strings in the target timezone
+  const todayDate = now.toLocaleDateString('en-CA', { timeZone: timezone })
+  const tomorrowDate = new Date(now.getTime() + 86400000).toLocaleDateString('en-CA', { timeZone: timezone })
+
+  function localMidnightToUTC(dateStr: string): Date {
+    // Create a reference Date at noon UTC on that date to avoid DST edge cases
+    const noonUTC = new Date(`${dateStr}T12:00:00.000Z`)
+    // Find the UTC hour that corresponds to midnight in the target timezone
+    // by comparing the timezone's hour at noon UTC vs 12 (noon)
+    const tzHour = parseInt(
+      noonUTC.toLocaleTimeString('en-GB', { timeZone: timezone, hour12: false }).slice(0, 2),
+    )
+    const tzMinute = parseInt(
+      noonUTC.toLocaleTimeString('en-GB', { timeZone: timezone, hour12: false }).slice(3, 5),
+    )
+    // Offset in ms: how far UTC noon is from local noon
+    const offsetMs = (12 * 60 + 0 - (tzHour * 60 + tzMinute)) * 60 * 1000
+    // UTC midnight = UTC noon - 12h + offset
+    return new Date(noonUTC.getTime() - 12 * 60 * 60 * 1000 + offsetMs)
+  }
+
+  const start = localMidnightToUTC(todayDate)
+  const end = localMidnightToUTC(tomorrowDate)
 
   return {
-    start: `${dayStartDate}T04:00:00`,
-    end: `${dayEndDate}T03:59:59`,
+    start: start.toISOString(),
+    end: end.toISOString(),
   }
 }

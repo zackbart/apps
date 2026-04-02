@@ -28,14 +28,9 @@ type DayData = {
   burns: Burn[]
 }
 
-// Days start at 4 AM. Meals before 4 AM belong to the previous calendar day.
+// Days run midnight to midnight in the user's local timezone.
 function logicalDay(createdAt: string): string {
-  const hour = parseInt(createdAt.slice(11, 13))
-  if (hour < 4) {
-    const [y, m, d] = createdAt.slice(0, 10).split('-').map(Number)
-    return new Date(y!, m! - 1, d! - 1).toLocaleDateString('en-CA')
-  }
-  return createdAt.slice(0, 10)
+  return new Date(createdAt).toLocaleDateString('en-CA')
 }
 
 function buildDayData(
@@ -542,13 +537,9 @@ function BurnRow({ burn }: { burn: Burn }) {
 function formatDate(isoDate: string): string {
   if (typeof window === 'undefined') return isoDate
 
-  const now = new Date()
-  const logicalToday =
-    now.getHours() < 4
-      ? new Date(now.getTime() - 86400000).toLocaleDateString('en-CA')
-      : now.toLocaleDateString('en-CA')
+  const logicalToday = new Date().toLocaleDateString('en-CA')
   const logicalYesterday = new Date(
-    new Date(logicalToday + 'T12:00:00').getTime() - 86400000,
+    Date.now() - 86400000,
   ).toLocaleDateString('en-CA')
 
   if (isoDate === logicalToday) return 'Today'

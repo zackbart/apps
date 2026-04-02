@@ -70,7 +70,7 @@ Uses Firebase iOS SDK for auth and **direct Firestore reads** (not through the A
 
 ## Key Business Logic
 
-**Day boundary:** Days run 4:00 AM to 3:59 AM (configurable via `TIMEZONE` env var). Implemented in `api/src/lib/day-boundary.ts` (server) and `web/src/routes/_authenticated/history.tsx` (client-side `logicalDay()` function).
+**Day boundary:** Days run midnight to midnight in the user's local timezone. The API accepts an `X-Timezone` header from clients (falls back to `TIMEZONE` env var). Query boundaries are UTC ISO strings for correct cross-timezone string comparison. Implemented in `api/src/lib/day-boundary.ts` (server), `ios/eater/eater/Utilities/DayBoundary.swift` (iOS), and `web/src/routes/_authenticated/history.tsx` (web `logicalDay()` function).
 
 **Calorie budget:** `baselineCalories = round(1500 + dailySteps × 0.035)`. Stored in `user_settings/{userId}` as `dailySteps` + `dailyStepCalories`. Total budget = baseline + activity burns from Strava/HealthKit.
 

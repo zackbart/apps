@@ -15,6 +15,7 @@ struct eaterApp: App {
 
     init() {
         FirebaseApp.configure()
+        BackgroundRefreshManager.register()
         // AuthService must be created AFTER FirebaseApp.configure()
         _authService = State(initialValue: AuthService())
     }
@@ -66,6 +67,8 @@ struct eaterApp: App {
                             )
                         }
                     }
+                } else if newPhase == .background {
+                    BackgroundRefreshManager.scheduleRefresh()
                 }
             }
             .onChange(of: mealService.todayCalories) { _, _ in

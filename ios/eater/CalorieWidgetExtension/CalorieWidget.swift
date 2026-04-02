@@ -25,7 +25,12 @@ struct CalorieTimelineProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<CalorieEntry>) -> Void) {
         let entry = CalorieEntry.from(CalorieWidgetData.load())
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date()
+
+        let now = Date()
+        let thirtyMinutes = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now
+        let tomorrow = Calendar.current.startOfDay(for: Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now)
+        let nextUpdate = min(thirtyMinutes, tomorrow)
+
         completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
     }
 }

@@ -157,6 +157,7 @@ async function saveMeal(
   totals: { calories: number; proteinG: number; carbsG: number; fatG: number },
   confidence: string,
   mealType?: string | null,
+  tz?: string,
 ) {
   const createdAt = new Date().toISOString()
   const db = getDb()
@@ -179,7 +180,7 @@ async function saveMeal(
     createdAt,
   })
 
-  const logicalDate = getDayRange().start.slice(0, 10)
+  const logicalDate = getLogicalDate(createdAt, tz)
   const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
   batch.set(
     summaryRef,
@@ -218,7 +219,7 @@ async function saveMeal(
       }
 
       if (totalBudget === 0 && dailySteps > 0) {
-        const { start: s, end: e } = getDayRange()
+        const { start: s, end: e } = getDayRange(tz)
         const baselineCalories = stepsToCalories(dailySteps)
         const activitySnapshot = await db
           .collection('burns')
@@ -335,7 +336,8 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
 
   // Auto-save if high confidence with no questions
   if (isHighConfidence) {
-    const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence)
+    const tz = c.req.header('X-Timezone') || undefined
+    const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence, undefined, tz)
     analyzeResponse.saved = true
     analyzeResponse.id = id
     analyzeResponse.createdAt = createdAt
@@ -368,6 +370,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   const hasAnswers = Object.keys(answers ?? {}).length > 0
 
   // If user accepted defaults (no answers changed), save the analysis as-is
+  const tz = c.req.header('X-Timezone') || undefined
   if (!hasAnswers) {
     const totals = {
       calories: analysis.calories,
@@ -375,7 +378,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
       carbsG: analysis.carbsG,
       fatG: analysis.fatG,
     }
-    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, 'high', validatedMealType)
+    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, 'high', validatedMealType, tz)
     return c.json({ ...analysis, saved: true, id, createdAt, confidence: 'high' as const, questions: [], mealType: validatedMealType || null })
   }
 
@@ -437,7 +440,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
     ? sumItems(result.items)
     : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0) }
 
-  const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high', validatedMealType)
+  const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high', validatedMealType, tz)
 
   const confirmResponse: AnalyzeResponse = {
     name: result.name,
@@ -483,7 +486,8 @@ meals.delete('/:id', async (c) => {
     }
 
     const createdAt = mealData.createdAt as string
-    const logicalDate = getLogicalDate(createdAt)
+    const tz = c.req.header('X-Timezone') || undefined
+    const logicalDate = getLogicalDate(createdAt, tz)
     const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
     const summaryDoc = await tx.get(summaryRef)
 
@@ -584,7 +588,8 @@ meals.post('/:id/edit', async (c) => {
 
   // Compute diff against the old values
   const createdAt = mealData.createdAt as string
-  const logicalDate = getLogicalDate(createdAt)
+  const tz = c.req.header('X-Timezone') || undefined
+  const logicalDate = getLogicalDate(createdAt, tz)
   const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
 
   const updatedAt = new Date().toISOString()
@@ -678,7 +683,8 @@ meals.get('/', async (c) => {
 // GET /meals/today
 meals.get('/today', async (c) => {
   const userId = c.get('userId')
-  const { start, end } = getDayRange()
+  const tz = c.req.header('X-Timezone') || undefined
+  const { start, end } = getDayRange(tz)
   const db = getDb()
 
   const snapshot = await db

@@ -2,7 +2,7 @@ import Foundation
 
 enum DayBoundary {
     /// Returns the logical date for a given ISO 8601 timestamp.
-    /// Meals before 4 AM belong to the previous calendar day.
+    /// Days run midnight to midnight in the device's local timezone.
     static func logicalDay(for isoString: String) -> Date {
         guard let date = parseISO8601(isoString) else {
             // Fallback: return a stable date (start of today) instead of Date()
@@ -39,42 +39,22 @@ enum DayBoundary {
     }
 
     static func logicalDay(for date: Date) -> Date {
-        let calendar = Calendar.current
-        let hour = calendar.component(.hour, from: date)
-        let adjustedDate = hour < 4
-            ? (calendar.date(byAdding: .day, value: -1, to: date) ?? date)
-            : date
-        return calendar.startOfDay(for: adjustedDate)
+        Calendar.current.startOfDay(for: date)
     }
 
     /// Returns the start and end ISO strings for the current logical day's query window.
-    /// Uses the device's local timezone (matching the server's TIMEZONE env var intent).
+    /// Computes local midnight boundaries and converts to UTC ISO strings with .000Z suffix
+    /// so that string comparison works correctly against createdAt values (UTC ISO 8601).
     static func todayQueryRange() -> (start: String, end: String) {
-        let now = Date()
         let calendar = Calendar.current
-        let hour = calendar.component(.hour, from: now)
-        let isBeforeFourAM = hour < 4
-
-        let dayStartDate: Date
-        let dayEndDate: Date
-
+        let now = Date()
         let startOfToday = calendar.startOfDay(for: now)
-        if isBeforeFourAM {
-            dayStartDate = calendar.date(byAdding: .day, value: -1, to: startOfToday) ?? startOfToday
-            dayEndDate = startOfToday
-        } else {
-            dayStartDate = startOfToday
-            dayEndDate = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday
-        }
+        let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday)!
 
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
-        let startStr = "\(dateFormatter.string(from: dayStartDate))T04:00:00"
-        // Use T04:00:00 as exclusive upper bound (compared with <, not <=)
-        let endStr = "\(dateFormatter.string(from: dayEndDate))T04:00:00"
-
-        return (startStr, endStr)
+        return (formatter.string(from: startOfToday), formatter.string(from: startOfTomorrow))
     }
 
     /// Formats a logical day for display.

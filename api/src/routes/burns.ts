@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { getDb } from '../lib/db'
-import { getDayRange } from '../lib/day-boundary'
+import { getDayRange, getLogicalDate } from '../lib/day-boundary'
 import { stepsToCalories } from '../lib/calories'
 import type { AuthEnv, Burn } from '../types'
 
@@ -33,8 +33,9 @@ burns.get('/', async (c) => {
 // GET /burns/today
 burns.get('/today', async (c) => {
   const userId = c.get('userId')
-  const { start, end } = getDayRange()
-  const logicalDate = start.slice(0, 10)
+  const tz = c.req.header('X-Timezone') || undefined
+  const { start, end } = getDayRange(tz)
+  const logicalDate = getLogicalDate(new Date().toISOString(), tz)
   const db = getDb()
 
   try {
