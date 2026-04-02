@@ -10,12 +10,14 @@ import type { AuthEnv, MealItem, AnalyzeResponse, DayTotals } from '../types'
 
 const MEAL_RESPONSE_SCHEMA = {
   type: 'object' as const,
+  additionalProperties: false,
   properties: {
     name: { type: 'string' as const },
     items: {
       type: 'array' as const,
       items: {
         type: 'object' as const,
+        additionalProperties: false,
         properties: {
           name: { type: 'string' as const },
           quantity: { type: 'string' as const },
@@ -32,6 +34,7 @@ const MEAL_RESPONSE_SCHEMA = {
       type: 'array' as const,
       items: {
         type: 'object' as const,
+        additionalProperties: false,
         properties: {
           id: { type: 'string' as const },
           question: { type: 'string' as const },
