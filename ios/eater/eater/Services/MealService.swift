@@ -84,11 +84,6 @@ final class MealService {
             .prefix(10)
             .compactMap { mostRecent[$0.key] }
 
-        #if DEBUG
-        for (key, count) in counts.sorted(by: { $0.value > $1.value }).prefix(15) {
-            print("📊 \"\(key)\" x\(count)\(todayNames.contains(key) ? " (today, excluded)" : "")")
-        }
-        #endif
 
         return results
     }

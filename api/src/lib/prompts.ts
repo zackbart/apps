@@ -1,4 +1,3 @@
-import Anthropic from '@anthropic-ai/sdk'
 import type { MealItem } from '../types'
 
 // ---------------------------------------------------------------------------
@@ -39,101 +38,8 @@ export function getSystemPrompt(mode: 'analyze' | 'confirm' | 'edit'): string {
 }
 
 // ---------------------------------------------------------------------------
-// JSON response format (included in user messages, not system prompt)
-// ---------------------------------------------------------------------------
-
-export const JSON_FORMAT = `{
-  "name": "short display name for the meal (2-5 words, e.g. 'Chicken Rice Bowl')",
-  "items": [
-    {
-      "name": "component name",
-      "quantity": "estimated quantity (e.g. ~6 oz, ~1.5 cups)",
-      "calories": <number>,
-      "protein_g": <number>,
-      "carbs_g": <number>,
-      "fat_g": <number>
-    }
-  ],
-  "confidence": "low" | "medium" | "high",
-  "questions": [
-    {
-      "id": "q1",
-      "question": "question text",
-      "options": ["option1", "option2", "option3"],
-      "assumed": "option1",
-      "item_index": 0
-    }
-  ]
-}`
-
-// ---------------------------------------------------------------------------
 // Prompt builders
 // ---------------------------------------------------------------------------
-
-type ClaudeContent = Anthropic.MessageParam['content']
-
-export function buildUserContent(
-  imageBase64: string | undefined,
-  mimeType: string | undefined,
-  description: string,
-): ClaudeContent {
-  const hasImage = !!imageBase64
-  if (hasImage) {
-    return [
-      {
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: (mimeType ?? 'image/jpeg') as
-            | 'image/jpeg'
-            | 'image/png'
-            | 'image/gif'
-            | 'image/webp',
-          data: imageBase64!,
-        },
-      },
-      { type: 'text', text: buildAnalyzePrompt(description, true) },
-    ]
-  }
-  return [{ type: 'text', text: buildAnalyzePrompt(description, false) }]
-}
-
-export function buildAnalyzePrompt(description: string, hasImage: boolean): string {
-  if (hasImage) {
-    return `Analyze this food photo${description ? ` (described as: "${description}")` : ''}.
-
-Break the meal into individual components. For each component, estimate the portion size based on visual cues (plate size, utensils, reference objects) and calculate its macronutrients separately.
-
-If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
-
-Respond with ONLY a JSON object in this exact format:
-${JSON_FORMAT}`
-  }
-
-  return `Analyze this meal based on the description: "${description}".
-
-Break the meal into individual components. For each component, estimate a typical portion size and calculate its macronutrients separately.
-
-If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
-
-Respond with ONLY a JSON object in this exact format:
-${JSON_FORMAT}`
-}
-
-export function buildClarifyPrompt(answers: Record<string, string>): string {
-  const lines = Object.entries(answers)
-    .map(([id, answer]) => `- ${id}: ${answer}`)
-    .join('\n')
-
-  return `The user has provided the following answers to your clarification questions:
-
-${lines}
-
-Based on these answers, provide an updated analysis with revised item breakdowns and macronutrients. Return the same JSON format but with an empty questions array and confidence set to "high".
-
-Respond with ONLY a JSON object in this exact format:
-${JSON_FORMAT}`
-}
 
 export function buildEditPrompt(currentMeal: {
   name: string
