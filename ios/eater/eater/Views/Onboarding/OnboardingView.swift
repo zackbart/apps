@@ -6,6 +6,7 @@ struct OnboardingView: View {
     @Environment(OnboardingService.self) private var onboardingService
     @Environment(AuthService.self) private var auth
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var currentPage = 0
 
@@ -54,8 +55,20 @@ struct OnboardingView: View {
                 .padding(.trailing, Spacing.xl)
             }
         }
-        .warmBackground()
-        .preferredColorScheme(.light)
+        .background {
+            Group {
+                if colorScheme == .dark {
+                    Color(.systemBackground).ignoresSafeArea()
+                } else {
+                    LinearGradient(
+                        colors: [Color.warmCream, Color.warmSage],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    .ignoresSafeArea()
+                }
+            }
+        }
         .interactiveDismissDisabled(!isReplay)
     }
 
@@ -222,6 +235,13 @@ struct OnboardingView: View {
     OnboardingView(isReplay: false)
         .environment(OnboardingService.previewFirstLaunch)
         .environment(AuthService.preview)
+}
+
+#Preview("Dark Mode") {
+    OnboardingView(isReplay: false)
+        .environment(OnboardingService.previewFirstLaunch)
+        .environment(AuthService.preview)
+        .preferredColorScheme(.dark)
 }
 
 #Preview("Replay") {
