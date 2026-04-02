@@ -55,6 +55,7 @@ struct OnboardingView: View {
             }
         }
         .warmBackground()
+        .preferredColorScheme(.light)
         .interactiveDismissDisabled(!isReplay)
     }
 
