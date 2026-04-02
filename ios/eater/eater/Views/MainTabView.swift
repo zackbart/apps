@@ -5,18 +5,20 @@ struct MainTabView: View {
     @Environment(MealService.self) private var mealService
     @Environment(BurnService.self) private var burnService
     @Environment(BudgetService.self) private var budgetService
+    @Environment(NavigationState.self) private var navigationState
 
     var body: some View {
-        TabView {
-            Tab("Today", systemImage: "house.fill") {
+        @Bindable var nav = navigationState
+        TabView(selection: $nav.selectedTab) {
+            Tab("Today", systemImage: "house.fill", value: "today") {
                 TodayView()
             }
 
-            Tab("History", systemImage: "clock.fill") {
+            Tab("History", systemImage: "clock.fill", value: "history") {
                 HistoryView()
             }
 
-            Tab("Settings", systemImage: "gearshape.fill") {
+            Tab("Settings", systemImage: "gearshape.fill", value: "settings") {
                 SettingsView()
             }
         }

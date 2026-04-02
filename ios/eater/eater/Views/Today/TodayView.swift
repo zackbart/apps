@@ -20,6 +20,8 @@ struct TodayView: View {
     @State private var showingResult = false
     @State private var showingClarification = false
     @State private var pendingResultAfterClarification = false
+    @State private var showRelogSuccess = false
+    @State private var showFrequentMeals = false
 
     private var budget: Int {
         let healthBudget = healthKit.todayTotalCalories
@@ -82,6 +84,8 @@ struct TodayView: View {
                             .animation(.smooth, value: mealService.isAnalyzing)
                             .staggerIn(index: 2)
 
+                        recentMealsStrip
+
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding(Spacing.md)
@@ -117,6 +121,25 @@ struct TodayView: View {
             .sheet(isPresented: $showingResult) {
                 if let meal = mealService.latestResult {
                     MealResultSheet(meal: meal)
+                }
+            }
+            .overlay {
+                if showRelogSuccess {
+                    VStack {
+                        Spacer()
+                        HStack(spacing: Spacing.sm) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.success)
+                            Text("Logged")
+                                .fontWeight(.semibold)
+                        }
+                        .font(.callout)
+                        .padding(.horizontal, Spacing.lg)
+                        .padding(.vertical, Spacing.sm)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.bottom, Spacing.xl)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .sheet(isPresented: $showingClarification, onDismiss: {
@@ -303,6 +326,79 @@ struct TodayView: View {
         }
     }
 
+    // MARK: - Frequent Meals Dropdown
+
+    @ViewBuilder
+    private var recentMealsStrip: some View {
+        let frequent = mealService.frequentMeals
+        if !frequent.isEmpty && !mealService.isAnalyzing {
+            VStack(spacing: 0) {
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) {
+                        showFrequentMeals.toggle()
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.subheadline)
+                            .foregroundStyle(.brand)
+                        Text("Log again")
+                            .font(.body)
+                            .fontWeight(.medium)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(showFrequentMeals ? -180 : 0))
+                    }
+                    .padding(.horizontal, Spacing.md)
+                    .padding(.vertical, Spacing.md)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showFrequentMeals {
+                    VStack(spacing: 0) {
+                        ForEach(frequent) { meal in
+                            Button {
+                                Task { await relogMeal(meal) }
+                            } label: {
+                                HStack {
+                                    Text(meal.name)
+                                        .font(.body)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("\(meal.calories) kcal")
+                                        .font(.subheadline)
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(.brand)
+                                }
+                                .padding(.horizontal, Spacing.md)
+                                .padding(.vertical, Spacing.md)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if meal.id != frequent.last?.id {
+                                Divider()
+                                    .padding(.horizontal, Spacing.md)
+                            }
+                        }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+            .overlay(
+                RoundedRectangle(cornerRadius: CornerRadius.md)
+                    .strokeBorder(.primary.opacity(0.06), lineWidth: 1)
+            )
+            .staggerIn(index: 3)
+        }
+    }
+
     // MARK: - Actions
 
     private func detectMimeType(_ data: Data?) -> String {
@@ -364,6 +460,18 @@ struct TodayView: View {
         imageData = nil
         selectedPhoto = nil
         description = ""
+    }
+
+    private func relogMeal(_ meal: Meal) async {
+        guard let token = try? await auth.getIDToken(),
+              let mealId = meal.id else { return }
+        let success = await mealService.relogMeal(mealId: mealId, idToken: token)
+        if success {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation { showRelogSuccess = true }
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation { showRelogSuccess = false }
+        }
     }
 
     private func onAppear() async {

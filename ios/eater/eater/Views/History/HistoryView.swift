@@ -5,6 +5,7 @@ struct HistoryView: View {
     @Environment(MealService.self) private var mealService
     @Environment(BurnService.self) private var burnService
     @Environment(BudgetService.self) private var budgetService
+    @Environment(NavigationState.self) private var navigationState
 
     var body: some View {
         NavigationStack {
@@ -46,13 +47,23 @@ struct HistoryView: View {
                         onEditMeal: { mealId, prompt in
                             guard let token = try? await auth.getIDToken() else { return }
                             try await mealService.editMeal(mealId: mealId, prompt: prompt, idToken: token)
+                        },
+                        onDeleteMeal: { mealId in
+                            Task {
+                                guard let token = try? await auth.getIDToken() else { return }
+                                await mealService.deleteMeal(mealId: mealId, idToken: token)
+                            }
+                        },
+                        onLogAgainMeal: { mealId in
+                            Task {
+                                guard let token = try? await auth.getIDToken() else { return }
+                                let success = await mealService.relogMeal(mealId: mealId, idToken: token)
+                                if success {
+                                    navigationState.selectedTab = "today"
+                                }
+                            }
                         }
-                    ) { mealId in
-                        Task {
-                            guard let token = try? await auth.getIDToken() else { return }
-                            await mealService.deleteMeal(mealId: mealId, idToken: token)
-                        }
-                    }
+                    )
                 }
             }
             .padding(.vertical, Spacing.md)

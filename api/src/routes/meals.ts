@@ -515,6 +515,46 @@ meals.delete('/:id', async (c) => {
   return c.json({ ok: true })
 })
 
+// POST /meals/relog/:id
+meals.post('/relog/:id', async (c) => {
+  const userId = c.get('userId')
+  const mealId = c.req.param('id')
+  const tz = c.req.header('X-Timezone') || undefined
+  const db = getDb()
+
+  const mealRef = db.collection('meals').doc(mealId)
+  const mealDoc = await mealRef.get()
+
+  if (!mealDoc.exists) {
+    return c.json({ error: 'Meal not found' }, 404)
+  }
+
+  const mealData = mealDoc.data()!
+  if (mealData.userId !== userId) {
+    return c.json({ error: 'Not authorized' }, 403)
+  }
+
+  const items = (mealData.items ?? []) as MealItem[]
+
+  const { id, createdAt } = await saveMeal(
+    userId,
+    mealData.name as string,
+    mealData.description as string | null,
+    items,
+    {
+      calories: mealData.calories as number,
+      proteinG: mealData.proteinG as number,
+      carbsG: mealData.carbsG as number,
+      fatG: mealData.fatG as number,
+    },
+    mealData.confidence as string || 'high',
+    (mealData.mealType as string) || null,
+    tz,
+  )
+
+  return c.json({ id, createdAt })
+})
+
 // POST /meals/:id/edit
 meals.post('/:id/edit', async (c) => {
   const userId = c.get('userId')

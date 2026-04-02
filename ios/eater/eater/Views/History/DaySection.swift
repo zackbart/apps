@@ -4,6 +4,7 @@ struct DaySection: View {
     let group: DayGroup
     var onEditMeal: ((String, String) async throws -> Void)?
     var onDeleteMeal: ((String) -> Void)?
+    var onLogAgainMeal: ((String) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -73,6 +74,10 @@ struct DaySection: View {
                             }, onDelete: {
                                 if let id = meal.id {
                                     onDeleteMeal?(id)
+                                }
+                            }, onLogAgain: {
+                                if let id = meal.id {
+                                    onLogAgainMeal?(id)
                                 }
                             })
                         case .burn(let burn):

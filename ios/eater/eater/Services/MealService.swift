@@ -11,6 +11,7 @@ final class MealService {
     var latestResult: Meal?
     var error: String?
     var deleteError: String?
+    var relogError: String?
 
     private var db: Firestore { Firestore.firestore() }
     private var listener: ListenerRegistration?
@@ -60,6 +61,45 @@ final class MealService {
         }
     }
 
+    /// Past meals sorted by frequency (most logged first).
+    /// Returns the most recent instance of each, excluding names already logged today.
+    var frequentMeals: [Meal] {
+        let todayNames = Set(todayMeals.map { Self.normalizeKey($0.name) })
+
+        // Count occurrences by normalized name
+        var counts: [String: Int] = [:]
+        var mostRecent: [String: Meal] = [:]
+        for meal in allMeals {
+            let key = Self.normalizeKey(meal.name)
+            counts[key, default: 0] += 1
+            if mostRecent[key] == nil {
+                mostRecent[key] = meal
+            }
+        }
+
+        // Show meals logged 2+ times, exclude today's, sort by frequency (most logged first)
+        let results = counts
+            .filter { $0.value >= 2 && !todayNames.contains($0.key) }
+            .sorted { $0.value > $1.value }
+            .prefix(10)
+            .compactMap { mostRecent[$0.key] }
+
+        #if DEBUG
+        for (key, count) in counts.sorted(by: { $0.value > $1.value }).prefix(15) {
+            print("📊 \"\(key)\" x\(count)\(todayNames.contains(key) ? " (today, excluded)" : "")")
+        }
+        #endif
+
+        return results
+    }
+
+    /// Normalize meal names for dedup: lowercase, trim whitespace, collapse spaces.
+    private static func normalizeKey(_ name: String) -> String {
+        name.lowercased()
+            .trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    }
+
     var todayCalories: Int { todayMeals.reduce(0) { $0 + $1.calories } }
     var todayProtein: Int { todayMeals.reduce(0) { $0 + $1.proteinG } }
     var todayCarbs: Int { todayMeals.reduce(0) { $0 + $1.carbsG } }
@@ -93,6 +133,41 @@ final class MealService {
             }
         } catch {
             deleteError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Relog Meal
+
+    func relogMeal(mealId: String, idToken: String) async -> Bool {
+        relogError = nil
+        do {
+            guard let url = URL(string: "\(Self.apiBaseURL)/meals/relog/\(mealId)") else {
+                throw MealError.invalidResponse
+            }
+
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(Self.deviceTimezone, forHTTPHeaderField: "X-Timezone")
+            request.timeoutInterval = 15
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw MealError.invalidResponse
+            }
+
+            guard httpResponse.statusCode == 200 else {
+                let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                let message = errorBody?["error"] as? String ?? "Relog failed"
+                throw MealError.serverError(message)
+            }
+
+            return true
+        } catch {
+            relogError = error.localizedDescription
+            return false
         }
     }
 

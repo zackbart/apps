@@ -4,6 +4,7 @@ struct MealRow: View {
     let meal: Meal
     var onEdit: ((String) async throws -> Void)?
     var onDelete: (() -> Void)?
+    var onLogAgain: (() -> Void)?
 
     @State private var isExpanded = false
     @State private var showDeleteConfirmation = false
@@ -126,6 +127,13 @@ struct MealRow: View {
             }
         }
         .contextMenu {
+            if let onLogAgain {
+                Button {
+                    onLogAgain()
+                } label: {
+                    Label("Log Again", systemImage: "arrow.clockwise")
+                }
+            }
             if onEdit != nil {
                 Button {
                     showEditSheet = true

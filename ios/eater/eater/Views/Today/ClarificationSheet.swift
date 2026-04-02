@@ -399,12 +399,14 @@ struct ClarificationSheet: View {
 
     private func autoAdvance() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             withAnimation { advanceStep() }
         }
     }
 
     private func advanceStep() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         if currentStep < totalSteps - 1 {
             currentStep += 1
         }

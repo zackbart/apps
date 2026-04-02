@@ -182,6 +182,10 @@ extension MacroGoalsService {
     }
 }
 
+extension NavigationState {
+    static var preview: NavigationState { NavigationState() }
+}
+
 extension OnboardingService {
     static var preview: OnboardingService {
         let service = OnboardingService()
@@ -212,5 +216,6 @@ extension View {
             .environment(BudgetService.preview)
             .environment(MacroGoalsService.preview)
             .environment(OnboardingService.preview)
+            .environment(NavigationState.preview)
     }
 }

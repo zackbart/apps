@@ -12,6 +12,7 @@ struct eaterApp: App {
     @State private var budgetService = BudgetService()
     @State private var macroGoalsService = MacroGoalsService()
     @State private var onboardingService = OnboardingService()
+    @State private var navigationState = NavigationState()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -55,6 +56,7 @@ struct eaterApp: App {
             .environment(budgetService)
             .environment(macroGoalsService)
             .environment(onboardingService)
+            .environment(navigationState)
             .onOpenURL { url in
                 GIDSignIn.sharedInstance.handle(url)
             }
