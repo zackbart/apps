@@ -79,13 +79,29 @@ function HomePage() {
   function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
+
     const reader = new FileReader()
     reader.onload = (ev) => {
       const dataUrl = ev.target?.result as string
-      setImagePreview(dataUrl)
-      const [header, base64] = dataUrl.split(',')
-      const mimeType = header.match(/:(.*?);/)?.[1] ?? 'image/jpeg'
-      setImageData({ base64: base64 ?? '', mimeType })
+      const img = new Image()
+      img.onload = () => {
+        const maxDim = 1092
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height))
+        const w = Math.round(img.width * scale)
+        const h = Math.round(img.height * scale)
+
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(img, 0, 0, w, h)
+
+        const resizedDataUrl = canvas.toDataURL('image/jpeg', 0.8)
+        setImagePreview(resizedDataUrl)
+        const [, base64] = resizedDataUrl.split(',')
+        setImageData({ base64: base64 ?? '', mimeType: 'image/jpeg' })
+      }
+      img.src = dataUrl
     }
     reader.readAsDataURL(file)
     setAnalysis(null)

@@ -45,7 +45,7 @@ private struct CameraRepresentable: UIViewControllerRepresentable {
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             if let image = info[.originalImage] as? UIImage {
-                parent.imageData = image.jpegData(compressionQuality: 0.8)
+                parent.imageData = ImageUtils.resizeForAnalysis(image)
             }
             parent.dismiss()
         }

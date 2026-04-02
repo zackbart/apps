@@ -11,9 +11,7 @@ When analyzing a food item:
 1. Identify the food from the image and/or description
 2. Break the meal into individual components (e.g. protein, starch, vegetables, sauces)
 3. Estimate portion size for each component based on visual cues (if image provided) or typical serving sizes (if text only)
-4. Calculate macronutrients for each component separately
-
-Always respond with valid JSON only, no markdown, no explanation outside the JSON object.`
+4. Calculate macronutrients for each component separately`
 
 const ANALYZE_DIRECTIVE = `
 Assess your overall confidence and generate clarification questions if uncertain.
@@ -169,10 +167,7 @@ ${mealJson}
 
 The user wants to make the following change: "${userPrompt}"
 
-Apply the requested change and return the updated meal. Recalculate all macronutrients based on the change. If the change affects specific items, update those items. If items are added or removed, adjust the items array accordingly.
-
-Respond with ONLY a JSON object in this exact format:
-${JSON_FORMAT}`
+Apply the requested change and return the updated meal. Recalculate all macronutrients based on the change. If the change affects specific items, update those items. If items are added or removed, adjust the items array accordingly.`
 }
 
 // ---------------------------------------------------------------------------

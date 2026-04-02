@@ -105,8 +105,9 @@ struct TodayView: View {
             .onChange(of: selectedPhoto) { _, newValue in
                 guard let newValue else { return }
                 Task {
-                    if let data = try? await newValue.loadTransferable(type: Data.self) {
-                        imageData = data
+                    if let data = try? await newValue.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        imageData = ImageUtils.resizeForAnalysis(image)
                     }
                 }
             }

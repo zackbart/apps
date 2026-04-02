@@ -8,6 +8,44 @@ import { stepsToCalories } from '../lib/calories'
 import { getSystemPrompt, buildEditPrompt, parseClaudeResponse, validateMealResponse } from '../lib/prompts'
 import type { AuthEnv, MealItem, AnalyzeResponse, DayTotals } from '../types'
 
+const MEAL_RESPONSE_SCHEMA = {
+  type: 'object' as const,
+  properties: {
+    name: { type: 'string' as const },
+    items: {
+      type: 'array' as const,
+      items: {
+        type: 'object' as const,
+        properties: {
+          name: { type: 'string' as const },
+          quantity: { type: 'string' as const },
+          calories: { type: 'number' as const },
+          protein_g: { type: 'number' as const },
+          carbs_g: { type: 'number' as const },
+          fat_g: { type: 'number' as const },
+        },
+        required: ['name', 'quantity', 'calories', 'protein_g', 'carbs_g', 'fat_g'] as const,
+      },
+    },
+    confidence: { type: 'string' as const, enum: ['low', 'medium', 'high'] },
+    questions: {
+      type: 'array' as const,
+      items: {
+        type: 'object' as const,
+        properties: {
+          id: { type: 'string' as const },
+          question: { type: 'string' as const },
+          options: { type: 'array' as const, items: { type: 'string' as const } },
+          assumed: { type: 'string' as const },
+          item_index: { type: 'integer' as const },
+        },
+        required: ['id', 'question', 'options', 'assumed'] as const,
+      },
+    },
+  },
+  required: ['name', 'items', 'confidence', 'questions'] as const,
+}
+
 const SYSTEM_PROMPT = `You are a professional nutritionist and dietitian with expertise in food identification and macronutrient analysis. Your role is to analyze food photos and/or text descriptions to provide accurate nutritional estimates.
 
 When analyzing a food item:
@@ -22,33 +60,7 @@ IMPORTANT: Only return an empty questions array if you are extremely confident â
 Each question should:
 - Target the most impactful uncertainties (portion size, preparation method, ingredient identity)
 - Include 3-4 specific options with your best guess marked as "assumed"
-- Reference which item it relates to via item_index (0-based index into the items array)
-
-Always respond with valid JSON only, no markdown, no explanation outside the JSON object.`
-
-const JSON_FORMAT = `{
-  "name": "short display name for the meal (2-5 words, e.g. 'Chicken Rice Bowl')",
-  "items": [
-    {
-      "name": "component name",
-      "quantity": "estimated quantity (e.g. ~6 oz, ~1.5 cups)",
-      "calories": <number>,
-      "protein_g": <number>,
-      "carbs_g": <number>,
-      "fat_g": <number>
-    }
-  ],
-  "confidence": "low" | "medium" | "high",
-  "questions": [
-    {
-      "id": "q1",
-      "question": "question text",
-      "options": ["option1", "option2", "option3"],
-      "assumed": "option1",
-      "item_index": 0
-    }
-  ]
-}`
+- Reference which item it relates to via item_index (0-based index into the items array)`
 
 function buildUserPrompt(description: string, hasImage: boolean): string {
   if (hasImage) {
@@ -56,20 +68,14 @@ function buildUserPrompt(description: string, hasImage: boolean): string {
 
 Break the meal into individual components. For each component, estimate the portion size based on visual cues (plate size, utensils, reference objects) and calculate its macronutrients separately.
 
-If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
-
-Respond with ONLY a JSON object in this exact format:
-${JSON_FORMAT}`
+If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.`
   }
 
   return `Analyze this meal based on the description: "${description}".
 
 Break the meal into individual components. For each component, estimate a typical portion size and calculate its macronutrients separately.
 
-If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
-
-Respond with ONLY a JSON object in this exact format:
-${JSON_FORMAT}`
+If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.`
 }
 
 function buildClarifyPrompt(answers: Record<string, string>): string {
@@ -83,7 +89,7 @@ ${lines}
 
 Based on these answers, provide an updated analysis with revised item breakdowns and macronutrients. Return the same JSON format but with an empty questions array and confidence set to "high".
 
-Respond with ONLY a JSON object in the same format as before.`
+Return your response as a JSON object with the same structure as before.`
 }
 
 type ClaudeContent = Anthropic.MessageParam['content']
@@ -288,6 +294,12 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
     max_tokens: 1536,
     system: SYSTEM_PROMPT,
     messages: [{ role: 'user', content: userContent }],
+    output_config: {
+      format: {
+        type: 'json_schema',
+        schema: MEAL_RESPONSE_SCHEMA,
+      },
+    },
   })
 
   const textContent = response.content.find((c) => c.type === 'text')
@@ -608,6 +620,12 @@ meals.post('/:id/edit', async (c) => {
     max_tokens: 1536,
     system: getSystemPrompt('edit'),
     messages: [{ role: 'user', content: editPromptText }],
+    output_config: {
+      format: {
+        type: 'json_schema',
+        schema: MEAL_RESPONSE_SCHEMA,
+      },
+    },
   })
 
   const textContent = response.content.find((block) => block.type === 'text')
