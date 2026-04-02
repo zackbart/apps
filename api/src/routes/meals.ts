@@ -63,7 +63,9 @@ IMPORTANT: Only return an empty questions array if you are extremely confident â
 Each question should:
 - Target the most impactful uncertainties (portion size, preparation method, ingredient identity)
 - Include 3-4 specific options with your best guess marked as "assumed"
-- Reference which item it relates to via item_index (0-based index into the items array)`
+- Reference which item it relates to via item_index (0-based index into the items array)
+
+Always use US customary units for portions and question options (ounces, cups, tablespoons, pieces). Never use metric units like milliliters or grams for portion sizes.`
 
 function buildUserPrompt(description: string, hasImage: boolean): string {
   if (hasImage) {
