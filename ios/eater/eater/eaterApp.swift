@@ -11,6 +11,7 @@ struct eaterApp: App {
     @State private var healthKitService = HealthKitService()
     @State private var budgetService = BudgetService()
     @State private var macroGoalsService = MacroGoalsService()
+    @State private var onboardingService = OnboardingService()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -23,7 +24,7 @@ struct eaterApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if authService.isLoading {
+                if authService.isLoading || (authService.isSignedIn && onboardingService.isLoading) {
                     VStack(spacing: 12) {
                         Image("AppLogo")
                             .resizable()
@@ -36,6 +37,8 @@ struct eaterApp: App {
                         ProgressView()
                             .tint(.brand)
                     }
+                } else if authService.isSignedIn && !onboardingService.hasSeenOnboarding {
+                    OnboardingView(isReplay: false)
                 } else if authService.isSignedIn {
                     MainTabView()
                 } else {
@@ -43,6 +46,7 @@ struct eaterApp: App {
                 }
             }
             .animation(.smooth, value: authService.isSignedIn)
+            .animation(.smooth, value: onboardingService.hasSeenOnboarding)
             .environment(authService)
             .environment(mealService)
             .environment(burnService)
@@ -50,8 +54,16 @@ struct eaterApp: App {
             .environment(healthKitService)
             .environment(budgetService)
             .environment(macroGoalsService)
+            .environment(onboardingService)
             .onOpenURL { url in
                 GIDSignIn.sharedInstance.handle(url)
+            }
+            .onChange(of: authService.userId) { _, newUserId in
+                if let userId = newUserId {
+                    Task { await onboardingService.loadOnboardingStatus(userId: userId) }
+                } else {
+                    onboardingService.reset()
+                }
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {

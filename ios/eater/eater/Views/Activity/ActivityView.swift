@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(StepsService.self) private var stepsService
     @Environment(HealthKitService.self) private var healthKit
     @Environment(MacroGoalsService.self) private var macroGoals
+    @Environment(OnboardingService.self) private var onboardingService
     @Environment(\.dismiss) private var dismiss
 
     @State private var displayName = ""
@@ -14,6 +15,7 @@ struct SettingsView: View {
     @State private var savedName = false
     @State private var showStepsSaved = false
     @State private var showSignOutConfirmation = false
+    @State private var showOnboardingReplay = false
 
     // Macro goal inputs
     @State private var goalMode: MacroGoalMode = .none
@@ -38,6 +40,7 @@ struct SettingsView: View {
                     budgetSection
                     macroGoalsSection
                     healthKitSection
+                    aboutSection
                     signOutSection
                 }
                 .padding(Spacing.md)
@@ -439,6 +442,34 @@ struct SettingsView: View {
     }
 
     // MARK: - Sign Out
+
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text("About")
+                .font(.headline)
+
+            Button {
+                showOnboardingReplay = true
+            } label: {
+                HStack {
+                    Image(systemName: "questionmark.circle")
+                        .foregroundStyle(.brand)
+                    Text("How Eater Works")
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(Spacing.md)
+                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+            }
+            .buttonStyle(.plain)
+        }
+        .fullScreenCover(isPresented: $showOnboardingReplay) {
+            OnboardingView(isReplay: true)
+        }
+    }
 
     private var signOutSection: some View {
         Button(role: .destructive) {

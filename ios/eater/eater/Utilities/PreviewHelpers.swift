@@ -21,7 +21,8 @@ enum PreviewData {
                 MealItem(name: "Grilled chicken breast", quantity: "~6 oz", calories: 280, proteinG: 32, carbsG: 0, fatG: 12),
                 MealItem(name: "Mixed greens", quantity: "~2 cups", calories: 20, proteinG: 2, carbsG: 4, fatG: 0),
                 MealItem(name: "Olive oil dressing", quantity: "~1 tbsp", calories: 120, proteinG: 0, carbsG: 0, fatG: 14),
-            ]
+            ],
+            mealType: "lunch"
         ),
         Meal(
             id: "meal-2",
@@ -34,7 +35,8 @@ enum PreviewData {
             carbsG: 58,
             fatG: 6,
             confidence: "medium",
-            portionNotes: "1 cup cooked oats, 1 medium banana"
+            portionNotes: "1 cup cooked oats, 1 medium banana",
+            mealType: "breakfast"
         ),
         Meal(
             id: "meal-3",
@@ -47,7 +49,8 @@ enum PreviewData {
             carbsG: 45,
             fatG: 16,
             confidence: "medium",
-            portionNotes: nil
+            portionNotes: nil,
+            mealType: "dinner"
         ),
     ]
 
@@ -179,6 +182,22 @@ extension MacroGoalsService {
     }
 }
 
+extension OnboardingService {
+    static var preview: OnboardingService {
+        let service = OnboardingService()
+        service.isLoading = false
+        service.hasSeenOnboarding = true
+        return service
+    }
+
+    static var previewFirstLaunch: OnboardingService {
+        let service = OnboardingService()
+        service.isLoading = false
+        service.hasSeenOnboarding = false
+        return service
+    }
+}
+
 // MARK: - Preview Environment Modifier
 
 extension View {
@@ -192,5 +211,6 @@ extension View {
             .environment(HealthKitService.preview)
             .environment(BudgetService.preview)
             .environment(MacroGoalsService.preview)
+            .environment(OnboardingService.preview)
     }
 }
