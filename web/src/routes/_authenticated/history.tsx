@@ -100,8 +100,8 @@ function HistoryPage() {
       setDays(buildDayData(summaries, meals, burns))
       if (profile?.macroGoals) setMacroGoals(profile.macroGoals)
     } catch (err) {
-      console.error('History load failed:', err)
-      setError(err instanceof Error ? err.message : 'Failed to load history')
+      console.error('History load error:', err)
+      setError('Unable to load your history. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -323,7 +323,8 @@ function MealRow({ meal, onDelete, onEdit }: { meal: Meal; onDelete: (id: string
       setEditing(false)
       setEditPrompt('')
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Failed to update meal')
+      console.error('Meal edit error:', err)
+      setEditError('Unable to update this meal. Please try again.')
     } finally {
       setEditLoading(false)
     }

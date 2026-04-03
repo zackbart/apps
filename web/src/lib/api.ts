@@ -26,9 +26,11 @@ async function request<T>(
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(
-      (body as { error?: string }).error ?? `API error ${res.status}`,
-    )
+    const serverMsg = (body as { error?: string }).error
+    // Log the real error for debugging, throw a generic message for the UI
+    if (serverMsg) console.error(`API ${res.status}: ${serverMsg}`)
+    else console.error(`API ${res.status} on ${path}`)
+    throw new Error(serverMsg ?? 'Something went wrong. Please try again.')
   }
 
   // Handle null responses (204, etc)

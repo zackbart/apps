@@ -133,7 +133,8 @@ function HomePage() {
         setAnalysis(data)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Analysis failed.')
+      console.error('Meal analysis error:', err)
+      setError('Unable to analyze your meal. Please try again.')
     } finally {
       setIsLoading(false)
     }
@@ -155,7 +156,8 @@ function HomePage() {
       setSavedResult(data)
       setAnalysis(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save meal.')
+      console.error('Meal save error:', err)
+      setError('Unable to save your meal. Please try again.')
     } finally {
       setIsConfirming(false)
     }

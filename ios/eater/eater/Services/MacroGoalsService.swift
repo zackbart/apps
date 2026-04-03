@@ -50,7 +50,8 @@ final class MacroGoalsService {
                 }
             }
         } catch {
-            self.error = error.localizedDescription
+            print("Load macro goals error: \(error)")
+            self.error = "Unable to load your macro goals. Please try again."
         }
         isLoading = false
     }
@@ -112,7 +113,8 @@ final class MacroGoalsService {
             carbsRatio = carbsRatioVal
             fatRatio = fatRatioVal
         } catch {
-            self.error = error.localizedDescription
+            print("Save macro goals error: \(error)")
+            self.error = "Unable to save your macro goals. Please try again."
         }
     }
 

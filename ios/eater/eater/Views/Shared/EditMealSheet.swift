@@ -105,7 +105,8 @@ struct EditMealSheet: View {
             try await onEdit(trimmed)
             dismiss()
         } catch {
-            self.error = error.localizedDescription
+            print("Edit meal error: \(error)")
+            self.error = "Unable to update this meal. Please try again."
         }
 
         isLoading = false

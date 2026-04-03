@@ -23,9 +23,8 @@ function LoginPage() {
       await signInWithPopup(auth, provider)
       navigate({ to: '/' })
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Sign in failed. Try again.',
-      )
+      console.error('Sign in error:', err)
+      setError('Unable to sign in. Please try again.')
     } finally {
       setIsLoading(false)
     }

@@ -48,6 +48,15 @@
         { "fieldPath": "date", "order": "DESCENDING" }
       ]
     }
+    ,
+    {
+      "collectionGroup": "challenges",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "endDate", "order": "ASCENDING" },
+        { "fieldPath": "startDate", "order": "ASCENDING" }
+      ]
+    }
   ],
   "fieldOverrides": []
 }

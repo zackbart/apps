@@ -81,6 +81,50 @@ export type DailySummary = {
   updatedAt: string
 }
 
+// Challenges
+export type ChallengeType = 'logging_streak' | 'protein_target'
+
+export type ChallengeCriteria = {
+  type: ChallengeType
+  targetDays: number
+  totalDays?: number
+  targetG?: number // protein_target only
+}
+
+export type Challenge = {
+  id: string
+  name: string
+  description: string
+  criteria: ChallengeCriteria
+  startDate: string // YYYY-MM-DD
+  endDate: string // YYYY-MM-DD
+  createdAt: string // ISO 8601
+}
+
+export type ChallengeParticipant = {
+  id: string
+  challengeId: string
+  userId: string
+  joinedAt: string // ISO 8601
+  completed: boolean
+  completedAt: string | null
+}
+
+export type ChallengeProgress = {
+  challenge: Challenge
+  joined: boolean
+  joinedAt: string | null
+  completed: boolean
+  completedAt: string | null
+  progress: {
+    qualifyingDays: number
+    targetDays: number
+    totalDays: number
+    daysElapsed: number
+    details: Array<{ date: string; met: boolean }>
+  } | null
+}
+
 export type ApiToken = {
   id: string
   userId: string

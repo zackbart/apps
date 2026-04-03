@@ -30,7 +30,8 @@ final class MealService {
                 Task { @MainActor in
                     guard let self else { return }
                     if let error {
-                        self.error = error.localizedDescription
+                        print("Meals listener error: \(error)")
+                        self.error = "Unable to load your meals. Please try again."
                         return
                     }
                     guard let snapshot else { return }
@@ -123,11 +124,12 @@ final class MealService {
 
             guard httpResponse.statusCode == 200 else {
                 let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                let message = errorBody?["error"] as? String ?? "Delete failed"
-                throw MealError.serverError(message)
+                print("Delete meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
+                throw MealError.serverError("Unable to delete this meal. Please try again.")
             }
         } catch {
-            deleteError = error.localizedDescription
+            print("Delete meal error: \(error)")
+            deleteError = (error as? MealError)?.errorDescription ?? "Unable to delete this meal. Please try again."
         }
     }
 
@@ -155,13 +157,14 @@ final class MealService {
 
             guard httpResponse.statusCode == 200 else {
                 let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                let message = errorBody?["error"] as? String ?? "Relog failed"
-                throw MealError.serverError(message)
+                print("Relog meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
+                throw MealError.serverError("Unable to re-log this meal. Please try again.")
             }
 
             return true
         } catch {
-            relogError = error.localizedDescription
+            print("Relog meal error: \(error)")
+            relogError = (error as? MealError)?.errorDescription ?? "Unable to re-log this meal. Please try again."
             return false
         }
     }
@@ -191,8 +194,8 @@ final class MealService {
 
         guard httpResponse.statusCode == 200 else {
             let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let message = errorBody?["error"] as? String ?? "Edit failed"
-            throw MealError.serverError(message)
+            print("Edit meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
+            throw MealError.serverError("Unable to update this meal. Please try again.")
         }
     }
 
@@ -234,8 +237,8 @@ final class MealService {
 
             guard httpResponse.statusCode == 200 else {
                 let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                let message = errorBody?["error"] as? String ?? "Server error \(httpResponse.statusCode)"
-                throw MealError.serverError(message)
+                print("Analyze meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
+                throw MealError.serverError("Unable to analyze your meal. Please try again.")
             }
 
             let result = try JSONDecoder().decode(AnalysisResult.self, from: data)
@@ -248,7 +251,8 @@ final class MealService {
                 latestAnalysis = result
             }
         } catch {
-            self.error = error.localizedDescription
+            print("Analyze meal error: \(error)")
+            self.error = (error as? MealError)?.errorDescription ?? "Unable to analyze your meal. Please try again."
         }
 
         isAnalyzing = false
@@ -307,15 +311,16 @@ final class MealService {
 
             guard httpResponse.statusCode == 200 else {
                 let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                let message = errorBody?["error"] as? String ?? "Server error \(httpResponse.statusCode)"
-                throw MealError.serverError(message)
+                print("Confirm meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
+                throw MealError.serverError("Unable to save your meal. Please try again.")
             }
 
             let result = try JSONDecoder().decode(AnalysisResult.self, from: data)
             latestResult = result.toMeal()
             latestAnalysis = nil
         } catch {
-            self.error = error.localizedDescription
+            print("Confirm meal error: \(error)")
+            self.error = (error as? MealError)?.errorDescription ?? "Unable to save your meal. Please try again."
         }
 
         isConfirming = false
@@ -328,7 +333,7 @@ enum MealError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidResponse: return "Invalid server response"
+        case .invalidResponse: return "Something went wrong. Please try again."
         case .serverError(let msg): return msg
         }
     }

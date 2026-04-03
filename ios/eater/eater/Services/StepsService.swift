@@ -19,7 +19,8 @@ final class StepsService {
                 dailyStepCalories = data["dailyStepCalories"] as? Int ?? 0
             }
         } catch {
-            self.error = error.localizedDescription
+            print("Load steps error: \(error)")
+            self.error = "Unable to load your step goal. Please try again."
         }
         isLoading = false
     }
@@ -42,7 +43,8 @@ final class StepsService {
             dailySteps = steps
             dailyStepCalories = calories
         } catch {
-            self.error = error.localizedDescription
+            print("Save steps error: \(error)")
+            self.error = "Unable to save your step goal. Please try again."
         }
     }
 

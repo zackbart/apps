@@ -108,7 +108,8 @@ function SettingsPage() {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save.')
+      console.error('Profile save error:', err)
+      setError('Unable to save your profile. Please try again.')
     } finally {
       setIsSaving(false)
     }
@@ -126,7 +127,8 @@ function SettingsPage() {
       const result = await api.post<{ steps: number; calories: number }>('/settings/steps', { steps: count })
       setStepsResult(`Saved: ${count.toLocaleString()} steps/day → ${result.calories.toLocaleString()} kcal/day budget`)
     } catch (err) {
-      setStepsError(err instanceof Error ? err.message : 'Failed to save steps.')
+      console.error('Steps save error:', err)
+      setStepsError('Unable to save your step goal. Please try again.')
     } finally {
       setIsSavingSteps(false)
     }
@@ -151,7 +153,8 @@ function SettingsPage() {
       setMacrosSaved(true)
       setTimeout(() => setMacrosSaved(false), 2000)
     } catch (err) {
-      setMacrosError(err instanceof Error ? err.message : 'Failed to save macro goals.')
+      console.error('Macro goals save error:', err)
+      setMacrosError('Unable to save your macro goals. Please try again.')
     } finally {
       setIsSavingMacros(false)
     }

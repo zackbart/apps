@@ -22,7 +22,8 @@ final class OnboardingService {
         } catch {
             // On error, default to not showing onboarding (don't block the user)
             hasSeenOnboarding = true
-            self.error = error.localizedDescription
+            print("Load onboarding error: \(error)")
+            self.error = "Something went wrong. Please try again."
         }
         isLoading = false
     }
@@ -38,7 +39,8 @@ final class OnboardingService {
         } catch {
             // Write failed, but we've already set the flag optimistically.
             // Worst case: onboarding re-shows on next launch. Acceptable UX.
-            self.error = error.localizedDescription
+            print("Mark onboarding complete error: \(error)")
+            self.error = "Something went wrong. Please try again."
         }
     }
 

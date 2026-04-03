@@ -43,7 +43,8 @@ final class HealthKitService {
             hasRequestedAccess = true
             checkAuthorizationStatus()
         } catch {
-            self.error = error.localizedDescription
+            print("HealthKit authorization error: \(error)")
+            self.error = "Unable to connect to Health. Please try again."
         }
     }
 
@@ -164,7 +165,8 @@ final class HealthKitService {
             syncedCount = synced
             isAuthorized = true
         } catch {
-            self.error = error.localizedDescription
+            print("Workout sync error: \(error)")
+            self.error = "Unable to sync your workouts. Please try again."
         }
 
         isSyncing = false
@@ -242,7 +244,8 @@ final class HealthKitService {
             todayActiveCalories = 0
             todayBasalCalories = 0
         } catch {
-            self.error = error.localizedDescription
+            print("HealthKit disconnect error: \(error)")
+            self.error = "Unable to disconnect Health. Please try again."
         }
     }
 }

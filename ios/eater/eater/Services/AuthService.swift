@@ -65,7 +65,8 @@ final class AuthService {
             )
             try await Auth.auth().signIn(with: credential)
         } catch {
-            self.error = error.localizedDescription
+            print("Google sign-in error: \(error)")
+            self.error = "Unable to sign in. Please try again."
         }
     }
 
@@ -105,12 +106,14 @@ final class AuthService {
             do {
                 try await Auth.auth().signIn(with: credential)
             } catch {
-                self.error = error.localizedDescription
+                print("Apple sign-in error: \(error)")
+                self.error = "Unable to sign in. Please try again."
             }
 
         case .failure(let error):
             if (error as NSError).code != ASAuthorizationError.canceled.rawValue {
-                self.error = error.localizedDescription
+                print("Apple sign-in error: \(error)")
+                self.error = "Unable to sign in. Please try again."
             }
         }
     }
@@ -122,7 +125,8 @@ final class AuthService {
             try Auth.auth().signOut()
             GIDSignIn.sharedInstance.signOut()
         } catch {
-            self.error = error.localizedDescription
+            print("Sign out error: \(error)")
+            self.error = "Unable to sign out. Please try again."
         }
     }
 

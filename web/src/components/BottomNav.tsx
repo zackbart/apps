@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router'
-import { UtensilsCrossed, Clock, Settings } from 'lucide-react'
+import { UtensilsCrossed, Clock, Trophy, Settings } from 'lucide-react'
 
 const tabs = [
   { to: '/' as const, label: 'Today', icon: UtensilsCrossed, exact: true },
   { to: '/history' as const, label: 'History', icon: Clock, exact: false },
+  { to: '/challenges' as const, label: 'Challenges', icon: Trophy, exact: false },
   { to: '/profile' as const, label: 'Settings', icon: Settings, exact: false },
 ]
 
