@@ -124,6 +124,11 @@ Project-level skills in `.agents/skills/` — always invoke when working in a sk
 
 Global skills (available in all projects): `use-railway`, `sentry-fix-issues`, `deslop`, `code-review-excellence`, `defuddle`, `agent-browser`, `ui-design-ethos`, `emil-design-eng`.
 
+## Project Ethos
+
+Read the `ethos/` directory for the project's vision, principles, personas,
+and non-goals. Consult these before making architectural or UX decisions.
+
 ## Deployment
 
 Two Railway services, each with their own `railway.json`:
