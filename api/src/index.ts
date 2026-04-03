@@ -31,7 +31,7 @@ app.use(
       return allowedOrigins.includes(origin) ? origin : ''
     },
     allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Timezone'],
   }),
 )
 // 6 MB body limit (accommodates base64 images up to ~4.5 MB decoded)
