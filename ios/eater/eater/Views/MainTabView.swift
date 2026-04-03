@@ -5,6 +5,7 @@ struct MainTabView: View {
     @Environment(MealService.self) private var mealService
     @Environment(BurnService.self) private var burnService
     @Environment(BudgetService.self) private var budgetService
+    @Environment(ChallengeService.self) private var challengeService
     @Environment(NavigationState.self) private var navigationState
 
     var body: some View {
@@ -16,6 +17,10 @@ struct MainTabView: View {
 
             Tab("History", systemImage: "clock.fill", value: "history") {
                 HistoryView()
+            }
+
+            Tab("Challenges", systemImage: "trophy.fill", value: "challenges") {
+                ChallengesView()
             }
 
             Tab("Settings", systemImage: "gearshape.fill", value: "settings") {

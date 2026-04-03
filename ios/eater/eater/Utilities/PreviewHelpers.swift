@@ -182,6 +182,37 @@ extension MacroGoalsService {
     }
 }
 
+extension ChallengeService {
+    static var preview: ChallengeService {
+        let service = ChallengeService()
+        service.challenges = [
+            Challenge(
+                id: "challenge-1",
+                name: "April Protein Push",
+                description: "Hit 100g+ protein for 5 out of 7 days",
+                criteria: ChallengeCriteria(type: "protein_target", targetDays: 5, totalDays: 7, targetG: 100),
+                startDate: "2026-04-01",
+                endDate: "2026-04-07",
+                createdAt: "2026-04-01T00:00:00Z",
+                joined: true,
+                completed: false
+            ),
+            Challenge(
+                id: "challenge-2",
+                name: "7-Day Logging Streak",
+                description: "Log at least one meal every day for a week",
+                criteria: ChallengeCriteria(type: "logging_streak", targetDays: 7),
+                startDate: "2026-04-07",
+                endDate: "2026-04-13",
+                createdAt: "2026-04-01T00:00:00Z",
+                joined: false,
+                completed: false
+            ),
+        ]
+        return service
+    }
+}
+
 extension NavigationState {
     static var preview: NavigationState { NavigationState() }
 }
@@ -216,6 +247,7 @@ extension View {
             .environment(BudgetService.preview)
             .environment(MacroGoalsService.preview)
             .environment(OnboardingService.preview)
+            .environment(ChallengeService.preview)
             .environment(NavigationState.preview)
     }
 }
