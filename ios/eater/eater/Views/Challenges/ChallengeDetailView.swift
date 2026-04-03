@@ -205,7 +205,6 @@ struct ChallengeDetailView: View {
             }
             .padding(.vertical)
         }
-        .background(Color(.systemGroupedBackground))
     }
 
     private func handleJoin() async {
