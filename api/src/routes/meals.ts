@@ -428,6 +428,12 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
       }) },
       { role: 'user', content: buildClarifyPrompt(answers) },
     ],
+    output_config: {
+      format: {
+        type: 'json_schema',
+        schema: MEAL_RESPONSE_SCHEMA,
+      },
+    },
   })
 
   const textContent = response.content.find((c) => c.type === 'text')
