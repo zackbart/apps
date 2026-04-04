@@ -5,10 +5,15 @@ struct OnboardingView: View {
 
     @Environment(OnboardingService.self) private var onboardingService
     @Environment(AuthService.self) private var auth
+    @Environment(HealthKitService.self) private var healthKit
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var currentPage = 0
+    @State private var healthConnected = false
+    @State private var healthConnecting = false
+
+    private let totalPages = 4
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -17,28 +22,68 @@ struct OnboardingView: View {
                     snapMealPage.tag(0)
                     trackDayPage.tag(1)
                     reviewHistoryPage.tag(2)
+                    healthPage.tag(3)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .always))
                 .tint(.brand)
                 .animation(.smooth, value: currentPage)
 
-                // Bottom button
-                Button {
-                    if currentPage < 2 {
-                        withAnimation { currentPage += 1 }
+                // Bottom buttons
+                VStack(spacing: Spacing.sm) {
+                    if currentPage == totalPages - 1 && !healthConnected {
+                        // Health page: show Connect button
+                        Button {
+                            connectHealth()
+                        } label: {
+                            HStack(spacing: Spacing.sm) {
+                                if healthConnecting {
+                                    ProgressView()
+                                        .tint(.white)
+                                } else {
+                                    Image(systemName: "heart.fill")
+                                    Text("Connect Apple Health")
+                                }
+                            }
+                            .font(.body)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(.brand, in: RoundedRectangle(cornerRadius: CornerRadius.lg))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(healthConnecting)
+
+                        Button {
+                            handleComplete()
+                        } label: {
+                            Text("Maybe Later")
+                                .font(.body)
+                                .fontWeight(.medium)
+                                .foregroundStyle(.primary.opacity(0.5))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                        }
+                        .buttonStyle(.plain)
                     } else {
-                        handleComplete()
+                        Button {
+                            if currentPage < totalPages - 1 {
+                                withAnimation { currentPage += 1 }
+                            } else {
+                                handleComplete()
+                            }
+                        } label: {
+                            Text(currentPage < totalPages - 1 ? "Next" : "Get Started")
+                                .font(.body)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 52)
+                                .background(.brand, in: RoundedRectangle(cornerRadius: CornerRadius.lg))
+                        }
+                        .buttonStyle(.plain)
                     }
-                } label: {
-                    Text(currentPage < 2 ? "Next" : "Get Started")
-                        .font(.body)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(.brand, in: RoundedRectangle(cornerRadius: CornerRadius.lg))
                 }
-                .buttonStyle(.plain)
                 .padding(.horizontal, Spacing.xl)
                 .padding(.bottom, Spacing.xl)
             }
@@ -217,7 +262,84 @@ struct OnboardingView: View {
         }
     }
 
+    // MARK: - Page 4: Apple Health
+
+    private var healthPage: some View {
+        VStack(spacing: Spacing.lg) {
+            Spacer()
+
+            Image(systemName: "heart.circle.fill")
+                .font(.system(size: 64))
+                .foregroundStyle(.pink)
+
+            Text("Stay in Sync")
+                .font(.title.bold())
+                .foregroundStyle(.primary)
+
+            Text("Eater uses Apple Health to read your\nsteps, workouts, and active calories\nso your daily budget stays accurate.")
+                .font(.body)
+                .foregroundStyle(.primary.opacity(0.7))
+                .multilineTextAlignment(.center)
+
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                healthBullet(icon: "figure.walk", text: "Steps adjust your calorie budget")
+                healthBullet(icon: "flame.fill", text: "Workouts add to your burn total")
+                healthBullet(icon: "lock.shield", text: "We only read — never write your data")
+            }
+            .padding(.horizontal, Spacing.xl)
+            .padding(.vertical, Spacing.lg)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.lg))
+            .padding(.horizontal, Spacing.md)
+
+            if healthConnected {
+                HStack(spacing: Spacing.xs) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.brand)
+                    Text("Connected")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.brand)
+                }
+                .font(.body)
+                .transition(.scale.combined(with: .opacity))
+            }
+
+            Spacer()
+            Spacer()
+        }
+    }
+
+    private func healthBullet(icon: String, text: String) -> some View {
+        HStack(spacing: Spacing.sm) {
+            Image(systemName: icon)
+                .font(.body)
+                .foregroundStyle(.brand)
+                .frame(width: 24)
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.primary.opacity(0.8))
+        }
+    }
+
     // MARK: - Helpers
+
+    private func connectHealth() {
+        healthConnecting = true
+        Task {
+            await healthKit.requestAuthorization()
+            if healthKit.isAuthorized, let userId = auth.userId {
+                await healthKit.fetchTodaySummary()
+                await healthKit.syncWorkouts(userId: userId)
+                await healthKit.syncConnectionStatus(userId: userId)
+            }
+            healthConnecting = false
+            withAnimation { healthConnected = healthKit.isAuthorized }
+            // Auto-advance after a short delay so user sees the checkmark
+            if healthKit.isAuthorized {
+                try? await Task.sleep(for: .seconds(1))
+                handleComplete()
+            }
+        }
+    }
 
     private func handleComplete() {
         if !isReplay {
@@ -235,12 +357,14 @@ struct OnboardingView: View {
     OnboardingView(isReplay: false)
         .environment(OnboardingService.previewFirstLaunch)
         .environment(AuthService.preview)
+        .environment(HealthKitService())
 }
 
 #Preview("Dark Mode") {
     OnboardingView(isReplay: false)
         .environment(OnboardingService.previewFirstLaunch)
         .environment(AuthService.preview)
+        .environment(HealthKitService())
         .preferredColorScheme(.dark)
 }
 
@@ -248,4 +372,5 @@ struct OnboardingView: View {
     OnboardingView(isReplay: true)
         .environment(OnboardingService.preview)
         .environment(AuthService.preview)
+        .environment(HealthKitService())
 }
