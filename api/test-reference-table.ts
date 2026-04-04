@@ -1,4 +1,7 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { execSync, spawnSync } from "child_process";
+import { writeFileSync, mkdtempSync, rmSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
 
 const MEAL_RESPONSE_SCHEMA = {
   type: "object" as const,
@@ -40,7 +43,10 @@ const MEAL_RESPONSE_SCHEMA = {
         properties: {
           id: { type: "string" as const },
           question: { type: "string" as const },
-          options: { type: "array" as const, items: { type: "string" as const } },
+          options: {
+            type: "array" as const,
+            items: { type: "string" as const },
+          },
           assumed: { type: "string" as const },
           item_index: { type: "integer" as const },
         },
@@ -141,41 +147,58 @@ type MealResult = {
   }>;
 };
 
-async function analyzeMeal(
-  client: Anthropic,
-  description: string,
-): Promise<any> {
-  const response = await client.messages.create({
-    model: "claude-sonnet-4-6",
-    max_tokens: 1536,
-    system: SYSTEM_PROMPT_WITH_TABLE,
-    messages: [
-      {
-        role: "user",
-        content: `Analyze this meal based on the description: "${description}".
+// Create temp dir for prompt files
+const tmpDir = mkdtempSync(join(tmpdir(), "eater-test-"));
+const systemPromptFile = join(tmpDir, "system-prompt.txt");
+writeFileSync(systemPromptFile, SYSTEM_PROMPT_WITH_TABLE);
+
+function analyzeMeal(description: string): any {
+  const userPrompt = `Analyze this meal based on the description: "${description}".
 
 Break the meal into individual components. For each component, estimate a typical portion size and calculate its macronutrients separately.
 
-If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.`,
-      },
-    ],
-    output_config: {
-      format: {
-        type: "json_schema",
-        schema: MEAL_RESPONSE_SCHEMA,
-      },
-    },
-  });
+If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
 
-  const textContent = response.content.find((c) => c.type === "text");
-  if (!textContent || textContent.type !== "text") {
-    throw new Error("No text response from AI");
+You MUST respond with ONLY a valid JSON object (no markdown fences, no explanation text outside the JSON). The JSON must match this exact schema:
+${JSON.stringify(MEAL_RESPONSE_SCHEMA, null, 2)}`;
+
+  const promptFile = join(tmpDir, "user-prompt.txt");
+  writeFileSync(promptFile, userPrompt);
+
+  const result = spawnSync(
+    "claude",
+    [
+      "--print",
+      "--model",
+      "claude-sonnet-4-6",
+      "--system-prompt-file",
+      systemPromptFile,
+      "--output-format",
+      "text",
+      "-p",
+      userPrompt,
+    ],
+    {
+      encoding: "utf-8",
+      timeout: 120000,
+      maxBuffer: 1024 * 1024,
+    },
+  );
+
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(`claude CLI exited with status ${result.status}: ${result.stderr}`);
   }
 
-  const cleaned = textContent.text
+  const text = result.stdout.trim();
+  // Strip markdown code fences if present
+  const cleaned = text
     .replace(/^```(?:json)?\s*/m, "")
     .replace(/\s*```$/m, "")
     .trim();
+
   return JSON.parse(cleaned);
 }
 
@@ -191,9 +214,7 @@ function pctError(actual: number, expected: number): string {
   return `${err >= 0 ? "+" : ""}${err.toFixed(1)}%`;
 }
 
-async function main() {
-  // Let the SDK resolve auth (env var, config file, etc.)
-  const client = new Anthropic();
+function main() {
   const results: MealResult[] = [];
 
   console.log("=== REFERENCE TABLE PROMPT VARIANT TEST ===");
@@ -205,7 +226,7 @@ async function main() {
     console.log(`[${i + 1}/${meals.length}] Analyzing: "${desc}"...`);
 
     try {
-      const result = await analyzeMeal(client, desc);
+      const result = analyzeMeal(desc);
 
       const items = result.items ?? [];
       const totalCal = items.reduce(
@@ -274,11 +295,19 @@ async function main() {
       }
 
       console.log();
-    } catch (err) {
-      console.error(`  ERROR analyzing meal ${i + 1}:`, err);
+    } catch (err: any) {
+      console.error(
+        `  ERROR analyzing meal ${i + 1}:`,
+        err.message?.substring(0, 300) || err,
+      );
       console.log();
     }
   }
+
+  // Cleanup temp files
+  try {
+    rmSync(tmpDir, { recursive: true });
+  } catch {}
 
   // ============================================================
   // SUMMARY
@@ -337,7 +366,9 @@ async function main() {
           results.reduce((s, r) => s + r.macroMathDiff, 0) / results.length
         ).toFixed(1)
       : "N/A";
-  console.log("--- 4. Macro-Math Consistency (reported cal vs P*4+C*4+F*9) ---");
+  console.log(
+    "--- 4. Macro-Math Consistency (reported cal vs P*4+C*4+F*9) ---",
+  );
   console.log(`  Avg absolute difference: ${avgMacroMathDiff} calories`);
   for (const r of results) {
     console.log(
@@ -360,4 +391,4 @@ async function main() {
   );
 }
 
-main().catch(console.error);
+main();
