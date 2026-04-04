@@ -152,19 +152,7 @@ const tmpDir = mkdtempSync(join(tmpdir(), "eater-test-"));
 const systemPromptFile = join(tmpDir, "system-prompt.txt");
 writeFileSync(systemPromptFile, SYSTEM_PROMPT_WITH_TABLE);
 
-function analyzeMeal(description: string): any {
-  const userPrompt = `Analyze this meal based on the description: "${description}".
-
-Break the meal into individual components. For each component, estimate a typical portion size and calculate its macronutrients separately.
-
-If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
-
-You MUST respond with ONLY a valid JSON object (no markdown fences, no explanation text outside the JSON). The JSON must match this exact schema:
-${JSON.stringify(MEAL_RESPONSE_SCHEMA, null, 2)}`;
-
-  const promptFile = join(tmpDir, "user-prompt.txt");
-  writeFileSync(promptFile, userPrompt);
-
+function callClaude(userPrompt: string): string {
   const result = spawnSync(
     "claude",
     [
@@ -173,8 +161,8 @@ ${JSON.stringify(MEAL_RESPONSE_SCHEMA, null, 2)}`;
       "claude-sonnet-4-6",
       "--system-prompt-file",
       systemPromptFile,
-      "--output-format",
-      "text",
+      "--allowed-tools",
+      "",
       "-p",
       userPrompt,
     ],
@@ -182,6 +170,7 @@ ${JSON.stringify(MEAL_RESPONSE_SCHEMA, null, 2)}`;
       encoding: "utf-8",
       timeout: 120000,
       maxBuffer: 1024 * 1024,
+      cwd: "/tmp",  // Run from /tmp to avoid project CLAUDE.md and hooks
     },
   );
 
@@ -192,14 +181,57 @@ ${JSON.stringify(MEAL_RESPONSE_SCHEMA, null, 2)}`;
     throw new Error(`claude CLI exited with status ${result.status}: ${result.stderr}`);
   }
 
-  const text = result.stdout.trim();
-  // Strip markdown code fences if present
+  return result.stdout.trim();
+}
+
+function extractJSON(text: string): any {
+  // Try direct parse first
+  try {
+    return JSON.parse(text);
+  } catch {}
+
+  // Strip markdown code fences
   const cleaned = text
     .replace(/^```(?:json)?\s*/m, "")
     .replace(/\s*```$/m, "")
     .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {}
 
-  return JSON.parse(cleaned);
+  // Find the first { and last } for JSON extraction
+  const firstBrace = text.indexOf("{");
+  const lastBrace = text.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const jsonStr = text.substring(firstBrace, lastBrace + 1);
+    return JSON.parse(jsonStr);
+  }
+
+  throw new Error("Could not extract JSON from response");
+}
+
+function analyzeMeal(description: string, retries = 2): any {
+  const userPrompt = `Analyze this meal based on the description: "${description}".
+
+Break the meal into individual components. For each component, estimate a typical portion size and calculate its macronutrients separately.
+
+If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.
+
+CRITICAL: Your entire response must be a single JSON object. No text before or after it. No markdown code fences. The JSON must match this schema:
+${JSON.stringify(MEAL_RESPONSE_SCHEMA, null, 2)}`;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const text = callClaude(userPrompt);
+      return extractJSON(text);
+    } catch (err: any) {
+      if (attempt < retries) {
+        console.log(`     (retry ${attempt + 1}/${retries}...)`);
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 function hasGramWeight(items: Array<{ quantity: string }>): boolean {
