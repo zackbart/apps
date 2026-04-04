@@ -17,7 +17,7 @@ Common unit conversions: 1 oz = 28.35g, 1 cup cooked rice = 186g, 1 medium banan
 
 NUTRITION REFERENCE TABLE (per 100g, use for calculations):
 Chicken breast cooked: 165cal 31P 0C 3.6F | Chicken thigh cooked: 209cal 26P 0C 10.9F
-Salmon cooked: 208cal 20.4P 0C 13.4F | Shrimp cooked: 99cal 24P 0.2C 0.3F
+Salmon cooked: 206cal 22P 0C 12F | Shrimp cooked: 99cal 24P 0.2C 0.3F
 Ground beef 80/20 cooked: 254cal 26P 0C 17.2F | Bacon cooked: 541cal 37P 1.4C 42F
 Egg scrambled: 149cal 10P 1.6C 11F | Egg fried: 196cal 14P 0.8C 15F
 White rice cooked: 130cal 2.7P 28.2C 0.3F | Brown rice cooked: 123cal 2.7P 25.6C 1F
@@ -29,7 +29,7 @@ Broccoli cooked: 35cal 2.4P 7.2C 0.4F | Lettuce romaine: 17cal 1.2P 3.3C 0.3F
 Cheddar cheese: 403cal 24.9P 1.3C 33.1F | Mozzarella: 280cal 28P 3.1C 17F
 Greek yogurt nonfat: 59cal 10.2P 3.6C 0.4F | Sour cream: 193cal 2.1P 4.6C 19.4F
 Butter: 717cal 0.9P 0.1C 81.1F | Olive oil: 884cal 0P 0C 100F
-Peanut butter: 588cal 25P 20C 50F | Almond milk unsweetened: 15cal 0.6P 0.3C 1.1F
+Peanut butter: 588cal 22P 20C 50F | Almond milk unsweetened: 15cal 0.6P 0.3C 1.1F
 Black beans cooked: 132cal 8.9P 23.7C 0.5F | Tomato sauce: 29cal 1.3P 5.4C 0.5F
 Pepperoni: 494cal 22.4P 2.1C 43.9F | Tofu firm: 144cal 17P 3C 8.7F
 
