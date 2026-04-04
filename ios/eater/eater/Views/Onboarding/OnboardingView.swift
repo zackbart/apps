@@ -326,15 +326,22 @@ struct OnboardingView: View {
         healthConnecting = true
         Task {
             await healthKit.requestAuthorization()
-            if healthKit.isAuthorized, let userId = auth.userId {
+            // requestAuthorization() sets hasRequestedAccess synchronously,
+            // but isAuthorized is updated in a fire-and-forget Task (probe query).
+            // Use hasRequestedAccess as the gate since HealthKit never reveals
+            // whether the user actually approved — we treat "prompted" as connected.
+            if healthKit.hasRequestedAccess, let userId = auth.userId {
                 await healthKit.fetchTodaySummary()
                 await healthKit.syncWorkouts(userId: userId)
                 await healthKit.syncConnectionStatus(userId: userId)
             }
-            healthConnecting = false
-            withAnimation { healthConnected = healthKit.isAuthorized }
-            // Auto-advance after a short delay so user sees the checkmark
-            if healthKit.isAuthorized {
+            let connected = healthKit.hasRequestedAccess
+            withAnimation {
+                healthConnecting = false
+                healthConnected = connected
+            }
+            if connected {
+                // Brief delay so user sees the checkmark before advancing
                 try? await Task.sleep(for: .seconds(1))
                 handleComplete()
             }
