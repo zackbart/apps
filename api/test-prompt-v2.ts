@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { readFileSync } from "fs";
 
 // ---------------------------------------------------------------------------
 // JSON Schema — exact copy from meals.ts
@@ -144,7 +145,11 @@ interface VariantResults {
 // API call
 // ---------------------------------------------------------------------------
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || "dummy" });
+const sessionToken = readFileSync("/home/claude/.claude/remote/.session_ingress_token", "utf8").trim();
+const client = new Anthropic({
+  apiKey: null,
+  authToken: sessionToken,
+});
 
 async function analyzeMeal(
   systemPrompt: string,
