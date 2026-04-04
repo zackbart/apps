@@ -49,23 +49,7 @@ const MEAL_RESPONSE_SCHEMA = {
   required: ['name', 'items', 'confidence', 'questions'] as const,
 }
 
-const SYSTEM_PROMPT = `You are a professional nutritionist and dietitian with expertise in food identification and macronutrient analysis. Your role is to analyze food photos and/or text descriptions to provide accurate nutritional estimates.
-
-When analyzing a food item:
-1. Identify the food from the image and/or description
-2. Break the meal into individual components (e.g. protein, starch, vegetables, sauces)
-3. Estimate portion size for each component based on visual cues (if image provided) or typical serving sizes (if text only)
-4. Calculate macronutrients for each component separately
-5. Assess your overall confidence and generate clarification questions if uncertain
-
-IMPORTANT: Only return an empty questions array if you are extremely confident — you would bet money that every macro is within 10% of the true value. For composed meals, multiple components, ambiguous portions, or unclear preparation methods, ALWAYS generate 1-3 clarification questions. Err on the side of asking.
-
-Each question should:
-- Target the most impactful uncertainties (portion size, preparation method, ingredient identity)
-- Include 3-4 specific options with your best guess marked as "assumed"
-- Reference which item it relates to via item_index (0-based index into the items array)
-
-Always use US customary units for portions and question options (ounces, cups, tablespoons, pieces). Never use metric units like milliliters or grams for portion sizes.`
+// System prompt now comes from prompts.ts (includes USDA reference table + gram-based calculations)
 
 function buildUserPrompt(description: string, hasImage: boolean): string {
   if (hasImage) {
@@ -292,12 +276,16 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
 
   const client = new Anthropic({ apiKey })
   const desc = description ?? ''
+  const hasImage = !!imageBase64
   const userContent = buildUserContent(imageBase64, mimeType, desc)
 
+  // Use Sonnet for image analysis (better vision), Haiku for text-only (same accuracy, lower cost)
+  const model = hasImage ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001'
+
   const response = await client.messages.create({
-    model: 'claude-sonnet-4-6',
+    model,
     max_tokens: 1536,
-    system: SYSTEM_PROMPT,
+    system: getSystemPrompt('analyze'),
     messages: [{ role: 'user', content: userContent }],
     output_config: {
       format: {
@@ -406,13 +394,17 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   }
 
   const client = new Anthropic({ apiKey })
+  const hasImage = !!imageBase64
   const userContent = buildUserContent(imageBase64, mimeType, desc)
+
+  // Match the model used during initial analyze
+  const model = hasImage ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001'
 
   // Build multi-turn conversation: original analysis → user answers
   const response = await client.messages.create({
-    model: 'claude-sonnet-4-6',
+    model,
     max_tokens: 1536,
-    system: SYSTEM_PROMPT,
+    system: getSystemPrompt('confirm'),
     messages: [
       { role: 'user', content: userContent },
       { role: 'assistant', content: JSON.stringify({
@@ -620,8 +612,9 @@ meals.post('/:id/edit', async (c) => {
   const client = new Anthropic({ apiKey })
   const editPromptText = buildEditPrompt(currentMeal, prompt.trim())
 
+  // Edits are always text-only, use Haiku
   const response = await client.messages.create({
-    model: 'claude-sonnet-4-6',
+    model: 'claude-haiku-4-5-20251001',
     max_tokens: 1536,
     system: getSystemPrompt('edit'),
     messages: [{ role: 'user', content: editPromptText }],
