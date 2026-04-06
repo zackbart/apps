@@ -85,7 +85,7 @@ function HomePage() {
       const dataUrl = ev.target?.result as string
       const img = new Image()
       img.onload = () => {
-        const maxDim = 1092
+        const maxDim = 1400
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height))
         const w = Math.round(img.width * scale)
         const h = Math.round(img.height * scale)

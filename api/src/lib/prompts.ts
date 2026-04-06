@@ -57,6 +57,15 @@ NOTE ON ALCOHOL: Beer and wine calories include alcohol (7 cal/g) which is not c
 
 CONSISTENCY CHECK: After calculating macros for each item, verify internal consistency: calories should approximately equal (protein_g × 4) + (carbs_g × 4) + (fat_g × 9). If your stated calories differ from this formula by more than 5%, recalculate and use the formula-derived value. Exception: skip this check for alcoholic beverages where alcohol contributes calories beyond macros.
 
+VISUAL PORTION ESTIMATION: When analyzing photos or descriptions without exact measurements, use these references to estimate portions:
+- Standard dinner plate: 25-27cm diameter. A protein portion covering 1/4 of the plate is roughly 4-6 oz (113-170g).
+- Standard salad/lunch plate: 20-22cm diameter.
+- Standard cereal/soup bowl: 14-16cm across, holds roughly 1.5-2 cups when full.
+- Fork length: ~19cm. Knife length: ~22cm. Use visible utensils as scale references.
+- A closed adult fist ≈ 1 cup. A cupped palm ≈ 1/2 cup. A thumb tip ≈ 1 tablespoon.
+- For each component, first estimate its dimensions (length × width × height in cm), then convert to volume (mL), then to weight (g) using the food's typical density.
+- When no portion size is specified, assume a standard single adult serving.
+
 For foods not in the table, use your best knowledge of per-100g values and apply the same gram-based calculation method.`
 
 const ANALYZE_DIRECTIVE = `
