@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { getSystemPrompt } from "./src/lib/prompts";
 
 // =============================================================================
 // Ground Truth Dataset — USDA FoodData Central values
@@ -161,19 +162,19 @@ const GROUND_TRUTH: GroundTruth[] = [
   },
   {
     description: "overnight oats: 1/2 cup rolled oats, 1 cup almond milk, 1 tablespoon peanut butter, 1 medium banana",
-    calories: 441,
-    protein_g: 14.0,
-    carbs_g: 64.5,
-    fat_g: 14.4,
-    source: "oats 40g(152cal/5.3P/27.1C/2.6F) + almond milk 240g(36cal/1.4P/0.7C/2.6F) + PB 16g(94cal/3.5P/3.2C/8F) + banana 118g(105cal/1.3P/26.9C/0.4F)",
+    calories: 388,
+    protein_g: 11.6,
+    carbs_g: 60.7,
+    fat_g: 13.8,
+    source: "oats 40g(152cal/5.3P/27.1C/2.6F) + almond milk 240g(36cal/1.4P/3.1C/2.6F) + PB 16g(96cal/3.6P/3.6C/8.2F) + banana 118g(105cal/1.3P/26.9C/0.4F)",
   },
   {
     description: "4 oz chicken thigh, grilled, with skin removed",
-    calories: 236,
-    protein_g: 29.4,
+    calories: 202,
+    protein_g: 28.0,
     carbs_g: 0,
-    fat_g: 12.3,
-    source: "USDA #05076 chicken thigh cooked skinless: 209cal/26P/0C/10.9F per 100g × 113g",
+    fat_g: 9.3,
+    source: "USDA chicken thigh meat only roasted: 179cal/24.8P/0C/8.2F per 100g × 113g",
   },
   {
     description: "2 hard boiled eggs",
@@ -232,54 +233,8 @@ const MEAL_RESPONSE_SCHEMA = {
   required: ["name", "items", "confidence", "questions"] as const,
 };
 
-// Uses the production system prompt with USDA reference table (api/src/lib/prompts.ts)
-const SYSTEM_PROMPT = `You are a professional nutritionist and dietitian with expertise in food identification and macronutrient analysis. Your role is to analyze food photos and/or text descriptions to provide accurate nutritional estimates.
-
-When analyzing a food item:
-1. Identify the food from the image and/or description
-2. Break the meal into individual components (e.g. protein, starch, vegetables, sauces)
-3. Estimate the weight in grams for each component based on visual cues (if image provided) or typical serving sizes (if text only)
-4. Look up per-100g nutritional values from the reference table below, then multiply by (grams / 100) to calculate macronutrients for each component
-5. Include the gram weight in the quantity field, e.g. "6 oz (170g)" or "1 cup (186g)"
-
-Common unit conversions: 1 oz = 28.35g, 1 cup cooked rice = 186g, 1 medium banana = 118g, 1 large egg = 50g, 1 tbsp oil/butter = 14g, 1 cup cooked pasta = 140g, 1 slice bread = 28-30g, 1 cup broccoli = 156g, 1 cup yogurt = 245g, 1/2 cup cooked beans = 86g, 1 cup cooked oatmeal = 234g.
-
-NUTRITION REFERENCE TABLE (per 100g, use for calculations):
-Chicken breast cooked: 165cal 31P 0C 3.6F | Chicken thigh cooked: 209cal 26P 0C 10.9F
-Turkey breast cooked: 147cal 21.2P 0C 1.2F | Salmon cooked: 206cal 22P 0C 12F
-Shrimp cooked: 99cal 24P 0.2C 0.3F | Ground beef 80/20 cooked: 254cal 26P 0C 17.2F
-Bacon cooked: 541cal 37P 1.4C 42F | Egg hard-boiled: 155cal 12.6P 1.1C 10.6F
-Egg scrambled (includes cooking fat): 149cal 10P 1.6C 11F | Egg fried: 196cal 14P 0.8C 15F
-White rice cooked: 130cal 2.7P 28.2C 0.3F | Brown rice cooked: 123cal 2.7P 25.6C 1F
-Pasta cooked: 131cal 5P 25C 1.1F | Rice noodles cooked: 109cal 0.9P 25.2C 0.2F
-Bread whole wheat: 247cal 13P 41C 3.4F | Flour tortilla: 312cal 8.2P 51.6C 8F
-Oats rolled dry: 379cal 13.2P 67.7C 6.5F | Oatmeal cooked (water): 68cal 2.4P 12C 1.1F
-French fries: 312cal 3.4P 41C 15F | Sweet potato baked: 90cal 2P 20.7C 0.1F
-Banana: 89cal 1.1P 22.8C 0.3F | Avocado: 160cal 2P 8.5C 14.7F
-Apple raw: 52cal 0.3P 13.8C 0.2F | Blueberries raw: 57cal 0.7P 14.5C 0.3F
-Broccoli cooked: 35cal 2.4P 7.2C 0.4F | Lettuce romaine: 17cal 1.2P 3.3C 0.3F
-Spinach raw: 23cal 2.9P 3.6C 0.4F | Tomato raw: 18cal 0.9P 3.9C 0.2F
-Cheddar cheese: 403cal 24.9P 1.3C 33.1F | Mozzarella: 280cal 28P 3.1C 17F
-Greek yogurt nonfat: 59cal 10.2P 3.6C 0.4F | Sour cream: 193cal 2.1P 4.6C 19.4F
-Milk whole: 61cal 3.2P 4.8C 3.3F | Butter: 717cal 0.9P 0.1C 81.1F
-Olive oil: 884cal 0P 0C 100F | Peanut butter: 588cal 22P 20C 50F
-Almond milk unsweetened: 15cal 0.6P 0.3C 1.1F | Honey: 304cal 0.3P 82.4C 0F
-Black beans cooked: 132cal 8.9P 23.7C 0.5F | Tomato sauce: 29cal 1.3P 5.4C 0.5F
-Pepperoni: 494cal 22.4P 2.1C 43.9F | Tofu firm: 144cal 17P 3C 8.7F
-Soy sauce: 53cal 8.1P 4.9C 0.6F | Mustard: 66cal 4.4P 5.3C 3.3F
-
-NOTE: "Egg scrambled" values already include typical cooking fat (butter/oil). If the user mentions butter with scrambled eggs, only add extra butter beyond ~1 tsp per 2 eggs which is already accounted for in the scrambled egg values.
-
-For foods not in the table, use your best knowledge of per-100g values and apply the same gram-based calculation method.
-
-Assess your overall confidence and generate clarification questions if uncertain.
-
-IMPORTANT: Only return an empty questions array if you are extremely confident — you would bet money that every macro is within 10% of the true value. For composed meals, multiple components, ambiguous portions, or unclear preparation methods, ALWAYS generate 1-3 clarification questions. Err on the side of asking.
-
-Each question should:
-- Target the most impactful uncertainties (portion size, preparation method, ingredient identity)
-- Include 3-4 specific options with your best guess marked as "assumed"
-- Reference which item it relates to via item_index (0-based index into the items array)`;
+// Uses the production system prompt directly — no copy-paste drift
+const SYSTEM_PROMPT = getSystemPrompt('analyze');
 
 interface ClaudeItem {
   name: string;

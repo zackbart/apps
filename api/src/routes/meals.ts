@@ -322,13 +322,27 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
     item_index?: number
   }>
 
-  const isHighConfidence = result.confidence === 'high' && questions.length === 0
+  // Macro-calorie consistency check: if formula-derived calories (P×4 + C×4 + F×9)
+  // exceed stated calories by >15%, lower confidence to prevent auto-save.
+  // Only flag when formula > stated to avoid false positives on alcoholic beverages
+  // (alcohol contributes ~7 cal/g not captured by macros).
+  let effectiveConfidence: 'low' | 'medium' | 'high' = result.confidence ?? 'medium'
+  if (totals.calories > 0) {
+    const macroDerived = (totals.proteinG * 4) + (totals.carbsG * 4) + (totals.fatG * 9)
+    const discrepancy = (macroDerived - totals.calories) / totals.calories
+    if (discrepancy > 0.15) {
+      console.warn(`[meals] Macro-calorie inconsistency: stated=${totals.calories}, formula=${Math.round(macroDerived)}, discrepancy=+${(discrepancy * 100).toFixed(1)}% — lowering confidence`)
+      effectiveConfidence = 'low'
+    }
+  }
+
+  const isHighConfidence = effectiveConfidence === 'high' && questions.length === 0
 
   const analyzeResponse: AnalyzeResponse = {
     name: result.name,
     items,
     ...totals,
-    confidence: result.confidence,
+    confidence: effectiveConfidence,
     questions: questions.map((q) => ({
       id: q.id,
       question: q.question,
@@ -342,7 +356,7 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   // Auto-save if high confidence with no questions
   if (isHighConfidence) {
     const tz = c.req.header('X-Timezone') || undefined
-    const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence, undefined, tz)
+    const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, effectiveConfidence, undefined, tz)
     analyzeResponse.saved = true
     analyzeResponse.id = id
     analyzeResponse.createdAt = createdAt

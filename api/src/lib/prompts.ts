@@ -38,8 +38,24 @@ Almond milk unsweetened: 15cal 0.6P 1.3C 1.1F | Honey: 304cal 0.3P 82.4C 0F
 Black beans cooked: 132cal 8.9P 23.7C 0.5F | Tomato sauce: 24cal 1.2P 5.3C 0.3F
 Pepperoni: 504cal 19.2P 1.2C 46.3F | Tofu firm: 144cal 17.3P 2.8C 8.7F
 Soy sauce: 53cal 8.1P 4.9C 0.6F | Mustard: 60cal 3.7P 5.8C 3.3F
+Burger bun: 279cal 9.4P 49.5C 4.8F | Pizza crust/dough baked: 280cal 9.4P 49C 5.4F
+Fried chicken (breaded): 246cal 23.3P 9.3C 12.6F | Granola: 471cal 10.5P 64.5C 19.8F
+Corn flakes cereal: 357cal 7.5P 84C 0.4F | Cream cheese: 342cal 5.9P 4.1C 34.2F
+Almonds: 579cal 21.2P 21.6C 49.9F | Walnuts: 654cal 15.2P 13.7C 65.2F
+Dark chocolate (70-85%): 598cal 7.8P 45.9C 42.6F | Hummus: 166cal 7.9P 14.3C 9.6F
+Coconut milk canned: 197cal 2.0P 2.8C 21.3F | Whey protein powder: 400cal 80P 10C 5F
+Ranch dressing: 462cal 1.5P 6.2C 48.2F | Vinaigrette: 215cal 0.1P 7.8C 20.8F
+Mayonnaise: 680cal 1.0P 0.6C 75F | Ketchup: 101cal 1.0P 27.4C 0.1F
+BBQ sauce: 172cal 0.8P 40.7C 0.6F | Cola/soda: 41cal 0P 10.6C 0F
+Beer (regular): 43cal 0.5P 3.6C 0F | Wine (red): 85cal 0.1P 2.6C 0F
 
-NOTE: "Egg scrambled" per-100g values already include typical cooking fat. Use 61g per large scrambled egg. If butter is mentioned separately for other items (e.g. butter on toast), count that butter fully — the cooking fat note only applies to the eggs themselves.
+NOTE ON EGGS: "Egg scrambled" per-100g values already include typical cooking fat. Use 61g per large scrambled egg.
+EXAMPLE: 2 large scrambled eggs = 2 × 61g = 122g total. Calculate: 122g × 149cal/100g = 182 cal, 122g × 10P/100g = 12.2P, 122g × 1.6C/100g = 2.0C, 122g × 11F/100g = 13.4F.
+If butter is mentioned separately for other items (e.g. butter on toast), count that butter fully — the cooking fat note only applies to the eggs themselves.
+
+NOTE ON ALCOHOL: Beer and wine calories include alcohol (7 cal/g) which is not captured by protein, carbs, or fat. For alcoholic beverages, the calorie value from the table is authoritative — do not recalculate from macros alone.
+
+CONSISTENCY CHECK: After calculating macros for each item, verify internal consistency: calories should approximately equal (protein_g × 4) + (carbs_g × 4) + (fat_g × 9). If your stated calories differ from this formula by more than 5%, recalculate and use the formula-derived value. Exception: skip this check for alcoholic beverages where alcohol contributes calories beyond macros.
 
 For foods not in the table, use your best knowledge of per-100g values and apply the same gram-based calculation method.`
 
