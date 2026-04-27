@@ -59,9 +59,30 @@ app.all('/mcp', oauthBearerMiddleware, async (c) => {
   return (await transport.handleRequest(c)) ?? c.body(null, 204)
 })
 
-// Authenticated API routes (Firebase ID tokens — for web + iOS clients)
+// Authenticated API routes (Firebase ID tokens — for web + iOS clients).
+// authMiddleware is wrapped to skip OAuth/MCP paths because mounting `api`
+// at `/` makes its wildcard middleware effective for the entire parent app,
+// which would otherwise 401 the unauthenticated discovery endpoints.
+const FIREBASE_AUTH_SKIP_PREFIXES = [
+  '/.well-known/',
+  '/oauth/',
+  '/mcp',
+  '/authorize',
+  '/token',
+  '/register',
+  '/revoke',
+  '/health',
+]
+const isOAuthPath = (path: string): boolean =>
+  FIREBASE_AUTH_SKIP_PREFIXES.some(
+    (p) => path === p || path === p.replace(/\/$/, '') || path.startsWith(p),
+  )
+
 const api = new Hono<AuthEnv>()
-api.use('*', authMiddleware)
+api.use('*', async (c, next) => {
+  if (isOAuthPath(c.req.path)) return next()
+  return authMiddleware(c, next)
+})
 api.route('/meals', meals)
 api.route('/burns', burns)
 api.route('/settings/steps', steps)
