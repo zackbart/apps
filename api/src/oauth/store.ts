@@ -55,9 +55,14 @@ export type TokenRecord = {
 // ---------- OAuth clients (Dynamic Client Registration) ----------
 
 export async function getClient(clientId: string): Promise<OAuthClientInformationFull | undefined> {
-  const snap = await getDb().collection('oauthClients').doc(clientId).get()
-  if (!snap.exists) return undefined
-  return snap.data() as OAuthClientInformationFull
+  try {
+    const snap = await getDb().collection('oauthClients').doc(clientId).get()
+    if (!snap.exists) return undefined
+    return snap.data() as OAuthClientInformationFull
+  } catch (err) {
+    console.error('[oauth] getClient read failed for', clientId, ':', err)
+    throw err
+  }
 }
 
 export async function registerClient(
