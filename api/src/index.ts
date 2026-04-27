@@ -36,6 +36,18 @@ const allowedOrigins = (process.env['ALLOWED_ORIGINS'] ?? 'http://localhost:3000
   .split(',')
   .map((o) => o.trim())
 
+// Prime a default status of 200 on every request. Hono's `c.json(body)` and
+// friends fall back to `this.#status` which is otherwise undefined; on Linux
+// Bun (Railway runtime) `new Response(body, { status: undefined })` is treated
+// as status 0 and throws RangeError, taking down the container. Setting a
+// default here lets handlers omit the status code as they normally would and
+// still return a valid response. Handlers that need a different status can
+// pass it explicitly to c.json/c.body or call c.status(...).
+app.use('*', async (c, next) => {
+  c.status(200)
+  await next()
+})
+
 app.use('*', secureHeaders())
 app.use(
   '*',
