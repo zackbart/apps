@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { bodyLimit } from 'hono/body-limit'
 import { secureHeaders } from 'hono/secure-headers'
+import { StreamableHTTPTransport } from '@hono/mcp'
 import { authMiddleware } from './middleware/auth'
 import { meals, analyzeMealHandler, confirmMealHandler } from './routes/meals'
 import { burns } from './routes/burns'
@@ -11,12 +12,14 @@ import { connections } from './routes/connections'
 import { profile } from './routes/profile'
 import { dailySummaries } from './routes/daily-summaries'
 import { challenges } from './routes/challenges'
-import type { AuthEnv } from './types'
+import { createMcpServer } from './mcp/server'
+import { buildOAuthRouter, oauthBearerMiddleware } from './oauth/router'
+import type { AuthEnv, OAuthEnv } from './types'
 
 const app = new Hono()
 
-// CORS for web + iOS clients
-// CORS — restrict to known origins
+// CORS for web + iOS clients (this layer does NOT cover /mcp or /oauth/* —
+// those have their own CORS rules wired below)
 const allowedOrigins = (process.env['ALLOWED_ORIGINS'] ?? 'http://localhost:3000,http://localhost:5173')
   .split(',')
   .map((o) => o.trim())
@@ -31,7 +34,8 @@ app.use(
       return allowedOrigins.includes(origin) ? origin : ''
     },
     allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization', 'X-Timezone'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Timezone', 'Mcp-Session-Id'],
+    exposeHeaders: ['Mcp-Session-Id'],
   }),
 )
 // 6 MB body limit (accommodates base64 images up to ~4.5 MB decoded)
@@ -40,7 +44,22 @@ app.use('*', bodyLimit({ maxSize: 6 * 1024 * 1024 }))
 // Health check (no auth)
 app.get('/health', (c) => c.json({ ok: true }))
 
-// Authenticated API routes
+// OAuth 2.1 endpoints — must be unauthenticated (Claude.ai discovers and calls these)
+app.route('/', buildOAuthRouter())
+
+// MCP endpoint — authenticated via OAuth bearer token (NOT Firebase ID token).
+// Claude.ai obtains the access token via the OAuth flow above.
+app.all('/mcp', oauthBearerMiddleware, async (c) => {
+  const oc = c as unknown as import('hono').Context<OAuthEnv>
+  const userId = oc.get('userId')
+  const tz = c.req.header('X-Timezone') || undefined
+  const server = createMcpServer({ userId, tz })
+  const transport = new StreamableHTTPTransport()
+  await server.connect(transport)
+  return (await transport.handleRequest(c)) ?? c.body(null, 204)
+})
+
+// Authenticated API routes (Firebase ID tokens — for web + iOS clients)
 const api = new Hono<AuthEnv>()
 api.use('*', authMiddleware)
 api.route('/meals', meals)

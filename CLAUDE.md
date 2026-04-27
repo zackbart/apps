@@ -50,7 +50,16 @@ SPM dependencies managed in Xcode. See `ios/SETUP.md` for full setup.
 Both web and iOS authenticate via `Authorization: Bearer <firebase-id-token>`. No session cookies. The API's auth middleware (`api/src/middleware/auth.ts`) verifies tokens using Firebase Admin SDK and sets `userId` on the Hono context (`c.get('userId')`). The web client gets tokens from `getAuth().currentUser.getIdToken()` via the wrapper in `web/src/lib/api.ts`.
 
 ### API (Hono + Bun)
-Routes in `api/src/routes/`, each exported as a Hono sub-app and mounted in `api/src/index.ts`. The `/health` endpoint is unauthenticated; everything else requires a valid token.
+Routes in `api/src/routes/`, each exported as a Hono sub-app and mounted in `api/src/index.ts`. The `/health`, `/.well-known/oauth-*`, `/authorize`, `/token`, `/register`, `/revoke`, and `/oauth/*` endpoints are unauthenticated; `/mcp` uses OAuth bearer tokens; everything else requires a Firebase ID token.
+
+### MCP server + Claude connector
+The Eater app is a Claude.ai custom connector. `/mcp` exposes a Streamable HTTP MCP server with read-only tools (today summary, meals, daily summaries, profile, burns) — see `api/src/mcp/`. Authentication uses OAuth 2.1 with dynamic client registration; the actual user identity comes from Firebase Google sign-in on the consent page at `web /oauth/consent`. The OAuth provider lives in `api/src/oauth/`, with collections `oauthClients` (DCR), `oauthAuthRequests` (in-flight), `oauthCodes` (one-shot), and `oauthTokens` (hashed access + refresh, 1h / 30d TTL). Tools are added in `api/src/mcp/server.ts`; per-request user scoping is done by passing `{userId, tz}` from the bearer middleware into a fresh `McpServer` instance.
+
+**OAuth security posture:**
+- **DCR is intentionally open.** Eater is single-user; we trust the consent page (Firebase sign-in + redirect-uri host display) as the boundary, not registration gating. The consent UI shows the redirect host so users can spot phishing clients.
+- **Refresh-token family revocation.** Replaying a revoked refresh token revokes every live token for that `(clientId, userId)` pair (RFC 6819 §5.2.2.3). This forces re-auth in the (rare) legitimate-retry case, which is the right tradeoff for an MCP connector with a single active session.
+- **Rate limiting is global.** `@hono/mcp` ships a single shared bucket (50 req / 15 min) for `/authorize`, `/token`, `/register`, `/revoke`. One abusive caller can DoS legitimate flows; if that happens, front the API with Cloudflare/Railway IP-based limits.
+- **TODO: Firestore TTL.** Expired `oauthAuthRequests` and `oauthCodes` are rejected on read but not deleted. Add a TTL policy on `expiresAt` for both collections.
 
 Key route files:
 - `meals.ts` — `POST /meals/analyze` (Anthropic API call), `GET /meals`, `GET /meals/today`
@@ -101,6 +110,8 @@ See `DESIGN-GUIDELINES.md` in the project root — the shared design system for 
 - `SESSION_SECRET` — min 32 chars, used for Strava OAuth state HMAC signing
 - `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`
 - `PORT` — defaults to `3001`
+- `API_BASE_URL` — public API origin, used as the OAuth issuer (e.g. `https://api.eater.app`)
+- `WEB_BASE_URL` — public web origin, where the API redirects users for OAuth consent (e.g. `https://app.eater.app`)
 
 ### Web (`web/`)
 - `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`

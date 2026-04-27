@@ -5,8 +5,9 @@ import { getDb } from '../lib/db'
 import { FieldValue } from 'firebase-admin/firestore'
 import { getDayRange, getLogicalDate } from '../lib/day-boundary'
 import { stepsToCalories } from '../lib/calories'
+import { computeTodayTotals } from '../lib/aggregates'
 import { getSystemPrompt, buildEditPrompt, parseClaudeResponse, validateMealResponse } from '../lib/prompts'
-import type { AuthEnv, MealItem, AnalyzeResponse, DayTotals } from '../types'
+import type { AuthEnv, MealItem, AnalyzeResponse } from '../types'
 
 const MEAL_RESPONSE_SCHEMA = {
   type: 'object' as const,
@@ -760,31 +761,6 @@ meals.get('/', async (c) => {
 meals.get('/today', async (c) => {
   const userId = c.get('userId')
   const tz = c.req.header('X-Timezone') || undefined
-  const { start, end } = getDayRange(tz)
-  const db = getDb()
-
-  const snapshot = await db
-    .collection('meals')
-    .where('userId', '==', userId)
-    .where('createdAt', '>=', start)
-    .where('createdAt', '<=', end)
-    .get()
-
-  const totals: DayTotals = {
-    calories: 0,
-    proteinG: 0,
-    carbsG: 0,
-    fatG: 0,
-    mealCount: snapshot.size,
-  }
-
-  snapshot.forEach((doc) => {
-    const data = doc.data()
-    totals.calories += data.calories ?? 0
-    totals.proteinG += data.proteinG ?? 0
-    totals.carbsG += data.carbsG ?? 0
-    totals.fatG += data.fatG ?? 0
-  })
-
+  const totals = await computeTodayTotals(userId, tz)
   return c.json(totals)
 })
