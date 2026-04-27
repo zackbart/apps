@@ -18,6 +18,18 @@ import type { AuthEnv, OAuthEnv } from './types'
 
 const app = new Hono()
 
+// Top-level error handler so an uncaught exception in any middleware/handler
+// returns a 500 instead of crashing the Bun process. Railway's container is
+// killed on unhandled rejections; without this, a single bad request takes
+// down the whole service.
+app.onError((err, c) => {
+  console.error('[unhandled]', err instanceof Error ? err.stack : err)
+  return new Response(
+    JSON.stringify({ error: 'Internal Server Error' }),
+    { status: 500, headers: { 'Content-Type': 'application/json' } },
+  )
+})
+
 // CORS for web + iOS clients (this layer does NOT cover /mcp or /oauth/* —
 // those have their own CORS rules wired below)
 const allowedOrigins = (process.env['ALLOWED_ORIGINS'] ?? 'http://localhost:3000,http://localhost:5173')
@@ -41,8 +53,15 @@ app.use(
 // 6 MB body limit (accommodates base64 images up to ~4.5 MB decoded)
 app.use('*', bodyLimit({ maxSize: 6 * 1024 * 1024 }))
 
-// Health check (no auth)
-app.get('/health', (c) => c.json({ ok: true }))
+// Health check (no auth). Bypasses Hono's c.json/c.body to dodge a
+// Bun-on-Railway crash where unspecified-status responses materialise as
+// `status: 0` and reject the Response constructor.
+app.get('/health', () =>
+  new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  }),
+)
 
 // OAuth 2.1 endpoints — must be unauthenticated (Claude.ai discovers and calls these)
 app.route('/', buildOAuthRouter())
