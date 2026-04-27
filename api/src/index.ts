@@ -80,7 +80,13 @@ const isOAuthPath = (path: string): boolean =>
 
 const api = new Hono<AuthEnv>()
 api.use('*', async (c, next) => {
-  if (isOAuthPath(c.req.path)) return next()
+  // Don't `return next()` — it resolves to the Hono Context, which compose.js
+  // then assigns to c.res, crashing Bun's stricter Response constructor with
+  // a status-0 RangeError. await-then-return-undefined is the correct shape.
+  if (isOAuthPath(c.req.path)) {
+    await next()
+    return
+  }
   return authMiddleware(c, next)
 })
 api.route('/meals', meals)
