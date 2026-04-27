@@ -43,10 +43,14 @@ export function getDb(): Firestore {
   }
 
   db = getFirestore(app)
-  // @hono/mcp's DCR handler passes `client_secret: undefined` and
-  // `client_secret_expires_at: undefined` for public clients. Firestore
-  // rejects undefined values by default; ignoring them lets registration
-  // write through unchanged.
-  db.settings({ ignoreUndefinedProperties: true })
+  // ignoreUndefinedProperties: @hono/mcp's DCR handler passes
+  //   `client_secret: undefined` and `client_secret_expires_at: undefined`
+  //   for public clients. Firestore rejects undefined values by default.
+  // preferRest: Railway's outbound networking is unreliable for the gRPC/HTTP-2
+  //   that the Firestore Admin SDK uses by default — connections to
+  //   firestore.googleapis.com hit ECONNREFUSED and the 600s default timeout
+  //   before failing. REST over HTTP/1.1 uses the same network paths that
+  //   already work for every other outbound call.
+  db.settings({ ignoreUndefinedProperties: true, preferRest: true })
   return db
 }

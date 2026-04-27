@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { bodyLimit } from 'hono/body-limit'
 import { secureHeaders } from 'hono/secure-headers'
+import { HTTPException } from 'hono/http-exception'
 import { StreamableHTTPTransport } from '@hono/mcp'
 import { authMiddleware } from './middleware/auth'
 import { meals, analyzeMealHandler, confirmMealHandler } from './routes/meals'
@@ -22,7 +23,12 @@ const app = new Hono()
 // returns a 500 instead of crashing the Bun process. Railway's container is
 // killed on unhandled rejections; without this, a single bad request takes
 // down the whole service.
+//
+// HTTPException is delegated to Hono's own response so that intentional errors
+// (e.g. bearerAuth's 401 with `WWW-Authenticate: Bearer …` on /mcp) reach the
+// client unchanged — Claude.ai uses that header to discover the OAuth flow.
 app.onError((err, c) => {
+  if (err instanceof HTTPException) return err.getResponse()
   console.error('[unhandled]', err instanceof Error ? err.stack : err)
   return new Response(
     JSON.stringify({ error: 'Internal Server Error' }),
