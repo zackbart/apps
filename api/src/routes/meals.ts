@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import Anthropic from '@anthropic-ai/sdk'
-import { getDb } from '../lib/db'
+import { getDb, safeDocGet, safeTxGet } from '../lib/db'
 import { FieldValue } from 'firebase-admin/firestore'
 import { getDayRange, getLogicalDate } from '../lib/day-boundary'
 import { stepsToCalories } from '../lib/calories'
@@ -198,7 +198,7 @@ async function saveMeal(
   // Snapshot budget (fire-and-forget)
   ;(async () => {
     try {
-      const settingsDoc = await db.collection('user_settings').doc(userId).get()
+      const settingsDoc = await safeDocGet(db.collection('user_settings').doc(userId))
       const settingsData = settingsDoc.exists ? settingsDoc.data()! : {}
       const budgetSource = (settingsData.budgetSource as string) ?? 'manual'
       const dailySteps = (settingsData.dailySteps as number) ?? 0
@@ -207,7 +207,7 @@ async function saveMeal(
       let resolvedBudgetSource: 'healthkit' | 'steps' | 'none' = 'none'
 
       if (budgetSource === 'healthkit') {
-        const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${logicalDate}`).get()
+        const budgetDoc = await safeDocGet(db.collection('daily_budgets').doc(`${userId}_${logicalDate}`))
         if (budgetDoc.exists) {
           totalBudget = (budgetDoc.data()!.budget as number) ?? 0
           resolvedBudgetSource = 'healthkit'
@@ -504,7 +504,7 @@ meals.delete('/:id', async (c) => {
 
   // Use a transaction so auth check + delete + summary update are atomic
   const result = await db.runTransaction(async (tx) => {
-    const mealDoc = await tx.get(mealRef)
+    const mealDoc = await safeTxGet(tx, mealRef)
 
     if (!mealDoc.exists) {
       return { error: 'Meal not found', status: 404 as const }
@@ -519,7 +519,7 @@ meals.delete('/:id', async (c) => {
     const tz = c.req.header('X-Timezone') || undefined
     const logicalDate = getLogicalDate(createdAt, tz)
     const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
-    const summaryDoc = await tx.get(summaryRef)
+    const summaryDoc = await safeTxGet(tx, summaryRef)
 
     tx.delete(mealRef)
 
@@ -673,10 +673,10 @@ meals.post('/:id/edit', async (c) => {
 
   await db.runTransaction(async (tx) => {
     // All reads must happen before any writes in Firestore transactions
-    const freshMealDoc = await tx.get(mealRef)
+    const freshMealDoc = await safeTxGet(tx, mealRef)
     if (!freshMealDoc.exists) throw new Error('Meal deleted during edit')
     const freshData = freshMealDoc.data()!
-    const summaryDoc = await tx.get(summaryRef)
+    const summaryDoc = await safeTxGet(tx, summaryRef)
 
     const calDiff = calories - (freshData.calories as number)
     const proteinDiff = proteinG - (freshData.proteinG as number)

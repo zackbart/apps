@@ -1,4 +1,4 @@
-import { getDb } from '../lib/db'
+import { getDb, safeDocGet } from '../lib/db'
 import { getLogicalDate } from '../lib/day-boundary'
 import {
   computeRemaining,
@@ -75,7 +75,7 @@ export async function listMeals(
 
 export async function getMeal(ctx: ToolCtx, input: { id: string }) {
   const db = getDb()
-  const snap = await db.collection('meals').doc(input.id).get()
+  const snap = await safeDocGet(db.collection('meals').doc(input.id))
   if (!snap.exists) return null
   const data = snap.data() as Omit<Meal, 'id'>
   if (data.userId !== ctx.userId) return null
@@ -105,7 +105,7 @@ export async function listDailySummaries(
 
 export async function getProfile(ctx: ToolCtx) {
   const db = getDb()
-  const doc = await db.collection('user_settings').doc(ctx.userId).get()
+  const doc = await safeDocGet(db.collection('user_settings').doc(ctx.userId))
   const data = doc.exists ? doc.data()! : {}
   const goals = await getMacroGoals(ctx.userId)
   return {

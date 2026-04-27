@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { getDb } from '../lib/db'
+import { getDb, safeDocGet, safeTxGet } from '../lib/db'
 import type {
   OAuthClientInformationFull,
   OAuthTokens,
@@ -55,14 +55,9 @@ export type TokenRecord = {
 // ---------- OAuth clients (Dynamic Client Registration) ----------
 
 export async function getClient(clientId: string): Promise<OAuthClientInformationFull | undefined> {
-  try {
-    const snap = await getDb().collection('oauthClients').doc(clientId).get()
-    if (!snap.exists) return undefined
-    return snap.data() as OAuthClientInformationFull
-  } catch (err) {
-    console.error('[oauth] getClient read failed for', clientId, ':', err)
-    throw err
-  }
+  const snap = await safeDocGet(getDb().collection('oauthClients').doc(clientId))
+  if (!snap.exists) return undefined
+  return snap.data() as OAuthClientInformationFull
 }
 
 export async function registerClient(
@@ -137,7 +132,7 @@ export async function createAuthRequest(input: {
 }
 
 export async function getAuthRequest(id: string): Promise<AuthRequestRecord | null> {
-  const snap = await getDb().collection('oauthAuthRequests').doc(id).get()
+  const snap = await safeDocGet(getDb().collection('oauthAuthRequests').doc(id))
   if (!snap.exists) return null
   const data = snap.data() as AuthRequestRecord
   if (Date.now() > new Date(data.expiresAt).getTime()) return null
@@ -176,7 +171,7 @@ export async function consumeAuthCode(code: string): Promise<AuthCodeRecord | nu
   const ref = db.collection('oauthCodes').doc(codeHash)
 
   return db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref)
+    const snap = await safeTxGet(tx, ref)
     if (!snap.exists) return null
 
     const data = snap.data() as AuthCodeRecord
@@ -189,7 +184,7 @@ export async function consumeAuthCode(code: string): Promise<AuthCodeRecord | nu
 
 export async function peekAuthCode(code: string): Promise<AuthCodeRecord | null> {
   const codeHash = hashOpaque(code)
-  const snap = await getDb().collection('oauthCodes').doc(codeHash).get()
+  const snap = await safeDocGet(getDb().collection('oauthCodes').doc(codeHash))
   if (!snap.exists) return null
   const data = snap.data() as AuthCodeRecord
   if (Date.now() > new Date(data.expiresAt).getTime()) return null
@@ -242,7 +237,7 @@ export async function issueTokens(input: {
 }
 
 export async function getToken(plaintext: string): Promise<TokenRecord | null> {
-  const snap = await getDb().collection('oauthTokens').doc(hashOpaque(plaintext)).get()
+  const snap = await safeDocGet(getDb().collection('oauthTokens').doc(hashOpaque(plaintext)))
   if (!snap.exists) return null
   return snap.data() as TokenRecord
 }
@@ -254,7 +249,7 @@ export async function revokeToken(plaintext: string): Promise<void> {
 export async function markTokenRevoked(plaintext: string): Promise<TokenRecord | null> {
   const ref = getDb().collection('oauthTokens').doc(hashOpaque(plaintext))
   return getDb().runTransaction(async (tx) => {
-    const snap = await tx.get(ref)
+    const snap = await safeTxGet(tx, ref)
     if (!snap.exists) return null
 
     const data = snap.data() as TokenRecord

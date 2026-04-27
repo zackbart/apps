@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { getDb } from '../lib/db'
+import { getDb, safeDocGet } from '../lib/db'
 import type { AuthEnv } from '../types'
 
 export const profile = new Hono<AuthEnv>()
@@ -24,7 +24,7 @@ profile.get('/', async (c) => {
   const db = getDb()
 
   try {
-    const doc = await db.collection('user_settings').doc(userId).get()
+    const doc = await safeDocGet(db.collection('user_settings').doc(userId))
     const data = doc.exists ? doc.data()! : {}
 
     return c.json({

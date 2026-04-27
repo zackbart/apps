@@ -1,4 +1,4 @@
-import { getDb } from './db'
+import { getDb, safeDocGet } from './db'
 import { getDayRange, getLogicalDate } from './day-boundary'
 import { stepsToCalories } from './calories'
 import type { DayTotals } from '../types'
@@ -57,7 +57,7 @@ export async function computeTodayBudget(
   const logicalDate = getLogicalDate(new Date().toISOString(), tz)
   const db = getDb()
 
-  const settingsDoc = await db.collection('user_settings').doc(userId).get()
+  const settingsDoc = await safeDocGet(db.collection('user_settings').doc(userId))
   const settingsData = settingsDoc.exists ? settingsDoc.data()! : {}
   const budgetSource = (settingsData.budgetSource as string) ?? 'manual'
   const dailySteps = (settingsData.dailySteps as number) ?? 0
@@ -66,7 +66,7 @@ export async function computeTodayBudget(
   let resolvedBudgetSource: 'healthkit' | 'steps' | 'none' = 'none'
 
   if (budgetSource === 'healthkit') {
-    const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${logicalDate}`).get()
+    const budgetDoc = await safeDocGet(db.collection('daily_budgets').doc(`${userId}_${logicalDate}`))
     if (budgetDoc.exists) {
       totalBudget = (budgetDoc.data()!.budget as number) ?? 0
       resolvedBudgetSource = 'healthkit'
@@ -158,7 +158,7 @@ export function computeRemaining(
 
 export async function getMacroGoals(userId: string): Promise<MacroGoals> {
   const db = getDb()
-  const doc = await db.collection('user_settings').doc(userId).get()
+  const doc = await safeDocGet(db.collection('user_settings').doc(userId))
   const data = doc.exists ? doc.data()! : {}
 
   const validModes = ['none', 'ratios', 'grams'] as const

@@ -52,24 +52,19 @@ export const eaterOAuthProvider: OAuthServerProvider = {
     const c = ctx as unknown as Context
     const webBase = (process.env['WEB_BASE_URL'] ?? 'http://localhost:3000').replace(/\/$/, '')
 
-    try {
-      const authReq = await createAuthRequest({
-        clientId: client.client_id,
-        redirectUri: params.redirectUri,
-        codeChallenge: params.codeChallenge,
-        state: params.state ?? null,
-        scopes: params.scopes ?? DEFAULT_SCOPES,
-        resource: params.resource ? params.resource.toString() : null,
-      })
+    const authReq = await createAuthRequest({
+      clientId: client.client_id,
+      redirectUri: params.redirectUri,
+      codeChallenge: params.codeChallenge,
+      state: params.state ?? null,
+      scopes: params.scopes ?? DEFAULT_SCOPES,
+      resource: params.resource ? params.resource.toString() : null,
+    })
 
-      const consentUrl = new URL(`${webBase}/oauth/consent`)
-      consentUrl.searchParams.set('req', authReq.id)
-      consentUrl.searchParams.set('client_name', client.client_name ?? client.client_id)
-      c.res = c.redirect(consentUrl.toString())
-    } catch (err) {
-      console.error('[oauth] provider.authorize failed:', err)
-      throw err
-    }
+    const consentUrl = new URL(`${webBase}/oauth/consent`)
+    consentUrl.searchParams.set('req', authReq.id)
+    consentUrl.searchParams.set('client_name', client.client_name ?? client.client_id)
+    c.res = c.redirect(consentUrl.toString())
   },
 
   async challengeForAuthorizationCode(_client, authorizationCode) {
