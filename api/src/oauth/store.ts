@@ -73,7 +73,7 @@ export async function registerClient(
   }
   try {
     await getDb().collection('oauthClients').doc(client_id).set(stored)
-    console.log('[oauth] registerClient wrote', client_id)
+    console.log('[oauth] registerClient wrote', client_id, 'project:', getDb().projectId)
   } catch (err) {
     console.error('[oauth] registerClient write failed:', err)
     throw err
@@ -81,6 +81,14 @@ export async function registerClient(
   // Read it back immediately to verify the write actually persisted.
   const verify = await safeDocGet(getDb().collection('oauthClients').doc(client_id))
   console.log('[oauth] registerClient verify', client_id, '-> exists:', verify.exists)
+  // Sanity test 1: list all oauthClients to see what's actually stored.
+  const all = await getDb().collection('oauthClients').limit(5).get()
+  console.log('[oauth] oauthClients count:', all.size, 'ids:', all.docs.map((d) => d.id))
+  // Sanity test 2: write a minimal doc with no undefined fields, then read it.
+  const testId = 'sanity-' + client_id
+  await getDb().collection('oauthClients').doc(testId).set({ test: true, id: testId })
+  const testRead = await safeDocGet(getDb().collection('oauthClients').doc(testId))
+  console.log('[oauth] sanity write+read', testId, '-> exists:', testRead.exists, 'data:', testRead.data())
   return stored
 }
 
