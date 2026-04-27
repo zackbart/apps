@@ -56,6 +56,7 @@ export type TokenRecord = {
 
 export async function getClient(clientId: string): Promise<OAuthClientInformationFull | undefined> {
   const snap = await safeDocGet(getDb().collection('oauthClients').doc(clientId))
+  console.log('[oauth] getClient', clientId, '-> exists:', snap.exists)
   if (!snap.exists) return undefined
   return snap.data() as OAuthClientInformationFull
 }
@@ -72,10 +73,14 @@ export async function registerClient(
   }
   try {
     await getDb().collection('oauthClients').doc(client_id).set(stored)
+    console.log('[oauth] registerClient wrote', client_id)
   } catch (err) {
     console.error('[oauth] registerClient write failed:', err)
     throw err
   }
+  // Read it back immediately to verify the write actually persisted.
+  const verify = await safeDocGet(getDb().collection('oauthClients').doc(client_id))
+  console.log('[oauth] registerClient verify', client_id, '-> exists:', verify.exists)
   return stored
 }
 
