@@ -4,6 +4,24 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 let app: App
 let db: Firestore
 
+// Some hosting environments (Railway, in particular) unescape `\n` sequences
+// in env var values into literal newlines before exposing them to the
+// container. The Firebase service account JSON contains \n inside the
+// `private_key` field; once those become real newlines, JSON.parse fails with
+// "Unterminated string". Try the strict parse first, then re-escape literal
+// newlines inside string values as a fallback.
+function parseServiceAccountKey(raw: string): Record<string, unknown> {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    // Re-escape unescaped CR/LF chars inside JSON string literals.
+    const fixed = raw.replace(/("(?:[^"\\]|\\.)*")/g, (s) =>
+      s.replace(/\r/g, '\\r').replace(/\n/g, '\\n'),
+    )
+    return JSON.parse(fixed)
+  }
+}
+
 export function getDb(): Firestore {
   if (db) return db
 
@@ -12,7 +30,9 @@ export function getDb(): Firestore {
     const projectId = process.env['FIREBASE_PROJECT_ID']
 
     if (serviceAccountKey) {
-      app = initializeApp({ credential: cert(JSON.parse(serviceAccountKey)) })
+      app = initializeApp({
+        credential: cert(parseServiceAccountKey(serviceAccountKey)),
+      })
     } else if (projectId) {
       app = initializeApp({ projectId })
     } else {
