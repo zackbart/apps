@@ -23,5 +23,10 @@ export function getDb(): Firestore {
   }
 
   db = getFirestore(app)
+  // @hono/mcp's DCR handler passes `client_secret: undefined` and
+  // `client_secret_expires_at: undefined` for public clients. Firestore
+  // rejects undefined values by default; ignoring them lets registration
+  // write through unchanged.
+  db.settings({ ignoreUndefinedProperties: true })
   return db
 }

@@ -70,7 +70,12 @@ export async function registerClient(
     client_id,
     client_id_issued_at,
   }
-  await getDb().collection('oauthClients').doc(client_id).set(stored)
+  try {
+    await getDb().collection('oauthClients').doc(client_id).set(stored)
+  } catch (err) {
+    console.error('[oauth] registerClient write failed:', err)
+    throw err
+  }
   return stored
 }
 
