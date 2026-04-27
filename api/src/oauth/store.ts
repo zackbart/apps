@@ -74,6 +74,35 @@ export async function registerClient(
   return stored
 }
 
+// ---------- Background sweep of expired docs ----------
+
+// Opportunistic cleanup of expired docs in a collection. Called fire-and-forget
+// from createAuthRequest / issueAuthCode so storage stays bounded without
+// requiring a Blaze plan to enable native Firestore TTL. The query uses the
+// auto-created single-field index on `expiresAt` and is capped at SWEEP_LIMIT
+// docs per call so a backlog drains gradually rather than in one large batch.
+const SWEEP_LIMIT = 50
+
+async function sweepExpired(collection: string): Promise<void> {
+  const db = getDb()
+  const now = new Date().toISOString()
+  const snapshot = await db
+    .collection(collection)
+    .where('expiresAt', '<', now)
+    .limit(SWEEP_LIMIT)
+    .get()
+  if (snapshot.empty) return
+  const batch = db.batch()
+  snapshot.forEach((doc) => batch.delete(doc.ref))
+  await batch.commit()
+}
+
+function backgroundSweep(collection: string): void {
+  sweepExpired(collection).catch((err) =>
+    console.error(`sweepExpired(${collection}) failed:`, err),
+  )
+}
+
 // ---------- Authorization requests ----------
 
 export async function createAuthRequest(input: {
@@ -93,6 +122,7 @@ export async function createAuthRequest(input: {
     expiresAt: new Date(now + AUTH_REQUEST_TTL_S * 1000).toISOString(),
   }
   await getDb().collection('oauthAuthRequests').doc(id).set(record)
+  backgroundSweep('oauthAuthRequests')
   return record
 }
 
@@ -126,6 +156,7 @@ export async function issueAuthCode(input: {
     expiresAt: new Date(Date.now() + AUTH_CODE_TTL_S * 1000).toISOString(),
   }
   await getDb().collection('oauthCodes').doc(codeHash).set(record)
+  backgroundSweep('oauthCodes')
   return code
 }
 

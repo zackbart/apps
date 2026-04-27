@@ -27,18 +27,19 @@ import type { OAuthEnv } from '../types'
  *   GET  /oauth/auth-request/:id  (custom — read-only, for consent UI)
  *
  * Operational notes:
- * - Dynamic Client Registration is intentionally open. Eater is a single-user
- *   product and Claude.ai connectors self-register; we trust the consent page
- *   (Firebase sign-in + redirect-uri display) as the security boundary.
- *   TODO: if a multi-tenant story ever materialises, gate /register behind
- *   an admin-issued initial access token (RFC 7591 §3).
+ * - Dynamic Client Registration is open by design. Claude.ai connectors must
+ *   self-register; the per-user authorization boundary is the consent page
+ *   (Firebase Google sign-in + redirect-uri display so users can spot a
+ *   spoofed client_name). If user count grows enough that DCR abuse becomes
+ *   a real signal, gate /register behind an admin-issued initial access
+ *   token (RFC 7591 §3).
  * - The DCR/token/revoke rate limiters from @hono/mcp use a single global
  *   bucket (50 req / 15 min). One abusive client can DoS legitimate flows.
  *   Front this with Cloudflare/Railway IP-based limits if it becomes a problem.
- * - Expired oauthAuthRequests and oauthCodes accumulate forever. They're
- *   harmless (rejected on read) but bloat storage.
- *   TODO: add a Firestore TTL policy on the `expiresAt` field of both
- *   collections so they self-clean.
+ * - Expired oauthAuthRequests and oauthCodes are cleaned up opportunistically
+ *   inside store.ts (`backgroundSweep` fired from createAuthRequest /
+ *   issueAuthCode). Native Firestore TTL would be cleaner but requires the
+ *   Blaze plan; the app-level sweep keeps storage bounded on the Spark plan.
  */
 export function buildOAuthRouter() {
   const issuerUrl = process.env['API_BASE_URL'] ?? 'http://localhost:3001'
