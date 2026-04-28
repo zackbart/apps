@@ -41,6 +41,21 @@ export default defineConfig({
     }),
     viteReact(),
   ],
+  // Use stable filenames for CSS so the SSR bundle's `?url` reference and
+  // the emitted asset always agree, even when Railway's build cache makes
+  // dist/client and dist/server slightly out of sync. JS still gets hashed
+  // for cache-busting; CSS doesn't because it's loaded by the SSR-rendered
+  // <link> at request time.
+  build: {
+    rollupOptions: {
+      output: {
+        assetFileNames: (info) => {
+          if (info.name?.endsWith('.css')) return 'assets/[name][extname]'
+          return 'assets/[name]-[hash][extname]'
+        },
+      },
+    },
+  },
   optimizeDeps: {
     esbuildOptions: {
       plugins: [tanstackVirtualModules],
