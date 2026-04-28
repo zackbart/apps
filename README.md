@@ -2,7 +2,7 @@
 
 AI-powered food macro tracker. Upload a photo of your meal and get instant calorie/protein/carb/fat estimates powered by Claude (Anthropic).
 
-**Stack:** Hono (Bun) · TanStack Start · SwiftUI · Firebase/Firestore · Anthropic API · Tailwind CSS v4
+**Stack:** Hono (Node) · TanStack Start · SwiftUI · Firebase/Firestore · Anthropic API · Tailwind CSS v4
 
 ---
 
@@ -27,23 +27,27 @@ AI-powered food macro tracker. Upload a photo of your meal and get instant calor
 git clone <repo>
 cd eater
 
-# Install both packages
-cd api && bun install && cd ..
-cd web && bun install && cd ..
+# Install all three services
+cd api && npm install && cd ..
+cd mcp && npm install && cd ..
+cd web && npm install && cd ..
 ```
 
 ### 2. Set environment variables
 
-Create `api/.env` and `web/.env` - see Environment Variables below.
+Create `api/.env`, `mcp/.env`, and `web/.env` - see Environment Variables below.
 
 ### 3. Start dev servers
 
 ```bash
 # Terminal 1: API on port 3001
-cd api && bun dev
+cd api && npm run dev
 
 # Terminal 2: Web on port 3000
-cd web && bun dev
+cd web && npm run dev
+
+# Terminal 3 (optional, for Claude.ai connector): MCP on port 3002
+cd mcp && npm run dev
 ```
 
 Visit [http://localhost:3000](http://localhost:3000)
@@ -54,14 +58,21 @@ Visit [http://localhost:3000](http://localhost:3000)
 
 ```
 eater/
-├── api/              ← Hono REST API (Bun)
+├── api/              ← Hono REST API (Node)
 │   └── src/
 │       ├── index.ts          # App entry, route mounting, CORS
 │       ├── middleware/auth.ts # Firebase ID token verification
 │       ├── routes/            # meals, burns, steps, strava, connections
 │       ├── lib/               # db, day-boundary, calories
 │       └── types.ts
-├── web/              ← TanStack Start frontend
+├── mcp/              ← Express MCP server (Node) — Claude.ai connector, OAuth 2.1
+│   └── src/
+│       ├── index.ts          # Express app, /mcp transport
+│       ├── oauth/            # provider, store, router (DCR + auth code + PKCE)
+│       ├── mcp/              # server + read-only tools
+│       ├── middleware/       # bearer-auth
+│       └── lib/              # db, day-boundary, aggregates
+├── web/              ← TanStack Start frontend (Node)
 │   └── src/
 │       ├── routes/           # File-based routing (auto-discovered)
 │       ├── components/       # UI components (shadcn/ui)
@@ -106,6 +117,20 @@ eater/
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | Yes | – | Firebase messaging sender ID |
 | `VITE_FIREBASE_APP_ID` | Yes | – | Firebase app ID |
 | `VITE_API_BASE_URL` | No | `http://localhost:3001` | API server URL |
+| `VITE_MCP_BASE_URL` | No | `http://localhost:3002` | MCP server URL (used by `/oauth/consent`) |
+
+### MCP (`mcp/.env`)
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes* | – | Firebase service account JSON string |
+| `FIREBASE_PROJECT_ID` | Yes* | – | Firebase project ID (alternative) |
+| `MCP_BASE_URL` | Yes | – | Public origin of this service (OAuth issuer) |
+| `WEB_BASE_URL` | Yes | – | Public web origin (OAuth consent redirect target) |
+| `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries |
+| `PORT` | No | `3002` | HTTP port (Railway sets this automatically) |
+
+*One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required.
 
 ---
 
@@ -117,6 +142,7 @@ See [`DESIGN-GUIDELINES.md`](./DESIGN-GUIDELINES.md) for the shared design syste
 
 ## Deployment
 
-Two Railway services, each with their own `railway.json`:
-- **api/** - `bun src/index.ts`, healthcheck at `/health`
-- **web/** - `node dist/server/server.js`, healthcheck at `/`
+Three Railway services, each with their own `railway.json`. All three run Node 22 (Railpack) with a `tsc → node dist/index.js` build pattern (web uses Vite for build):
+- **api/** — `node dist/index.js`, healthcheck at `/health`
+- **mcp/** — `node dist/index.js`, healthcheck at `/health`
+- **web/** — `node dist/server/server.js`, healthcheck at `/`

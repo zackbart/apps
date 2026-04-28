@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
-import { getDb, safeDocGet } from '../lib/db'
-import type { AuthEnv } from '../types'
+import { getDb, safeDocGet } from '../lib/db.js'
+import type { AuthEnv } from '../types.js'
 
 export const profile = new Hono<AuthEnv>()
 

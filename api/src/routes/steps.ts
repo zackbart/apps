@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
-import { getDb, safeDocGet } from '../lib/db'
-import { stepsToCalories } from '../lib/calories'
-import type { AuthEnv } from '../types'
+import { getDb, safeDocGet } from '../lib/db.js'
+import { stepsToCalories } from '../lib/calories.js'
+import type { AuthEnv } from '../types.js'
 
 export const steps = new Hono<AuthEnv>()
 

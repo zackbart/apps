@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
-import { getDb } from '../lib/db'
-import type { AuthEnv, Connection } from '../types'
+import { createHmac } from 'node:crypto'
+import { getDb } from '../lib/db.js'
+import type { AuthEnv, Connection } from '../types.js'
 
 export const strava = new Hono<AuthEnv>()
 
@@ -19,9 +20,7 @@ const ONE_HOUR_MS = 60 * 60 * 1000
 function createState(userId: string): string {
   const timestamp = Date.now().toString()
   const payload = `${userId}:${timestamp}`
-  const hmac = new Bun.CryptoHasher('sha256')
-  hmac.update(payload + STATE_SECRET())
-  const signature = hmac.digest('hex')
+  const signature = createHmac('sha256', STATE_SECRET()).update(payload).digest('hex')
   return Buffer.from(`${payload}:${signature}`).toString('base64url')
 }
 
@@ -37,9 +36,7 @@ function verifyState(state: string, userId: string): boolean {
 
     // Verify signature
     const payload = `${stateUserId}:${timestamp}`
-    const hmac = new Bun.CryptoHasher('sha256')
-    hmac.update(payload + STATE_SECRET())
-    const expected = hmac.digest('hex')
+    const expected = createHmac('sha256', STATE_SECRET()).update(payload).digest('hex')
     return signature === expected
   } catch {
     return false

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
-import { getDb, safeDocGet, safeTxGet } from '../lib/db'
-import { getLogicalDate } from '../lib/day-boundary'
-import type { AuthEnv, Challenge, ChallengeProgress } from '../types'
+import { getDb, safeDocGet, safeTxGet } from '../lib/db.js'
+import { getLogicalDate } from '../lib/day-boundary.js'
+import type { AuthEnv, Challenge, ChallengeProgress } from '../types.js'
 
 const challenges = new Hono<AuthEnv>()
 

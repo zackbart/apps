@@ -1,7 +1,7 @@
 import { createMiddleware } from 'hono/factory'
 import { getAuth } from 'firebase-admin/auth'
-import { getDb } from '../lib/db'
-import type { AuthEnv } from '../types'
+import { getDb } from '../lib/db.js'
+import type { AuthEnv } from '../types.js'
 
 export const authMiddleware = createMiddleware<AuthEnv>(async (c, next) => {
   const authHeader = c.req.header('Authorization')

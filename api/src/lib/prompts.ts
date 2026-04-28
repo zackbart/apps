@@ -1,4 +1,4 @@
-import type { MealItem } from '../types'
+import type { MealItem } from '../types.js'
 
 // ---------------------------------------------------------------------------
 // System prompts — modular base + use-case directives

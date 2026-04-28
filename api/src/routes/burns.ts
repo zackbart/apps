@@ -1,8 +1,8 @@
 import { Hono } from 'hono'
-import { getDb } from '../lib/db'
-import { getDayRange, getLogicalDate } from '../lib/day-boundary'
-import { stepsToCalories } from '../lib/calories'
-import type { AuthEnv, Burn } from '../types'
+import { getDb } from '../lib/db.js'
+import { getDayRange, getLogicalDate } from '../lib/day-boundary.js'
+import { stepsToCalories } from '../lib/calories.js'
+import type { AuthEnv, Burn } from '../types.js'
 
 export const burns = new Hono<AuthEnv>()
 

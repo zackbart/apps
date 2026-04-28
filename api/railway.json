@@ -4,8 +4,9 @@
     "builder": "RAILPACK"
   },
   "deploy": {
-    "startCommand": "bun src/index.ts",
+    "startCommand": "node dist/index.js",
     "healthcheckPath": "/health",
-    "healthcheckTimeout": 10
+    "healthcheckTimeout": 10,
+    "restartPolicyType": "ON_FAILURE"
   }
 }

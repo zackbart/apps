@@ -1,40 +1,29 @@
 import { Hono } from 'hono'
+import { serve } from '@hono/node-server'
 import { cors } from 'hono/cors'
 import { bodyLimit } from 'hono/body-limit'
 import { secureHeaders } from 'hono/secure-headers'
 import { HTTPException } from 'hono/http-exception'
-import { authMiddleware } from './middleware/auth'
-import { meals, analyzeMealHandler, confirmMealHandler } from './routes/meals'
-import { burns } from './routes/burns'
-import { steps } from './routes/steps'
-import { strava } from './routes/strava'
-import { connections } from './routes/connections'
-import { profile } from './routes/profile'
-import { dailySummaries } from './routes/daily-summaries'
-import { challenges } from './routes/challenges'
-import type { AuthEnv } from './types'
+import { authMiddleware } from './middleware/auth.js'
+import { meals, analyzeMealHandler, confirmMealHandler } from './routes/meals.js'
+import { burns } from './routes/burns.js'
+import { steps } from './routes/steps.js'
+import { strava } from './routes/strava.js'
+import { connections } from './routes/connections.js'
+import { profile } from './routes/profile.js'
+import { dailySummaries } from './routes/daily-summaries.js'
+import { challenges } from './routes/challenges.js'
+import type { AuthEnv } from './types.js'
 
 const app = new Hono()
 
-// Top-level error handler. On Linux Bun (Railway), Hono's c.json/c.body fall
-// back to `this.#status === undefined`, which `new Response(body, { status: undefined })`
-// materialises as `status: 0` and rejects with RangeError, taking down the
-// container. Catch and serialise a real Response here instead.
+// Defensive top-level error handler: never let an unhandled throw kill the
+// container. HTTPExceptions (e.g. authMiddleware's 401) keep their original
+// response.
 app.onError((err, c) => {
   if (err instanceof HTTPException) return err.getResponse()
   console.error('[unhandled]', err instanceof Error ? err.stack : err)
-  return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
-    status: 500,
-    headers: { 'Content-Type': 'application/json' },
-  })
-})
-
-// Prime a default status of 200 on every request so downstream handlers'
-// `c.json(body)` calls don't fall through to status:undefined → status:0
-// RangeError on Linux Bun.
-app.use('*', async (c, next) => {
-  c.status(200)
-  await next()
+  return c.json({ error: 'Internal Server Error' }, 500)
 })
 
 // CORS — restrict to known origins
@@ -58,14 +47,7 @@ app.use(
 // 6 MB body limit (accommodates base64 images up to ~4.5 MB decoded)
 app.use('*', bodyLimit({ maxSize: 6 * 1024 * 1024 }))
 
-// Health check (no auth). Bypasses Hono's c.json to dodge the Linux Bun
-// status-0 crash before the prime-status middleware even runs.
-app.get('/health', () =>
-  new Response(JSON.stringify({ ok: true }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  }),
-)
+app.get('/health', (c) => c.json({ ok: true }))
 
 // Authenticated API routes
 const api = new Hono<AuthEnv>()
@@ -86,9 +68,6 @@ api.post('/api/confirm-meal', confirmMealHandler)
 app.route('/', api)
 
 const port = parseInt(process.env['PORT'] ?? '3001', 10)
-console.log(`Eater API running on port ${port}`)
-
-export default {
-  port,
-  fetch: app.fetch,
-}
+serve({ fetch: app.fetch, port }, (info) => {
+  console.log(`Eater API running on port ${info.port}`)
+})

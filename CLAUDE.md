@@ -12,23 +12,24 @@ Four independent packages — no monorepo workspace, each has its own `package.j
 
 ```
 eater/
-├── api/       ← Hono backend (Bun) — web/iOS-facing API. Firebase ID token auth.
+├── api/       ← Hono backend (Node) — web/iOS-facing API. Firebase ID token auth.
 ├── mcp/       ← Express MCP server (Node) — Claude.ai connector. OAuth 2.1 + Firestore reads.
-├── web/       ← TanStack Start frontend — UI only, calls API via fetch
+├── web/       ← TanStack Start frontend (Node) — UI only, calls API via fetch
 ├── ios/       ← Native SwiftUI iOS app — reads Firestore directly, calls API for meal analysis
 └── firestore.rules
 ```
 
-The MCP server lives in its own service so its OAuth + Streamable HTTP plumbing stays out of the Bun API. Bun on Railway has known incompatibilities with the MCP SDK's transport (status-0 RangeErrors on undefined-status responses, gRPC connection drops to Firestore) — Node sidesteps all of them.
+All three JS services run on Node 22 (Railway). Bun is not used anywhere — it was removed because Linux Bun + Hono had a `new Response(body, { status: undefined })` → status-0 RangeError that crashed the api container on every uncaught path, and Bun on Railway also couldn't reach Firestore over gRPC reliably. Node sidesteps both.
 
 ## Commands
 
 ### API (`api/`)
 ```bash
-cd api && bun install
-bun dev              # Dev server with --watch on port 3001
-bun start            # Production server (bun src/index.ts)
-npx tsc --noEmit     # Type-check
+cd api && npm install
+npm run dev          # tsx watch on port 3001
+npm run build        # tsc → dist/
+npm start            # node dist/index.js
+npm run typecheck    # tsc --noEmit
 ```
 
 ### MCP (`mcp/`)
@@ -42,12 +43,12 @@ npm run typecheck    # tsc --noEmit
 
 ### Web (`web/`)
 ```bash
-cd web && bun install
-bun dev              # Vite dev server on port 3000
-bun run build        # Production build → dist/
-bun start            # Production server (node dist/server/server.js)
+cd web && npm install
+npm run dev          # Vite dev server on port 3000
+npm run build        # Production build → dist/
+npm start            # Production server (node dist/server/server.js)
 npx tsc --noEmit     # Type-check
-bun test             # Run tests (vitest)
+npm test             # Run tests (vitest)
 ```
 
 ### iOS (`ios/eater/`)
@@ -62,7 +63,7 @@ SPM dependencies managed in Xcode. See `ios/SETUP.md` for full setup.
 - **Web + iOS** authenticate to `api/` with `Authorization: Bearer <firebase-id-token>`. No session cookies. The API's auth middleware (`api/src/middleware/auth.ts`) verifies tokens via Firebase Admin SDK and sets `userId` on the Hono context (`c.get('userId')`). The web client gets tokens from `getAuth().currentUser.getIdToken()` via the wrapper in `web/src/lib/api.ts`.
 - **AI agents (Claude.ai connectors)** authenticate to `mcp/` with OAuth 2.1 access tokens. The MCP service runs its own OAuth provider (DCR + auth code + PKCE + refresh family revocation). User identity is established on the consent page (`web/src/routes/oauth/consent.tsx`) via Firebase Google sign-in; the consent page POSTs the Firebase ID token + auth-request id back to `mcp/oauth/approve`.
 
-### API (Hono + Bun)
+### API (Hono + Node)
 Routes in `api/src/routes/`, each exported as a Hono sub-app and mounted in `api/src/index.ts`. The `/health` endpoint is unauthenticated; everything else requires a valid Firebase ID token. The API does not know about MCP or OAuth — those are entirely the MCP service's concern.
 
 Key route files:
@@ -169,7 +170,7 @@ and non-goals. Consult these before making architectural or UX decisions.
 
 ## Deployment
 
-Three Railway services, each with their own `railway.json`:
-- `api/` — Bun server (`bun src/index.ts`), healthcheck at `/health`
+Three Railway services, each with their own `railway.json`. All run Node 22 (Railpack-detected) and follow the same `tsc → node dist/index.js` pattern (web uses Vite for build):
+- `api/` — Node server (`node dist/index.js`), healthcheck at `/health`. Public origin `eater-api.zackbart.com`.
 - `mcp/` — Node server (`node dist/index.js`), healthcheck at `/health`. Public origin `eater-mcp.zackbart.com`.
-- `web/` — Node.js server (`node dist/server/server.js`), healthcheck at `/`
+- `web/` — Node server (`node dist/server/server.js`), healthcheck at `/`. Public origin `eater.zackbart.com`.

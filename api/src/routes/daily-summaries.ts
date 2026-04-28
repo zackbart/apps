@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
-import { getDb } from '../lib/db'
-import type { AuthEnv, DailySummary } from '../types'
+import { getDb } from '../lib/db.js'
+import type { AuthEnv, DailySummary } from '../types.js'
 
 export const dailySummaries = new Hono<AuthEnv>()
 

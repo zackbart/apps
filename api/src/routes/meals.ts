@@ -1,12 +1,12 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import Anthropic from '@anthropic-ai/sdk'
-import { getDb, safeDocGet, safeTxGet } from '../lib/db'
+import { getDb, safeDocGet, safeTxGet } from '../lib/db.js'
 import { FieldValue } from 'firebase-admin/firestore'
-import { getDayRange, getLogicalDate } from '../lib/day-boundary'
-import { stepsToCalories } from '../lib/calories'
-import { getSystemPrompt, buildEditPrompt, parseClaudeResponse, validateMealResponse } from '../lib/prompts'
-import type { AuthEnv, MealItem, AnalyzeResponse, DayTotals } from '../types'
+import { getDayRange, getLogicalDate } from '../lib/day-boundary.js'
+import { stepsToCalories } from '../lib/calories.js'
+import { getSystemPrompt, buildEditPrompt, parseClaudeResponse, validateMealResponse } from '../lib/prompts.js'
+import type { AuthEnv, MealItem, AnalyzeResponse, DayTotals } from '../types.js'
 
 const MEAL_RESPONSE_SCHEMA = {
   type: 'object' as const,
