@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { bodyLimit } from 'hono/body-limit'
 import { secureHeaders } from 'hono/secure-headers'
+import { HTTPException } from 'hono/http-exception'
 import { authMiddleware } from './middleware/auth'
 import { meals, analyzeMealHandler, confirmMealHandler } from './routes/meals'
 import { burns } from './routes/burns'
@@ -15,7 +16,27 @@ import type { AuthEnv } from './types'
 
 const app = new Hono()
 
-// CORS for web + iOS clients
+// Top-level error handler. On Linux Bun (Railway), Hono's c.json/c.body fall
+// back to `this.#status === undefined`, which `new Response(body, { status: undefined })`
+// materialises as `status: 0` and rejects with RangeError, taking down the
+// container. Catch and serialise a real Response here instead.
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return err.getResponse()
+  console.error('[unhandled]', err instanceof Error ? err.stack : err)
+  return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
+    status: 500,
+    headers: { 'Content-Type': 'application/json' },
+  })
+})
+
+// Prime a default status of 200 on every request so downstream handlers'
+// `c.json(body)` calls don't fall through to status:undefined → status:0
+// RangeError on Linux Bun.
+app.use('*', async (c, next) => {
+  c.status(200)
+  await next()
+})
+
 // CORS — restrict to known origins
 const allowedOrigins = (process.env['ALLOWED_ORIGINS'] ?? 'http://localhost:3000,http://localhost:5173')
   .split(',')
@@ -37,8 +58,14 @@ app.use(
 // 6 MB body limit (accommodates base64 images up to ~4.5 MB decoded)
 app.use('*', bodyLimit({ maxSize: 6 * 1024 * 1024 }))
 
-// Health check (no auth)
-app.get('/health', (c) => c.json({ ok: true }))
+// Health check (no auth). Bypasses Hono's c.json to dodge the Linux Bun
+// status-0 crash before the prime-status middleware even runs.
+app.get('/health', () =>
+  new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  }),
+)
 
 // Authenticated API routes
 const api = new Hono<AuthEnv>()
