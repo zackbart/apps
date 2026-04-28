@@ -45,6 +45,19 @@ service cloud.firestore {
       allow create, update: if request.auth != null && request.resource.data.userId == request.auth.uid;
     }
 
+    // Daily health rollups (HealthKit-sourced): doc ID is {userId}_{date}
+    match /daily_health/{docId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create, update: if request.auth != null && request.resource.data.userId == request.auth.uid;
+    }
+
+    // Body metrics (weight, body fat %, lean mass, height): users can only read/write their own
+    match /body_metrics/{metricId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
     // Challenges: readable by any authenticated user, admin-only writes (via Admin SDK)
     match /challenges/{challengeId} {
       allow read: if request.auth != null;

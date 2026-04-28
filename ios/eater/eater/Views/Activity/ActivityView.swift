@@ -424,6 +424,8 @@ struct SettingsView: View {
                         await healthKit.requestAuthorization()
                         if healthKit.isAuthorized, let userId = auth.userId {
                             await healthKit.syncWorkouts(userId: userId)
+                            await healthKit.syncDailyHealth(userId: userId, lastNDays: 30)
+                            await healthKit.syncBodyMetrics(userId: userId, lastNDays: 90)
                         }
                     }
                 } label: {
@@ -437,8 +439,42 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            healthKitReadList
         }
         .glassCard(alignment: .leading)
+    }
+
+    private var healthKitReadList: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 4) {
+                healthReadRow(icon: "flame.fill", color: .burn, text: "Active & resting energy")
+                healthReadRow(icon: "figure.walk", color: .brand, text: "Steps, distance, flights")
+                healthReadRow(icon: "timer", color: .brand, text: "Exercise minutes & stand hours")
+                healthReadRow(icon: "figure.strengthtraining.traditional", color: .burn, text: "Workouts (with HR & elevation)")
+                healthReadRow(icon: "scalemass.fill", color: .protein, text: "Weight, body fat, lean mass, height")
+                healthReadRow(icon: "bed.double.fill", color: .carbs, text: "Sleep stages")
+                healthReadRow(icon: "heart.fill", color: .error, text: "Resting heart rate, HRV, VO₂ max")
+            }
+            .padding(.top, Spacing.xs)
+        } label: {
+            Text("What we read from Health")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .tint(.secondary)
+    }
+
+    private func healthReadRow(icon: String, color: Color, text: String) -> some View {
+        HStack(spacing: Spacing.sm) {
+            Image(systemName: icon)
+                .font(.caption2)
+                .foregroundStyle(color)
+                .frame(width: 16)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     // MARK: - Sign Out

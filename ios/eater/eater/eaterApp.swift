@@ -81,6 +81,10 @@ struct eaterApp: App {
                                     : stepsService.totalBudget(activityCalories: burnService.todayActivityCalories),
                                 userId: userId
                             )
+                            if healthKitService.isAuthorized {
+                                await healthKitService.syncDailyHealth(userId: userId, lastNDays: 7)
+                                await healthKitService.syncBodyMetrics(userId: userId, lastNDays: 14)
+                            }
                         }
                     }
                 } else if newPhase == .background {

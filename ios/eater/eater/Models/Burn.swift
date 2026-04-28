@@ -11,6 +11,13 @@ struct Burn: Identifiable, Codable {
     var createdAt: String
     var externalId: String?
 
+    var distanceMeters: Double?
+    var elevationGainMeters: Double?
+    var avgHeartRate: Int?
+    var maxHeartRate: Int?
+    var activeKcal: Int?
+    var totalKcal: Int?
+
     var date: Date {
         DayBoundary.parseDate(from: createdAt)
     }
