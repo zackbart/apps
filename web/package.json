@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "vite dev --port 3000",
-    "build": "rm -rf dist node_modules/.vite && vite build --force",
+    "build": "rm -rf dist && vite build --force",
     "start": "node server.mjs",
     "preview": "vite preview",
     "test": "vitest run"
