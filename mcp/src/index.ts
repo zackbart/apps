@@ -8,6 +8,10 @@ import { createMcpServer } from './mcp/server.js'
 const app = express()
 
 app.disable('x-powered-by')
+// Railway's edge sets X-Forwarded-For. The MCP SDK's auth router uses
+// express-rate-limit, which throws on every request unless Express trusts
+// the proxy. `1` = trust exactly one upstream hop (Railway's edge).
+app.set('trust proxy', 1)
 app.use(express.json({ limit: '1mb' }))
 
 app.get('/health', (_req, res) => {
