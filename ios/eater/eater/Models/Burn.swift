@@ -11,12 +11,12 @@ struct Burn: Identifiable, Codable {
     var createdAt: String
     var externalId: String?
 
-    var distanceMeters: Double?
-    var elevationGainMeters: Double?
-    var avgHeartRate: Int?
-    var maxHeartRate: Int?
-    var activeKcal: Int?
-    var totalKcal: Int?
+    var distanceMeters: Double? = nil
+    var elevationGainMeters: Double? = nil
+    var avgHeartRate: Int? = nil
+    var maxHeartRate: Int? = nil
+    var activeKcal: Int? = nil
+    var totalKcal: Int? = nil
 
     var date: Date {
         DayBoundary.parseDate(from: createdAt)

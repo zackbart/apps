@@ -612,10 +612,8 @@ final class HealthKitService {
                 .getDocuments()
             for doc in metrics.documents { try await doc.reference.delete() }
 
-            let healthDocs = try await db.collection("daily_health")
-                .whereField("userId", isEqualTo: userId)
-                .getDocuments()
-            for doc in healthDocs.documents { try await doc.reference.delete() }
+            // Note: daily_health rollups are intentionally preserved on disconnect
+            // (mirroring daily_budgets/daily_summaries) so historical view stays intact.
 
             try await db.collection("user_settings").document(userId).setData([
                 "latestWeightKg": FieldValue.delete(),

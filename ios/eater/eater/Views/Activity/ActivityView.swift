@@ -396,6 +396,8 @@ struct SettingsView: View {
                             guard let userId = auth.userId else { return }
                             await healthKit.syncWorkouts(userId: userId)
                             await healthKit.fetchTodaySummary()
+                            await healthKit.syncDailyHealth(userId: userId, lastNDays: 14)
+                            await healthKit.syncBodyMetrics(userId: userId, lastNDays: 30)
                         }
                     } label: {
                         if healthKit.isSyncing {
