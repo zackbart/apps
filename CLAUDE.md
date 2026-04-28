@@ -8,15 +8,18 @@ Eater is an AI-powered food macro tracker. Users upload a meal photo (or provide
 
 ## Project Structure
 
-Three independent packages — no monorepo workspace, each has its own `package.json`:
+Four independent packages — no monorepo workspace, each has its own `package.json`:
 
 ```
 eater/
-├── api/       ← Hono backend (Bun) — all server logic
+├── api/       ← Hono backend (Bun) — web/iOS-facing API. Firebase ID token auth.
+├── mcp/       ← Express MCP server (Node) — Claude.ai connector. OAuth 2.1 + Firestore reads.
 ├── web/       ← TanStack Start frontend — UI only, calls API via fetch
 ├── ios/       ← Native SwiftUI iOS app — reads Firestore directly, calls API for meal analysis
 └── firestore.rules
 ```
+
+The MCP server lives in its own service so its OAuth + Streamable HTTP plumbing stays out of the Bun API. Bun on Railway has known incompatibilities with the MCP SDK's transport (status-0 RangeErrors on undefined-status responses, gRPC connection drops to Firestore) — Node sidesteps all of them.
 
 ## Commands
 
@@ -26,6 +29,15 @@ cd api && bun install
 bun dev              # Dev server with --watch on port 3001
 bun start            # Production server (bun src/index.ts)
 npx tsc --noEmit     # Type-check
+```
+
+### MCP (`mcp/`)
+```bash
+cd mcp && npm install
+npm run dev          # tsx watch on port 3002
+npm run build        # tsc → dist/
+npm start            # node dist/index.js
+npm run typecheck    # tsc --noEmit
 ```
 
 ### Web (`web/`)
@@ -46,20 +58,12 @@ SPM dependencies managed in Xcode. See `ios/SETUP.md` for full setup.
 
 ## Architecture
 
-### Auth — Firebase ID Tokens Everywhere
-Both web and iOS authenticate via `Authorization: Bearer <firebase-id-token>`. No session cookies. The API's auth middleware (`api/src/middleware/auth.ts`) verifies tokens using Firebase Admin SDK and sets `userId` on the Hono context (`c.get('userId')`). The web client gets tokens from `getAuth().currentUser.getIdToken()` via the wrapper in `web/src/lib/api.ts`.
+### Auth — two parallel paths
+- **Web + iOS** authenticate to `api/` with `Authorization: Bearer <firebase-id-token>`. No session cookies. The API's auth middleware (`api/src/middleware/auth.ts`) verifies tokens via Firebase Admin SDK and sets `userId` on the Hono context (`c.get('userId')`). The web client gets tokens from `getAuth().currentUser.getIdToken()` via the wrapper in `web/src/lib/api.ts`.
+- **AI agents (Claude.ai connectors)** authenticate to `mcp/` with OAuth 2.1 access tokens. The MCP service runs its own OAuth provider (DCR + auth code + PKCE + refresh family revocation). User identity is established on the consent page (`web/src/routes/oauth/consent.tsx`) via Firebase Google sign-in; the consent page POSTs the Firebase ID token + auth-request id back to `mcp/oauth/approve`.
 
 ### API (Hono + Bun)
-Routes in `api/src/routes/`, each exported as a Hono sub-app and mounted in `api/src/index.ts`. The `/health`, `/.well-known/oauth-*`, `/authorize`, `/token`, `/register`, `/revoke`, and `/oauth/*` endpoints are unauthenticated; `/mcp` uses OAuth bearer tokens; everything else requires a Firebase ID token.
-
-### MCP server + Claude connector
-The Eater app is a Claude.ai custom connector. `/mcp` exposes a Streamable HTTP MCP server with read-only tools (today summary, meals, daily summaries, profile, burns) — see `api/src/mcp/`. Authentication uses OAuth 2.1 with dynamic client registration; the actual user identity comes from Firebase Google sign-in on the consent page at `web /oauth/consent`. The OAuth provider lives in `api/src/oauth/`, with collections `oauthClients` (DCR), `oauthAuthRequests` (in-flight), `oauthCodes` (one-shot), and `oauthTokens` (hashed access + refresh, 1h / 30d TTL). Tools are added in `api/src/mcp/server.ts`; per-request user scoping is done by passing `{userId, tz}` from the bearer middleware into a fresh `McpServer` instance.
-
-**OAuth security posture:**
-- **DCR is open by design.** Claude.ai connectors must self-register. The per-user authorization boundary is the consent page (Firebase Google sign-in + redirect-uri host display so users can spot a spoofed `client_name`), not registration gating. Each Google sign-in maps to a different `userId`, so multi-user is fully supported.
-- **Refresh-token family revocation.** Replaying a revoked refresh token revokes every live token for that `(clientId, userId)` pair (RFC 6819 §5.2.2.3). Per-user, so revoking user A's family never affects user B. The rare legitimate-retry case forces re-auth — the right tradeoff for an MCP connector with one active session per user.
-- **Rate limiting is global.** `@hono/mcp` ships a single shared bucket (50 req / 15 min) for `/authorize`, `/token`, `/register`, `/revoke`. One abusive caller can DoS all users' OAuth flows; if that becomes a real signal, front the API with Cloudflare/Railway IP-based limits.
-- **Expired-doc cleanup is app-level.** `oauthAuthRequests` and `oauthCodes` are swept opportunistically by a fire-and-forget query inside `createAuthRequest` / `issueAuthCode` (see `backgroundSweep` in `store.ts`). Native Firestore TTL would be cleaner but requires the Blaze plan; the app-level sweep keeps storage bounded on Spark.
+Routes in `api/src/routes/`, each exported as a Hono sub-app and mounted in `api/src/index.ts`. The `/health` endpoint is unauthenticated; everything else requires a valid Firebase ID token. The API does not know about MCP or OAuth — those are entirely the MCP service's concern.
 
 Key route files:
 - `meals.ts` — `POST /meals/analyze` (Anthropic API call), `GET /meals`, `GET /meals/today`
@@ -68,6 +72,22 @@ Key route files:
 - `strava.ts` — OAuth flow + activity sync with `performSync()` shared helper
 - `connections.ts` — List/disconnect providers
 - `POST /api/analyze-meal` — iOS backward-compat alias (in index.ts), delegates to `analyzeMealHandler`
+
+### MCP (Express + Node + @modelcontextprotocol/sdk)
+Standalone read-only MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 8 tools live in `mcp/src/mcp/tools.ts`; they read directly from Firestore via `firebase-admin`:
+- `get_today_summary`, `list_meals`, `get_meal`, `list_daily_summaries`, `get_profile`, `list_recent_burns`
+- `list_challenge_progress` — active/upcoming challenges with per-day qualifying-day computation
+- `list_connections` — provider links (Strava etc.); never returns tokens
+
+Transport is `StreamableHTTPServerTransport` (stateless: fresh server + transport per request, scoped to the bearer's `userId`). OAuth surface in `mcp/src/oauth/`:
+- `store.ts` — Firestore-backed `oauthClients`/`oauthAuthRequests`/`oauthCodes`/`oauthTokens` with opportunistic TTL sweep (Spark plan has no native Firestore TTL).
+- `provider.ts` — `OAuthServerProvider` impl for the SDK; refresh-token replay triggers RFC 6819 §5.2.2.3 family revocation.
+- `router.ts` — Express `mcpAuthRouter` mount (`/.well-known/oauth-*`, `/authorize`, `/token`, `/register`, `/revoke`) + the consent-page-facing endpoints (`/oauth/auth-request/:id`, `/oauth/approve`, `/oauth/deny`).
+
+**OAuth security posture:**
+- DCR is open by design. Claude.ai connectors must self-register; the per-user authorization boundary is the consent page (Google sign-in + redirect-uri host display so users can spot a spoofed `client_name`).
+- Refresh-token family revocation: replaying a revoked refresh token revokes every live token for that `(clientId, userId)` pair. Per-user, so revoking user A's family never affects user B.
+- Rate limiting is whatever the SDK ships. If abuse becomes a real signal, front the service with Cloudflare/Railway IP-based limits.
 
 ### Web (TanStack Start)
 Authenticated routes are **client-rendered only** (no SSR loaders for auth pages). The `_authenticated.tsx` layout uses `onAuthStateChanged` to gate access client-side. Route components fetch data in `useEffect` via `api.get()`/`api.post()` from `web/src/lib/api.ts`.
@@ -94,6 +114,7 @@ Firestore collections, all scoped by `userId` field:
 - `burns` — `userId`, `source` (`'strava' | 'api' | 'healthkit'`), `activityName`, `calories`, `durationMinutes`, `createdAt`, `externalId`
 - `connections` — `userId`, `provider`, `accessToken`, `refreshToken`, `expiresAt`, `athleteId`, `lastSyncedAt`
 - `user_settings` — doc ID is `userId`, fields: `dailySteps`, `dailyStepCalories`
+- `oauthClients`, `oauthAuthRequests`, `oauthCodes`, `oauthTokens` — owned by `mcp/`. Server-only via Admin SDK; clients never read these.
 
 All `createdAt` values are ISO 8601 UTC strings (not Firestore Timestamps), enabling lexicographic range queries for the day boundary.
 
@@ -110,13 +131,19 @@ See `DESIGN-GUIDELINES.md` in the project root — the shared design system for 
 - `SESSION_SECRET` — min 32 chars, used for Strava OAuth state HMAC signing
 - `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`
 - `PORT` — defaults to `3001`
-- `API_BASE_URL` — public API origin, used as the OAuth issuer (e.g. `https://api.eater.app`)
-- `WEB_BASE_URL` — public web origin, where the API redirects users for OAuth consent (e.g. `https://app.eater.app`)
+
+### MCP (`mcp/`)
+- `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` (one required)
+- `MCP_BASE_URL` — public origin, used as the OAuth issuer (e.g. `https://eater-mcp.zackbart.com`)
+- `WEB_BASE_URL` — public web origin, where users are redirected for the consent screen (e.g. `https://app.eater.app`)
+- `TIMEZONE` — IANA timezone fallback when a request omits `X-Timezone`
+- `PORT` — defaults to `3002`
 
 ### Web (`web/`)
 - `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`
 - `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
 - `VITE_API_BASE_URL` — API server URL (e.g. `http://localhost:3001`)
+- `VITE_MCP_BASE_URL` — MCP server URL, where the consent page POSTs (e.g. `http://localhost:3002`)
 
 ## Skills
 
@@ -142,6 +169,7 @@ and non-goals. Consult these before making architectural or UX decisions.
 
 ## Deployment
 
-Two Railway services, each with their own `railway.json`:
+Three Railway services, each with their own `railway.json`:
 - `api/` — Bun server (`bun src/index.ts`), healthcheck at `/health`
+- `mcp/` — Node server (`node dist/index.js`), healthcheck at `/health`. Public origin `eater-mcp.zackbart.com`.
 - `web/` — Node.js server (`node dist/server/server.js`), healthcheck at `/`

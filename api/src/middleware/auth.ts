@@ -3,10 +3,6 @@ import { getAuth } from 'firebase-admin/auth'
 import { getDb } from '../lib/db'
 import type { AuthEnv } from '../types'
 
-/**
- * Verifies a Firebase ID token from the Authorization: Bearer header
- * and sets `userId` on the context. Used by web/iOS clients.
- */
 export const authMiddleware = createMiddleware<AuthEnv>(async (c, next) => {
   const authHeader = c.req.header('Authorization')
   if (!authHeader?.startsWith('Bearer ')) {

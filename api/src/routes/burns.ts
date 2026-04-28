@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { getDb } from '../lib/db'
-import { computeTodayBudget } from '../lib/aggregates'
+import { getDayRange, getLogicalDate } from '../lib/day-boundary'
+import { stepsToCalories } from '../lib/calories'
 import type { AuthEnv, Burn } from '../types'
 
 export const burns = new Hono<AuthEnv>()
@@ -33,13 +34,70 @@ burns.get('/', async (c) => {
 burns.get('/today', async (c) => {
   const userId = c.get('userId')
   const tz = c.req.header('X-Timezone') || undefined
+  const { start, end } = getDayRange(tz)
+  const logicalDate = getLogicalDate(new Date().toISOString(), tz)
+  const db = getDb()
 
   try {
-    const { calories, budgetSource } = await computeTodayBudget(userId, tz)
+    const settingsDoc = await db.collection('user_settings').doc(userId).get()
+    const settingsData = settingsDoc.exists ? settingsDoc.data()! : {}
+    const budgetSource = (settingsData.budgetSource as string) ?? 'manual'
+    const dailySteps = (settingsData.dailySteps as number) ?? 0
+
+    let totalBudget = 0
+    let resolvedBudgetSource: 'healthkit' | 'steps' | 'none' = 'none'
+
+    if (budgetSource === 'healthkit') {
+      // Use stored daily budget from iOS HealthKit sync
+      const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${logicalDate}`).get()
+      if (budgetDoc.exists) {
+        totalBudget = (budgetDoc.data()!.budget as number) ?? 0
+        resolvedBudgetSource = 'healthkit'
+      }
+    }
+
+    if (totalBudget === 0 && dailySteps > 0) {
+      // Fallback to steps-based estimate
+      const baselineCalories = stepsToCalories(dailySteps)
+
+      // Get activity burns for today
+      const activitySnapshot = await db
+        .collection('burns')
+        .where('userId', '==', userId)
+        .where('createdAt', '>=', start)
+        .where('createdAt', '<=', end)
+        .get()
+
+      let activityCalories = 0
+      activitySnapshot.forEach((doc) => {
+        activityCalories += (doc.data().calories as number) ?? 0
+      })
+
+      totalBudget = baselineCalories + activityCalories
+      resolvedBudgetSource = 'steps'
+    }
+
+    // Snapshot budget into daily_summaries (fire-and-forget)
+    if (totalBudget > 0) {
+      const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
+      summaryRef
+        .set(
+          {
+            userId,
+            date: logicalDate,
+            budget: totalBudget,
+            budgetSource: resolvedBudgetSource,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true },
+        )
+        .catch((err) => console.error('budget snapshot error:', err))
+    }
+
     return c.json({
-      calories,
-      burnCount: calories > 0 ? 1 : 0,
-      budgetSource,
+      calories: totalBudget,
+      burnCount: totalBudget > 0 ? 1 : 0,
+      budgetSource: resolvedBudgetSource,
     })
   } catch (err) {
     console.error('getTodayBurns error:', err)

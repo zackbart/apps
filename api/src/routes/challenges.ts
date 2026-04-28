@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { getDb, safeDocGet, safeTxGet } from '../lib/db'
+import { getDb } from '../lib/db'
 import { getLogicalDate } from '../lib/day-boundary'
 import type { AuthEnv, Challenge, ChallengeProgress } from '../types'
 
@@ -26,7 +26,7 @@ challenges.get('/', async (c) => {
   // Batch-fetch participation for current user
   const participantDocs = await Promise.all(
     challengeIds.map((id) =>
-      safeDocGet(db.collection('challenge_participants').doc(`${id}_${userId}`)),
+      db.collection('challenge_participants').doc(`${id}_${userId}`).get(),
     ),
   )
 
@@ -60,7 +60,7 @@ challenges.post('/:id/join', async (c) => {
   const db = getDb()
 
   // Verify challenge exists and hasn't ended
-  const challengeDoc = await safeDocGet(db.collection('challenges').doc(challengeId))
+  const challengeDoc = await db.collection('challenges').doc(challengeId).get()
   if (!challengeDoc.exists) {
     return c.json({ error: 'Challenge not found' }, 404)
   }
@@ -75,7 +75,7 @@ challenges.post('/:id/join', async (c) => {
     .collection('challenge_participants')
     .doc(`${challengeId}_${userId}`)
 
-  const existing = await safeDocGet(participantRef)
+  const existing = await participantRef.get()
   if (existing.exists) {
     return c.json({ ok: true, alreadyJoined: true })
   }
@@ -100,7 +100,7 @@ challenges.get('/:id/progress', async (c) => {
   const db = getDb()
 
   // Fetch challenge
-  const challengeDoc = await safeDocGet(db.collection('challenges').doc(challengeId))
+  const challengeDoc = await db.collection('challenges').doc(challengeId).get()
   if (!challengeDoc.exists) {
     return c.json({ error: 'Challenge not found' }, 404)
   }
@@ -117,9 +117,10 @@ challenges.get('/:id/progress', async (c) => {
   }
 
   // Fetch participation
-  const participantDoc = await safeDocGet(
-    db.collection('challenge_participants').doc(`${challengeId}_${userId}`),
-  )
+  const participantDoc = await db
+    .collection('challenge_participants')
+    .doc(`${challengeId}_${userId}`)
+    .get()
 
   const joined = participantDoc.exists
   const pData = joined ? participantDoc.data()! : null
@@ -207,7 +208,7 @@ challenges.get('/:id/progress', async (c) => {
       .collection('challenge_participants')
       .doc(`${challengeId}_${userId}`)
     await db.runTransaction(async (tx) => {
-      const fresh = await safeTxGet(tx, participantRef)
+      const fresh = await tx.get(participantRef)
       if (fresh.exists && !fresh.data()!.completed) {
         tx.update(participantRef, { completed: true, completedAt: new Date().toISOString() })
       }

@@ -17,6 +17,7 @@ import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
 import { Route as AuthenticatedChallengesRouteImport } from './routes/_authenticated/challenges'
 import { Route as AuthenticatedChallengesIdRouteImport } from './routes/_authenticated/challenges.$id'
+import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
 
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
@@ -58,6 +59,11 @@ const AuthenticatedChallengesIdRoute =
     path: '/$id',
     getParentRoute: () => AuthenticatedChallengesRoute,
   } as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
@@ -67,6 +73,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof AuthenticatedProfileRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/challenges/$id': typeof AuthenticatedChallengesIdRoute
+  '/oauth/consent': typeof OauthConsentRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -76,6 +83,7 @@ export interface FileRoutesByTo {
   '/oauth/consent': typeof OauthConsentRoute
   '/': typeof AuthenticatedIndexRoute
   '/challenges/$id': typeof AuthenticatedChallengesIdRoute
+  '/oauth/consent': typeof OauthConsentRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -87,6 +95,7 @@ export interface FileRoutesById {
   '/oauth/consent': typeof OauthConsentRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/challenges/$id': typeof AuthenticatedChallengesIdRoute
+  '/oauth/consent': typeof OauthConsentRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -98,6 +107,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/oauth/consent'
     | '/challenges/$id'
+    | '/oauth/consent'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/oauth/consent'
     | '/'
     | '/challenges/$id'
+    | '/oauth/consent'
   id:
     | '__root__'
     | '/_authenticated'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/oauth/consent'
     | '/_authenticated/'
     | '/_authenticated/challenges/$id'
+    | '/oauth/consent'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -182,6 +194,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/challenges/$id'
       preLoaderRoute: typeof AuthenticatedChallengesIdRouteImport
       parentRoute: typeof AuthenticatedChallengesRoute
+    }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }

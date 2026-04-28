@@ -1,7 +1,7 @@
-import { getDb, safeDocGet } from './db'
-import { getDayRange, getLogicalDate } from './day-boundary'
-import { stepsToCalories } from './calories'
-import type { DayTotals } from '../types'
+import { getDb } from './db.js'
+import { getDayRange, getLogicalDate } from './day-boundary.js'
+import { stepsToCalories } from './calories.js'
+import type { DayTotals } from '../types.js'
 
 export type BudgetResult = {
   calories: number
@@ -48,16 +48,12 @@ export async function computeTodayTotals(userId: string, tz?: string): Promise<D
   return totals
 }
 
-export async function computeTodayBudget(
-  userId: string,
-  tz?: string,
-  opts: { snapshotToSummary?: boolean } = { snapshotToSummary: true },
-): Promise<BudgetResult> {
+export async function computeTodayBudget(userId: string, tz?: string): Promise<BudgetResult> {
   const { start, end } = getDayRange(tz)
   const logicalDate = getLogicalDate(new Date().toISOString(), tz)
   const db = getDb()
 
-  const settingsDoc = await safeDocGet(db.collection('user_settings').doc(userId))
+  const settingsDoc = await db.collection('user_settings').doc(userId).get()
   const settingsData = settingsDoc.exists ? settingsDoc.data()! : {}
   const budgetSource = (settingsData.budgetSource as string) ?? 'manual'
   const dailySteps = (settingsData.dailySteps as number) ?? 0
@@ -66,7 +62,7 @@ export async function computeTodayBudget(
   let resolvedBudgetSource: 'healthkit' | 'steps' | 'none' = 'none'
 
   if (budgetSource === 'healthkit') {
-    const budgetDoc = await safeDocGet(db.collection('daily_budgets').doc(`${userId}_${logicalDate}`))
+    const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${logicalDate}`).get()
     if (budgetDoc.exists) {
       totalBudget = (budgetDoc.data()!.budget as number) ?? 0
       resolvedBudgetSource = 'healthkit'
@@ -92,22 +88,6 @@ export async function computeTodayBudget(
     resolvedBudgetSource = 'steps'
   }
 
-  if (opts.snapshotToSummary && totalBudget > 0) {
-    const summaryRef = db.collection('daily_summaries').doc(`${userId}_${logicalDate}`)
-    summaryRef
-      .set(
-        {
-          userId,
-          date: logicalDate,
-          budget: totalBudget,
-          budgetSource: resolvedBudgetSource,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true },
-      )
-      .catch((err) => console.error('budget snapshot error:', err))
-  }
-
   return { calories: totalBudget, budgetSource: resolvedBudgetSource }
 }
 
@@ -118,10 +98,9 @@ export type MacroGoalAmounts = {
 }
 
 /**
- * Resolve concrete gram targets from macro goals + budget.
- * - 'grams' mode → use stored gram values directly.
- * - 'ratios' mode → derive from budget calories. Calories per gram: P=4, C=4, F=9.
- * - 'none'   → all null.
+ * 'grams' mode: stored gram values directly.
+ * 'ratios' mode: derive from budget calories (P=4, C=4, F=9 cal/g).
+ * 'none': all null.
  */
 export function resolveMacroTargets(goals: MacroGoals, budgetCalories: number): MacroGoalAmounts {
   if (goals.mode === 'grams') {
@@ -158,7 +137,7 @@ export function computeRemaining(
 
 export async function getMacroGoals(userId: string): Promise<MacroGoals> {
   const db = getDb()
-  const doc = await safeDocGet(db.collection('user_settings').doc(userId))
+  const doc = await db.collection('user_settings').doc(userId).get()
   const data = doc.exists ? doc.data()! : {}
 
   const validModes = ['none', 'ratios', 'grams'] as const

@@ -4,11 +4,13 @@ import {
   getMeal,
   getProfile,
   getTodaySummary,
+  listChallengeProgress,
+  listConnections,
   listDailySummaries,
   listMeals,
   listRecentBurns,
   type ToolCtx,
-} from './tools'
+} from './tools.js'
 
 function jsonResult(data: unknown) {
   return {
@@ -116,6 +118,30 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
       },
     },
     async (input) => jsonResult(await listRecentBurns(ctx, input)),
+  )
+
+  server.registerTool(
+    'list_challenge_progress',
+    {
+      title: 'List active challenges with progress',
+      description:
+        'List active and upcoming challenges and the user\'s progress on each. ' +
+        'Includes whether the user has joined, qualifying day count vs. target, and current completion state.',
+      inputSchema: {},
+    },
+    async () => jsonResult(await listChallengeProgress(ctx)),
+  )
+
+  server.registerTool(
+    'list_connections',
+    {
+      title: 'List connected providers',
+      description:
+        'List third-party provider connections (e.g. Strava). ' +
+        'Tokens are never returned — only provider name, athlete id, and last sync time.',
+      inputSchema: {},
+    },
+    async () => jsonResult(await listConnections(ctx)),
   )
 
   return server

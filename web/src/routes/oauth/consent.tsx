@@ -43,7 +43,7 @@ export const Route = createFileRoute('/oauth/consent')({
   component: ConsentPage,
 })
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3001').replace(/\/$/, '')
+const MCP_BASE = (import.meta.env.VITE_MCP_BASE_URL ?? 'http://localhost:3002').replace(/\/$/, '')
 
 function scopeLabel(scope: string): string {
   if (scope === 'read') return 'Read your meals, calories, macros, and goals'
@@ -68,7 +68,7 @@ function ConsentPage() {
       setLoading(false)
       return
     }
-    fetch(`${API_BASE}/oauth/auth-request/${encodeURIComponent(req)}`)
+    fetch(`${MCP_BASE}/oauth/auth-request/${encodeURIComponent(req)}`)
       .then(async (res) => {
         if (!res.ok) {
           const body = await res.json().catch(() => ({}))
@@ -100,7 +100,7 @@ function ConsentPage() {
     try {
       const idToken = action === 'allow' ? await getAuth().currentUser?.getIdToken() : null
       const res = await fetch(
-        `${API_BASE}/oauth/${action === 'allow' ? 'approve' : 'deny'}`,
+        `${MCP_BASE}/oauth/${action === 'allow' ? 'approve' : 'deny'}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

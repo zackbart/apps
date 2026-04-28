@@ -56,20 +56,11 @@ service cloud.firestore {
       allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
     }
 
-    // OAuth: dynamically registered MCP clients (admin-only via Admin SDK)
-    match /oauthClients/{clientId} {
-      allow read, write: if false;
-    }
-
-    // OAuth: in-flight authorization requests, codes, and tokens (admin-only)
-    match /oauthAuthRequests/{id} {
-      allow read, write: if false;
-    }
-    match /oauthCodes/{id} {
-      allow read, write: if false;
-    }
-    match /oauthTokens/{id} {
-      allow read, write: if false;
+    // API tokens: users can only read/write their own
+    match /apiTokens/{tokenId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
   }
 }

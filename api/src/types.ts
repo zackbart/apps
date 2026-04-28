@@ -139,12 +139,3 @@ export type AuthEnv = {
     userId: string
   }
 }
-
-// Hono context variables set by the OAuth bearer middleware (used on /mcp)
-export type OAuthEnv = {
-  Variables: {
-    userId: string
-    clientId: string
-    scopes: string[]
-  }
-}
