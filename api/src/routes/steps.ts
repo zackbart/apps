@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { getDb } from '../lib/db'
+import { getDb, safeDocGet } from '../lib/db'
 import { stepsToCalories } from '../lib/calories'
 import type { AuthEnv } from '../types'
 
@@ -11,7 +11,7 @@ steps.get('/', async (c) => {
   const db = getDb()
 
   try {
-    const doc = await db.collection('user_settings').doc(userId).get()
+    const doc = await safeDocGet(db.collection('user_settings').doc(userId))
     if (!doc.exists) return c.json(null)
 
     const data = doc.data()!
@@ -22,7 +22,7 @@ steps.get('/', async (c) => {
     let todayBudget: number | null = null
     if (budgetSource === 'healthkit') {
       const today = new Date().toISOString().split('T')[0]
-      const budgetDoc = await db.collection('daily_budgets').doc(`${userId}_${today}`).get()
+      const budgetDoc = await safeDocGet(db.collection('daily_budgets').doc(`${userId}_${today}`))
       if (budgetDoc.exists) {
         todayBudget = (budgetDoc.data()!.budget as number) ?? null
       }
