@@ -30,6 +30,7 @@ const MEAL_RESPONSE_SCHEMA = {
       },
     },
     confidence: { type: 'string' as const, enum: ['low', 'medium', 'high'] },
+    user_provided_values: { type: 'boolean' as const },
     questions: {
       type: 'array' as const,
       items: {
@@ -325,9 +326,10 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   // Macro-calorie consistency check: if formula-derived calories (P×4 + C×4 + F×9)
   // exceed stated calories by >15%, lower confidence to prevent auto-save.
   // Only flag when formula > stated to avoid false positives on alcoholic beverages
-  // (alcohol contributes ~7 cal/g not captured by macros).
+  // (alcohol contributes ~7 cal/g not captured by macros). Skip entirely when the
+  // user supplied explicit cals/macros — they trump our heuristic.
   let effectiveConfidence: 'low' | 'medium' | 'high' = result.confidence ?? 'medium'
-  if (totals.calories > 0) {
+  if (totals.calories > 0 && !result.user_provided_values) {
     const macroDerived = (totals.proteinG * 4) + (totals.carbsG * 4) + (totals.fatG * 9)
     const discrepancy = (macroDerived - totals.calories) / totals.calories
     if (discrepancy > 0.15) {
