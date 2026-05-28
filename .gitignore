@@ -19,3 +19,4 @@ ios/eater/Release.xcconfig
 ios/eater/eater/GoogleService-Info.plist
 *.xcuserdata
 .motif/
+.claude/worktrees/
