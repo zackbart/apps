@@ -7,7 +7,15 @@ import {
   getMacroGoals,
   resolveMacroTargets,
 } from '../lib/aggregates.js'
-import type { Burn, Challenge, DailySummary, Meal } from '../types.js'
+import type {
+  Burn,
+  Challenge,
+  DailySummary,
+  Meal,
+  PlannedWorkout,
+  PlannedWorkoutStatus,
+  WorkoutType,
+} from '../types.js'
 
 export type ToolCtx = { userId: string; tz?: string }
 
@@ -225,6 +233,84 @@ export async function listChallengeProgress(ctx: ToolCtx) {
       }
     }),
   }
+}
+
+/**
+ * Lists the user's planned (scheduled) workouts. These are self-authored
+ * intentions, distinct from actual completed workouts in `list_recent_burns`.
+ * Status is filtered in memory so the query needs only the userId+date index.
+ */
+export async function listPlannedWorkouts(
+  ctx: ToolCtx,
+  input: { status?: PlannedWorkoutStatus; from?: string; to?: string; limit?: number },
+) {
+  const db = getDb()
+  const limit = Math.min(Math.max(input.limit ?? 50, 1), 200)
+
+  let query = db
+    .collection('planned_workouts')
+    .where('userId', '==', ctx.userId)
+    .orderBy('date', 'asc')
+
+  if (input.from) query = query.where('date', '>=', input.from)
+  if (input.to) query = query.where('date', '<=', input.to)
+
+  const snapshot = await query.get()
+  let workouts = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })) as PlannedWorkout[]
+  if (input.status) workouts = workouts.filter((w) => w.status === input.status)
+
+  return { plannedWorkouts: workouts.slice(0, limit) }
+}
+
+/**
+ * Creates a planned workout for the user. Mirrors the iOS PlannedWorkoutService
+ * shape so both clients operate on the same documents.
+ */
+export async function planWorkout(
+  ctx: ToolCtx,
+  input: { type: WorkoutType; date?: string; estimatedDurationMin?: number; note?: string },
+) {
+  const db = getDb()
+  const date = input.date ?? getLogicalDate(new Date().toISOString(), ctx.tz)
+
+  const doc: Record<string, unknown> = {
+    userId: ctx.userId,
+    date,
+    type: input.type,
+    status: 'planned' satisfies PlannedWorkoutStatus,
+    createdAt: new Date().toISOString(),
+  }
+  if (input.estimatedDurationMin && input.estimatedDurationMin > 0) {
+    doc['estimatedDurationMin'] = Math.round(input.estimatedDurationMin)
+  }
+  const note = input.note?.trim()
+  if (note) doc['note'] = note
+
+  const ref = await db.collection('planned_workouts').add(doc)
+  return { id: ref.id, ...doc } as PlannedWorkout
+}
+
+/** Marks a planned workout as completed (manual check-off). Owner-scoped. */
+export async function completePlannedWorkout(ctx: ToolCtx, input: { id: string }) {
+  const db = getDb()
+  const ref = db.collection('planned_workouts').doc(input.id)
+  const snap = await ref.get()
+  if (!snap.exists || (snap.data() as PlannedWorkout).userId !== ctx.userId) return null
+
+  await ref.update({ status: 'completed', completedAt: new Date().toISOString() })
+  const updated = await ref.get()
+  return { id: updated.id, ...updated.data() } as PlannedWorkout
+}
+
+/** Deletes a planned workout. Owner-scoped. */
+export async function cancelPlannedWorkout(ctx: ToolCtx, input: { id: string }) {
+  const db = getDb()
+  const ref = db.collection('planned_workouts').doc(input.id)
+  const snap = await ref.get()
+  if (!snap.exists || (snap.data() as PlannedWorkout).userId !== ctx.userId) return null
+
+  await ref.delete()
+  return { id: input.id, deleted: true }
 }
 
 /**
