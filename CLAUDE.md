@@ -165,8 +165,8 @@ Global skills (available in all projects): `use-railway`, `sentry-fix-issues`, `
 
 ## Project Ethos
 
-Read the `ethos/` directory for the project's vision, principles, personas,
-and non-goals. Consult these before making architectural or UX decisions.
+Read `ethos.md` for the project's purpose, scope, personas, principles,
+and non-goals. Consult it before making architectural or UX decisions.
 
 ## Deployment
 
