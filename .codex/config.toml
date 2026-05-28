@@ -1,0 +1,6 @@
+[mcp_servers.railway]
+url = "https://mcp.railway.com"
+
+[mcp_servers.firebase]
+command = "npx"
+args = ["-y", "firebase-tools@latest", "experimental:mcp", "--project", "eater-748cb"]
