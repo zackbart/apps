@@ -213,6 +213,47 @@ extension ChallengeService {
     }
 }
 
+extension PlannedWorkoutService {
+    static var preview: PlannedWorkoutService {
+        let service = PlannedWorkoutService()
+        let today = ISO8601DateFormatter().string(from: Date())
+        let dayFmt = DateFormatter()
+        dayFmt.dateFormat = "yyyy-MM-dd"
+        dayFmt.timeZone = .current
+        let todayKey = dayFmt.string(from: Date())
+        let tomorrowKey = dayFmt.string(from: Date().addingTimeInterval(86400))
+        service.planned = [
+            PlannedWorkout(
+                id: "planned-1",
+                userId: "preview-user",
+                date: todayKey,
+                type: WorkoutType.run.rawValue,
+                estimatedDurationMin: 30,
+                note: "Easy 5k",
+                status: PlannedWorkoutStatus.planned.rawValue,
+                matchedBurnId: nil,
+                suggestedBurnId: "burn-1",
+                createdAt: today,
+                completedAt: nil
+            ),
+            PlannedWorkout(
+                id: "planned-2",
+                userId: "preview-user",
+                date: tomorrowKey,
+                type: WorkoutType.strength.rawValue,
+                estimatedDurationMin: 45,
+                note: nil,
+                status: PlannedWorkoutStatus.planned.rawValue,
+                matchedBurnId: nil,
+                suggestedBurnId: nil,
+                createdAt: today,
+                completedAt: nil
+            ),
+        ]
+        return service
+    }
+}
+
 extension NavigationState {
     static var preview: NavigationState { NavigationState() }
 }
@@ -248,6 +289,7 @@ extension View {
             .environment(MacroGoalsService.preview)
             .environment(OnboardingService.preview)
             .environment(ChallengeService.preview)
+            .environment(PlannedWorkoutService.preview)
             .environment(NavigationState.preview)
     }
 }

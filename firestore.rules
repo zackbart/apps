@@ -21,6 +21,13 @@ service cloud.firestore {
       allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
 
+    // Planned workouts: users can only read/write their own
+    match /planned_workouts/{plannedId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
     // Connections: users can only read/write their own
     match /connections/{connectionId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;

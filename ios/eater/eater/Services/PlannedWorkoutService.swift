@@ -1,0 +1,124 @@
+import Foundation
+import FirebaseFirestore
+
+@Observable @MainActor
+final class PlannedWorkoutService {
+    var planned: [PlannedWorkout] = []
+    var error: String?
+
+    private var db: Firestore { Firestore.firestore() }
+    private var listener: ListenerRegistration?
+    private static let isoFormatter = ISO8601DateFormatter()
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = .current
+        return f
+    }()
+
+    // MARK: - Listening
+
+    func listen(userId: String) {
+        listener?.remove()
+        listener = db.collection("planned_workouts")
+            .whereField("userId", isEqualTo: userId)
+            .order(by: "date")
+            .addSnapshotListener { [weak self] snapshot, error in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let error {
+                        print("PlannedWorkoutService listener error: \(error.localizedDescription)")
+                        return
+                    }
+                    guard let snapshot else { return }
+                    self.planned = snapshot.documents.compactMap { try? $0.data(as: PlannedWorkout.self) }
+                }
+            }
+    }
+
+    func stopListening() {
+        listener?.remove()
+        listener = nil
+    }
+
+    // MARK: - Derived lists
+
+    /// Scheduled workouts still awaiting completion, soonest first.
+    var upcoming: [PlannedWorkout] {
+        planned
+            .filter { $0.plannedStatus == .planned }
+            .sorted { $0.date < $1.date }
+    }
+
+    // MARK: - Mutations
+
+    func add(userId: String, type: WorkoutType, date: Date, estimatedDurationMin: Int?, note: String?) async {
+        var data: [String: Any] = [
+            "userId": userId,
+            "date": Self.dayFormatter.string(from: date),
+            "type": type.rawValue,
+            "status": PlannedWorkoutStatus.planned.rawValue,
+            "createdAt": Self.isoFormatter.string(from: Date()),
+        ]
+        if let estimatedDurationMin, estimatedDurationMin > 0 {
+            data["estimatedDurationMin"] = estimatedDurationMin
+        }
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmedNote, !trimmedNote.isEmpty {
+            data["note"] = trimmedNote
+        }
+
+        do {
+            try await db.collection("planned_workouts").addDocument(data: data)
+        } catch {
+            print("PlannedWorkout add error: \(error.localizedDescription)")
+            self.error = "Couldn't save your planned workout. Please try again."
+        }
+    }
+
+    /// Manual check-off.
+    func markCompleted(_ workout: PlannedWorkout) async {
+        guard let id = workout.id else { return }
+        await update(id: id, [
+            "status": PlannedWorkoutStatus.completed.rawValue,
+            "completedAt": Self.isoFormatter.string(from: Date()),
+            "suggestedBurnId": FieldValue.delete(),
+        ])
+    }
+
+    /// User confirmed a suggested Health workout fulfilled this plan.
+    func confirmSuggestion(_ workout: PlannedWorkout) async {
+        guard let id = workout.id, let burnId = workout.suggestedBurnId else { return }
+        await update(id: id, [
+            "status": PlannedWorkoutStatus.completed.rawValue,
+            "matchedBurnId": burnId,
+            "completedAt": Self.isoFormatter.string(from: Date()),
+            "suggestedBurnId": FieldValue.delete(),
+        ])
+    }
+
+    /// User dismissed the suggestion; the plan stays open for manual check-off.
+    func dismissSuggestion(_ workout: PlannedWorkout) async {
+        guard let id = workout.id else { return }
+        await update(id: id, ["suggestedBurnId": FieldValue.delete()])
+    }
+
+    func delete(_ workout: PlannedWorkout) async {
+        guard let id = workout.id else { return }
+        do {
+            try await db.collection("planned_workouts").document(id).delete()
+        } catch {
+            print("PlannedWorkout delete error: \(error.localizedDescription)")
+            self.error = "Couldn't remove that workout. Please try again."
+        }
+    }
+
+    private func update(id: String, _ data: [String: Any]) async {
+        do {
+            try await db.collection("planned_workouts").document(id).updateData(data)
+        } catch {
+            print("PlannedWorkout update error: \(error.localizedDescription)")
+            self.error = "Couldn't update that workout. Please try again."
+        }
+    }
+}
