@@ -11,14 +11,24 @@ service cloud.firestore {
     match /meals/{mealId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
 
     // Burns: users can only read/write their own
     match /burns/{burnId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
 
     // Planned workouts: users can only read/write their own
@@ -38,7 +48,12 @@ service cloud.firestore {
     match /connections/{connectionId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
 
     // User settings: doc ID is the userId
@@ -68,7 +83,12 @@ service cloud.firestore {
     match /body_metrics/{metricId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
 
     // Challenges: readable by any authenticated user, admin-only writes (via Admin SDK)
@@ -86,7 +106,12 @@ service cloud.firestore {
     match /apiTokens/{tokenId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
   }
 }
