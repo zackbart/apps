@@ -6,6 +6,8 @@ final class CrewService {
     var crew: CrewDetail?
     var browseCandidates: [CrewSummary] = []
     var feed: [FeedItem] = []
+    /// Whether the current user may create a crew (server-gated; admins only).
+    var isAdmin = false
     var isLoading = false
     var isBrowseLoading = false
     var isFeedLoading = false
@@ -33,6 +35,7 @@ final class CrewService {
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
             let decoded = try JSONDecoder().decode(MineResponse.self, from: data)
             crew = decoded.crew
+            isAdmin = decoded.isAdmin ?? false
         } catch {
             print("CrewService.loadCrew error: \(error)")
             self.error = "Unable to load crew. Please try again."

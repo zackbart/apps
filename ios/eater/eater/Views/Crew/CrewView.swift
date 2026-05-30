@@ -32,11 +32,14 @@ struct CrewView: View {
             .navigationTitle("Crew")
             .toolbar {
                 if crewService.crew == nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            showCreateSheet = true
-                        } label: {
-                            Label("Create Crew", systemImage: "plus")
+                    // Crew creation is admin-only (server-enforced; button hidden for others).
+                    if crewService.isAdmin {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                showCreateSheet = true
+                            } label: {
+                                Label("Create Crew", systemImage: "plus")
+                            }
                         }
                     }
                 } else {

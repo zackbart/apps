@@ -14,6 +14,15 @@ const ALLOWED_EMOJIS = ['❤️', '🔥', '😂', '👀', '💪', '👏']
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
+/** Crew creation is admin-only. Admins are listed in ADMIN_UIDS (comma-separated Firebase uids). */
+function isAdmin(uid: string): boolean {
+  return (process.env.ADMIN_UIDS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .includes(uid)
+}
+
 /** Refresh the caller's own users/{uid} doc with their latest displayName + photoURL. */
 async function refreshUserDoc(uid: string): Promise<void> {
   const db = getDb()
@@ -159,6 +168,11 @@ crews.get('/', async (c) => {
 // POST / — create a new crew
 crews.post('/', async (c) => {
   const userId = c.get('userId')
+
+  if (!isAdmin(userId)) {
+    return c.json({ error: 'only an admin can create a crew' }, 403)
+  }
+
   const body = await c.req.json()
   const rawName = typeof body.name === 'string' ? body.name.trim() : ''
 
@@ -308,7 +322,7 @@ crews.get('/mine', async (c) => {
     refreshUserDoc(userId).catch(() => {})
 
     if (!callerCrew) {
-      return c.json({ crew: null })
+      return c.json({ crew: null, isAdmin: isAdmin(userId) })
     }
 
     const { crewId, crewDoc, memberSet } = callerCrew
@@ -339,6 +353,7 @@ crews.get('/mine', async (c) => {
         name: d.name as string,
         members: memberData,
       },
+      isAdmin: isAdmin(userId),
     })
   } catch (err) {
     console.error('getMine error:', err)

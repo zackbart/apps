@@ -20,6 +20,7 @@ struct CrewSummary: Codable, Identifiable {
 /// Response wrapper for GET /crews/mine.
 struct MineResponse: Codable {
     let crew: CrewDetail?
+    let isAdmin: Bool?
 }
 
 struct CrewDetail: Codable, Identifiable {
