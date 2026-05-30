@@ -14,8 +14,6 @@ struct CrewView: View {
     @Environment(CrewService.self) private var crewService
     @Environment(ChallengeService.self) private var challengeService
 
-    @State private var showCreateSheet = false
-
     var body: some View {
         NavigationStack {
             Group {
@@ -31,18 +29,9 @@ struct CrewView: View {
             }
             .navigationTitle("Crew")
             .toolbar {
-                if crewService.crew == nil {
-                    // Crew creation is admin-only (server-enforced; button hidden for others).
-                    if crewService.isAdmin {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                showCreateSheet = true
-                            } label: {
-                                Label("Create Crew", systemImage: "plus")
-                            }
-                        }
-                    }
-                } else {
+                // Crews are seeded (created out-of-band), not created in-app.
+                // Only a "Leave" affordance is shown, and only when in a crew.
+                if crewService.crew != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button(role: .destructive) {
@@ -68,11 +57,6 @@ struct CrewView: View {
             // ChallengesSection emits plain String values (challenge ids)
             .navigationDestination(for: String.self) { challengeId in
                 ChallengeDetailView(challengeId: challengeId)
-            }
-            .sheet(isPresented: $showCreateSheet) {
-                CreateCrewSheet { name in
-                    await createCrew(name: name)
-                }
             }
             .task { await refresh() }
             .refreshable { await refresh() }
@@ -173,9 +157,9 @@ struct CrewView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if crewService.browseCandidates.isEmpty {
                 ContentUnavailableView {
-                    Label("No Crews Yet", systemImage: "person.2")
+                    Label("No Crews Available", systemImage: "person.2")
                 } description: {
-                    Text("Create the first crew and invite friends!")
+                    Text("Once a crew is set up, it'll show here for you to join.")
                 }
             } else {
                 List(crewService.browseCandidates) { summary in
@@ -213,12 +197,6 @@ struct CrewView: View {
             crewService.crew = nil
             await refresh()
         }
-    }
-
-    private func createCrew(name: String) async {
-        guard let token = try? await auth.getIDToken() else { return }
-        let success = await crewService.createCrew(name: name, idToken: token)
-        if success { await refresh() }
     }
 
     private func toggleReaction(item: FeedItem, emoji: String) async {
@@ -290,49 +268,6 @@ private struct CrewBrowseRow: View {
                 .controlSize(.small)
         }
         .padding(.vertical, Spacing.xs)
-    }
-}
-
-// MARK: - Create crew sheet
-
-struct CreateCrewSheet: View {
-    let onCreate: (String) async -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var isCreating = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Crew name", text: $name)
-                        .autocorrectionDisabled()
-                } footer: {
-                    Text("Give your crew a name — up to 50 characters.")
-                }
-            }
-            .navigationTitle("Create Crew")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        Task {
-                            isCreating = true
-                            await onCreate(name.trimmingCharacters(in: .whitespaces))
-                            isCreating = false
-                            dismiss()
-                        }
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isCreating)
-                }
-            }
-        }
-        .presentationDetents([.medium])
     }
 }
 
