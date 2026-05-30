@@ -61,7 +61,7 @@ struct DaySection: View {
             }
             .padding(.horizontal, Spacing.md)
 
-            // Entries card (hidden when no meals or burns, e.g. budget-only days)
+            // Entries card (hidden when no meals, e.g. budget-only days)
             if !group.entries.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(group.entries, id: \.id) { entry in
@@ -80,8 +80,6 @@ struct DaySection: View {
                                     onLogAgainMeal?(id)
                                 }
                             })
-                        case .burn(let burn):
-                            BurnRow(burn: burn)
                         }
 
                         if entry.id != group.entries.last?.id {
@@ -113,7 +111,6 @@ struct DaySection: View {
             group: DayGroup(
                 date: Date(),
                 meals: PreviewData.meals,
-                burns: PreviewData.burns,
                 budget: 1800
             )
             , onDeleteMeal: { _ in }

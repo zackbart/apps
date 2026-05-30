@@ -3,6 +3,20 @@ import SwiftUI
 struct BurnRow: View {
     let burn: Burn
 
+    /// Smart date + time, e.g. "Today, 3:42 PM" / "Yesterday, 7:15 AM" / "Mon, May 26, 6:30 PM".
+    /// Past workouts are a flat list (not grouped by day), so each row carries its own date.
+    private var whenLabel: String {
+        let calendar = Calendar.current
+        let time = burn.date.formatted(.dateTime.hour().minute())
+        if calendar.isDateInToday(burn.date) {
+            return "Today, \(time)"
+        } else if calendar.isDateInYesterday(burn.date) {
+            return "Yesterday, \(time)"
+        }
+        let day = burn.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return "\(day), \(time)"
+    }
+
     var body: some View {
         HStack(spacing: Spacing.sm) {
             Image(systemName: "flame.fill")
@@ -25,9 +39,10 @@ struct BurnRow: View {
                     Text("·")
                         .foregroundStyle(.quaternary)
 
-                    Text(burn.date, format: .dateTime.hour().minute())
+                    Text(whenLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
 
                     if let duration = burn.durationMinutes {
                         Text("·")
@@ -45,7 +60,7 @@ struct BurnRow: View {
         }
         .padding(Spacing.md)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(burn.activityName), \(burn.calories) calories burned, source: \(burn.source)")
+        .accessibilityLabel("\(burn.activityName), \(burn.calories) calories burned, \(whenLabel), source: \(burn.source)")
     }
 }
 

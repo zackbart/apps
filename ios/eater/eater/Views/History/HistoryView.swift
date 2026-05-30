@@ -3,14 +3,13 @@ import SwiftUI
 struct HistoryView: View {
     @Environment(AuthService.self) private var auth
     @Environment(MealService.self) private var mealService
-    @Environment(BurnService.self) private var burnService
     @Environment(BudgetService.self) private var budgetService
     @Environment(NavigationState.self) private var navigationState
 
     var body: some View {
         NavigationStack {
             Group {
-                if mealService.allMeals.isEmpty && burnService.allBurns.isEmpty && budgetService.dailyBudgets.isEmpty {
+                if mealService.allMeals.isEmpty && budgetService.dailyBudgets.isEmpty {
                     emptyState
                 } else {
                     dayList
@@ -84,15 +83,7 @@ struct HistoryView: View {
             dayMap[day]!.meals.append(meal)
         }
 
-        for burn in burnService.allBurns {
-            let day = DayBoundary.logicalDay(for: burn.createdAt)
-            if dayMap[day] == nil {
-                dayMap[day] = DayGroup(date: day)
-            }
-            dayMap[day]!.burns.append(burn)
-        }
-
-        // Seed days from budget data (e.g. days with only health activity, no meals/burns)
+        // Seed days from budget data (e.g. days with only health activity, no meals)
         let budgetFormatter = DateFormatter()
         budgetFormatter.dateFormat = "yyyy-MM-dd"
         budgetFormatter.timeZone = .current
@@ -117,11 +108,9 @@ struct HistoryView: View {
 struct DayGroup {
     let date: Date
     var meals: [Meal] = []
-    var burns: [Burn] = []
     var budget: Int? = nil
 
     var consumedCalories: Int { meals.reduce(0) { $0 + $1.calories } }
-    var burnedCalories: Int { burns.reduce(0) { $0 + $1.calories } }
     var totalProtein: Int { meals.reduce(0) { $0 + $1.proteinG } }
     var totalCarbs: Int { meals.reduce(0) { $0 + $1.carbsG } }
     var totalFat: Int { meals.reduce(0) { $0 + $1.fatG } }
@@ -132,11 +121,9 @@ struct DayGroup {
         return budget - consumedCalories
     }
 
-    /// Combined and sorted by time, newest first
+    /// Sorted by time, newest first
     var entries: [DayEntry] {
-        let mealEntries = meals.map { DayEntry.meal($0) }
-        let burnEntries = burns.map { DayEntry.burn($0) }
-        return (mealEntries + burnEntries).sorted { $0.createdAt > $1.createdAt }
+        meals.map { DayEntry.meal($0) }.sorted { $0.createdAt > $1.createdAt }
     }
 }
 
@@ -155,19 +142,16 @@ struct DayGroup {
 
 enum DayEntry {
     case meal(Meal)
-    case burn(Burn)
 
     var createdAt: String {
         switch self {
         case .meal(let m): m.createdAt
-        case .burn(let b): b.createdAt
         }
     }
 
     var id: String {
         switch self {
         case .meal(let m): "meal-\(m.id ?? m.createdAt)"
-        case .burn(let b): "burn-\(b.id ?? b.createdAt)"
         }
     }
 }

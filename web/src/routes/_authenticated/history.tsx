@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import { api } from '#/lib/api'
-import type { Meal, Burn, DailySummary } from '#/db/schema'
+import type { Meal, DailySummary } from '#/db/schema'
 import { Card, CardContent } from '#/components/ui/card'
 import { Badge } from '#/components/ui/badge'
 import { MacroCell } from '#/components/MacroCell'
-import { ChevronDown, Flame, Loader2, Pencil, Trash2 } from 'lucide-react'
+import { ChevronDown, Loader2, Pencil, Trash2 } from 'lucide-react'
 
 type MacroGoalMode = 'none' | 'ratios' | 'grams'
 type MacroGoals = {
@@ -25,7 +25,6 @@ export const Route = createFileRoute('/_authenticated/history')({
 type DayData = {
   summary: DailySummary
   meals: Meal[]
-  burns: Burn[]
 }
 
 // Days run midnight to midnight in the user's local timezone.
@@ -36,24 +35,17 @@ function logicalDay(createdAt: string): string {
 function buildDayData(
   summaries: DailySummary[],
   meals: Meal[],
-  burns: Burn[],
 ): DayData[] {
-  const dayMap = new Map<string, { meals: Meal[]; burns: Burn[] }>()
+  const dayMap = new Map<string, { meals: Meal[] }>()
 
   for (const meal of meals) {
     const date = logicalDay(meal.createdAt)
-    if (!dayMap.has(date)) dayMap.set(date, { meals: [], burns: [] })
+    if (!dayMap.has(date)) dayMap.set(date, { meals: [] })
     dayMap.get(date)!.meals.push(meal)
   }
 
-  for (const burn of burns) {
-    const date = logicalDay(burn.createdAt)
-    if (!dayMap.has(date)) dayMap.set(date, { meals: [], burns: [] })
-    dayMap.get(date)!.burns.push(burn)
-  }
-
   for (const s of summaries) {
-    if (!dayMap.has(s.date)) dayMap.set(s.date, { meals: [], burns: [] })
+    if (!dayMap.has(s.date)) dayMap.set(s.date, { meals: [] })
   }
 
   const summaryMap = new Map<string, DailySummary>()
@@ -64,7 +56,7 @@ function buildDayData(
   const dates = [...dayMap.keys()].sort((a, b) => b.localeCompare(a))
 
   return dates.map((date) => {
-    const { meals: dayMeals, burns: dayBurns } = dayMap.get(date)!
+    const { meals: dayMeals } = dayMap.get(date)!
     const summary = summaryMap.get(date) ?? {
       id: date,
       userId: '',
@@ -78,7 +70,7 @@ function buildDayData(
       budgetSource: 'none' as const,
       updatedAt: '',
     }
-    return { summary, meals: dayMeals, burns: dayBurns }
+    return { summary, meals: dayMeals }
   })
 }
 
@@ -91,13 +83,12 @@ function HistoryPage() {
   async function load() {
     try {
       setError(null)
-      const [summaries, meals, burns, profile] = await Promise.all([
+      const [summaries, meals, profile] = await Promise.all([
         api.get<DailySummary[]>('/daily-summaries'),
         api.get<Meal[]>('/meals'),
-        api.get<Burn[]>('/burns'),
         api.get<{ macroGoals: MacroGoals }>('/profile').catch(() => null),
       ])
-      setDays(buildDayData(summaries, meals, burns))
+      setDays(buildDayData(summaries, meals))
       if (profile?.macroGoals) setMacroGoals(profile.macroGoals)
     } catch (err) {
       console.error('History load error:', err)
@@ -176,7 +167,7 @@ function HistoryPage() {
 }
 
 function DaySection({ day, macroGoals, onDeleteMeal, onEditMeal }: { day: DayData; macroGoals: MacroGoals; onDeleteMeal: (id: string) => void; onEditMeal: (id: string, prompt: string) => Promise<void> }) {
-  const { summary, meals, burns } = day
+  const { summary, meals } = day
   const label = formatDate(summary.date)
   const hasBudget = summary.budget > 0
   const isOver = hasBudget && summary.calories > summary.budget
@@ -277,14 +268,11 @@ function DaySection({ day, macroGoals, onDeleteMeal, onEditMeal }: { day: DayDat
         )}
       </div>
 
-      {(meals.length > 0 || burns.length > 0) && (
+      {meals.length > 0 && (
         <Card>
           <CardContent className="divide-y divide-border p-0">
             {meals.map((meal) => (
               <MealRow key={meal.id} meal={meal} onDelete={onDeleteMeal} onEdit={onEditMeal} />
-            ))}
-            {burns.map((burn) => (
-              <BurnRow key={burn.id} burn={burn} />
             ))}
           </CardContent>
         </Card>
@@ -502,39 +490,6 @@ function MealRow({ meal, onDelete, onEdit }: { meal: Meal; onDelete: (id: string
   )
 }
 
-function BurnRow({ burn }: { burn: Burn }) {
-  return (
-    <div className="flex w-full items-center gap-3 px-4 py-3">
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-warning/10">
-        <Flame className="h-3.5 w-3.5 text-warning" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold">{burn.activityName}</p>
-        <div className="mt-0.5 flex items-center gap-1.5">
-          <span className="text-xs font-semibold text-warning">
-            -{Math.round(burn.calories)} kcal
-          </span>
-          <span className="text-muted-foreground/30">·</span>
-          <span className="text-[11px] text-muted-foreground">
-            {formatTime(burn.createdAt)}
-          </span>
-          {burn.durationMinutes && (
-            <>
-              <span className="text-muted-foreground/30">·</span>
-              <span className="text-[11px] text-muted-foreground">
-                {burn.durationMinutes} min
-              </span>
-            </>
-          )}
-          <Badge variant="secondary" className="ml-1 shrink-0 text-[9px] px-1.5 py-0">
-            {burn.source}
-          </Badge>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 function formatDate(isoDate: string): string {
   if (typeof window === 'undefined') return isoDate
 
@@ -551,14 +506,6 @@ function formatDate(isoDate: string): string {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
-  })
-}
-
-function formatTime(datetime: string): string {
-  if (typeof window === 'undefined') return ''
-  return new Date(datetime).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
   })
 }
 
