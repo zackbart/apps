@@ -6,6 +6,7 @@ struct MainTabView: View {
     @Environment(BurnService.self) private var burnService
     @Environment(BudgetService.self) private var budgetService
     @Environment(ChallengeService.self) private var challengeService
+    @Environment(CrewService.self) private var crewService
     @Environment(PlannedWorkoutService.self) private var plannedWorkoutService
     @Environment(NavigationState.self) private var navigationState
 
@@ -24,8 +25,8 @@ struct MainTabView: View {
                 WorkoutsView()
             }
 
-            Tab("Challenges", systemImage: "trophy.fill", value: "challenges") {
-                ChallengesView()
+            Tab("Crew", systemImage: "person.2.fill", value: "crew") {
+                CrewView()
             }
 
             Tab("Settings", systemImage: "gearshape.fill", value: "settings") {

@@ -289,6 +289,7 @@ extension View {
             .environment(MacroGoalsService.preview)
             .environment(OnboardingService.preview)
             .environment(ChallengeService.preview)
+            .environment(CrewService.preview)
             .environment(PlannedWorkoutService.preview)
             .environment(NavigationState.preview)
     }

@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { getDb, safeDocGet } from '../lib/db.js'
+import { getAuth } from 'firebase-admin/auth'
 import type { AuthEnv } from '../types.js'
 
 export const profile = new Hono<AuthEnv>()
@@ -79,6 +80,9 @@ profile.post('/', async (c) => {
   const updates: Record<string, unknown> = {}
 
   if (displayName !== undefined) {
+    if (typeof displayName !== 'string') {
+      return c.json({ error: 'displayName must be a string' }, 400)
+    }
     updates.displayName = displayName.trim().slice(0, 100)
   }
 
@@ -122,6 +126,26 @@ profile.post('/', async (c) => {
   }
 
   await db.collection('user_settings').doc(userId).set(updates, { merge: true })
+
+  // Best-effort: refresh denormalized users/{uid} doc so crew views stay current
+  ;(async () => {
+    try {
+      const [settingsSnap, authUser] = await Promise.all([
+        safeDocGet(db.collection('user_settings').doc(userId)),
+        getAuth().getUser(userId),
+      ])
+      const settingsData = settingsSnap.exists ? settingsSnap.data()! : {}
+      const displayName =
+        (settingsData.displayName as string | undefined) ?? authUser.displayName ?? null
+      const photoURL = authUser.photoURL ?? null
+      await db
+        .collection('users')
+        .doc(userId)
+        .set({ displayName, photoURL, updatedAt: new Date().toISOString() }, { merge: true })
+    } catch (err) {
+      console.error('profile users refresh error:', err)
+    }
+  })()
 
   return c.json({ ok: true, ...updates })
 })

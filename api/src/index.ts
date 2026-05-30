@@ -13,6 +13,7 @@ import { connections } from './routes/connections.js'
 import { profile } from './routes/profile.js'
 import { dailySummaries } from './routes/daily-summaries.js'
 import { challenges } from './routes/challenges.js'
+import { crews } from './routes/crews.js'
 import type { AuthEnv } from './types.js'
 
 const app = new Hono()
@@ -60,6 +61,7 @@ api.route('/connections', connections)
 api.route('/profile', profile)
 api.route('/daily-summaries', dailySummaries)
 api.route('/challenges', challenges)
+api.route('/crews', crews)
 
 // iOS backward compatibility aliases
 api.post('/api/analyze-meal', analyzeMealHandler)

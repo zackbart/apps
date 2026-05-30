@@ -1,40 +1,39 @@
 import SwiftUI
 
-struct ChallengesView: View {
+// MARK: - ChallengesSection
+// Embeddable challenge content — no own NavigationStack, no own List wrapper.
+// Navigation is driven by the enclosing stack via NavigationLink(value:).
+
+struct ChallengesSection: View {
     @Environment(AuthService.self) private var auth
     @Environment(ChallengeService.self) private var challengeService
 
+    /// If true, renders a leading "Challenges" title; useful when embedded standalone.
+    var showHeader: Bool = true
+
     var body: some View {
-        NavigationStack {
-            Group {
-                if challengeService.isLoading && challengeService.challenges.isEmpty {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            if challengeService.isLoading && challengeService.challenges.isEmpty {
+                HStack {
+                    Spacer()
                     ProgressView()
                         .tint(.brand)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let error = challengeService.error, challengeService.challenges.isEmpty {
-                    ContentUnavailableView {
-                        Label("Something Went Wrong", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(error)
-                    } actions: {
-                        Button("Try Again") {
-                            Task { await refresh() }
-                        }
-                    }
-                } else if challengeService.challenges.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Challenges Yet", systemImage: "target")
-                    } description: {
-                        Text("Check back soon for new challenges!")
-                    }
-                } else {
-                    challengeList
+                        .padding(.vertical, Spacing.lg)
+                    Spacer()
                 }
+            } else if challengeService.challenges.isEmpty {
+                if showHeader {
+                    header("Challenges")
+                    Label("No Challenges Yet", systemImage: "target")
+                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .padding(.horizontal, Spacing.md)
+                }
+            } else {
+                challengeSections
             }
-            .navigationTitle("Challenges")
-            .task { await refresh() }
-            .refreshable { await refresh() }
         }
+        .task { await refresh() }
     }
 
     private func refresh() async {
@@ -50,39 +49,63 @@ struct ChallengesView: View {
     }
 
     @ViewBuilder
-    private var challengeList: some View {
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline)
+            .fontWeight(.semibold)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Spacing.md)
+    }
+
+    @ViewBuilder
+    private func challengeLink(_ challenge: Challenge) -> some View {
+        NavigationLink(value: challenge.id) {
+            ChallengeRow(challenge: challenge)
+                .padding(.horizontal, Spacing.md)
+                .padding(.vertical, Spacing.xs)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var challengeSections: some View {
         let active = challengeService.challenges.filter { $0.startDate <= today && $0.endDate >= today }
         let upcoming = challengeService.challenges.filter { $0.startDate > today }
 
-        List {
-            if !active.isEmpty {
-                Section("Active") {
-                    ForEach(active) { challenge in
-                        NavigationLink(value: challenge.id) {
-                            ChallengeRow(challenge: challenge)
-                        }
-                    }
-                }
-            }
-
-            if !upcoming.isEmpty {
-                Section("Upcoming") {
-                    ForEach(upcoming) { challenge in
-                        NavigationLink(value: challenge.id) {
-                            ChallengeRow(challenge: challenge)
-                        }
-                    }
-                }
-            }
+        if !active.isEmpty {
+            header("Active Challenges")
+            ForEach(active) { challengeLink($0) }
         }
-        .listStyle(.insetGrouped)
-        .navigationDestination(for: String.self) { challengeId in
-            ChallengeDetailView(challengeId: challengeId)
+
+        if !upcoming.isEmpty {
+            header("Upcoming Challenges")
+            ForEach(upcoming) { challengeLink($0) }
         }
     }
 }
 
-private struct ChallengeRow: View {
+// MARK: - ChallengesView (standalone wrapper — kept for any future standalone use)
+
+struct ChallengesView: View {
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                ChallengesSection()
+                    .padding(.vertical, Spacing.md)
+            }
+            .navigationTitle("Challenges")
+            .navigationDestination(for: String.self) { challengeId in
+                ChallengeDetailView(challengeId: challengeId)
+            }
+        }
+    }
+}
+
+// MARK: - ChallengeRow (private reusable row)
+
+struct ChallengeRow: View {
     let challenge: Challenge
 
     private var icon: String {
