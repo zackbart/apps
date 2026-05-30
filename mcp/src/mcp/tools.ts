@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore'
 import { getDb } from '../lib/db.js'
 import { getLogicalDate } from '../lib/day-boundary.js'
 import {
@@ -297,7 +298,20 @@ export async function completePlannedWorkout(ctx: ToolCtx, input: { id: string }
   const snap = await ref.get()
   if (!snap.exists || (snap.data() as PlannedWorkout).userId !== ctx.userId) return null
 
-  await ref.update({ status: 'completed', completedAt: new Date().toISOString() })
+  // Idempotent: don't overwrite completedAt (or re-fire) on an already-resolved
+  // workout. Only a still-planned workout transitions to completed.
+  const current = snap.data() as PlannedWorkout
+  if (current.status !== 'planned') {
+    return { ...current, id: snap.id } as PlannedWorkout
+  }
+
+  // Mirror the iOS markCompleted() write: clear any pending suggestion so a
+  // workout completed via MCP doesn't retain a stale suggestedBurnId.
+  await ref.update({
+    status: 'completed',
+    completedAt: new Date().toISOString(),
+    suggestedBurnId: FieldValue.delete(),
+  })
   const updated = await ref.get()
   return { id: updated.id, ...updated.data() } as PlannedWorkout
 }

@@ -10,6 +10,7 @@ struct PlanWorkoutSheet: View {
     @State private var durationText = ""
     @State private var note = ""
     @State private var isSaving = false
+    @State private var saveError: String?
 
     private let columns = [GridItem(.adaptive(minimum: 84), spacing: Spacing.sm)]
 
@@ -52,6 +53,14 @@ struct PlanWorkoutSheet: View {
             }
             .navigationTitle("Plan a Workout")
             .navigationBarTitleDisplayMode(.inline)
+            .alert("Couldn't Save", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) { saveError = nil }
+            } message: {
+                Text(saveError ?? "Please try again.")
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -100,7 +109,7 @@ struct PlanWorkoutSheet: View {
     private func save() async {
         guard let userId = auth.userId else { return }
         isSaving = true
-        await plannedService.add(
+        let didSave = await plannedService.add(
             userId: userId,
             type: selectedType,
             date: date,
@@ -108,7 +117,12 @@ struct PlanWorkoutSheet: View {
             note: note
         )
         isSaving = false
-        dismiss()
+        if didSave {
+            dismiss()
+        } else {
+            // Keep the sheet open so the user's input isn't lost; surface why.
+            saveError = plannedService.error ?? "Couldn't save your planned workout. Please try again."
+        }
     }
 }
 

@@ -66,6 +66,17 @@
         { "fieldPath": "date", "order": "ASCENDING" }
       ]
     }
+    ,
+    {
+      "collectionGroup": "planned_workouts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "userId", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "ASCENDING" },
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    }
   ],
   "fieldOverrides": []
 }

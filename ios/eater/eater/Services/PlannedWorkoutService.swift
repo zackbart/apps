@@ -20,8 +20,13 @@ final class PlannedWorkoutService {
 
     func listen(userId: String) {
         listener?.remove()
+        // Window the listener so it doesn't accumulate the user's entire history
+        // forever. Upcoming plans are today-or-future; we keep ~90 days of past
+        // (completed/skipped) plans, which is more than any current view reads.
+        let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date()
         listener = db.collection("planned_workouts")
             .whereField("userId", isEqualTo: userId)
+            .whereField("date", isGreaterThanOrEqualTo: Self.dayFormatter.string(from: cutoff))
             .order(by: "date")
             .addSnapshotListener { [weak self] snapshot, error in
                 Task { @MainActor in
@@ -52,7 +57,10 @@ final class PlannedWorkoutService {
 
     // MARK: - Mutations
 
-    func add(userId: String, type: WorkoutType, date: Date, estimatedDurationMin: Int?, note: String?) async {
+    /// Returns true on success. Callers should keep their UI open on failure so
+    /// the user's input isn't lost.
+    @discardableResult
+    func add(userId: String, type: WorkoutType, date: Date, estimatedDurationMin: Int?, note: String?) async -> Bool {
         var data: [String: Any] = [
             "userId": userId,
             "date": Self.dayFormatter.string(from: date),
@@ -70,9 +78,11 @@ final class PlannedWorkoutService {
 
         do {
             try await db.collection("planned_workouts").addDocument(data: data)
+            return true
         } catch {
             print("PlannedWorkout add error: \(error.localizedDescription)")
             self.error = "Couldn't save your planned workout. Please try again."
+            return false
         }
     }
 
