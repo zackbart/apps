@@ -14,7 +14,7 @@ Four independent packages — no monorepo workspace, each has its own `package.j
 eater/
 ├── api/       ← Hono backend (Node) — web/iOS-facing API. Firebase ID token auth.
 ├── mcp/       ← Express MCP server (Node) — Claude.ai connector. OAuth 2.1 + Firestore reads.
-├── web/       ← TanStack Start frontend (Node) — UI only, calls API via fetch
+├── web/       ← TanStack Start (Node) — OAuth consent page for the Claude.ai MCP connector + a minimal root stub. User-facing app archived under web/_archive/ (now native on iOS)
 ├── ios/       ← Native SwiftUI iOS app — reads Firestore directly, calls API for meal analysis
 └── firestore.rules
 ```
@@ -92,9 +92,9 @@ Transport is `StreamableHTTPServerTransport` (stateless: fresh server + transpor
 - Rate limiting is whatever the SDK ships. If abuse becomes a real signal, front the service with Cloudflare/Railway IP-based limits.
 
 ### Web (TanStack Start)
-Authenticated routes are **client-rendered only** (no SSR loaders for auth pages). The `_authenticated.tsx` layout uses `onAuthStateChanged` to gate access client-side. Route components fetch data in `useEffect` via `api.get()`/`api.post()` from `web/src/lib/api.ts`.
+**The user-facing web app has been deprecated** — meal/macro tracking now lives in the native iOS app. The web service runs only two live routes: `oauth/consent.tsx` (the consent page the MCP connector redirects to at `${WEB_BASE_URL}/oauth/consent`) and a minimal `/` index stub (so the Railway healthcheck at `/` returns 200). Everything else — `login`, the `_authenticated` layout + its routes (today/history/profile/challenges), and their app-only components/libs (`lib/api.ts`, `db/schema.ts`, etc.) — has been moved to **`web/_archive/`**, which is excluded from typecheck (`tsconfig.json`) and the test run (`vite.config.ts`) and is not part of the build graph. It's a frozen snapshot, not live code; restore from there (or git history) if the web UI is ever revived.
 
-Path alias: `#/*` maps to `./src/*` (configured in `tsconfig.json` and `package.json` imports). The route tree at `web/src/routeTree.gen.ts` is auto-generated — do not edit manually.
+Still live in `src/`: `__root.tsx`, `router.tsx`, `db/index.ts` (Firebase init), `styles.css`, `components/ui/button.tsx` + `card.tsx`, `lib/utils.ts`. Path alias: `#/*` maps to `./src/*` (configured in `tsconfig.json` and `package.json` imports). The route tree at `web/src/routeTree.gen.ts` is auto-generated — do not edit manually.
 
 ### iOS (SwiftUI)
 Uses Firebase iOS SDK for auth and **direct Firestore reads** (not through the API). Only calls the API for meal analysis (`POST /meals/analyze`). Services are `@Observable @MainActor` classes injected via SwiftUI `.environment()`. Firestore listeners use `nonisolated(unsafe)` for `deinit` cleanup. Config values (API URL, Strava creds) come from xcconfig → Info.plist → `Config.swift`.
@@ -174,4 +174,4 @@ and non-goals. Consult it before making architectural or UX decisions.
 Three Railway services, each with their own `railway.json`. All run Node 22 (Railpack-detected) and follow the same `tsc → node dist/index.js` pattern (web uses Vite for build):
 - `api/` — Node server (`node dist/index.js`), healthcheck at `/health`. Public origin `eater-api.zackbart.com`.
 - `mcp/` — Node server (`node dist/index.js`), healthcheck at `/health`. Public origin `eater-mcp.zackbart.com`.
-- `web/` — Node server (`node dist/server/server.js`), healthcheck at `/`. Public origin `eater.zackbart.com`.
+- `web/` — Node server (`node dist/server/server.js`), healthcheck at `/`. Public origin `eater.zackbart.com`. Now serves only the MCP OAuth consent page (`/oauth/consent`) + a root stub at `/`; the user-facing app is archived (see Web section).

@@ -9,144 +9,54 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
-import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
-import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
-import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
-import { Route as AuthenticatedChallengesRouteImport } from './routes/_authenticated/challenges'
-import { Route as AuthenticatedChallengesIdRouteImport } from './routes/_authenticated/challenges.$id'
 
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedRoute = AuthenticatedRouteImport.update({
-  id: '/_authenticated',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
+const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AuthenticatedRoute,
+  getParentRoute: () => rootRouteImport,
 } as any)
 const OauthConsentRoute = OauthConsentRouteImport.update({
   id: '/oauth/consent',
   path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
-  id: '/profile',
-  path: '/profile',
-  getParentRoute: () => AuthenticatedRoute,
-} as any)
-const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
-  id: '/history',
-  path: '/history',
-  getParentRoute: () => AuthenticatedRoute,
-} as any)
-const AuthenticatedChallengesRoute = AuthenticatedChallengesRouteImport.update({
-  id: '/challenges',
-  path: '/challenges',
-  getParentRoute: () => AuthenticatedRoute,
-} as any)
-const AuthenticatedChallengesIdRoute =
-  AuthenticatedChallengesIdRouteImport.update({
-    id: '/$id',
-    path: '/$id',
-    getParentRoute: () => AuthenticatedChallengesRoute,
-  } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof AuthenticatedIndexRoute
-  '/login': typeof LoginRoute
-  '/challenges': typeof AuthenticatedChallengesRouteWithChildren
-  '/history': typeof AuthenticatedHistoryRoute
-  '/profile': typeof AuthenticatedProfileRoute
+  '/': typeof IndexRoute
   '/oauth/consent': typeof OauthConsentRoute
-  '/challenges/$id': typeof AuthenticatedChallengesIdRoute
 }
 export interface FileRoutesByTo {
-  '/login': typeof LoginRoute
-  '/challenges': typeof AuthenticatedChallengesRouteWithChildren
-  '/history': typeof AuthenticatedHistoryRoute
-  '/profile': typeof AuthenticatedProfileRoute
+  '/': typeof IndexRoute
   '/oauth/consent': typeof OauthConsentRoute
-  '/': typeof AuthenticatedIndexRoute
-  '/challenges/$id': typeof AuthenticatedChallengesIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/_authenticated': typeof AuthenticatedRouteWithChildren
-  '/login': typeof LoginRoute
-  '/_authenticated/challenges': typeof AuthenticatedChallengesRouteWithChildren
-  '/_authenticated/history': typeof AuthenticatedHistoryRoute
-  '/_authenticated/profile': typeof AuthenticatedProfileRoute
+  '/': typeof IndexRoute
   '/oauth/consent': typeof OauthConsentRoute
-  '/_authenticated/': typeof AuthenticatedIndexRoute
-  '/_authenticated/challenges/$id': typeof AuthenticatedChallengesIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths:
-    | '/'
-    | '/login'
-    | '/challenges'
-    | '/history'
-    | '/profile'
-    | '/oauth/consent'
-    | '/challenges/$id'
+  fullPaths: '/' | '/oauth/consent'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/login'
-    | '/challenges'
-    | '/history'
-    | '/profile'
-    | '/oauth/consent'
-    | '/'
-    | '/challenges/$id'
-  id:
-    | '__root__'
-    | '/_authenticated'
-    | '/login'
-    | '/_authenticated/challenges'
-    | '/_authenticated/history'
-    | '/_authenticated/profile'
-    | '/oauth/consent'
-    | '/_authenticated/'
-    | '/_authenticated/challenges/$id'
+  to: '/' | '/oauth/consent'
+  id: '__root__' | '/' | '/oauth/consent'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
-  LoginRoute: typeof LoginRoute
+  IndexRoute: typeof IndexRoute
   OauthConsentRoute: typeof OauthConsentRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_authenticated': {
-      id: '/_authenticated'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof AuthenticatedRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_authenticated/': {
-      id: '/_authenticated/'
+    '/': {
+      id: '/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof AuthenticatedIndexRouteImport
-      parentRoute: typeof AuthenticatedRoute
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/oauth/consent': {
       id: '/oauth/consent'
@@ -155,72 +65,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/profile': {
-      id: '/_authenticated/profile'
-      path: '/profile'
-      fullPath: '/profile'
-      preLoaderRoute: typeof AuthenticatedProfileRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/history': {
-      id: '/_authenticated/history'
-      path: '/history'
-      fullPath: '/history'
-      preLoaderRoute: typeof AuthenticatedHistoryRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/challenges': {
-      id: '/_authenticated/challenges'
-      path: '/challenges'
-      fullPath: '/challenges'
-      preLoaderRoute: typeof AuthenticatedChallengesRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/challenges/$id': {
-      id: '/_authenticated/challenges/$id'
-      path: '/$id'
-      fullPath: '/challenges/$id'
-      preLoaderRoute: typeof AuthenticatedChallengesIdRouteImport
-      parentRoute: typeof AuthenticatedChallengesRoute
-    }
   }
 }
-
-interface AuthenticatedChallengesRouteChildren {
-  AuthenticatedChallengesIdRoute: typeof AuthenticatedChallengesIdRoute
-}
-
-const AuthenticatedChallengesRouteChildren: AuthenticatedChallengesRouteChildren =
-  {
-    AuthenticatedChallengesIdRoute: AuthenticatedChallengesIdRoute,
-  }
-
-const AuthenticatedChallengesRouteWithChildren =
-  AuthenticatedChallengesRoute._addFileChildren(
-    AuthenticatedChallengesRouteChildren,
-  )
-
-interface AuthenticatedRouteChildren {
-  AuthenticatedChallengesRoute: typeof AuthenticatedChallengesRouteWithChildren
-  AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
-  AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
-  AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
-}
-
-const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
-  AuthenticatedChallengesRoute: AuthenticatedChallengesRouteWithChildren,
-  AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
-  AuthenticatedProfileRoute: AuthenticatedProfileRoute,
-  AuthenticatedIndexRoute: AuthenticatedIndexRoute,
-}
-
-const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
-  AuthenticatedRouteChildren,
-)
 
 const rootRouteChildren: RootRouteChildren = {
-  AuthenticatedRoute: AuthenticatedRouteWithChildren,
-  LoginRoute: LoginRoute,
+  IndexRoute: IndexRoute,
   OauthConsentRoute: OauthConsentRoute,
 }
 export const routeTree = rootRouteImport

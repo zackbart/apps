@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, configDefaults } from 'vitest/config'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
@@ -60,5 +60,11 @@ export default defineConfig({
     esbuildOptions: {
       plugins: [tanstackVirtualModules],
     },
+  },
+  // The archived user-facing app lives under _archive/ — keep it out of the
+  // test run so a future archived *.test.* file (with dangling #/ imports)
+  // can't poison `vitest run`.
+  test: {
+    exclude: [...configDefaults.exclude, '_archive/**'],
   },
 })

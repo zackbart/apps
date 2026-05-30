@@ -16,21 +16,21 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
-      { title: 'Eater – AI Food Macro Tracker' },
-      { name: 'description', content: 'Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.' },
+      { title: 'Eater' },
+      { name: 'description', content: 'Eater is now a native iOS app. This site handles sign-in for the Eater connector on Claude.' },
       { name: 'theme-color', content: '#3d6b3d' },
       // Open Graph
       { property: 'og:type', content: 'website' },
-      { property: 'og:title', content: 'Eater – AI Food Macro Tracker' },
-      { property: 'og:description', content: 'Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.' },
+      { property: 'og:title', content: 'Eater' },
+      { property: 'og:description', content: 'Eater is now a native iOS app. This site handles sign-in for the Eater connector on Claude.' },
       { property: 'og:image', content: '/og.svg' },
       { property: 'og:image:width', content: '1200' },
       { property: 'og:image:height', content: '630' },
-      { property: 'og:image:alt', content: 'Eater – AI Food Macro Tracker' },
+      { property: 'og:image:alt', content: 'Eater' },
       // Twitter / X
       { name: 'twitter:card', content: 'summary_large_image' },
-      { name: 'twitter:title', content: 'Eater – AI Food Macro Tracker' },
-      { name: 'twitter:description', content: 'Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.' },
+      { name: 'twitter:title', content: 'Eater' },
+      { name: 'twitter:description', content: 'Eater is now a native iOS app. This site handles sign-in for the Eater connector on Claude.' },
       { name: 'twitter:image', content: '/og.svg' },
     ],
     links: [

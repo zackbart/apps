@@ -1,7 +1,7 @@
 {
-  "name": "Eater – AI Food Macro Tracker",
+  "name": "Eater",
   "short_name": "Eater",
-  "description": "Snap a photo of your meal and instantly get calorie and macro estimates powered by AI.",
+  "description": "Sign-in for the Eater connector on Claude. The Eater app is now native on iOS.",
   "icons": [
     {
       "src": "favicon.ico",
@@ -20,7 +20,7 @@
     }
   ],
   "start_url": "/",
-  "display": "standalone",
+  "display": "browser",
   "theme_color": "#0c0c0e",
   "background_color": "#0c0c0e"
 }
