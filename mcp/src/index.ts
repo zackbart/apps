@@ -37,7 +37,8 @@ app.all('/mcp', oauthBearerMiddleware, async (req, res) => {
   }
 
   const tz = (req.headers['x-timezone'] as string | undefined) || undefined
-  const server = createMcpServer({ userId, tz })
+  const scopes = auth.scopes ?? []
+  const server = createMcpServer({ userId, tz, scopes })
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
 
   res.on('close', () => {

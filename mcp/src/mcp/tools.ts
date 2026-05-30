@@ -9,8 +9,6 @@ import {
   resolveMacroTargets,
 } from '../lib/aggregates.js'
 import type {
-  Burn,
-  Challenge,
   DailySummary,
   Meal,
   PlannedWorkout,
@@ -18,7 +16,7 @@ import type {
   WorkoutType,
 } from '../types.js'
 
-export type ToolCtx = { userId: string; tz?: string }
+export type ToolCtx = { userId: string; tz?: string; scopes: string[] }
 
 export async function getTodaySummary(ctx: ToolCtx) {
   const [totals, budget, goals] = await Promise.all([
@@ -82,15 +80,6 @@ export async function listMeals(
   }
 }
 
-export async function getMeal(ctx: ToolCtx, input: { id: string }) {
-  const db = getDb()
-  const snap = await db.collection('meals').doc(input.id).get()
-  if (!snap.exists) return null
-  const data = snap.data() as Omit<Meal, 'id'>
-  if (data.userId !== ctx.userId) return null
-  return { id: snap.id, ...data } as Meal
-}
-
 export async function listDailySummaries(
   ctx: ToolCtx,
   input: { from?: string; to?: string; limit?: number },
@@ -124,122 +113,10 @@ export async function getProfile(ctx: ToolCtx) {
   }
 }
 
-export async function listRecentBurns(ctx: ToolCtx, input: { limit?: number }) {
-  const db = getDb()
-  const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
-  const snapshot = await db
-    .collection('burns')
-    .where('userId', '==', ctx.userId)
-    .orderBy('createdAt', 'desc')
-    .limit(limit)
-    .get()
-  return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })) as Burn[]
-}
-
-/**
- * Lists active and upcoming challenges with the user's progress on each one.
- * Read-only: does not write the `completed` flag back to challenge_participants
- * (the iOS/web clients do that when the user opens the challenge view).
- */
-export async function listChallengeProgress(ctx: ToolCtx) {
-  const db = getDb()
-  const today = getLogicalDate(new Date().toISOString(), ctx.tz)
-
-  const challengesSnap = await db
-    .collection('challenges')
-    .where('endDate', '>=', today)
-    .orderBy('endDate', 'asc')
-    .orderBy('startDate', 'asc')
-    .get()
-
-  if (challengesSnap.empty) return { challenges: [] }
-
-  const challenges = challengesSnap.docs.map((doc) => {
-    const d = doc.data()
-    return {
-      id: doc.id,
-      name: d.name as string,
-      description: d.description as string,
-      criteria: d.criteria as Challenge['criteria'],
-      startDate: d.startDate as string,
-      endDate: d.endDate as string,
-    }
-  })
-
-  const participantDocs = await Promise.all(
-    challenges.map((c) =>
-      db.collection('challenge_participants').doc(`${c.id}_${ctx.userId}`).get(),
-    ),
-  )
-
-  const minStart = challenges.reduce((m, c) => (c.startDate < m ? c.startDate : m), today)
-  const summariesSnap = await db
-    .collection('daily_summaries')
-    .where('userId', '==', ctx.userId)
-    .where('date', '>=', minStart)
-    .where('date', '<=', today)
-    .get()
-
-  const summariesByDate = new Map<string, { mealCount: number; proteinG: number }>()
-  summariesSnap.forEach((doc) => {
-    const data = doc.data()
-    summariesByDate.set(data.date as string, {
-      mealCount: (data.mealCount as number) ?? 0,
-      proteinG: (data.proteinG as number) ?? 0,
-    })
-  })
-
-  return {
-    challenges: challenges.map((c, i) => {
-      const participant = participantDocs[i]!
-      const joined = participant.exists
-      const pData = joined ? participant.data()! : null
-
-      let progress: {
-        qualifyingDays: number
-        targetDays: number
-        totalDays: number
-        daysElapsed: number
-      } | null = null
-
-      if (joined && c.startDate <= today) {
-        const effectiveEnd = c.endDate < today ? c.endDate : today
-        const dates: string[] = []
-        const startD = new Date(c.startDate + 'T12:00:00Z')
-        const endD = new Date(effectiveEnd + 'T12:00:00Z')
-        for (let cur = new Date(startD); cur <= endD; cur.setDate(cur.getDate() + 1)) {
-          dates.push(cur.toISOString().slice(0, 10))
-        }
-        let qualifyingDays = 0
-        for (const date of dates) {
-          const s = summariesByDate.get(date)
-          if (c.criteria.type === 'logging_streak' && (s?.mealCount ?? 0) > 0) qualifyingDays++
-          else if (c.criteria.type === 'protein_target' && (s?.proteinG ?? 0) >= (c.criteria.targetG ?? 0))
-            qualifyingDays++
-        }
-        progress = {
-          qualifyingDays,
-          targetDays: c.criteria.targetDays,
-          totalDays: c.criteria.totalDays ?? dates.length,
-          daysElapsed: dates.length,
-        }
-      }
-
-      return {
-        ...c,
-        joined,
-        joinedAt: pData ? (pData.joinedAt as string) : null,
-        completed: progress ? progress.qualifyingDays >= progress.targetDays : false,
-        progress,
-      }
-    }),
-  }
-}
-
 /**
  * Lists the user's planned (scheduled) workouts. These are self-authored
- * intentions, distinct from actual completed workouts in `list_recent_burns`.
- * Status is filtered in memory so the query needs only the userId+date index.
+ * intentions. Status is filtered in memory so the query needs only the
+ * userId+date index.
  */
 export async function listPlannedWorkouts(
   ctx: ToolCtx,
@@ -325,23 +202,4 @@ export async function cancelPlannedWorkout(ctx: ToolCtx, input: { id: string }) 
 
   await ref.delete()
   return { id: input.id, deleted: true }
-}
-
-/**
- * Lists the user's third-party provider connections (Strava, etc.).
- * Tokens are NEVER returned — only the provider name and sync metadata.
- */
-export async function listConnections(ctx: ToolCtx) {
-  const db = getDb()
-  const snapshot = await db.collection('connections').where('userId', '==', ctx.userId).get()
-  return {
-    connections: snapshot.docs.map((doc) => {
-      const d = doc.data()
-      return {
-        provider: d.provider as string,
-        athleteId: (d.athleteId as string) ?? null,
-        lastSyncedAt: (d.lastSyncedAt as string) ?? null,
-      }
-    }),
-  }
 }

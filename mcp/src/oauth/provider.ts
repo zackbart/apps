@@ -33,7 +33,13 @@ export function getUserIdFromAuthInfo(info: AuthInfo): string | null {
   return typeof raw === 'string' && raw.length > 0 ? raw : null
 }
 
-const DEFAULT_SCOPES = ['read']
+// `read` covers all nutrition/activity history; `write` additionally permits
+// managing planned workouts (plan/complete/cancel). Both are advertised in the
+// discovery metadata (router.ts scopesSupported). A client may request a subset
+// (e.g. read-only); absent an explicit request we grant both, and the consent
+// page lists each granted scope so the user sees exactly what they approve.
+export const SUPPORTED_SCOPES = ['read', 'write']
+const DEFAULT_SCOPES = ['read', 'write']
 
 const clientsStore: OAuthRegisteredClientsStore = {
   getClient,

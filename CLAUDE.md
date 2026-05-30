@@ -75,11 +75,11 @@ Key route files:
 - `POST /api/analyze-meal` — iOS backward-compat alias (in index.ts), delegates to `analyzeMealHandler`
 
 ### MCP (Express + Node + @modelcontextprotocol/sdk)
-MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 12 tools live in `mcp/src/mcp/tools.ts`; they access Firestore directly via `firebase-admin` (Admin SDK, so they bypass `firestore.rules` — every tool scopes itself to the bearer's `userId`). All nutrition/activity data is **read-only**; only planned workouts are read-write:
-- `get_today_summary`, `list_meals`, `get_meal`, `list_daily_summaries`, `get_profile`, `list_recent_burns`
-- `list_challenge_progress` — active/upcoming challenges with per-day qualifying-day computation
-- `list_connections` — provider links (Strava etc.); never returns tokens
-- `list_planned_workouts` (read) + `plan_workout` / `complete_planned_workout` / `cancel_planned_workout` (write) — manage self-authored workout intentions in `planned_workouts`. Mirrors the iOS `PlannedWorkoutService`; owner-scoped (mutations verify `userId` before writing). Past/completed workouts are NOT writable — they come from Health/Strava via `burns`.
+MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 8 tools live in `mcp/src/mcp/tools.ts`; they access Firestore directly via `firebase-admin` (Admin SDK, so they bypass `firestore.rules` — every tool scopes itself to the bearer's `userId`). The surface is split by OAuth scope (`read` vs `write`):
+- **Read** (scope `read`): `get_today_summary`, `list_meals`, `list_daily_summaries`, `get_profile`, `list_planned_workouts`
+- **Write** (scope `write`): `plan_workout` / `complete_planned_workout` / `cancel_planned_workout` — manage self-authored workout intentions in `planned_workouts`. Mirrors the iOS `PlannedWorkoutService`; owner-scoped (mutations verify `userId` before writing). Past/completed workouts are NOT writable — they come from Health/Strava via `burns`.
+
+Write tools are gated by **conditional registration** in `mcp/src/mcp/server.ts`: a token without the `write` scope never has them registered, so it cannot invoke them at all (`createMcpServer` receives the token's `scopes` from `index.ts` → `auth.scopes`). `SUPPORTED_SCOPES` (`provider.ts`) is the single source of truth, advertised via `scopesSupported` in `router.ts`. The consent page (`web/.../oauth/consent.tsx`) renders one honest line per granted scope (`scopeLabel`).
 
 Transport is `StreamableHTTPServerTransport` (stateless: fresh server + transport per request, scoped to the bearer's `userId`). OAuth surface in `mcp/src/oauth/`:
 - `store.ts` — Firestore-backed `oauthClients`/`oauthAuthRequests`/`oauthCodes`/`oauthTokens` with opportunistic TTL sweep (Spark plan has no native Firestore TTL).
@@ -88,6 +88,7 @@ Transport is `StreamableHTTPServerTransport` (stateless: fresh server + transpor
 
 **OAuth security posture:**
 - DCR is open by design. Claude.ai connectors must self-register; the per-user authorization boundary is the consent page (Google sign-in + redirect-uri host display so users can spot a spoofed `client_name`).
+- Scope separation: `read` = all nutrition/activity history; `write` = managing planned workouts. The consent page discloses each granted scope on its own line, so "read-only" tokens are honestly read-only. Default grant is both; a client may request a `read`-only subset.
 - Refresh-token family revocation: replaying a revoked refresh token revokes every live token for that `(clientId, userId)` pair. Per-user, so revoking user A's family never affects user B.
 - Rate limiting is whatever the SDK ships. If abuse becomes a real signal, front the service with Cloudflare/Railway IP-based limits.
 

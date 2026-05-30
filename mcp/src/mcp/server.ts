@@ -3,15 +3,11 @@ import { z } from 'zod'
 import {
   cancelPlannedWorkout,
   completePlannedWorkout,
-  getMeal,
   getProfile,
   getTodaySummary,
-  listChallengeProgress,
-  listConnections,
   listDailySummaries,
   listMeals,
   listPlannedWorkouts,
-  listRecentBurns,
   planWorkout,
   type ToolCtx,
 } from './tools.js'
@@ -24,21 +20,28 @@ function jsonResult(data: unknown) {
 }
 
 export function createMcpServer(ctx: ToolCtx): McpServer {
+  // Mutating tools are gated behind the `write` scope. A token granted only
+  // `read` never sees them registered, so it cannot invoke them at all.
+  const canWrite = ctx.scopes.includes('write')
+
   const server = new McpServer(
     { name: 'eater', version: '0.1.0' },
     {
       instructions:
-        "Access to the user's Eater calorie and macro tracking data. Nutrition and " +
-        'activity history are read-only. Use `get_today_summary` for the at-a-glance ' +
-        'daily state (calories consumed, budget, macro goals, remaining). Use `list_meals` ' +
-        'for history with pagination, `list_daily_summaries` for multi-day trends, and ' +
-        '`list_recent_burns` for completed activity. Planned workouts are read-write: ' +
-        'use `list_planned_workouts` to see scheduled intentions and `plan_workout`, ' +
-        '`complete_planned_workout`, `cancel_planned_workout` to manage them. ' +
+        "Access to the user's Eater calorie and macro tracking data. Nutrition history " +
+        'is read-only. Use `get_today_summary` for the at-a-glance daily state (calories ' +
+        'consumed, budget, macro goals, remaining). Use `list_meals` for history with ' +
+        'pagination, `list_daily_summaries` for multi-day trends, and `get_profile` for ' +
+        'goal configuration. Planned workouts are the only writable data: ' +
+        '`list_planned_workouts` reads scheduled intentions, and (when the `write` scope ' +
+        'is granted) `plan_workout`, `complete_planned_workout`, and ' +
+        '`cancel_planned_workout` manage them. ' +
         'All calories are in kcal, all macros are in grams, all timestamps are ISO 8601 UTC, ' +
         'and workout days are YYYY-MM-DD in the user\'s local timezone.',
     },
   )
+
+  // ── Read tools (scope: read) ──────────────────────────────────────────────
 
   server.registerTool(
     'get_today_summary',
@@ -70,27 +73,6 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
   )
 
   server.registerTool(
-    'get_meal',
-    {
-      title: 'Get a meal by id',
-      description: 'Fetch a single meal by id, including its full item breakdown.',
-      inputSchema: {
-        id: z.string().describe('Meal id'),
-      },
-    },
-    async ({ id }) => {
-      const meal = await getMeal(ctx, { id })
-      if (!meal) {
-        return {
-          isError: true,
-          content: [{ type: 'text' as const, text: `Meal ${id} not found` }],
-        }
-      }
-      return jsonResult(meal)
-    },
-  )
-
-  server.registerTool(
     'list_daily_summaries',
     {
       title: 'List daily summaries',
@@ -117,25 +99,11 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
   )
 
   server.registerTool(
-    'list_recent_burns',
-    {
-      title: 'List recent burns',
-      description:
-        'List recent activity burns (e.g. Strava, HealthKit) with calories burned and duration.',
-      inputSchema: {
-        limit: z.number().int().min(1).max(100).optional().describe('Default 20, max 100'),
-      },
-    },
-    async (input) => jsonResult(await listRecentBurns(ctx, input)),
-  )
-
-  server.registerTool(
     'list_planned_workouts',
     {
       title: 'List planned workouts',
       description:
         'List the user\'s scheduled (self-authored) workout intentions, soonest first. ' +
-        'These are distinct from completed activity in `list_recent_burns`. ' +
         'Optionally filter by status or a YYYY-MM-DD date range.',
       inputSchema: {
         status: z
@@ -150,99 +118,80 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
     async (input) => jsonResult(await listPlannedWorkouts(ctx, input)),
   )
 
-  server.registerTool(
-    'plan_workout',
-    {
-      title: 'Plan a workout',
-      description:
-        'Schedule a workout intention for the user. Pick a type and a day. ' +
-        'This does NOT change the calorie budget — budgets reflect only completed activity. ' +
-        'Returns the created planned workout including its id.',
-      inputSchema: {
-        type: z.enum(WORKOUT_TYPES).describe('Workout type'),
-        date: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
-          .optional()
-          .describe('YYYY-MM-DD in the user\'s local timezone; defaults to today'),
-        estimatedDurationMin: z
-          .number()
-          .int()
-          .min(1)
-          .max(1440)
-          .optional()
-          .describe('Optional estimated duration in minutes'),
-        note: z.string().max(500).optional().describe('Optional short note'),
+  // ── Write tools (scope: write) ────────────────────────────────────────────
+  // Only registered when the token carries the `write` scope. Read-only tokens
+  // never receive these definitions.
+  if (canWrite) {
+    server.registerTool(
+      'plan_workout',
+      {
+        title: 'Plan a workout',
+        description:
+          'Schedule a workout intention for the user. Pick a type and a day. ' +
+          'This does NOT change the calorie budget — budgets reflect only completed activity. ' +
+          'Returns the created planned workout including its id.',
+        inputSchema: {
+          type: z.enum(WORKOUT_TYPES).describe('Workout type'),
+          date: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .optional()
+            .describe('YYYY-MM-DD in the user\'s local timezone; defaults to today'),
+          estimatedDurationMin: z
+            .number()
+            .int()
+            .min(1)
+            .max(1440)
+            .optional()
+            .describe('Optional estimated duration in minutes'),
+          note: z.string().max(500).optional().describe('Optional short note'),
+        },
       },
-    },
-    async (input) => jsonResult(await planWorkout(ctx, input)),
-  )
+      async (input) => jsonResult(await planWorkout(ctx, input)),
+    )
 
-  server.registerTool(
-    'complete_planned_workout',
-    {
-      title: 'Complete a planned workout',
-      description: 'Mark a planned workout as completed (manual check-off), by id.',
-      inputSchema: {
-        id: z.string().describe('Planned workout id'),
+    server.registerTool(
+      'complete_planned_workout',
+      {
+        title: 'Complete a planned workout',
+        description: 'Mark a planned workout as completed (manual check-off), by id.',
+        inputSchema: {
+          id: z.string().describe('Planned workout id'),
+        },
       },
-    },
-    async ({ id }) => {
-      const result = await completePlannedWorkout(ctx, { id })
-      if (!result) {
-        return {
-          isError: true,
-          content: [{ type: 'text' as const, text: `Planned workout ${id} not found` }],
+      async ({ id }) => {
+        const result = await completePlannedWorkout(ctx, { id })
+        if (!result) {
+          return {
+            isError: true,
+            content: [{ type: 'text' as const, text: `Planned workout ${id} not found` }],
+          }
         }
-      }
-      return jsonResult(result)
-    },
-  )
-
-  server.registerTool(
-    'cancel_planned_workout',
-    {
-      title: 'Cancel a planned workout',
-      description: 'Delete a planned workout the user no longer intends to do, by id.',
-      inputSchema: {
-        id: z.string().describe('Planned workout id'),
+        return jsonResult(result)
       },
-    },
-    async ({ id }) => {
-      const result = await cancelPlannedWorkout(ctx, { id })
-      if (!result) {
-        return {
-          isError: true,
-          content: [{ type: 'text' as const, text: `Planned workout ${id} not found` }],
+    )
+
+    server.registerTool(
+      'cancel_planned_workout',
+      {
+        title: 'Cancel a planned workout',
+        description: 'Delete a planned workout the user no longer intends to do, by id.',
+        inputSchema: {
+          id: z.string().describe('Planned workout id'),
+        },
+      },
+      async ({ id }) => {
+        const result = await cancelPlannedWorkout(ctx, { id })
+        if (!result) {
+          return {
+            isError: true,
+            content: [{ type: 'text' as const, text: `Planned workout ${id} not found` }],
+          }
         }
-      }
-      return jsonResult(result)
-    },
-  )
-
-  server.registerTool(
-    'list_challenge_progress',
-    {
-      title: 'List active challenges with progress',
-      description:
-        'List active and upcoming challenges and the user\'s progress on each. ' +
-        'Includes whether the user has joined, qualifying day count vs. target, and current completion state.',
-      inputSchema: {},
-    },
-    async () => jsonResult(await listChallengeProgress(ctx)),
-  )
-
-  server.registerTool(
-    'list_connections',
-    {
-      title: 'List connected providers',
-      description:
-        'List third-party provider connections (e.g. Strava). ' +
-        'Tokens are never returned — only provider name, athlete id, and last sync time.',
-      inputSchema: {},
-    },
-    async () => jsonResult(await listConnections(ctx)),
-  )
+        return jsonResult(result)
+      },
+    )
+  }
 
   return server
 }

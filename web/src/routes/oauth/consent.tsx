@@ -47,6 +47,7 @@ const MCP_BASE = (import.meta.env.VITE_MCP_BASE_URL ?? 'http://localhost:3002').
 
 function scopeLabel(scope: string): string {
   if (scope === 'read') return 'Read your meals, calories, macros, and goals'
+  if (scope === 'write') return 'Create and manage your planned workouts'
   return scope
 }
 

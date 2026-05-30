@@ -3,7 +3,7 @@ import cors from 'cors'
 import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js'
 import { getAuth } from 'firebase-admin/auth'
 import { getDb } from '../lib/db.js'
-import { eaterOAuthProvider } from './provider.js'
+import { eaterOAuthProvider, SUPPORTED_SCOPES } from './provider.js'
 import { deleteAuthRequest, getAuthRequest, getClient, issueAuthCode } from './store.js'
 
 /**
@@ -138,7 +138,7 @@ export function buildOAuthRouter(): Router {
     mcpAuthRouter({
       provider: eaterOAuthProvider,
       issuerUrl,
-      scopesSupported: ['read'],
+      scopesSupported: SUPPORTED_SCOPES,
       resourceName: 'Eater',
     }),
   )
