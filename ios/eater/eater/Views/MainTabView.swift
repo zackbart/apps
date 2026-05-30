@@ -6,6 +6,7 @@ struct MainTabView: View {
     @Environment(BurnService.self) private var burnService
     @Environment(BudgetService.self) private var budgetService
     @Environment(ChallengeService.self) private var challengeService
+    @Environment(PlannedWorkoutService.self) private var plannedWorkoutService
     @Environment(NavigationState.self) private var navigationState
 
     var body: some View {
@@ -17,6 +18,10 @@ struct MainTabView: View {
 
             Tab("History", systemImage: "clock.fill", value: "history") {
                 HistoryView()
+            }
+
+            Tab("Workouts", systemImage: "figure.run", value: "workouts") {
+                WorkoutsView()
             }
 
             Tab("Challenges", systemImage: "trophy.fill", value: "challenges") {
@@ -34,6 +39,7 @@ struct MainTabView: View {
             mealService.listenToMeals(userId: userId)
             burnService.listenToBurns(userId: userId)
             budgetService.listenToBudgets(userId: userId)
+            plannedWorkoutService.listen(userId: userId)
 
             // When this task is cancelled (sign-out or userId change), stop listeners
             await withTaskCancellationHandler {
@@ -46,6 +52,7 @@ struct MainTabView: View {
                     mealService.stopListening()
                     burnService.stopListening()
                     budgetService.stopListening()
+                    plannedWorkoutService.stopListening()
                 }
             }
         }

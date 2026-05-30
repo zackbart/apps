@@ -502,7 +502,8 @@ final class HealthKitService {
                 if let avg = hr.avg { burnData["avgHeartRate"] = Int(avg) }
                 if let max = hr.max { burnData["maxHeartRate"] = Int(max) }
 
-                try await db.collection("burns").addDocument(data: burnData)
+                let ref = try await db.collection("burns").addDocument(data: burnData)
+                await suggestMatch(userId: userId, workout: workout, burnId: ref.documentID)
                 synced += 1
             }
 
@@ -593,6 +594,55 @@ final class HealthKitService {
         case .dance: return "Dance"
         case .cooldown: return "Cooldown"
         default: return "Workout"
+        }
+    }
+
+    // MARK: - Suggest-Match (planned workouts)
+
+    /// Maps a synced HealthKit workout to a curated `WorkoutType` for plan matching.
+    /// Returns nil for types we don't let users schedule (no suggestion offered).
+    nonisolated static func plannedType(for type: HKWorkoutActivityType) -> WorkoutType? {
+        switch type {
+        case .running: return .run
+        case .walking: return .walk
+        case .hiking: return .hike
+        case .cycling: return .cycle
+        case .swimming: return .swim
+        case .functionalStrengthTraining, .traditionalStrengthTraining: return .strength
+        case .highIntensityIntervalTraining: return .hiit
+        case .yoga: return .yoga
+        case .pilates: return .pilates
+        case .rowing: return .rowing
+        case .elliptical: return .elliptical
+        case .dance: return .dance
+        default: return nil
+        }
+    }
+
+    /// After a Health workout syncs into `burns`, look for an open planned workout
+    /// on the same logical day with a matching type and flag it for the user to
+    /// confirm. Intentionally simple: type + day, no time-window or duration fuzzing.
+    private func suggestMatch(userId: String, workout: HKWorkout, burnId: String) async {
+        guard let plannedType = Self.plannedType(for: workout.workoutActivityType) else { return }
+        let dateKey = Self.dayFormatter.string(from: workout.startDate)
+
+        do {
+            let matches = try await db.collection("planned_workouts")
+                .whereField("userId", isEqualTo: userId)
+                .whereField("date", isEqualTo: dateKey)
+                .whereField("type", isEqualTo: plannedType.rawValue)
+                .whereField("status", isEqualTo: PlannedWorkoutStatus.planned.rawValue)
+                .getDocuments()
+
+            // Only flag a plan that isn't already matched or suggested.
+            guard let doc = matches.documents.first(where: {
+                ($0.data()["matchedBurnId"] as? String)?.isEmpty != false &&
+                ($0.data()["suggestedBurnId"] as? String)?.isEmpty != false
+            }) else { return }
+
+            try await doc.reference.updateData(["suggestedBurnId": burnId])
+        } catch {
+            print("Suggest-match error: \(error.localizedDescription)")
         }
     }
 

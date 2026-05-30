@@ -75,10 +75,11 @@ Key route files:
 - `POST /api/analyze-meal` — iOS backward-compat alias (in index.ts), delegates to `analyzeMealHandler`
 
 ### MCP (Express + Node + @modelcontextprotocol/sdk)
-Standalone read-only MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 8 tools live in `mcp/src/mcp/tools.ts`; they read directly from Firestore via `firebase-admin`:
+MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 12 tools live in `mcp/src/mcp/tools.ts`; they access Firestore directly via `firebase-admin` (Admin SDK, so they bypass `firestore.rules` — every tool scopes itself to the bearer's `userId`). All nutrition/activity data is **read-only**; only planned workouts are read-write:
 - `get_today_summary`, `list_meals`, `get_meal`, `list_daily_summaries`, `get_profile`, `list_recent_burns`
 - `list_challenge_progress` — active/upcoming challenges with per-day qualifying-day computation
 - `list_connections` — provider links (Strava etc.); never returns tokens
+- `list_planned_workouts` (read) + `plan_workout` / `complete_planned_workout` / `cancel_planned_workout` (write) — manage self-authored workout intentions in `planned_workouts`. Mirrors the iOS `PlannedWorkoutService`; owner-scoped (mutations verify `userId` before writing). Past/completed workouts are NOT writable — they come from Health/Strava via `burns`.
 
 Transport is `StreamableHTTPServerTransport` (stateless: fresh server + transport per request, scoped to the bearer's `userId`). OAuth surface in `mcp/src/oauth/`:
 - `store.ts` — Firestore-backed `oauthClients`/`oauthAuthRequests`/`oauthCodes`/`oauthTokens` with opportunistic TTL sweep (Spark plan has no native Firestore TTL).
