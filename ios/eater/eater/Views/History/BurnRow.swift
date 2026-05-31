@@ -30,19 +30,13 @@ struct BurnRow: View {
                     .fontWeight(.medium)
                     .lineLimit(1)
 
+                // Date first so it's never the element that gets truncated away
+                // when the row is tight; duration/source yield space instead.
                 HStack(spacing: 6) {
-                    Text("-\(burn.calories) kcal")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.burn)
-
-                    Text("·")
-                        .foregroundStyle(.quaternary)
-
                     Text(whenLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .layoutPriority(1)
 
                     if let duration = burn.durationMinutes {
                         Text("·")
@@ -54,9 +48,17 @@ struct BurnRow: View {
 
                     SourceBadge(source: burn.source)
                 }
+                .lineLimit(1)
             }
 
-            Spacer(minLength: 0)
+            Spacer(minLength: Spacing.sm)
+
+            // Calories on the trailing edge so they don't crowd the date line.
+            Text("-\(burn.calories) kcal")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.burn)
+                .fixedSize()
         }
         .padding(Spacing.md)
         .accessibilityElement(children: .combine)
