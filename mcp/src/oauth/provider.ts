@@ -52,8 +52,6 @@ export const eaterOAuthProvider: OAuthServerProvider = {
   },
 
   async authorize(client, params: AuthorizationParams, res: Response) {
-    const webBase = (process.env['WEB_BASE_URL'] ?? 'http://localhost:3000').replace(/\/$/, '')
-
     const authReq = await createAuthRequest({
       clientId: client.client_id,
       redirectUri: params.redirectUri,
@@ -63,10 +61,13 @@ export const eaterOAuthProvider: OAuthServerProvider = {
       resource: params.resource ? params.resource.toString() : null,
     })
 
-    const consentUrl = new URL(`${webBase}/oauth/consent`)
-    consentUrl.searchParams.set('req', authReq.id)
-    consentUrl.searchParams.set('client_name', client.client_name ?? client.client_id)
-    res.redirect(consentUrl.toString())
+    // Consent is served by this same service (router.ts: GET /oauth/consent),
+    // so redirect to a relative, same-origin path.
+    const query = new URLSearchParams({
+      req: authReq.id,
+      client_name: client.client_name ?? client.client_id,
+    })
+    res.redirect(`/oauth/consent?${query.toString()}`)
   },
 
   async challengeForAuthorizationCode(_client, authorizationCode) {

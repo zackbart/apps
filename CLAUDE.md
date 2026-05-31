@@ -8,18 +8,19 @@ Eater is an AI-powered food macro tracker. Users upload a meal photo (or provide
 
 ## Project Structure
 
-Four independent packages — no monorepo workspace, each has its own `package.json`:
+Three independent packages — no monorepo workspace, each has its own `package.json`:
 
 ```
 eater/
-├── api/       ← Hono backend (Node) — web/iOS-facing API. Firebase ID token auth.
-├── mcp/       ← Express MCP server (Node) — Claude.ai connector. OAuth 2.1 + Firestore reads.
-├── web/       ← TanStack Start (Node) — OAuth consent page for the Claude.ai MCP connector + a minimal root stub. User-facing app archived under web/_archive/ (now native on iOS)
+├── api/       ← Hono backend (Node) — iOS-facing API. Firebase ID token auth.
+├── mcp/       ← Express MCP server (Node) — Claude.ai connector. OAuth 2.1 + the OAuth consent page + Firestore reads.
 ├── ios/       ← Native SwiftUI iOS app — reads Firestore directly, calls API for meal analysis
 └── firestore.rules
 ```
 
-All three JS services run on Node 22 (Railway). Bun is not used anywhere — it was removed because Linux Bun + Hono had a `new Response(body, { status: undefined })` → status-0 RangeError that crashed the api container on every uncaught path, and Bun on Railway also couldn't reach Firestore over gRPC reliably. Node sidesteps both.
+> **Note:** the `web/` service (TanStack Start) has been **retired**. iOS is the only app front-end, and the consent page — `web/`'s only remaining live route — now lives inside `mcp/` (`mcp/src/oauth/consent-page.ts`, served at `GET /oauth/consent`, same-origin with the OAuth endpoints it calls). The old web app, including its `_archive/` snapshot, remains in git history if it ever needs reviving.
+
+Both JS services run on Node 22 (Railway). Bun is not used anywhere — it was removed because Linux Bun + Hono had a `new Response(body, { status: undefined })` → status-0 RangeError that crashed the api container on every uncaught path, and Bun on Railway also couldn't reach Firestore over gRPC reliably. Node sidesteps both.
 
 ## Commands
 
@@ -41,16 +42,6 @@ npm start            # node dist/index.js
 npm run typecheck    # tsc --noEmit
 ```
 
-### Web (`web/`)
-```bash
-cd web && npm install
-npm run dev          # Vite dev server on port 3000
-npm run build        # Production build → dist/
-npm start            # Production server (node dist/server/server.js)
-npx tsc --noEmit     # Type-check
-npm test             # Run tests (vitest)
-```
-
 ### iOS (`ios/eater/`)
 ```bash
 xcodebuild -scheme eater -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
@@ -60,8 +51,8 @@ SPM dependencies managed in Xcode. See `ios/SETUP.md` for full setup.
 ## Architecture
 
 ### Auth — two parallel paths
-- **Web + iOS** authenticate to `api/` with `Authorization: Bearer <firebase-id-token>`. No session cookies. The API's auth middleware (`api/src/middleware/auth.ts`) verifies tokens via Firebase Admin SDK and sets `userId` on the Hono context (`c.get('userId')`). The web client gets tokens from `getAuth().currentUser.getIdToken()` via the wrapper in `web/src/lib/api.ts`.
-- **AI agents (Claude.ai connectors)** authenticate to `mcp/` with OAuth 2.1 access tokens. The MCP service runs its own OAuth provider (DCR + auth code + PKCE + refresh family revocation). User identity is established on the consent page (`web/src/routes/oauth/consent.tsx`) via Firebase Google sign-in; the consent page POSTs the Firebase ID token + auth-request id back to `mcp/oauth/approve`.
+- **iOS** authenticates to `api/` with `Authorization: Bearer <firebase-id-token>`. No session cookies. The API's auth middleware (`api/src/middleware/auth.ts`) verifies tokens via Firebase Admin SDK and sets `userId` on the Hono context (`c.get('userId')`). iOS gets tokens from the Firebase iOS SDK.
+- **AI agents (Claude.ai connectors)** authenticate to `mcp/` with OAuth 2.1 access tokens. The MCP service runs its own OAuth provider (DCR + auth code + PKCE + refresh family revocation). User identity is established on the consent page (`mcp/src/oauth/consent-page.ts`, served at `GET /oauth/consent`) via Firebase Google sign-in; the consent page POSTs the Firebase ID token + auth-request id back to `mcp/oauth/approve`. The consent page is served same-origin with those endpoints, so its `fetch`es use relative URLs.
 
 ### API (Hono + Node)
 Routes in `api/src/routes/`, each exported as a Hono sub-app and mounted in `api/src/index.ts`. The `/health` endpoint is unauthenticated; everything else requires a valid Firebase ID token. The API does not know about MCP or OAuth — those are entirely the MCP service's concern.
@@ -79,12 +70,13 @@ MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 8 tools live i
 - **Read** (scope `read`): `get_today_summary`, `list_meals`, `list_daily_summaries`, `get_profile`, `list_planned_workouts`
 - **Write** (scope `write`): `plan_workout` / `complete_planned_workout` / `cancel_planned_workout` — manage self-authored workout intentions in `planned_workouts`. Mirrors the iOS `PlannedWorkoutService`; owner-scoped (mutations verify `userId` before writing). Past/completed workouts are NOT writable — they come from Health/Strava via `burns`.
 
-Write tools are gated by **conditional registration** in `mcp/src/mcp/server.ts`: a token without the `write` scope never has them registered, so it cannot invoke them at all (`createMcpServer` receives the token's `scopes` from `index.ts` → `auth.scopes`). `SUPPORTED_SCOPES` (`provider.ts`) is the single source of truth, advertised via `scopesSupported` in `router.ts`. The consent page (`web/.../oauth/consent.tsx`) renders one honest line per granted scope (`scopeLabel`).
+Write tools are gated by **conditional registration** in `mcp/src/mcp/server.ts`: a token without the `write` scope never has them registered, so it cannot invoke them at all (`createMcpServer` receives the token's `scopes` from `index.ts` → `auth.scopes`). `SUPPORTED_SCOPES` (`provider.ts`) is the single source of truth, advertised via `scopesSupported` in `router.ts`. The consent page (`mcp/src/oauth/consent-page.ts`) renders one honest line per granted scope (`scopeLabel`).
 
 Transport is `StreamableHTTPServerTransport` (stateless: fresh server + transport per request, scoped to the bearer's `userId`). OAuth surface in `mcp/src/oauth/`:
 - `store.ts` — Firestore-backed `oauthClients`/`oauthAuthRequests`/`oauthCodes`/`oauthTokens` with opportunistic TTL sweep (Spark plan has no native Firestore TTL).
 - `provider.ts` — `OAuthServerProvider` impl for the SDK; refresh-token replay triggers RFC 6819 §5.2.2.3 family revocation.
-- `router.ts` — Express `mcpAuthRouter` mount (`/.well-known/oauth-*`, `/authorize`, `/token`, `/register`, `/revoke`) + the consent-page-facing endpoints (`/oauth/auth-request/:id`, `/oauth/approve`, `/oauth/deny`).
+- `router.ts` — Express `mcpAuthRouter` mount (`/.well-known/oauth-*`, `/authorize`, `/token`, `/register`, `/revoke`) + the consent page (`GET /oauth/consent`) and its facing endpoints (`/oauth/auth-request/:id`, `/oauth/approve`, `/oauth/deny`).
+- `consent-page.ts` — the self-contained HTML consent page (Firebase web SDK from the gstatic ESM CDN, inline on-brand CSS). `provider.authorize()` redirects the browser to `/oauth/consent?req=…` (relative, same-origin). The page's origin must be in Firebase Auth's authorized domains for `signInWithPopup`.
 
 **OAuth security posture:**
 - DCR is open by design. Claude.ai connectors must self-register; the per-user authorization boundary is the consent page (Google sign-in + redirect-uri host display so users can spot a spoofed `client_name`).
@@ -92,10 +84,8 @@ Transport is `StreamableHTTPServerTransport` (stateless: fresh server + transpor
 - Refresh-token family revocation: replaying a revoked refresh token revokes every live token for that `(clientId, userId)` pair. Per-user, so revoking user A's family never affects user B.
 - Rate limiting is whatever the SDK ships. If abuse becomes a real signal, front the service with Cloudflare/Railway IP-based limits.
 
-### Web (TanStack Start)
-**The user-facing web app has been deprecated** — meal/macro tracking now lives in the native iOS app. The web service runs only two live routes: `oauth/consent.tsx` (the consent page the MCP connector redirects to at `${WEB_BASE_URL}/oauth/consent`) and a minimal `/` index stub (so the Railway healthcheck at `/` returns 200). Everything else — `login`, the `_authenticated` layout + its routes (today/history/profile/challenges), and their app-only components/libs (`lib/api.ts`, `db/schema.ts`, etc.) — has been moved to **`web/_archive/`**, which is excluded from typecheck (`tsconfig.json`) and the test run (`vite.config.ts`) and is not part of the build graph. It's a frozen snapshot, not live code; restore from there (or git history) if the web UI is ever revived.
-
-Still live in `src/`: `__root.tsx`, `router.tsx`, `db/index.ts` (Firebase init), `styles.css`, `components/ui/button.tsx` + `card.tsx`, `lib/utils.ts`. Path alias: `#/*` maps to `./src/*` (configured in `tsconfig.json` and `package.json` imports). The route tree at `web/src/routeTree.gen.ts` is auto-generated — do not edit manually.
+### Web — retired
+**The standalone `web/` service has been removed.** The user-facing web app was deprecated long ago (meal/macro tracking is native on iOS), and its last live route — the MCP OAuth consent page — was folded into `mcp/` (`consent-page.ts`, served at `GET /oauth/consent`). There is no longer a TanStack Start / Vite service, and `WEB_BASE_URL` is gone. The old web app and its `_archive/` snapshot live in git history if the UI is ever revived.
 
 ### iOS (SwiftUI)
 Uses Firebase iOS SDK for auth and **direct Firestore reads** (not through the API). Only calls the API for meal analysis (`POST /meals/analyze`). Services are `@Observable @MainActor` classes injected via SwiftUI `.environment()`. Firestore listeners use `nonisolated(unsafe)` for `deinit` cleanup. Config values (API URL, Strava creds) come from xcconfig → Info.plist → `Config.swift`.
@@ -123,7 +113,7 @@ All `createdAt` values are ISO 8601 UTC strings (not Firestore Timestamps), enab
 
 ## Design System
 
-See `DESIGN-GUIDELINES.md` in the project root — the shared design system for web and iOS. Always reference this when making visual/styling changes to either platform. It defines the color palette (earthy greens, macro nutrient colors), typography (Nunito), spacing, component patterns, and animation guidelines.
+See `DESIGN-GUIDELINES.md` in the project root — the shared design system for iOS and the MCP consent page. Always reference this when making visual/styling changes. It defines the color palette (earthy greens, macro nutrient colors), typography (Nunito), spacing, component patterns, and animation guidelines.
 
 ## Environment Variables
 
@@ -136,17 +126,14 @@ See `DESIGN-GUIDELINES.md` in the project root — the shared design system for 
 - `PORT` — defaults to `3001`
 
 ### MCP (`mcp/`)
-- `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` (one required)
-- `MCP_BASE_URL` — public origin, used as the OAuth issuer (e.g. `https://eater-mcp.zackbart.com`)
-- `WEB_BASE_URL` — public web origin, where users are redirected for the consent screen (e.g. `https://app.eater.app`)
+- `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` (one required) — Admin SDK
+- `MCP_BASE_URL` — public origin, used as the OAuth issuer and the consent-page origin (e.g. `https://eater-mcp.zackbart.com`)
+- `FIREBASE_WEB_API_KEY`, `FIREBASE_WEB_APP_ID` — public Firebase **web** SDK config for the consent page's Google sign-in (not secrets)
+- `FIREBASE_WEB_AUTH_DOMAIN` (optional, defaults to `<projectId>.firebaseapp.com`), `FIREBASE_WEB_PROJECT_ID` (optional, defaults to `FIREBASE_PROJECT_ID`)
 - `TIMEZONE` — IANA timezone fallback when a request omits `X-Timezone`
 - `PORT` — defaults to `3002`
 
-### Web (`web/`)
-- `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`
-- `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
-- `VITE_API_BASE_URL` — API server URL (e.g. `http://localhost:3001`)
-- `VITE_MCP_BASE_URL` — MCP server URL, where the consent page POSTs (e.g. `http://localhost:3002`)
+> The consent-page origin (the `MCP_BASE_URL` host) must be added to **Firebase Auth → Settings → Authorized domains** or `signInWithPopup` will be rejected.
 
 ## Skills
 
@@ -155,8 +142,6 @@ Project-level skills in `.agents/skills/` — always invoke when working in a sk
 | Domain | Skill | When |
 |--------|-------|------|
 | Hono backend | `hono` | Routes, middleware, validation, testing |
-| TanStack Start | `tanstack-start` | Frontend pages, loaders, server functions |
-| TanStack Router | `tanstack-router` | Route definitions, search params, navigation |
 | Firebase general | `firebase-basics` | Firebase platform setup and config |
 | Firebase Auth | `firebase-auth-basics` | Auth flows, tokens, ID token verification |
 | Firestore | `firebase-firestore-standard` | Collections, queries, security rules |
@@ -172,7 +157,8 @@ and non-goals. Consult it before making architectural or UX decisions.
 
 ## Deployment
 
-Three Railway services, each with their own `railway.json`. All run Node 22 (Railpack-detected) and follow the same `tsc → node dist/index.js` pattern (web uses Vite for build):
+Two Railway services, each with their own `railway.json`. Both run Node 22 (Railpack-detected) and follow the same `tsc → node dist/index.js` pattern:
 - `api/` — Node server (`node dist/index.js`), healthcheck at `/health`. Public origin `eater-api.zackbart.com`.
-- `mcp/` — Node server (`node dist/index.js`), healthcheck at `/health`. Public origin `eater-mcp.zackbart.com`.
-- `web/` — Node server (`node dist/server/server.js`), healthcheck at `/`. Public origin `eater.zackbart.com`. Now serves only the MCP OAuth consent page (`/oauth/consent`) + a root stub at `/`; the user-facing app is archived (see Web section).
+- `mcp/` — Node server (`node dist/index.js`), healthcheck at `/health`. Public origin `eater-mcp.zackbart.com`. Also serves the OAuth consent page at `/oauth/consent`.
+
+The former `web/` Railway service (`eater.zackbart.com`) is retired: delete the service and retire/repoint its domain. The consent page moved into `mcp/`.

@@ -2,7 +2,7 @@
 
 AI-powered food macro tracker. Upload a photo of your meal and get instant calorie/protein/carb/fat estimates powered by Claude (Anthropic).
 
-**Stack:** Hono (Node) · TanStack Start · SwiftUI · Firebase/Firestore · Anthropic API · Tailwind CSS v4
+**Stack:** Hono (Node) · Express + MCP (Node) · SwiftUI · Firebase/Firestore · Anthropic API
 
 ---
 
@@ -15,7 +15,7 @@ AI-powered food macro tracker. Upload a photo of your meal and get instant calor
 - Strava integration for automatic activity/calorie sync
 - Apple Health (HealthKit) integration on iOS
 - Google and Apple sign-in
-- Native iOS app + web app sharing the same backend
+- Native iOS app; a Claude.ai MCP connector (OAuth 2.1) exposes read/write tools
 
 ---
 
@@ -27,15 +27,14 @@ AI-powered food macro tracker. Upload a photo of your meal and get instant calor
 git clone <repo>
 cd eater
 
-# Install all three services
+# Install both Node services
 cd api && npm install && cd ..
 cd mcp && npm install && cd ..
-cd web && npm install && cd ..
 ```
 
 ### 2. Set environment variables
 
-Create `api/.env`, `mcp/.env`, and `web/.env` - see Environment Variables below.
+Create `api/.env` and `mcp/.env` - see Environment Variables below.
 
 ### 3. Start dev servers
 
@@ -43,14 +42,12 @@ Create `api/.env`, `mcp/.env`, and `web/.env` - see Environment Variables below.
 # Terminal 1: API on port 3001
 cd api && npm run dev
 
-# Terminal 2: Web on port 3000
-cd web && npm run dev
-
-# Terminal 3 (optional, for Claude.ai connector): MCP on port 3002
+# Terminal 2 (for the Claude.ai connector + its OAuth consent page): MCP on port 3002
 cd mcp && npm run dev
 ```
 
-Visit [http://localhost:3000](http://localhost:3000)
+The iOS app is the user-facing client (see `ios/SETUP.md`). The MCP service
+also serves the OAuth consent page at `/oauth/consent` for the Claude.ai connector.
 
 ---
 
@@ -68,16 +65,10 @@ eater/
 ├── mcp/              ← Express MCP server (Node) — Claude.ai connector, OAuth 2.1
 │   └── src/
 │       ├── index.ts          # Express app, /mcp transport
-│       ├── oauth/            # provider, store, router (DCR + auth code + PKCE)
-│       ├── mcp/              # server + read-only tools
+│       ├── oauth/            # provider, store, router, consent-page (DCR + auth code + PKCE)
+│       ├── mcp/              # server + read/write tools
 │       ├── middleware/       # bearer-auth
 │       └── lib/              # db, day-boundary, aggregates
-├── web/              ← TanStack Start frontend (Node)
-│   └── src/
-│       ├── routes/           # File-based routing (auto-discovered)
-│       ├── components/       # UI components (shadcn/ui)
-│       ├── lib/api.ts        # Fetch wrapper with Firebase ID token
-│       └── db/index.ts       # Firebase client SDK
 ├── ios/              ← Native SwiftUI app
 │   └── eater/eater/
 │       ├── Models/           # Firestore-backed Codable structs
@@ -106,43 +97,36 @@ eater/
 
 *One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required.
 
-### Web (`web/.env`)
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `VITE_FIREBASE_API_KEY` | Yes | – | Firebase API key |
-| `VITE_FIREBASE_AUTH_DOMAIN` | Yes | – | Firebase auth domain |
-| `VITE_FIREBASE_PROJECT_ID` | Yes | – | Firebase project ID |
-| `VITE_FIREBASE_STORAGE_BUCKET` | Yes | – | Firebase storage bucket |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Yes | – | Firebase messaging sender ID |
-| `VITE_FIREBASE_APP_ID` | Yes | – | Firebase app ID |
-| `VITE_API_BASE_URL` | No | `http://localhost:3001` | API server URL |
-| `VITE_MCP_BASE_URL` | No | `http://localhost:3002` | MCP server URL (used by `/oauth/consent`) |
-
 ### MCP (`mcp/.env`)
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes* | – | Firebase service account JSON string |
 | `FIREBASE_PROJECT_ID` | Yes* | – | Firebase project ID (alternative) |
-| `MCP_BASE_URL` | Yes | – | Public origin of this service (OAuth issuer) |
-| `WEB_BASE_URL` | Yes | – | Public web origin (OAuth consent redirect target) |
+| `MCP_BASE_URL` | Yes | – | Public origin of this service (OAuth issuer + consent page) |
+| `FIREBASE_WEB_API_KEY` | Yes | – | Firebase **web** API key — Google sign-in on the consent page |
+| `FIREBASE_WEB_APP_ID` | Yes | – | Firebase **web** app ID — for the consent page |
+| `FIREBASE_WEB_AUTH_DOMAIN` | No | `<projectId>.firebaseapp.com` | Firebase auth domain for the consent page |
+| `FIREBASE_WEB_PROJECT_ID` | No | `FIREBASE_PROJECT_ID` | Firebase project ID for the consent page |
 | `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries |
 | `PORT` | No | `3002` | HTTP port (Railway sets this automatically) |
 
 *One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required.
 
+> The `FIREBASE_WEB_*` values are the public Firebase Web SDK config (not secrets — they ship to the browser). The consent page's origin (`MCP_BASE_URL` host) must be added to **Firebase Auth → Settings → Authorized domains** for `signInWithPopup` to work.
+
 ---
 
 ## Design
 
-See [`DESIGN-GUIDELINES.md`](./DESIGN-GUIDELINES.md) for the shared design system used across web and iOS. This is the single source of truth for colors, typography, spacing, components, and animation patterns.
+See [`DESIGN-GUIDELINES.md`](./DESIGN-GUIDELINES.md) for the shared design system used across the iOS app and the MCP consent page. This is the single source of truth for colors, typography, spacing, components, and animation patterns.
 
 ---
 
 ## Deployment
 
-Three Railway services, each with their own `railway.json`. All three run Node 22 (Railpack) with a `tsc → node dist/index.js` build pattern (web uses Vite for build):
+Two Railway services, each with their own `railway.json`. Both run Node 22 (Railpack) with a `tsc → node dist/index.js` build pattern:
 - **api/** — `node dist/index.js`, healthcheck at `/health`
-- **mcp/** — `node dist/index.js`, healthcheck at `/health`
-- **web/** — `node dist/server/server.js`, healthcheck at `/`
+- **mcp/** — `node dist/index.js`, healthcheck at `/health`. Also serves the OAuth consent page at `/oauth/consent`.
+
+> The old `web/` service (TanStack Start) has been retired — its only remaining job, the OAuth consent page, now lives in `mcp/`. When deploying this change: delete the `web` Railway service and retire/repoint its custom domain.

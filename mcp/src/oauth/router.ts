@@ -5,6 +5,7 @@ import { getAuth } from 'firebase-admin/auth'
 import { getDb } from '../lib/db.js'
 import { eaterOAuthProvider, SUPPORTED_SCOPES } from './provider.js'
 import { deleteAuthRequest, getAuthRequest, getClient, issueAuthCode } from './store.js'
+import { firebaseWebConfigFromEnv, renderConsentPage } from './consent-page.js'
 
 /**
  * OAuth 2.1 endpoints for the Streamable HTTP MCP custom-connector flow.
@@ -27,23 +28,45 @@ import { deleteAuthRequest, getAuthRequest, getClient, issueAuthCode } from './s
  */
 export function buildOAuthRouter(): Router {
   const issuerUrl = new URL(process.env['MCP_BASE_URL'] ?? 'http://localhost:3002')
-  const webBaseUrl = process.env['WEB_BASE_URL']
+  const firebaseWebConfig = firebaseWebConfigFromEnv()
+  // Fail loud at startup: without these the consent page's Firebase sign-in
+  // throws in the browser and users just see a broken screen.
+  if (!firebaseWebConfig.apiKey || !firebaseWebConfig.appId) {
+    console.warn(
+      '[oauth] FIREBASE_WEB_API_KEY / FIREBASE_WEB_APP_ID are not set — the ' +
+        'consent page Google sign-in will fail. Set the public Firebase web config.',
+    )
+  }
+  // The consent page is static per-deploy (config injected from env), so render
+  // the HTML once rather than on every request.
+  const consentHtml = renderConsentPage(firebaseWebConfig)
   const router: Router = Router()
 
-  // Fail-closed CORS for the consent-page endpoints: only allow the configured
-  // web origin. Mounted before the routes themselves so preflights are handled.
+  // Fail-closed CORS for the consent-page endpoints. The consent page is now
+  // served same-origin (GET /oauth/consent below), so no external origin is
+  // allowed — only no-origin callers (same-origin fetch / curl / iOS).
   router.use(
     '/oauth',
     cors({
-      origin: (origin, cb) => {
-        if (!origin) return cb(null, true) // same-origin / curl / iOS
-        if (webBaseUrl && origin === webBaseUrl) return cb(null, true)
-        cb(null, false)
-      },
+      origin: (origin, cb) => cb(null, !origin),
       methods: ['GET', 'POST', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
     }),
   )
+
+  // The OAuth consent page. The provider's authorize() redirects the browser
+  // here (relative URL, same-origin with the endpoints below). Allow popups so
+  // Firebase signInWithPopup can reach back to its opener after Google sign-in.
+  // frame-ancestors/X-Frame-Options block clickjacking of the consent screen;
+  // we don't restrict script/connect-src so Firebase's own popup/iframe flow
+  // keeps working.
+  router.get('/oauth/consent', (_req: Request, res: Response) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.send(consentHtml)
+  })
 
   router.get('/oauth/auth-request/:id', async (req: Request, res: Response) => {
     const id = req.params.id
