@@ -44,9 +44,9 @@ npm run typecheck    # tsc --noEmit
 
 ### iOS (`ios/eater/`)
 ```bash
-xcodebuild -scheme eater -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+xcodebuild -scheme 'eater (Debug)' -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
-SPM dependencies managed in Xcode. See `ios/SETUP.md` for full setup.
+The shared schemes are **`eater (Debug)`** and **`eater (Release)`** (quote them — the names contain a space); there is no plain `eater` scheme. SPM dependencies managed in Xcode. See `ios/SETUP.md` for full setup.
 
 ## Architecture
 
@@ -57,13 +57,17 @@ SPM dependencies managed in Xcode. See `ios/SETUP.md` for full setup.
 ### API (Hono + Node)
 Routes in `api/src/routes/`, each exported as a Hono sub-app and mounted in `api/src/index.ts`. The `/health` endpoint is unauthenticated; everything else requires a valid Firebase ID token. The API does not know about MCP or OAuth — those are entirely the MCP service's concern.
 
-Key route files:
+Key route files (all mounted in `index.ts`):
 - `meals.ts` — `POST /meals/analyze` (Anthropic API call), `GET /meals`, `GET /meals/today`
 - `burns.ts` — `GET /burns`, `GET /burns/today`
 - `steps.ts` — `GET/POST /settings/steps`
-- `strava.ts` — OAuth flow + activity sync with `performSync()` shared helper
+- `strava.ts` — OAuth flow + activity sync via the module-private `performSync()` helper
 - `connections.ts` — List/disconnect providers
-- `POST /api/analyze-meal` — iOS backward-compat alias (in index.ts), delegates to `analyzeMealHandler`
+- `profile.ts` — `/profile`
+- `daily-summaries.ts` — `/daily-summaries`
+- `challenges.ts` — `/challenges`
+- `crews.ts` — `/crews`
+- iOS backward-compat aliases in index.ts: `POST /api/analyze-meal` → `analyzeMealHandler`, `POST /api/confirm-meal` → `confirmMealHandler`
 
 ### MCP (Express + Node + @modelcontextprotocol/sdk)
 MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 8 tools live in `mcp/src/mcp/tools.ts`; they access Firestore directly via `firebase-admin` (Admin SDK, so they bypass `firestore.rules` — every tool scopes itself to the bearer's `userId`). The surface is split by OAuth scope (`read` vs `write`):
@@ -92,13 +96,13 @@ Uses Firebase iOS SDK for auth and **direct Firestore reads** (not through the A
 
 ## Key Business Logic
 
-**Day boundary:** Days run midnight to midnight in the user's local timezone. The API accepts an `X-Timezone` header from clients (falls back to `TIMEZONE` env var). Query boundaries are UTC ISO strings for correct cross-timezone string comparison. Implemented in `api/src/lib/day-boundary.ts` (server), `ios/eater/eater/Utilities/DayBoundary.swift` (iOS), and `web/src/routes/_authenticated/history.tsx` (web `logicalDay()` function).
+**Day boundary:** Days run midnight to midnight in the user's local timezone. The API accepts an `X-Timezone` header from clients (falls back to `TIMEZONE` env var). Query boundaries are UTC ISO strings for correct cross-timezone string comparison. Implemented in `api/src/lib/day-boundary.ts` and `mcp/src/lib/day-boundary.ts` (servers) and `ios/eater/eater/Utilities/DayBoundary.swift` (iOS).
 
 **Calorie budget:** `baselineCalories = round(1500 + dailySteps × 0.035)`. Stored in `user_settings/{userId}` as `dailySteps` + `dailyStepCalories`. Total budget = baseline + activity burns from Strava/HealthKit.
 
 **Strava OAuth CSRF:** Uses HMAC-signed state parameter (`api/src/routes/strava.ts`) instead of session cookies. State contains `userId:timestamp:signature`, verified with `SESSION_SECRET`.
 
-**Meal analysis:** Sends image (base64) + description to Claude Sonnet 4.6 with a nutritionist system prompt. Response is JSON: `{ name, calories, protein_g, carbs_g, fat_g, confidence, portion_notes }`. Saved to Firestore with camelCase field names (`proteinG`, `carbsG`, `fatG`).
+**Meal analysis:** Sends an optional image (base64) + description to Claude with a nutritionist system prompt. Model is chosen by input: **`claude-sonnet-4-6`** when an image is present, **`claude-haiku-4-5-20251001`** for text-only (`api/src/routes/meals.ts`). Response is JSON: `{ name, calories, protein_g, carbs_g, fat_g, confidence, portion_notes }`. Saved to Firestore with camelCase field names (`proteinG`, `carbsG`, `fatG`).
 
 ## Database
 
