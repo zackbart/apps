@@ -20,6 +20,7 @@ struct AnalysisResult: Codable {
     var saved: Bool
     var id: String?
     var createdAt: String?
+    var mealType: String? = nil
 
     /// Convert to a Meal when saved
     func toMeal() -> Meal? {
@@ -34,7 +35,8 @@ struct AnalysisResult: Codable {
             carbsG: carbsG,
             fatG: fatG,
             confidence: confidence,
-            items: items
+            items: items,
+            mealType: mealType
         )
     }
 

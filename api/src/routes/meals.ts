@@ -367,17 +367,20 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   return c.json(analyzeResponse)
 }
 
-// Phase 2: Confirm meal — re-calls Claude with user answers, saves result
+// Phase 2: Confirm meal. Three paths: dryRun → recompute-with-answers and return WITHOUT
+// saving (review preview); no answers → save the submitted analysis as-is (no Claude call);
+// answers + !dryRun → re-call Claude and save (legacy path for old clients).
 export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   const userId = c.get('userId')
   const body = await c.req.json()
-  const { imageBase64, mimeType, description, analysis, answers, mealType } = body as {
+  const { imageBase64, mimeType, description, analysis, answers, mealType, dryRun } = body as {
     imageBase64?: string
     mimeType?: string
     description?: string
     analysis: AnalyzeResponse
     answers: Record<string, string>
     mealType?: string
+    dryRun?: boolean
   }
 
   if (!analysis) {
@@ -385,12 +388,22 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   }
 
   const validMealTypes = new Set(['breakfast', 'lunch', 'dinner', 'snack'])
-  const validatedMealType = mealType && validMealTypes.has(mealType) ? mealType : undefined
+  const validatedMealType = (mealType && validMealTypes.has(mealType) ? mealType : undefined) as
+    | 'breakfast' | 'lunch' | 'dinner' | 'snack' | undefined
 
   const desc = description ?? ''
   const hasAnswers = Object.keys(answers ?? {}).length > 0
 
-  // If user accepted defaults (no answers changed), save the analysis as-is
+  // Dry-run with nothing to refine: echo the analysis back unsaved so the client
+  // can show exactly what a save would persist. Never writes.
+  if (dryRun && !hasAnswers) {
+    return c.json({ ...analysis, saved: false, questions: [], mealType: validatedMealType || null })
+  }
+
+  // If user accepted defaults (no answers changed), save the analysis as-is.
+  // This is also the path the new client uses to commit a previewed refinement
+  // (refined analysis re-sent with empty answers), so persist confidence verbatim
+  // rather than forcing 'high' — keeps the saved meal identical to what was shown.
   const tz = c.req.header('X-Timezone') || undefined
   if (!hasAnswers) {
     const totals = {
@@ -399,8 +412,8 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
       carbsG: analysis.carbsG,
       fatG: analysis.fatG,
     }
-    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, 'high', validatedMealType, tz)
-    return c.json({ ...analysis, saved: true, id, createdAt, confidence: 'high' as const, questions: [], mealType: validatedMealType || null })
+    const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, analysis.confidence, validatedMealType, tz)
+    return c.json({ ...analysis, saved: true, id, createdAt, questions: [], mealType: validatedMealType || null })
   }
 
   // Re-call Claude with the answers for a refined estimate
@@ -471,6 +484,21 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
     ? sumItems(result.items)
     : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0) }
 
+  // Dry-run: return the refined estimate without saving. The client displays these
+  // exact values on the review step, then commits them via the no-answers save path
+  // above (no second Claude call), so the saved meal matches what was shown.
+  if (dryRun) {
+    return c.json({
+      name: result.name,
+      items,
+      ...totals,
+      confidence: result.confidence ?? 'medium',
+      questions: [],
+      saved: false,
+      mealType: validatedMealType || null,
+    })
+  }
+
   const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high', validatedMealType, tz)
 
   const confirmResponse: AnalyzeResponse = {
@@ -482,6 +510,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
     saved: true,
     id,
     createdAt,
+    mealType: validatedMealType || null,
   }
 
   return c.json(confirmResponse)

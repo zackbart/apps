@@ -27,6 +27,7 @@ export type AnalyzeResponse = {
   saved: boolean
   id?: string
   createdAt?: string
+  mealType?: 'breakfast' | 'lunch' | 'dinner' | 'snack' | null
 }
 
 export type Meal = {

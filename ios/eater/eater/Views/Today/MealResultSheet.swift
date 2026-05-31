@@ -19,6 +19,15 @@ struct MealResultSheet: View {
                             Text(meal.date, format: .dateTime.hour().minute())
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                            if let mealType = meal.mealType {
+                                Text(mealType.capitalized)
+                                    .font(.caption)
+                                    .fontWeight(.medium)
+                                    .padding(.horizontal, Spacing.sm)
+                                    .padding(.vertical, 2)
+                                    .background(.fill.quaternary, in: Capsule())
+                                    .foregroundStyle(.secondary)
+                            }
                             ConfidenceBadge(confidence: meal.confidence)
                         }
                     }

@@ -260,6 +260,38 @@ final class MealService {
 
     // MARK: - Phase 2: Confirm Meal (re-calls Claude with answers, saves)
 
+    /// Dry-run: re-call Claude with the user's answers and return the refined estimate
+    /// WITHOUT saving. The review step displays these exact values so what the user sees
+    /// matches what a subsequent save will persist verbatim. Returns nil on failure.
+    func previewMeal(
+        imageData: Data?,
+        mimeType: String?,
+        description: String,
+        analysis: AnalysisResult,
+        answers: [String: String],
+        mealType: String?,
+        idToken: String
+    ) async -> AnalysisResult? {
+        error = nil
+        do {
+            let body = try confirmBody(
+                description: description, analysis: analysis, answers: answers,
+                mealType: mealType, imageData: imageData, mimeType: mimeType, dryRun: true
+            )
+            let data = try await postConfirm(body: body, idToken: idToken)
+            return try JSONDecoder().decode(AnalysisResult.self, from: data)
+        } catch is CancellationError {
+            return nil
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            // SwiftUI cancelled the .task (user left review / changed answers) — not a failure.
+            return nil
+        } catch {
+            print("Preview meal error: \(error)")
+            self.error = (error as? MealError)?.errorDescription ?? "Unable to refine your meal. Please try again."
+            return nil
+        }
+    }
+
     func confirmMeal(
         imageData: Data?,
         mimeType: String?,
@@ -269,52 +301,16 @@ final class MealService {
         mealType: String?,
         idToken: String
     ) async {
+        guard !isConfirming else { return }
         isConfirming = true
         error = nil
 
         do {
-            var body: [String: Any] = [
-                "description": description,
-                "answers": answers,
-            ]
-            if let mealType {
-                body["mealType"] = mealType
-            }
-
-            // Encode analysis as nested dict
-            let analysisData = try JSONEncoder().encode(analysis)
-            let analysisDict = try JSONSerialization.jsonObject(with: analysisData) as? [String: Any] ?? [:]
-            body["analysis"] = analysisDict
-
-            if let imageData {
-                body["imageBase64"] = imageData.base64EncodedString()
-                body["mimeType"] = mimeType ?? "image/jpeg"
-            }
-
-            guard let url = URL(string: "\(Self.apiBaseURL)/meals/confirm") else {
-                throw MealError.invalidResponse
-            }
-
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue(Self.deviceTimezone, forHTTPHeaderField: "X-Timezone")
-            request.timeoutInterval = 30
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-            let (data, response) = try await URLSession.shared.data(for: request)
-
-            guard let httpResponse = response as? HTTPURLResponse else {
-                throw MealError.invalidResponse
-            }
-
-            guard httpResponse.statusCode == 200 else {
-                let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                print("Confirm meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
-                throw MealError.serverError("Unable to save your meal. Please try again.")
-            }
-
+            let body = try confirmBody(
+                description: description, analysis: analysis, answers: answers,
+                mealType: mealType, imageData: imageData, mimeType: mimeType, dryRun: false
+            )
+            let data = try await postConfirm(body: body, idToken: idToken)
             let result = try JSONDecoder().decode(AnalysisResult.self, from: data)
             latestResult = result.toMeal()
             latestAnalysis = nil
@@ -324,6 +320,66 @@ final class MealService {
         }
 
         isConfirming = false
+    }
+
+    // MARK: - Confirm request helpers
+
+    private func confirmBody(
+        description: String,
+        analysis: AnalysisResult,
+        answers: [String: String],
+        mealType: String?,
+        imageData: Data?,
+        mimeType: String?,
+        dryRun: Bool
+    ) throws -> [String: Any] {
+        var body: [String: Any] = [
+            "description": description,
+            "answers": answers,
+        ]
+        if dryRun {
+            body["dryRun"] = true
+        }
+        if let mealType {
+            body["mealType"] = mealType
+        }
+
+        // Encode analysis as nested dict
+        let analysisData = try JSONEncoder().encode(analysis)
+        let analysisDict = try JSONSerialization.jsonObject(with: analysisData) as? [String: Any] ?? [:]
+        body["analysis"] = analysisDict
+
+        if let imageData {
+            body["imageBase64"] = imageData.base64EncodedString()
+            body["mimeType"] = mimeType ?? "image/jpeg"
+        }
+        return body
+    }
+
+    private func postConfirm(body: [String: Any], idToken: String) async throws -> Data {
+        guard let url = URL(string: "\(Self.apiBaseURL)/meals/confirm") else {
+            throw MealError.invalidResponse
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(Self.deviceTimezone, forHTTPHeaderField: "X-Timezone")
+        request.timeoutInterval = 30
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw MealError.invalidResponse
+        }
+        guard httpResponse.statusCode == 200 else {
+            let errorBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            print("Confirm meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
+            throw MealError.serverError("Unable to save your meal. Please try again.")
+        }
+        return data
     }
 }
 

@@ -152,8 +152,11 @@ struct TodayView: View {
                 if let analysis = mealService.latestAnalysis {
                     ClarificationSheet(
                         analysis: analysis,
-                        onConfirm: { answers, mealType in
-                            Task { await confirmMeal(answers: answers, mealType: mealType) }
+                        onPreview: { answers, mealType in
+                            await previewMeal(answers: answers, mealType: mealType)
+                        },
+                        onConfirm: { refined, mealType in
+                            Task { await saveMeal(refined: refined, mealType: mealType) }
                         },
                         isConfirming: mealService.isConfirming
                     )
@@ -436,16 +439,34 @@ struct TodayView: View {
         }
     }
 
-    private func confirmMeal(answers: [String: String], mealType: String?) async {
+    /// Dry-run: recompute with the user's answers without saving, so the review step
+    /// can show the exact values a save will persist. Returns nil on failure.
+    private func previewMeal(answers: [String: String], mealType: String?) async -> AnalysisResult? {
         guard let token = try? await auth.getIDToken(),
-              let analysis = mealService.latestAnalysis else { return }
+              let analysis = mealService.latestAnalysis else { return nil }
         let mime = detectMimeType(imageData)
-        await mealService.confirmMeal(
+        return await mealService.previewMeal(
             imageData: imageData,
             mimeType: mime,
             description: description,
             analysis: analysis,
             answers: answers,
+            mealType: mealType,
+            idToken: token
+        )
+    }
+
+    /// Commit the reviewed analysis verbatim. Sending empty answers routes the server to
+    /// its save-as-is path (no second Claude call), so history matches what was shown.
+    private func saveMeal(refined: AnalysisResult, mealType: String?) async {
+        guard let token = try? await auth.getIDToken() else { return }
+        let mime = detectMimeType(imageData)
+        await mealService.confirmMeal(
+            imageData: imageData,
+            mimeType: mime,
+            description: description,
+            analysis: refined,
+            answers: [:],
             mealType: mealType,
             idToken: token
         )
