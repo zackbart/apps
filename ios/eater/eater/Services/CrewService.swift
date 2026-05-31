@@ -16,6 +16,77 @@ final class CrewService {
     private static var apiBaseURL: String { Config.apiBaseURL }
     private static var deviceTimezone: String { TimeZone.current.identifier }
 
+    // MARK: - Orchestrated load
+
+    /// Full reload of the crew tab. Warm path (already in a crew) refreshes the crew
+    /// summary and feed concurrently; cold path resolves membership first, then loads
+    /// the feed or the browse list. Used by pull-to-refresh and after mutations.
+    func refresh(idToken: String) async {
+        if crew != nil {
+            // Warm: membership is known — fetch crew + feed concurrently.
+            async let crewLoad: Void = loadCrew(idToken: idToken)
+            async let feedLoad: Void = loadFeed(idToken: idToken)
+            _ = await (crewLoad, feedLoad)
+            // Membership may have ended elsewhere; drop the stale feed and fall back
+            // to the browse list so the user isn't stranded on an empty crew view.
+            if crew == nil {
+                feed = []
+                await browseCrews(idToken: idToken)
+            }
+        } else {
+            // Cold: membership unknown until loadCrew returns. There's no await between
+            // loadCrew finishing and browseCrews setting its loading flag, so the browse
+            // spinner is in place before SwiftUI re-renders — no empty-state flash.
+            await loadCrew(idToken: idToken)
+            if crew != nil {
+                await loadFeed(idToken: idToken)
+            } else {
+                await browseCrews(idToken: idToken)
+            }
+        }
+    }
+
+    /// The signed-in user whose data is currently cached. Drives cross-user cache
+    /// invalidation so a new sign-in never sees the previous user's crew.
+    private var loadedUserId: String?
+    /// Whether a load has completed successfully for `loadedUserId`. Tracked explicitly
+    /// (rather than inferred from empty data) so a valid "no crew / no candidates" result
+    /// still counts as loaded and isn't re-fetched on every tab switch.
+    private var hasLoaded = false
+
+    /// Loads only when needed: the first appearance, a retry after a failed load, or when
+    /// the signed-in user changed. Once a load succeeds, the cached state survives tab
+    /// switches — pull-to-refresh and mutations are the refresh triggers.
+    func loadIfNeeded(idToken: String, userId: String?) async {
+        // Already loaded for the current user — reuse the cache (an empty browse result
+        // counts as loaded too).
+        if hasLoaded && loadedUserId == userId { return }
+        // First load, or the signed-in user changed — drop any prior user's cached data.
+        if loadedUserId != userId {
+            crew = nil
+            feed = []
+            browseCandidates = []
+        }
+        await refresh(idToken: idToken)
+        // Mark loaded only on success, so a failed first load retries on next appearance.
+        if error == nil {
+            hasLoaded = true
+            loadedUserId = userId
+        }
+    }
+
+    /// Clears all cached crew state. Call on sign-out so a signed-out singleton holds
+    /// no prior user's data.
+    func reset() {
+        crew = nil
+        feed = []
+        browseCandidates = []
+        isAdmin = false
+        error = nil
+        hasLoaded = false
+        loadedUserId = nil
+    }
+
     // MARK: - Load Mine
 
     /// Loads the caller's current crew (or nil if not in one).

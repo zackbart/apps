@@ -17,7 +17,9 @@ struct CrewView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if crewService.isLoading {
+                // Full-screen spinner only on the first load, when there is no cached
+                // data to show. Subsequent refreshes render stale data underneath.
+                if crewService.isLoading && crewService.crew == nil && crewService.browseCandidates.isEmpty {
                     ProgressView()
                         .tint(.brand)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -58,7 +60,7 @@ struct CrewView: View {
             .navigationDestination(for: String.self) { challengeId in
                 ChallengeDetailView(challengeId: challengeId)
             }
-            .task { await refresh() }
+            .task(id: auth.userId) { await loadIfNeeded() }
             .refreshable { await refresh() }
         }
     }
@@ -151,7 +153,8 @@ struct CrewView: View {
     @ViewBuilder
     private var browseView: some View {
         Group {
-            if crewService.isBrowseLoading {
+            // Spinner only when there are no cached candidates to show.
+            if crewService.isBrowseLoading && crewService.browseCandidates.isEmpty {
                 ProgressView()
                     .tint(.brand)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -174,14 +177,16 @@ struct CrewView: View {
 
     // MARK: - Actions
 
+    /// First-appearance / user-change load — only fetches when needed (see CrewService).
+    private func loadIfNeeded() async {
+        guard let token = try? await auth.getIDToken() else { return }
+        await crewService.loadIfNeeded(idToken: token, userId: auth.userId)
+    }
+
+    /// Full reload — pull-to-refresh and post-mutation refreshes.
     private func refresh() async {
         guard let token = try? await auth.getIDToken() else { return }
-        await crewService.loadCrew(idToken: token)
-        if crewService.crew != nil {
-            await crewService.loadFeed(idToken: token)
-        } else {
-            await crewService.browseCrews(idToken: token)
-        }
+        await crewService.refresh(idToken: token)
     }
 
     private func joinCrew(id: String) async {

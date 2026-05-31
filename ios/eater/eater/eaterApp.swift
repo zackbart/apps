@@ -71,6 +71,7 @@ struct eaterApp: App {
                     Task { await onboardingService.loadOnboardingStatus(userId: userId) }
                 } else {
                     onboardingService.reset()
+                    crewService.reset()
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in

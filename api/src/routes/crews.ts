@@ -65,40 +65,72 @@ async function resolveCallerCrew(uid: string): Promise<CallerCrew | null> {
   return { crewId, crewDoc, memberSet: new Set(members) }
 }
 
-/** Compute today totals for a single member given day range boundaries. */
-async function computeMemberToday(
-  uid: string,
+/** Firestore `in` filter value cap. MAX_MEMBERS happens to match today, but these
+ *  are independent limits — chunking keeps the batch correct if a crew ever exceeds 30. */
+const IN_QUERY_CHUNK = 30
+
+type MemberDailyDocs = {
+  meals: FirebaseFirestore.QueryDocumentSnapshot[]
+  burns: FirebaseFirestore.QueryDocumentSnapshot[]
+}
+
+/**
+ * Fetch today's meals + burns for many members in batched `in` queries (chunked to
+ * Firestore's 30-value `in` cap), grouped by uid. Replaces the per-member fan-out:
+ * 2 queries per chunk instead of 2 per member. Every uid in `uids` is present in the
+ * returned map (empty arrays if the member logged nothing today). Reuses the existing
+ * (userId, createdAt) composite index — `in` is served by the same index as `==`.
+ */
+async function fetchMembersDailyDocs(
+  uids: string[],
   start: string,
   end: string,
-): Promise<{
+): Promise<Map<string, MemberDailyDocs>> {
+  const db = getDb()
+  const result = new Map<string, MemberDailyDocs>()
+  uids.forEach((uid) => result.set(uid, { meals: [], burns: [] }))
+  if (uids.length === 0) return result
+
+  const queries: Promise<void>[] = []
+  for (let i = 0; i < uids.length; i += IN_QUERY_CHUNK) {
+    const chunk = uids.slice(i, i + IN_QUERY_CHUNK)
+    for (const collection of ['meals', 'burns'] as const) {
+      queries.push(
+        db
+          .collection(collection)
+          .where('userId', 'in', chunk)
+          .where('createdAt', '>=', start)
+          .where('createdAt', '<=', end)
+          .get()
+          .then((snap) => {
+            snap.forEach((doc) => {
+              const uid = doc.data().userId as string
+              result.get(uid)?.[collection].push(doc)
+            })
+          }),
+      )
+    }
+  }
+  await Promise.all(queries)
+  return result
+}
+
+type MemberToday = {
   calories: number
   proteinG: number
   carbsG: number
   fatG: number
   mealCount: number
   burnedCalories: number
-}> {
-  const db = getDb()
-  const [mealsSnap, burnsSnap] = await Promise.all([
-    db
-      .collection('meals')
-      .where('userId', '==', uid)
-      .where('createdAt', '>=', start)
-      .where('createdAt', '<=', end)
-      .get(),
-    db
-      .collection('burns')
-      .where('userId', '==', uid)
-      .where('createdAt', '>=', start)
-      .where('createdAt', '<=', end)
-      .get(),
-  ])
+}
 
+/** Reduce a member's day docs into today totals. */
+function reduceMemberToday(docs: MemberDailyDocs): MemberToday {
   let calories = 0
   let proteinG = 0
   let carbsG = 0
   let fatG = 0
-  mealsSnap.forEach((doc) => {
+  docs.meals.forEach((doc) => {
     const d = doc.data()
     calories += (d.calories as number) ?? 0
     proteinG += (d.proteinG as number) ?? 0
@@ -107,7 +139,7 @@ async function computeMemberToday(
   })
 
   let burnedCalories = 0
-  burnsSnap.forEach((doc) => {
+  docs.burns.forEach((doc) => {
     burnedCalories += (doc.data().calories as number) ?? 0
   })
 
@@ -116,9 +148,15 @@ async function computeMemberToday(
     proteinG: Math.round(proteinG),
     carbsG: Math.round(carbsG),
     fatG: Math.round(fatG),
-    mealCount: mealsSnap.size,
+    mealCount: docs.meals.length,
     burnedCalories: Math.round(burnedCalories),
   }
+}
+
+/** Compute today totals for a single member (used by the single-member profile route). */
+async function computeMemberToday(uid: string, start: string, end: string): Promise<MemberToday> {
+  const docs = await fetchMembersDailyDocs([uid], start, end)
+  return reduceMemberToday(docs.get(uid)!)
 }
 
 // ─── Routes ────────────────────────────────────────────────────────────────
@@ -329,11 +367,12 @@ crews.get('/mine', async (c) => {
     const d = crewDoc.data()!
     const members = (d.members as string[]) ?? []
 
-    // Fetch user docs and today totals in parallel
+    // Fetch user docs and today totals in parallel. Member day docs come from
+    // batched `in` queries (2 per chunk) instead of 2 queries per member.
     const db = getDb()
-    const [userSnaps, todayTotals] = await Promise.all([
+    const [userSnaps, memberDocs] = await Promise.all([
       Promise.all(members.map((uid) => safeDocGet(db.collection('users').doc(uid)))),
-      Promise.all(members.map((uid) => computeMemberToday(uid, start, end))),
+      fetchMembersDailyDocs(members, start, end),
     ])
 
     const memberData = members.map((uid, i) => {
@@ -343,7 +382,7 @@ crews.get('/mine', async (c) => {
         uid,
         displayName: (u.displayName as string | null) ?? null,
         photoURL: (u.photoURL as string | null) ?? null,
-        today: todayTotals[i]!,
+        today: reduceMemberToday(memberDocs.get(uid)!),
       }
     })
 
@@ -377,31 +416,11 @@ crews.get('/feed', async (c) => {
     const members = (crewDoc.data()!.members as string[]) ?? []
     const db = getDb()
 
-    // Fetch meals + burns for all members in parallel
-    const memberFetches = members.map(async (uid) => {
-      const [mealsSnap, burnsSnap] = await Promise.all([
-        db
-          .collection('meals')
-          .where('userId', '==', uid)
-          .where('createdAt', '>=', start)
-          .where('createdAt', '<=', end)
-          .get(),
-        db
-          .collection('burns')
-          .where('userId', '==', uid)
-          .where('createdAt', '>=', start)
-          .where('createdAt', '<=', end)
-          .get(),
-      ])
-      return { uid, mealsSnap, burnsSnap }
-    })
-
-    const memberResults = await Promise.all(memberFetches)
-
-    // Fetch user docs for member names/photos
-    const userSnaps = await Promise.all(
-      members.map((uid) => safeDocGet(db.collection('users').doc(uid))),
-    )
+    // Fetch member day docs (batched `in` queries, 2 per chunk) and user docs in parallel.
+    const [memberDocs, userSnaps] = await Promise.all([
+      fetchMembersDailyDocs(members, start, end),
+      Promise.all(members.map((uid) => safeDocGet(db.collection('users').doc(uid)))),
+    ])
     const userMap = new Map<string, { displayName: string | null; photoURL: string | null }>()
     members.forEach((uid, i) => {
       const snap = userSnaps[i]!
@@ -426,7 +445,8 @@ crews.get('/feed', async (c) => {
 
     const feedItems: FeedItem[] = []
 
-    for (const { uid, mealsSnap, burnsSnap } of memberResults) {
+    for (const uid of members) {
+      const { meals: mealsSnap, burns: burnsSnap } = memberDocs.get(uid)!
       const member = userMap.get(uid) ?? { displayName: null, photoURL: null }
 
       mealsSnap.forEach((doc) => {
@@ -469,8 +489,9 @@ crews.get('/feed', async (c) => {
       })
     }
 
-    // Sort by createdAt descending
-    feedItems.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    // Sort by createdAt descending, with a stable id tiebreaker so ties are
+    // deterministic regardless of batched-query result order.
+    feedItems.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
 
     // Fetch reactions for all item ids (chunked in batches of 30)
     const allIds = feedItems.map((item) => item.id)
