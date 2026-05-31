@@ -2,6 +2,9 @@ import SwiftUI
 
 struct DaySection: View {
     let group: DayGroup
+    /// When true, omit the day-label header text (e.g. today's card, where a
+    /// "TODAY" eyebrow already labels the section). The calorie/macro readout stays.
+    var hideDayLabel: Bool = false
     var onEditMeal: ((String, String) async throws -> Void)?
     var onDeleteMeal: ((String) -> Void)?
     var onLogAgainMeal: ((String) -> Void)?
@@ -11,8 +14,10 @@ struct DaySection: View {
             // Day header
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 HStack {
-                    Text(DayBoundary.displayString(for: group.date))
-                        .font(.headline)
+                    if !hideDayLabel {
+                        Text(DayBoundary.displayString(for: group.date))
+                            .font(.headline)
+                    }
                     Spacer()
                     if let budget = group.budget, budget > 0 {
                         HStack(spacing: 2) {

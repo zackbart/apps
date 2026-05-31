@@ -6,6 +6,8 @@ struct HistoryView: View {
     @Environment(BudgetService.self) private var budgetService
     @Environment(NavigationState.self) private var navigationState
 
+    @State private var isHistoryExpanded = false
+
     var body: some View {
         NavigationStack {
             Group {
@@ -37,37 +39,147 @@ struct HistoryView: View {
 
     private var dayList: some View {
         let groups = groupedByDay()
+        let today = Calendar.current.startOfDay(for: Date())
+        // Prefer the real today group so today's meals are never dropped; synthesize
+        // an empty one only as a fallback so the today section always renders.
+        let todayGroup = groups.first { $0.date == today }
+            ?? DayGroup(date: today, budget: budgetService.budget(for: today))
+        // Everything that isn't today (uses != so future/clock-skew rows still show).
+        let priorGroups = groups.filter { $0.date != today }
 
         return ScrollView {
             LazyVStack(spacing: Spacing.lg) {
-                ForEach(groups, id: \.date) { group in
-                    DaySection(
-                        group: group,
-                        onEditMeal: { mealId, prompt in
-                            guard let token = try? await auth.getIDToken() else { return }
-                            try await mealService.editMeal(mealId: mealId, prompt: prompt, idToken: token)
-                        },
-                        onDeleteMeal: { mealId in
-                            Task {
-                                guard let token = try? await auth.getIDToken() else { return }
-                                await mealService.deleteMeal(mealId: mealId, idToken: token)
-                            }
-                        },
-                        onLogAgainMeal: { mealId in
-                            Task {
-                                guard let token = try? await auth.getIDToken() else { return }
-                                let success = await mealService.relogMeal(mealId: mealId, idToken: token)
-                                if success {
-                                    navigationState.selectedTab = "today"
-                                }
-                            }
-                        }
-                    )
+                todaySection(todayGroup)
+
+                if !priorGroups.isEmpty {
+                    Divider()
+                        .padding(.horizontal)
+                    historySection(priorGroups)
                 }
             }
             .padding(.vertical, Spacing.md)
         }
         .animation(.smooth, value: mealService.allMeals.count)
+    }
+
+    // MARK: - Today
+
+    @ViewBuilder
+    private func todaySection(_ group: DayGroup) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            // "TODAY" eyebrow — the section's label, so the card hides its own.
+            HStack(spacing: Spacing.xs) {
+                Circle()
+                    .fill(Color.brand)
+                    .frame(width: 7, height: 7)
+                Text("TODAY")
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .kerning(0.6)
+                    .foregroundStyle(.brand)
+            }
+            .padding(.horizontal, Spacing.md)
+
+            if group.entries.isEmpty {
+                emptyTodayCard
+            } else {
+                daySection(for: group, hideDayLabel: true)
+            }
+        }
+    }
+
+    private var emptyTodayCard: some View {
+        HStack(spacing: Spacing.sm) {
+            Image(systemName: "fork.knife")
+                .foregroundStyle(.brand)
+            Text("No meals logged yet today — snap one on the Today tab.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+        .padding(.horizontal)
+    }
+
+    // MARK: - History (collapsible)
+
+    @ViewBuilder
+    private func historySection(_ groups: [DayGroup]) -> some View {
+        VStack(spacing: Spacing.lg) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) {
+                    isHistoryExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: Spacing.sm) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.subheadline)
+                        .foregroundStyle(.brand)
+                    Text("History")
+                        .font(.body)
+                        .fontWeight(.medium)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text("\(groups.count) day\(groups.count == 1 ? "" : "s")")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.down")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isHistoryExpanded ? -180 : 0))
+                }
+                .padding(.horizontal, Spacing.md)
+                .padding(.vertical, Spacing.md)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+            .overlay(
+                RoundedRectangle(cornerRadius: CornerRadius.md)
+                    .strokeBorder(.primary.opacity(0.06), lineWidth: 1)
+            )
+            .padding(.horizontal)
+
+            if isHistoryExpanded {
+                VStack(spacing: Spacing.lg) {
+                    ForEach(groups, id: \.date) { group in
+                        daySection(for: group, hideDayLabel: false)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    // MARK: - Shared DaySection wiring
+
+    private func daySection(for group: DayGroup, hideDayLabel: Bool) -> some View {
+        DaySection(
+            group: group,
+            hideDayLabel: hideDayLabel,
+            onEditMeal: { mealId, prompt in
+                guard let token = try? await auth.getIDToken() else { return }
+                try await mealService.editMeal(mealId: mealId, prompt: prompt, idToken: token)
+            },
+            onDeleteMeal: { mealId in
+                Task {
+                    guard let token = try? await auth.getIDToken() else { return }
+                    await mealService.deleteMeal(mealId: mealId, idToken: token)
+                }
+            },
+            onLogAgainMeal: { mealId in
+                Task {
+                    guard let token = try? await auth.getIDToken() else { return }
+                    let success = await mealService.relogMeal(mealId: mealId, idToken: token)
+                    if success {
+                        navigationState.selectedTab = "today"
+                    }
+                }
+            }
+        )
     }
 
     // MARK: - Grouping Logic
@@ -137,7 +249,7 @@ struct DayGroup {
         .environment(AuthService.preview)
         .environment(MealService.previewEmpty)
         .environment(BurnService())
-        .environment(BudgetService.preview)
+        .environment(BudgetService()) // empty dailyBudgets → exercises ContentUnavailableView
 }
 
 enum DayEntry {
