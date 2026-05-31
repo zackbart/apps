@@ -34,11 +34,16 @@ private struct ActivityPillView: View {
                 .padding(.horizontal, Spacing.sm)
                 .padding(.vertical, 2)
                 .background(pill.color.opacity(0.12), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
         } else {
             label
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 }
+
+// Pills wrap via the shared `FlowLayout` (defined in ClarificationSheet.swift)
+// so collapsed rows grow taller instead of clipping trailing pills.
 
 // MARK: - Stat grid (mirrors MacroGrid's cell styling)
 
@@ -161,10 +166,9 @@ struct ActivityRow<Detail: View>: View {
                     .lineLimit(titleLineLimit)
 
                 if !pills.isEmpty {
-                    HStack(spacing: 6) {
+                    FlowLayout(spacing: 6) {
                         ForEach(pills) { ActivityPillView(pill: $0) }
                     }
-                    .lineLimit(1)
                 }
             }
 

@@ -5,7 +5,6 @@ struct SourceBadge: View {
 
     private var color: Color {
         switch source {
-        case "strava": .strava
         case "healthkit": .red
         default: .secondary
         }
@@ -13,7 +12,6 @@ struct SourceBadge: View {
 
     private var label: String {
         switch source {
-        case "strava": "Strava"
         case "healthkit": "Health"
         case "api": "API"
         default: source.capitalized
@@ -33,7 +31,6 @@ struct SourceBadge: View {
 
 #Preview {
     HStack {
-        SourceBadge(source: "strava")
         SourceBadge(source: "healthkit")
         SourceBadge(source: "api")
     }

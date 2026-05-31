@@ -9,6 +9,7 @@ import {
   listMeals,
   listPlannedWorkouts,
   planWorkout,
+  skipPlannedWorkout,
   type ToolCtx,
 } from './tools.js'
 import { WORKOUT_TYPES } from '../types.js'
@@ -34,8 +35,8 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
         'pagination, `list_daily_summaries` for multi-day trends, and `get_profile` for ' +
         'goal configuration. Planned workouts are the only writable data: ' +
         '`list_planned_workouts` reads scheduled intentions, and (when the `write` scope ' +
-        'is granted) `plan_workout`, `complete_planned_workout`, and ' +
-        '`cancel_planned_workout` manage them. ' +
+        'is granted) `plan_workout`, `complete_planned_workout`, ' +
+        '`cancel_planned_workout`, and `skip_planned_workout` manage them. ' +
         'All calories are in kcal, all macros are in grams, all timestamps are ISO 8601 UTC, ' +
         'and workout days are YYYY-MM-DD in the user\'s local timezone.',
     },
@@ -128,6 +129,10 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
         title: 'Plan a workout',
         description:
           'Schedule a workout intention for the user. Pick a type and a day. ' +
+          'Optionally include an endurance target (distance, target pace, or goal time) ' +
+          'and a planned start time (HH:MM local). ' +
+          'For strength workouts, optionally include a strengthPlan with ordered exercises, ' +
+          'each with target sets, reps, and weight (lb) — the iOS app seeds the live logger from this. ' +
           'This does NOT change the calorie budget — budgets reflect only completed activity. ' +
           'Returns the created planned workout including its id.',
         inputSchema: {
@@ -145,6 +150,47 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
             .optional()
             .describe('Optional estimated duration in minutes'),
           note: z.string().max(500).optional().describe('Optional short note'),
+          plannedTime: z
+            .string()
+            .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+            .optional()
+            .describe('HH:MM local intended start time'),
+          enduranceTarget: z
+            .object({
+              distanceMeters: z.number().positive().optional(),
+              targetPaceSecPerMi: z.number().int().positive().optional(),
+              goalTimeSec: z.number().int().positive().optional(),
+              kind: z.enum(['easy', 'tempo', 'intervals', 'long', 'race']).optional(),
+            })
+            .optional()
+            .describe('Endurance target for a run/ride/walk'),
+          strengthPlan: z
+            .object({
+              exercises: z
+                .array(
+                  z.object({
+                    name: z.string().min(1),
+                    sets: z
+                      .array(
+                        z
+                          .object({
+                            targetReps: z.number().int().positive().optional(),
+                            targetWeightLb: z.number().positive().optional(),
+                          })
+                          .refine(
+                            (s) => s.targetReps != null || s.targetWeightLb != null,
+                            'set needs reps or weight',
+                          ),
+                      )
+                      .min(1),
+                  }),
+                )
+                .min(1),
+            })
+            .optional()
+            .describe(
+              'Plan a strength session: ordered exercises, each with target sets/reps/weight',
+            ),
         },
       },
       async (input) => jsonResult(await planWorkout(ctx, input)),
@@ -182,6 +228,27 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
       },
       async ({ id }) => {
         const result = await cancelPlannedWorkout(ctx, { id })
+        if (!result) {
+          return {
+            isError: true,
+            content: [{ type: 'text' as const, text: `Planned workout ${id} not found` }],
+          }
+        }
+        return jsonResult(result)
+      },
+    )
+
+    server.registerTool(
+      'skip_planned_workout',
+      {
+        title: 'Skip a planned workout',
+        description: 'Mark a planned workout as skipped (did not do it), by id.',
+        inputSchema: {
+          id: z.string().describe('Planned workout id'),
+        },
+      },
+      async ({ id }) => {
+        const result = await skipPlannedWorkout(ctx, { id })
         if (!result) {
           return {
             isError: true,

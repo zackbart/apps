@@ -17,7 +17,6 @@ extension Color {
         light: Color(red: 0.77, green: 0.60, blue: 0.23),   // #c49a3a earthy amber
         dark: Color(red: 0.88, green: 0.72, blue: 0.35)
     )
-    static let strava = Color(red: 0.99, green: 0.30, blue: 0.01)  // #FC4C02 — bright enough
     static let success = adaptive(
         light: Color(red: 0.23, green: 0.54, blue: 0.36),   // #3a8a5c
         dark: Color(red: 0.38, green: 0.72, blue: 0.50)
@@ -53,7 +52,6 @@ extension Color {
 extension ShapeStyle where Self == Color {
     static var brand: Color { Color.brand }
     static var burn: Color { Color.burn }
-    static var strava: Color { Color.strava }
     static var success: Color { Color.success }
     static var error: Color { Color.error }
     static var warning: Color { Color.warning }

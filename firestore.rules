@@ -44,8 +44,8 @@ service cloud.firestore {
       allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
 
-    // Connections: users can only read/write their own
-    match /connections/{connectionId} {
+    // Strength sessions: users can only read/write their own
+    match /strength_sessions/{sessionId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
       // Update requires ownership on BOTH the existing and the incoming doc, so

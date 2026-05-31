@@ -61,8 +61,6 @@ Key route files (all mounted in `index.ts`):
 - `meals.ts` — `POST /meals/analyze` (Anthropic API call), `GET /meals`, `GET /meals/today`
 - `burns.ts` — `GET /burns`, `GET /burns/today`
 - `steps.ts` — `GET/POST /settings/steps`
-- `strava.ts` — OAuth flow + activity sync via the module-private `performSync()` helper
-- `connections.ts` — List/disconnect providers
 - `profile.ts` — `/profile`
 - `daily-summaries.ts` — `/daily-summaries`
 - `challenges.ts` — `/challenges`
@@ -70,9 +68,9 @@ Key route files (all mounted in `index.ts`):
 - iOS backward-compat aliases in index.ts: `POST /api/analyze-meal` → `analyzeMealHandler`, `POST /api/confirm-meal` → `confirmMealHandler`
 
 ### MCP (Express + Node + @modelcontextprotocol/sdk)
-MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 8 tools live in `mcp/src/mcp/tools.ts`; they access Firestore directly via `firebase-admin` (Admin SDK, so they bypass `firestore.rules` — every tool scopes itself to the bearer's `userId`). The surface is split by OAuth scope (`read` vs `write`):
+MCP server for AI agents. Mounts on `eater-mcp.zackbart.com`. The 9 tools live in `mcp/src/mcp/tools.ts`; they access Firestore directly via `firebase-admin` (Admin SDK, so they bypass `firestore.rules` — every tool scopes itself to the bearer's `userId`). The surface is split by OAuth scope (`read` vs `write`):
 - **Read** (scope `read`): `get_today_summary`, `list_meals`, `list_daily_summaries`, `get_profile`, `list_planned_workouts`
-- **Write** (scope `write`): `plan_workout` / `complete_planned_workout` / `cancel_planned_workout` — manage self-authored workout intentions in `planned_workouts`. Mirrors the iOS `PlannedWorkoutService`; owner-scoped (mutations verify `userId` before writing). Past/completed workouts are NOT writable — they come from Health/Strava via `burns`.
+- **Write** (scope `write`): `plan_workout` / `complete_planned_workout` / `skip_planned_workout` / `cancel_planned_workout` — manage self-authored workout intentions in `planned_workouts`. Mirrors the iOS `PlannedWorkoutService`; owner-scoped (mutations verify `userId` before writing). Past/completed workouts are NOT writable — they come from Apple Health via `burns`.
 
 Write tools are gated by **conditional registration** in `mcp/src/mcp/server.ts`: a token without the `write` scope never has them registered, so it cannot invoke them at all (`createMcpServer` receives the token's `scopes` from `index.ts` → `auth.scopes`). `SUPPORTED_SCOPES` (`provider.ts`) is the single source of truth, advertised via `scopesSupported` in `router.ts`. The consent page (`mcp/src/oauth/consent-page.ts`) renders one honest line per granted scope (`scopeLabel`).
 
@@ -92,15 +90,13 @@ Transport is `StreamableHTTPServerTransport` (stateless: fresh server + transpor
 **The standalone `web/` service has been removed.** The user-facing web app was deprecated long ago (meal/macro tracking is native on iOS), and its last live route — the MCP OAuth consent page — was folded into `mcp/` (`consent-page.ts`, served at `GET /oauth/consent`). There is no longer a TanStack Start / Vite service, and `WEB_BASE_URL` is gone. The old web app and its `_archive/` snapshot live in git history if the UI is ever revived.
 
 ### iOS (SwiftUI)
-Uses Firebase iOS SDK for auth and **direct Firestore reads** (not through the API). Only calls the API for meal analysis (`POST /meals/analyze`). Services are `@Observable @MainActor` classes injected via SwiftUI `.environment()`. Firestore listeners use `nonisolated(unsafe)` for `deinit` cleanup. Config values (API URL, Strava creds) come from xcconfig → Info.plist → `Config.swift`.
+Uses Firebase iOS SDK for auth and **direct Firestore reads** (not through the API). Only calls the API for meal analysis (`POST /meals/analyze`). Services are `@Observable @MainActor` classes injected via SwiftUI `.environment()`. Firestore listeners use `nonisolated(unsafe)` for `deinit` cleanup. Config values (API URL) come from xcconfig → Info.plist → `Config.swift`.
 
 ## Key Business Logic
 
 **Day boundary:** Days run midnight to midnight in the user's local timezone. The API accepts an `X-Timezone` header from clients (falls back to `TIMEZONE` env var). Query boundaries are UTC ISO strings for correct cross-timezone string comparison. Implemented in `api/src/lib/day-boundary.ts` and `mcp/src/lib/day-boundary.ts` (servers) and `ios/eater/eater/Utilities/DayBoundary.swift` (iOS).
 
-**Calorie budget:** `baselineCalories = round(1500 + dailySteps × 0.035)`. Stored in `user_settings/{userId}` as `dailySteps` + `dailyStepCalories`. Total budget = baseline + activity burns from Strava/HealthKit.
-
-**Strava OAuth CSRF:** Uses HMAC-signed state parameter (`api/src/routes/strava.ts`) instead of session cookies. State contains `userId:timestamp:signature`, verified with `SESSION_SECRET`.
+**Calorie budget:** `baselineCalories = round(1500 + dailySteps × 0.035)`. Stored in `user_settings/{userId}` as `dailySteps` + `dailyStepCalories`. Total budget = baseline + activity burns from Apple Health.
 
 **Meal analysis:** Sends an optional image (base64) + description to Claude with a nutritionist system prompt. Model is chosen by input: **`claude-sonnet-4-6`** when an image is present, **`claude-haiku-4-5-20251001`** for text-only (`api/src/routes/meals.ts`). Response is JSON: `{ name, calories, protein_g, carbs_g, fat_g, confidence, portion_notes }`. Saved to Firestore with camelCase field names (`proteinG`, `carbsG`, `fatG`).
 
@@ -108,8 +104,7 @@ Uses Firebase iOS SDK for auth and **direct Firestore reads** (not through the A
 
 Firestore collections, all scoped by `userId` field:
 - `meals` — `userId`, `name`, `description`, `calories`, `proteinG`, `carbsG`, `fatG`, `confidence`, `portionNotes`, `createdAt` (ISO 8601 UTC string)
-- `burns` — `userId`, `source` (`'strava' | 'api' | 'healthkit'`), `activityName`, `calories`, `durationMinutes`, `createdAt`, `externalId`
-- `connections` — `userId`, `provider`, `accessToken`, `refreshToken`, `expiresAt`, `athleteId`, `lastSyncedAt`
+- `burns` — `userId`, `source` (`'api' | 'healthkit'`), `activityName`, `calories`, `durationMinutes`, `createdAt`, `externalId`
 - `user_settings` — doc ID is `userId`, fields: `dailySteps`, `dailyStepCalories`
 - `oauthClients`, `oauthAuthRequests`, `oauthCodes`, `oauthTokens` — owned by `mcp/`. Server-only via Admin SDK; clients never read these.
 
@@ -125,8 +120,6 @@ See `DESIGN-GUIDELINES.md` in the project root — the shared design system for 
 - `ANTHROPIC_API_KEY` (required)
 - `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` (one required)
 - `TIMEZONE` — IANA timezone for day boundaries, defaults to `UTC`
-- `SESSION_SECRET` — min 32 chars, used for Strava OAuth state HMAC signing
-- `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`
 - `PORT` — defaults to `3001`
 
 ### MCP (`mcp/`)

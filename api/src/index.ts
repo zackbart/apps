@@ -8,8 +8,6 @@ import { authMiddleware } from './middleware/auth.js'
 import { meals, analyzeMealHandler, confirmMealHandler } from './routes/meals.js'
 import { burns } from './routes/burns.js'
 import { steps } from './routes/steps.js'
-import { strava } from './routes/strava.js'
-import { connections } from './routes/connections.js'
 import { profile } from './routes/profile.js'
 import { dailySummaries } from './routes/daily-summaries.js'
 import { challenges } from './routes/challenges.js'
@@ -56,8 +54,6 @@ api.use('*', authMiddleware)
 api.route('/meals', meals)
 api.route('/burns', burns)
 api.route('/settings/steps', steps)
-api.route('/strava', strava)
-api.route('/connections', connections)
 api.route('/profile', profile)
 api.route('/daily-summaries', dailySummaries)
 api.route('/challenges', challenges)

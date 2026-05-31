@@ -8,6 +8,7 @@ struct MainTabView: View {
     @Environment(ChallengeService.self) private var challengeService
     @Environment(CrewService.self) private var crewService
     @Environment(PlannedWorkoutService.self) private var plannedWorkoutService
+    @Environment(StrengthSessionService.self) private var strengthSessionService
     @Environment(NavigationState.self) private var navigationState
 
     var body: some View {
@@ -41,6 +42,7 @@ struct MainTabView: View {
             burnService.listenToBurns(userId: userId)
             budgetService.listenToBudgets(userId: userId)
             plannedWorkoutService.listen(userId: userId)
+            strengthSessionService.listen(userId: userId)
 
             // When this task is cancelled (sign-out or userId change), stop listeners
             await withTaskCancellationHandler {
@@ -54,6 +56,7 @@ struct MainTabView: View {
                     burnService.stopListening()
                     budgetService.stopListening()
                     plannedWorkoutService.stopListening()
+                    strengthSessionService.stopListening()
                 }
             }
         }

@@ -12,8 +12,7 @@ AI-powered food macro tracker. Upload a photo of your meal and get instant calor
 - Claude analyzes the image, estimates portion size, returns structured macros
 - Today's calorie budget based on daily steps (TDEE formula)
 - History page with meals and burns grouped by day
-- Strava integration for automatic activity/calorie sync
-- Apple Health (HealthKit) integration on iOS
+- Apple Health (HealthKit) integration on iOS for activity/calorie sync
 - Google and Apple sign-in
 - Native iOS app; a Claude.ai MCP connector (OAuth 2.1) exposes read/write tools
 
@@ -59,7 +58,7 @@ eater/
 │   └── src/
 │       ├── index.ts          # App entry, route mounting, CORS
 │       ├── middleware/auth.ts # Firebase ID token verification
-│       ├── routes/            # meals, burns, steps, strava, connections
+│       ├── routes/            # meals, burns, steps, profile, crews, challenges
 │       ├── lib/               # db, day-boundary, calories
 │       └── types.ts
 ├── mcp/              ← Express MCP server (Node) — Claude.ai connector, OAuth 2.1
@@ -72,7 +71,7 @@ eater/
 ├── ios/              ← Native SwiftUI app
 │   └── eater/eater/
 │       ├── Models/           # Firestore-backed Codable structs
-│       ├── Services/         # Auth, Meals, Burns, Steps, Strava, HealthKit
+│       ├── Services/         # Auth, Meals, Burns, Steps, HealthKit
 │       ├── Views/            # SwiftUI screens
 │       └── Utilities/        # Day boundary, colors, config
 └── firestore.rules           # Firestore security rules
@@ -90,9 +89,6 @@ eater/
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes* | – | Firebase service account JSON string |
 | `FIREBASE_PROJECT_ID` | Yes* | – | Firebase project ID (alternative to service account key) |
 | `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries |
-| `SESSION_SECRET` | Yes | – | Min 32 chars, for Strava OAuth state signing |
-| `STRAVA_CLIENT_ID` | No | – | Strava API client ID |
-| `STRAVA_CLIENT_SECRET` | No | – | Strava API client secret |
 | `PORT` | No | `3001` | HTTP port |
 
 *One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required.

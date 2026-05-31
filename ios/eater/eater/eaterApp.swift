@@ -15,6 +15,7 @@ struct eaterApp: App {
     @State private var challengeService = ChallengeService()
     @State private var crewService = CrewService()
     @State private var plannedWorkoutService = PlannedWorkoutService()
+    @State private var strengthSessionService = StrengthSessionService()
     @State private var navigationState = NavigationState()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -62,6 +63,7 @@ struct eaterApp: App {
             .environment(challengeService)
             .environment(crewService)
             .environment(plannedWorkoutService)
+            .environment(strengthSessionService)
             .environment(navigationState)
             .onOpenURL { url in
                 GIDSignIn.sharedInstance.handle(url)

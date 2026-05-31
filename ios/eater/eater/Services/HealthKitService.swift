@@ -476,8 +476,19 @@ final class HealthKitService {
 
                 let rawDuration = workout.duration / 60
                 let duration = rawDuration.isFinite ? Int(rawDuration) : 0
+                // Store exact duration in seconds for accurate pace/reconciliation math.
+                let durationSec = workout.duration.isFinite ? Int(workout.duration.rounded()) : nil
 
                 let hr = await heartRateStats(for: workout)
+
+                // For run/walk, derive per-mile splits and average cadence from HK samples.
+                let isRunWalk: Bool = {
+                    let t = workout.workoutActivityType
+                    return t == .running || t == .walking
+                }()
+
+                let splits = isRunWalk ? await fetchSplits(for: workout) : nil
+                let cadence = isRunWalk ? await fetchAvgCadenceSpm(for: workout) : nil
 
                 var burnData: [String: Any] = [
                     "userId": userId,
@@ -489,6 +500,8 @@ final class HealthKitService {
                     "externalId": externalId,
                     "activeKcal": calories,
                 ]
+
+                if let durationSec { burnData["durationSec"] = durationSec }
 
                 if totalCals.isFinite, totalCals > 0 {
                     burnData["totalKcal"] = Int(totalCals)
@@ -502,8 +515,28 @@ final class HealthKitService {
                 if let avg = hr.avg { burnData["avgHeartRate"] = Int(avg) }
                 if let max = hr.max { burnData["maxHeartRate"] = Int(max) }
 
+                if let splits {
+                    // Encode splits as an array of dicts for Firestore
+                    burnData["splits"] = splits.map { split -> [String: Any] in
+                        ["index": split.index,
+                         "distanceMeters": split.distanceMeters,
+                         "durationSec": split.durationSec,
+                         "paceSecPerMi": split.paceSecPerMi]
+                    }
+                }
+                if let cadence { burnData["avgCadenceSpm"] = cadence }
+
                 let ref = try await db.collection("burns").addDocument(data: burnData)
-                await suggestMatch(userId: userId, workout: workout, burnId: ref.documentID)
+                let burnId = ref.documentID
+                await suggestMatch(userId: userId, workout: workout, burnId: burnId)
+
+                // Back-attach: when a new "Strength Training" healthkit burn lands,
+                // try to link it to a recent unlinked strength_sessions doc.
+                // Single-claim: one burn ↔ one session; guard appleBurnId empty client-side (R13).
+                if workoutName(for: workout.workoutActivityType) == "Strength Training" {
+                    await backAttachStrengthSession(userId: userId, workout: workout, burnId: burnId)
+                }
+
                 synced += 1
             }
 
@@ -597,6 +630,150 @@ final class HealthKitService {
         }
     }
 
+    // MARK: - Run/Walk Splits + Cadence
+
+    /// Derives per-mile splits from `distanceWalkingRunning` samples for a run or walk workout.
+    ///
+    /// Samples are per-interval deltas — summed in start-time order. Each time the
+    /// accumulated distance crosses a 1-mile boundary (1609.344 m) we emit a split.
+    /// If a single coarse sample spans more than one mile boundary we emit MULTIPLE
+    /// consecutive splits via a while-loop (rev 18 in the plan).
+    ///
+    /// Returns nil (not an empty array) when there are <2 usable samples or only a
+    /// single total-distance sample (imported/treadmill/GPS-off). This is expected and
+    /// non-error — the caller writes no splits field rather than an empty array.
+    nonisolated private func fetchSplits(for workout: HKWorkout) async -> [WorkoutSplit]? {
+        let distType = HKQuantityType(.distanceWalkingRunning)
+        let predicate = HKQuery.predicateForObjects(from: workout)
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+
+        let samples: [HKQuantitySample] = await withCheckedContinuation { continuation in
+            let q = HKSampleQuery(
+                sampleType: distType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [sort]
+            ) { _, results, _ in
+                continuation.resume(returning: (results as? [HKQuantitySample]) ?? [])
+            }
+            store.execute(q)
+        }
+
+        // <2 usable samples → sparse/imported workout. No splits (nil = expected).
+        guard samples.count >= 2 else { return nil }
+
+        // Also reject the degenerate case where there is effectively one combined sample
+        // covering the whole workout (some treadmill/third-party importers write this).
+        // Heuristic: if the first (and largest) sample covers >90 % of total workout distance
+        // and there are only a handful of samples, treat it as total-only.
+        let firstDist = samples[0].quantity.doubleValue(for: .meter())
+        let totalFromSamples = samples.reduce(0.0) { $0 + $1.quantity.doubleValue(for: .meter()) }
+        if samples.count <= 3, firstDist / max(totalFromSamples, 1) > 0.90 { return nil }
+
+        let mileMeters = 1609.344
+        var splits: [WorkoutSplit] = []
+        // Totals accumulated so far (across all samples consumed).
+        var totalDist: Double = 0
+        var totalTime: Double = 0
+        // Distance/time at the start of the current in-progress split.
+        var splitStartDist: Double = 0
+        var splitStartTime: Double = 0
+        var nextBoundary: Double = mileMeters
+        var splitIndex = 1
+
+        for sample in samples {
+            let sampleDist = sample.quantity.doubleValue(for: .meter())
+            guard sampleDist > 0 else { continue }
+
+            let sampleDuration = sample.endDate.timeIntervalSince(sample.startDate)
+            guard sampleDuration > 0 else { continue }
+
+            // Unconsumed distance/time remaining in this sample.
+            var remDist = sampleDist
+            var remTime = sampleDuration
+
+            // While-loop: emit one split per mile boundary crossed within this sample.
+            // Consume the sample incrementally so a single coarse sample spanning
+            // >1 mile correctly emits MULTIPLE consecutive splits (plan rev 18).
+            while remDist > 0 && totalDist + remDist >= nextBoundary {
+                let need = nextBoundary - totalDist          // meters from current total to boundary
+                let frac = remDist > 0 ? (need / remDist) : 0   // fraction of REMAINING sample
+                let timeToBoundary = remTime * frac
+
+                totalDist = nextBoundary
+                totalTime += timeToBoundary
+
+                let splitDist = totalDist - splitStartDist   // ~1 mile
+                let splitTime = totalTime - splitStartTime
+                guard splitTime > 0 else { break }
+
+                let pace = splitDist > 0 ? Int((splitTime / (splitDist / mileMeters)).rounded()) : 0
+                splits.append(WorkoutSplit(
+                    index: splitIndex,
+                    distanceMeters: splitDist,
+                    durationSec: Int(splitTime.rounded()),
+                    paceSecPerMi: pace
+                ))
+
+                splitStartDist = totalDist
+                splitStartTime = totalTime
+                splitIndex += 1
+                nextBoundary += mileMeters
+
+                // Consume the used portion from this sample before the next iteration.
+                remDist -= need
+                remTime -= timeToBoundary
+            }
+
+            // Leftover distance/time in this sample goes into the in-progress split.
+            totalDist += remDist
+            totalTime += remTime
+        }
+
+        // Partial final split: distance remaining beyond the last full-mile boundary.
+        let partialDist = totalDist - splitStartDist
+        if partialDist > 1.0 {   // ignore negligible rounding residue
+            let partialTime = totalTime - splitStartTime
+            if partialTime > 0 {
+                let pace = partialDist > 0 ? Int((partialTime / (partialDist / mileMeters)).rounded()) : 0
+                splits.append(WorkoutSplit(
+                    index: splitIndex,
+                    distanceMeters: partialDist,
+                    durationSec: Int(partialTime.rounded()),
+                    paceSecPerMi: pace
+                ))
+            }
+        }
+
+        return splits.isEmpty ? nil : splits
+    }
+
+    /// Computes average cadence in steps-per-minute from `stepCount` samples for
+    /// a run or walk workout. Uses `predicateForObjects(from:)` — NOT a date-range
+    /// predicate — to avoid double-counting steps from overlapping samples.
+    ///
+    /// Returns nil when no steps are found (sparse/GPS-off workouts).
+    nonisolated private func fetchAvgCadenceSpm(for workout: HKWorkout) async -> Int? {
+        let stepType = HKQuantityType(.stepCount)
+        let predicate = HKQuery.predicateForObjects(from: workout)
+
+        let totalSteps: Double = await withCheckedContinuation { continuation in
+            let q = HKStatisticsQuery(
+                quantityType: stepType,
+                quantitySamplePredicate: predicate,
+                options: .cumulativeSum
+            ) { _, result, _ in
+                continuation.resume(returning: result?.sumQuantity()?.doubleValue(for: .count()) ?? 0)
+            }
+            store.execute(q)
+        }
+
+        guard totalSteps > 0 else { return nil }
+        let durationMinutes = workout.duration / 60
+        guard durationMinutes > 0 else { return nil }
+        return Int((totalSteps / durationMinutes).rounded())
+    }
+
     // MARK: - Suggest-Match (planned workouts)
 
     /// Maps a synced HealthKit workout to a curated `WorkoutType` for plan matching.
@@ -621,7 +798,19 @@ final class HealthKitService {
 
     /// After a Health workout syncs into `burns`, look for an open planned workout
     /// on the same logical day with a matching type and flag it for the user to
-    /// confirm. Intentionally simple: type + day, no time-window or duration fuzzing.
+    /// confirm.
+    ///
+    /// Matching precedence (highest → lowest):
+    ///   1. plannedTime window: if ANY candidate has a "HH:MM" plannedTime, pick
+    ///      the one with the smallest |startDate − plannedTime| within ±2 hours.
+    ///   2. Closest estimatedDurationMin fallback: used when no candidate has a
+    ///      plannedTime (Phase-1 behaviour, preserved for back-compat).
+    ///   3. First candidate: when no duration info is present either.
+    ///
+    /// plannedTime is parsed DST-safely via an explicit Calendar/DateComponents
+    /// anchored to the workout's start-day — no actor-isolated `.current` hazard
+    /// because `Calendar.current` is read in a nonisolated closure that captures
+    /// the already-computed `startDate`.
     private func suggestMatch(userId: String, workout: HKWorkout, burnId: String) async {
         guard let plannedType = Self.plannedType(for: workout.workoutActivityType) else { return }
         let dateKey = Self.dayFormatter.string(from: workout.startDate)
@@ -634,15 +823,149 @@ final class HealthKitService {
                 .whereField("status", isEqualTo: PlannedWorkoutStatus.planned.rawValue)
                 .getDocuments()
 
-            // Only flag a plan that isn't already matched or suggested.
-            guard let doc = matches.documents.first(where: {
-                ($0.data()["matchedBurnId"] as? String)?.isEmpty != false &&
-                ($0.data()["suggestedBurnId"] as? String)?.isEmpty != false
-            }) else { return }
+            // A plan is "available" only when both matchedBurnId and suggestedBurnId are
+            // absent or empty.  A non-nil, non-empty value in either field means another
+            // burn has already claimed (or been suggested for) this plan → skip it.
+            func isAvailable(_ data: [String: Any]) -> Bool {
+                let matched   = data["matchedBurnId"]   as? String
+                let suggested = data["suggestedBurnId"] as? String
+                let matchedTaken   = matched   != nil && !matched!.isEmpty
+                let suggestedTaken = suggested != nil && !suggested!.isEmpty
+                return !matchedTaken && !suggestedTaken
+            }
 
-            try await doc.reference.updateData(["suggestedBurnId": burnId])
+            let candidates = matches.documents.filter { isAvailable($0.data()) }
+            guard !candidates.isEmpty else { return }
+
+            // ─── Phase 1: plannedTime time-window matching ───────────────────────────
+            // Parse "HH:MM" from the raw Firestore dict into a Date on the workout's
+            // start-day using an explicit Calendar + DateComponents. This avoids any
+            // actor-isolated Calendar.current hazard in a nonisolated/Sendable closure.
+            let workoutStart = workout.startDate
+            let twoHours: TimeInterval = 2 * 3600
+
+            func parsePlannedTime(_ timeString: String, onDayOf anchorDate: Date) -> Date? {
+                let parts = timeString.split(separator: ":")
+                guard parts.count == 2,
+                      let hour = Int(parts[0]),
+                      let minute = Int(parts[1]),
+                      hour >= 0, hour <= 23,
+                      minute >= 0, minute <= 59
+                else { return nil }
+
+                // Use a static, tz-aware calendar to anchor to the workout's start-day.
+                // Calendar.current is value-typed and safe to access from any context.
+                var cal = Calendar(identifier: .gregorian)
+                cal.timeZone = .current
+                var comps = cal.dateComponents([.year, .month, .day], from: anchorDate)
+                comps.hour = hour
+                comps.minute = minute
+                comps.second = 0
+                return cal.date(from: comps)
+            }
+
+            // Candidates that carry a parseable plannedTime.
+            let withPlannedTime: [(QueryDocumentSnapshot, Date)] = candidates.compactMap { doc in
+                guard let timeStr = doc.data()["plannedTime"] as? String,
+                      let planned = parsePlannedTime(timeStr, onDayOf: workoutStart)
+                else { return nil }
+                return (doc, planned)
+            }
+
+            let chosen: QueryDocumentSnapshot
+
+            if !withPlannedTime.isEmpty {
+                // Prefer the candidate within ±2h with the smallest absolute offset.
+                let inWindow = withPlannedTime.filter { abs($0.1.timeIntervalSince(workoutStart)) <= twoHours }
+                if let best = (inWindow.isEmpty ? withPlannedTime : inWindow)
+                    .min(by: { abs($0.1.timeIntervalSince(workoutStart)) < abs($1.1.timeIntervalSince(workoutStart)) }) {
+                    chosen = best.0
+                } else {
+                    chosen = candidates[0]
+                }
+            } else {
+                // ─── Phase 2 fallback: closest estimatedDurationMin ──────────────────
+                let actualMinutes = Int((workout.duration / 60).rounded())
+                let withDuration = candidates.filter { $0.data()["estimatedDurationMin"] is Int ||
+                                                        $0.data()["estimatedDurationMin"] is Double }
+                if withDuration.isEmpty {
+                    chosen = candidates[0]
+                } else {
+                    chosen = withDuration.min(by: {
+                        let a = ($0.data()["estimatedDurationMin"] as? Double) ??
+                                Double(($0.data()["estimatedDurationMin"] as? Int) ?? 0)
+                        let b = ($1.data()["estimatedDurationMin"] as? Double) ??
+                                Double(($1.data()["estimatedDurationMin"] as? Int) ?? 0)
+                        return abs(a - Double(actualMinutes)) < abs(b - Double(actualMinutes))
+                    }) ?? candidates[0]
+                }
+            }
+
+            try await chosen.reference.updateData(["suggestedBurnId": burnId])
         } catch {
             print("Suggest-match error: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Back-Attach Strength Session
+
+    /// After a new "Strength Training" healthkit burn is written to Firestore, attempt to
+    /// link it to a recent, unlinked strength_sessions doc for the same user.
+    ///
+    /// Strategy (R7, R12, R13):
+    ///   - Query strength_sessions by userId over a 3-day window (ordered date desc).
+    ///   - Client-side filter: skip docs that already have a non-empty appleBurnId (R13 —
+    ///     no Firestore query on the absent field; single-claim guard).
+    ///   - Match on TIMESTAMP: createdAt within ±4 hours of the burn's workout startDate (R7).
+    ///   - Pick the closest-in-time unclaimed session; updateData(["appleBurnId": burnId])
+    ///     — merge semantics keep existing fields intact, userId is preserved (R1).
+    ///   - No-op gracefully when no match is found.
+    private func backAttachStrengthSession(userId: String, workout: HKWorkout, burnId: String) async {
+        // Compute a YYYY-MM-DD cutoff 3 days before the workout start date.
+        guard let threeDaysAgo = Calendar.current.date(byAdding: .day, value: -3, to: workout.startDate) else { return }
+        let cutoff = Self.dayFormatter.string(from: threeDaysAgo)
+
+        do {
+            let snapshot = try await db.collection("strength_sessions")
+                .whereField("userId", isEqualTo: userId)
+                .whereField("date", isGreaterThanOrEqualTo: cutoff)
+                .order(by: "date", descending: true)
+                .getDocuments()
+
+            let burnStart = workout.startDate
+            let fourHours: TimeInterval = 4 * 3600
+            let isoFormatter = Self.isoFormatter
+
+            // Client-side: drop any doc that already has a non-empty appleBurnId (single-claim, R12/R13).
+            // Then keep only those whose createdAt timestamp is within ±4h of the burn's start (R7).
+            let candidates: [(QueryDocumentSnapshot, TimeInterval)] = snapshot.documents.compactMap { doc in
+                let data = doc.data()
+
+                // Single-claim guard: skip already-attached sessions.
+                if let existing = data["appleBurnId"] as? String, !existing.isEmpty {
+                    return nil
+                }
+
+                // Timestamp window: parse createdAt ISO string → Date → |delta| ≤ 4h.
+                guard let createdAtStr = data["createdAt"] as? String,
+                      let createdAt = isoFormatter.date(from: createdAtStr) else {
+                    return nil
+                }
+
+                let delta = abs(createdAt.timeIntervalSince(burnStart))
+                guard delta <= fourHours else { return nil }
+
+                return (doc, delta)
+            }
+
+            guard !candidates.isEmpty else { return }
+
+            // Pick the session closest in time to the burn.
+            guard let best = candidates.min(by: { $0.1 < $1.1 }) else { return }
+
+            try await best.0.reference.updateData(["appleBurnId": burnId])
+        } catch {
+            print("Back-attach strength session error: \(error.localizedDescription)")
         }
     }
 

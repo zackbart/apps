@@ -43,10 +43,9 @@ Or add them in Info tab of the target settings.
 
 ## URL Schemes
 
-For Strava OAuth and Google Sign-In callbacks:
+For Google Sign-In callbacks:
 
 1. In target → Info → URL Types, add:
-   - **Strava**: Scheme = `eater` (for `eater://strava-callback`)
    - **Google Sign-In**: Scheme = your `REVERSED_CLIENT_ID` from `GoogleService-Info.plist`
 
 ## Firebase Console Setup
@@ -54,10 +53,6 @@ For Strava OAuth and Google Sign-In callbacks:
 1. Enable **Google** sign-in provider in Authentication → Sign-in method
 2. Enable **Apple** sign-in provider in Authentication → Sign-in method
 3. Deploy Firestore Security Rules from `firestore.rules` in the project root
-
-## Strava Developer Portal
-
-Register `eater://strava-callback` as an authorized redirect URI in your Strava API application settings.
 
 ## Environment
 

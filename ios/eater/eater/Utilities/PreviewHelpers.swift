@@ -72,12 +72,12 @@ enum PreviewData {
         Burn(
             id: "burn-2",
             userId: "preview-user",
-            source: "strava",
+            source: "healthkit",
             activityName: "Ride",
             calories: 480,
             durationMinutes: 60,
             createdAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 - 3600)),
-            externalId: "strava-1"
+            externalId: "hk-2"
         ),
     ]
 

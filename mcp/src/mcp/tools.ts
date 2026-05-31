@@ -10,9 +10,12 @@ import {
 } from '../lib/aggregates.js'
 import type {
   DailySummary,
+  EnduranceTarget,
   Meal,
+  PlannedExercise,
   PlannedWorkout,
   PlannedWorkoutStatus,
+  StrengthPlan,
   WorkoutType,
 } from '../types.js'
 
@@ -146,7 +149,28 @@ export async function listPlannedWorkouts(
  */
 export async function planWorkout(
   ctx: ToolCtx,
-  input: { type: WorkoutType; date?: string; estimatedDurationMin?: number; note?: string },
+  input: {
+    type: WorkoutType
+    date?: string
+    estimatedDurationMin?: number
+    note?: string
+    plannedTime?: string
+    enduranceTarget?: {
+      distanceMeters?: number
+      targetPaceSecPerMi?: number
+      goalTimeSec?: number
+      kind?: string
+    }
+    strengthPlan?: {
+      exercises: Array<{
+        name: string
+        sets: Array<{
+          targetReps?: number
+          targetWeightLb?: number
+        }>
+      }>
+    }
+  },
 ) {
   const db = getDb()
   const date = input.date ?? getLogicalDate(new Date().toISOString(), ctx.tz)
@@ -163,6 +187,39 @@ export async function planWorkout(
   }
   const note = input.note?.trim()
   if (note) doc['note'] = note
+
+  if (input.plannedTime) {
+    doc['plannedTime'] = input.plannedTime
+  }
+
+  if (input.enduranceTarget) {
+    const et = input.enduranceTarget
+    const nested: EnduranceTarget = {}
+    if (et.distanceMeters !== undefined) nested.distanceMeters = et.distanceMeters
+    if (et.targetPaceSecPerMi !== undefined) nested.targetPaceSecPerMi = et.targetPaceSecPerMi
+    if (et.goalTimeSec !== undefined) nested.goalTimeSec = et.goalTimeSec
+    if (et.kind !== undefined) nested.kind = et.kind
+    if (Object.keys(nested).length > 0) {
+      doc['enduranceTarget'] = nested
+    }
+  }
+
+  if (input.strengthPlan && input.strengthPlan.exercises.length > 0) {
+    const nested: StrengthPlan = {
+      exercises: input.strengthPlan.exercises.map(
+        (e): PlannedExercise => ({
+          name: e.name,
+          sets: e.sets.map((s) => {
+            const set: { targetReps?: number; targetWeightLb?: number } = {}
+            if (s.targetReps !== undefined) set.targetReps = s.targetReps
+            if (s.targetWeightLb !== undefined) set.targetWeightLb = s.targetWeightLb
+            return set
+          }),
+        }),
+      ),
+    }
+    doc['strengthPlan'] = nested
+  }
 
   const ref = await db.collection('planned_workouts').add(doc)
   return { id: ref.id, ...doc } as PlannedWorkout
@@ -189,6 +246,23 @@ export async function completePlannedWorkout(ctx: ToolCtx, input: { id: string }
     completedAt: new Date().toISOString(),
     suggestedBurnId: FieldValue.delete(),
   })
+  const updated = await ref.get()
+  return { id: updated.id, ...updated.data() } as PlannedWorkout
+}
+
+/** Marks a planned workout as skipped. Owner-scoped, idempotent. */
+export async function skipPlannedWorkout(ctx: ToolCtx, input: { id: string }) {
+  const db = getDb()
+  const ref = db.collection('planned_workouts').doc(input.id)
+  const snap = await ref.get()
+  if (!snap.exists || (snap.data() as PlannedWorkout).userId !== ctx.userId) return null
+
+  const current = snap.data() as PlannedWorkout
+  if (current.status !== 'planned') {
+    return { ...current, id: snap.id } as PlannedWorkout
+  }
+
+  await ref.update({ status: 'skipped' satisfies PlannedWorkoutStatus })
   const updated = await ref.get()
   return { id: updated.id, ...updated.data() } as PlannedWorkout
 }

@@ -49,23 +49,12 @@ export type Meal = {
 export type Burn = {
   id: string
   userId: string
-  source: 'strava' | 'api' | 'healthkit'
+  source: 'api' | 'healthkit'
   activityName: string
   calories: number
   durationMinutes: number | null
   createdAt: string
   externalId: string | null
-}
-
-export type Connection = {
-  id: string
-  userId: string
-  provider: 'strava'
-  accessToken: string
-  refreshToken: string
-  expiresAt: number
-  athleteId: string
-  lastSyncedAt: string | null
 }
 
 export type DayTotals = {

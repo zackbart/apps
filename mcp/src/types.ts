@@ -26,7 +26,7 @@ export type Meal = {
 export type Burn = {
   id: string
   userId: string
-  source: 'strava' | 'api' | 'healthkit'
+  source: 'api' | 'healthkit'
   activityName: string
   calories: number
   durationMinutes: number | null
@@ -95,6 +95,27 @@ export type WorkoutType = (typeof WORKOUT_TYPES)[number]
 
 export type PlannedWorkoutStatus = 'planned' | 'completed' | 'skipped'
 
+export type EnduranceTarget = {
+  distanceMeters?: number
+  targetPaceSecPerMi?: number
+  goalTimeSec?: number
+  kind?: string
+}
+
+export type PlannedSet = {
+  targetReps?: number
+  targetWeightLb?: number
+}
+
+export type PlannedExercise = {
+  name: string
+  sets: PlannedSet[]
+}
+
+export type StrengthPlan = {
+  exercises: PlannedExercise[]
+}
+
 export type PlannedWorkout = {
   id: string
   userId: string
@@ -107,4 +128,7 @@ export type PlannedWorkout = {
   suggestedBurnId?: string
   createdAt: string
   completedAt?: string
+  plannedTime?: string // HH:MM local intended start time
+  enduranceTarget?: EnduranceTarget
+  strengthPlan?: StrengthPlan
 }
