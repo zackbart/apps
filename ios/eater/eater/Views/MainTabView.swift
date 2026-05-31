@@ -17,7 +17,7 @@ struct MainTabView: View {
                 TodayView()
             }
 
-            Tab("History", systemImage: "clock.fill", value: "history") {
+            Tab("Meals", systemImage: "fork.knife", value: "history") {
                 HistoryView()
             }
 

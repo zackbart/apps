@@ -46,44 +46,81 @@ struct WorkoutsView: View {
     }
 
     private var workoutList: some View {
-        List {
-            if !plannedService.upcoming.isEmpty {
-                Section("Upcoming") {
-                    ForEach(plannedService.upcoming) { workout in
-                        PlannedWorkoutRow(
-                            workout: workout,
-                            onComplete: { Task { await plannedService.markCompleted(workout) } },
-                            onConfirmSuggestion: { Task { await plannedService.confirmSuggestion(workout) } },
-                            onDismissSuggestion: { Task { await plannedService.dismissSuggestion(workout) } }
-                        )
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                Task { await plannedService.delete(workout) }
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
+        ScrollView {
+            LazyVStack(spacing: Spacing.lg) {
+                if !plannedService.upcoming.isEmpty {
+                    sectionCard(title: "Upcoming") {
+                        rows(plannedService.upcoming.map(\.id)) { index in
+                            let workout = plannedService.upcoming[index]
+                            PlannedWorkoutRow(
+                                workout: workout,
+                                onComplete: { Task { await plannedService.markCompleted(workout) } },
+                                onConfirmSuggestion: { Task { await plannedService.confirmSuggestion(workout) } },
+                                onDismissSuggestion: { Task { await plannedService.dismissSuggestion(workout) } },
+                                onDelete: { Task { await plannedService.delete(workout) } }
+                            )
+                        }
+                    }
+                }
+
+                if !pastWorkouts.isEmpty {
+                    sectionCard(title: "Past") {
+                        rows(pastWorkouts.map(\.id)) { index in
+                            BurnRow(burn: pastWorkouts[index])
                         }
                     }
                 }
             }
+            .padding(.vertical, Spacing.md)
+        }
+        .animation(.smooth, value: plannedService.upcoming.count)
+    }
 
-            if !pastWorkouts.isEmpty {
-                Section("Past") {
-                    ForEach(pastWorkouts) { burn in
-                        BurnRow(burn: burn)
-                    }
-                }
+    // MARK: - Section scaffolding (mirrors the History tab's day cards)
+
+    @ViewBuilder
+    private func sectionCard<Content: View>(
+        title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text(title)
+                .font(.headline)
+                .padding(.horizontal, Spacing.md)
+
+            VStack(spacing: 0) {
+                content()
+            }
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
+            .padding(.horizontal)
+        }
+    }
+
+    /// Renders rows for the given ids with hairline dividers between them
+    /// (same treatment as DaySection's entry list).
+    @ViewBuilder
+    private func rows<Row: View>(
+        _ ids: [String?],
+        @ViewBuilder row: @escaping (Int) -> Row
+    ) -> some View {
+        ForEach(Array(ids.enumerated()), id: \.offset) { index, _ in
+            row(index)
+            if index != ids.count - 1 {
+                Divider()
+                    .padding(.horizontal, Spacing.md)
             }
         }
-        .listStyle(.insetGrouped)
     }
 }
+
+// MARK: - Planned workout row
 
 private struct PlannedWorkoutRow: View {
     let workout: PlannedWorkout
     let onComplete: () -> Void
     let onConfirmSuggestion: () -> Void
     let onDismissSuggestion: () -> Void
+    let onDelete: () -> Void
 
     private var dayLabel: String {
         let calendar = Calendar.current
@@ -95,42 +132,50 @@ private struct PlannedWorkoutRow: View {
         return fmt.string(from: workout.day)
     }
 
-    private var subtitle: String {
-        var parts = [dayLabel]
-        if let mins = workout.estimatedDurationMin, mins > 0 {
-            parts.append("~\(mins) min")
-        }
-        if let note = workout.note, !note.isEmpty {
-            parts.append(note)
-        }
-        return parts.joined(separator: " · ")
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            HStack(spacing: Spacing.sm) {
+            HStack(spacing: Spacing.md) {
                 Image(systemName: workout.workoutType.symbol)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.brand)
                     .frame(width: 36, height: 36)
                     .background(.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(workout.workoutType.displayName)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.body)
+                        .fontWeight(.medium)
                         .lineLimit(1)
+
+                    HStack(spacing: 6) {
+                        Text(dayLabel)
+                            .font(.caption)
+                            .fontWeight(.medium)
+                            .foregroundStyle(.brand)
+
+                        if let mins = workout.estimatedDurationMin, mins > 0 {
+                            Text("·").foregroundStyle(.quaternary)
+                            Text("~\(mins) min")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+
+                    if let note = workout.note, !note.isEmpty {
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
                 }
 
-                Spacer(minLength: 0)
+                Spacer(minLength: Spacing.sm)
 
                 if !workout.hasPendingSuggestion {
                     Button(action: onComplete) {
                         Image(systemName: "circle")
-                            .font(.title3)
+                            .font(.title2)
                             .foregroundStyle(.brand)
                     }
                     .buttonStyle(.plain)
@@ -142,7 +187,22 @@ private struct PlannedWorkoutRow: View {
                 suggestionPrompt
             }
         }
-        .padding(.vertical, 2)
+        .padding(Spacing.md)
+        .contentShape(Rectangle())
+        .contextMenu {
+            if !workout.hasPendingSuggestion {
+                Button {
+                    onComplete()
+                } label: {
+                    Label("Mark Complete", systemImage: "checkmark.circle")
+                }
+            }
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
     }
 
     private var suggestionPrompt: some View {

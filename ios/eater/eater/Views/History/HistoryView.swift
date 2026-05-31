@@ -15,7 +15,7 @@ struct HistoryView: View {
                     dayList
                 }
             }
-            .navigationTitle("History")
+            .navigationTitle("Meals")
             .alert("Delete Error", isPresented: Binding(
                 get: { mealService.deleteError != nil },
                 set: { if !$0 { mealService.deleteError = nil } }
