@@ -63,7 +63,11 @@ enum PreviewData {
             calories: 320,
             durationMinutes: 35,
             createdAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-7200)),
-            externalId: "hk-1"
+            externalId: "hk-1",
+            distanceMeters: 5200,
+            elevationGainMeters: 48,
+            avgHeartRate: 152,
+            maxHeartRate: 174
         ),
         Burn(
             id: "burn-2",

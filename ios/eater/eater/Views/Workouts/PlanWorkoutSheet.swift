@@ -19,7 +19,7 @@ struct PlanWorkoutSheet: View {
             Form {
                 Section("Type") {
                     LazyVGrid(columns: columns, spacing: Spacing.sm) {
-                        ForEach(WorkoutType.allCases) { type in
+                        ForEach(WorkoutType.selectable) { type in
                             typeChip(type)
                         }
                     }

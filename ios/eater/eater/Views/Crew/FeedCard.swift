@@ -6,9 +6,10 @@ struct FeedCard: View {
     let onReact: (String) async -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            // Header: avatar + name + time
-            HStack(spacing: Spacing.sm) {
+        VStack(alignment: .leading, spacing: 0) {
+            // Header: avatar + name + time on the left; the activity's calories
+            // and descriptor (meal type / duration) ride in the top-right corner.
+            HStack(alignment: .top, spacing: Spacing.sm) {
                 AvatarView(displayName: item.memberName, photoURL: item.memberPhotoURL, size: 34)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -21,39 +22,117 @@ struct FeedCard: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Spacer()
+                Spacer(minLength: Spacing.sm)
 
-                // Type badge
-                switch item.content {
-                case .meal:
-                    Image(systemName: "fork.knife")
-                        .font(.caption)
-                        .foregroundStyle(.brand)
-                        .frame(width: 24, height: 24)
-                        .background(.brand.opacity(0.1), in: Circle())
-                case .burn:
-                    Image(systemName: "flame.fill")
-                        .font(.caption)
-                        .foregroundStyle(.burn)
-                        .frame(width: 24, height: 24)
-                        .background(.burn.opacity(0.1), in: Circle())
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(accentText)
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(accentColor)
+
+                    if let descriptor {
+                        Text(descriptor)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .fixedSize()
             }
+            .padding(.horizontal, Spacing.md)
+            .padding(.top, Spacing.md)
 
-            // Content
+            // Shared expandable activity row — just the type icon tile + title
+            // here; macros stay hidden until the card is expanded (then the
+            // detail grid carries them), and calories live in the header above.
             switch item.content {
             case .meal(let meal):
-                MealContent(meal: meal)
+                ActivityRow(
+                    icon: "fork.knife",
+                    iconColor: .brand,
+                    title: meal.name,
+                    titleLineLimit: 2
+                ) {
+                    mealDetail(meal)
+                }
             case .burn(let burn):
-                BurnContent(burn: burn)
+                ActivityRow(
+                    icon: "flame.fill",
+                    iconColor: .burn,
+                    title: burn.activityName
+                ) {
+                    ActivityStatGrid(stats: burnStats(burn))
+                }
             }
 
             // Reaction bar
             ReactionBar(item: item, currentUserId: currentUserId, onReact: onReact)
+                .padding(.horizontal, Spacing.md)
+                .padding(.bottom, Spacing.md)
         }
-        .padding(Spacing.md)
         .background(.background, in: RoundedRectangle(cornerRadius: CornerRadius.md))
         .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    // MARK: - Header accent (top-right corner)
+
+    /// Calories line, shown on the same row as the member's name.
+    private var accentText: String {
+        switch item.content {
+        case .meal(let meal): return "\(meal.calories) kcal"
+        case .burn(let burn): return "-\(burn.calories) kcal"
+        }
+    }
+
+    private var accentColor: Color {
+        switch item.content {
+        case .meal: return .brand
+        case .burn: return .burn
+        }
+    }
+
+    /// Secondary descriptor beneath the calories: meal type for meals, duration
+    /// for burns. Nil when neither is available.
+    private var descriptor: String? {
+        switch item.content {
+        case .meal(let meal):
+            guard let mealType = meal.mealType, !mealType.isEmpty else { return nil }
+            return mealType.capitalized
+        case .burn(let burn):
+            guard let mins = burn.durationMinutes, mins > 0 else { return nil }
+            return "\(mins) min"
+        }
+    }
+
+    // MARK: - Expanded detail
+
+    @ViewBuilder
+    private func mealDetail(_ meal: APIMeal) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            MacroGrid(
+                calories: meal.calories,
+                protein: meal.proteinG,
+                carbs: meal.carbsG,
+                fat: meal.fatG
+            )
+
+            let notes = meal.portionNotes ?? meal.description
+            if let notes, !notes.isEmpty {
+                Text(notes)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func burnStats(_ burn: APIBurn) -> [ActivityStat] {
+        var out = [
+            ActivityStat(value: "\(burn.calories)", label: "CAL", color: .burn, icon: "flame.fill")
+        ]
+        if let mins = burn.durationMinutes, mins > 0 {
+            out.append(ActivityStat(value: "\(mins)m", label: "DURATION", color: .brand, icon: "clock.fill"))
+        }
+        return out
     }
 
     private func relativeTime(from date: Date) -> String {
@@ -65,99 +144,7 @@ struct FeedCard: View {
     }
 }
 
-// MARK: - Meal content
-
-private struct MealContent: View {
-    let meal: APIMeal
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            HStack {
-                Text(meal.name)
-                    .font(.body)
-                    .fontWeight(.medium)
-                    .lineLimit(2)
-
-                Spacer()
-
-                Text("\(meal.calories) kcal")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.brand)
-            }
-
-            HStack(spacing: Spacing.sm) {
-                MacroChip(label: "P", value: meal.proteinG, color: .protein)
-                MacroChip(label: "C", value: meal.carbsG, color: .carbs)
-                MacroChip(label: "F", value: meal.fatG, color: .fat)
-
-                if let mealType = meal.mealType {
-                    Spacer()
-                    Text(mealType.capitalized)
-                        .font(.caption2)
-                        .fontWeight(.semibold)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.fill.quaternary, in: Capsule())
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Burn content
-
-private struct BurnContent: View {
-    let burn: APIBurn
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(burn.activityName)
-                    .font(.body)
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-
-                HStack(spacing: 6) {
-                    Text("-\(burn.calories) kcal")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.burn)
-
-                    if let duration = burn.durationMinutes {
-                        Text("·")
-                            .foregroundStyle(.quaternary)
-                        Text("\(duration) min")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Spacer()
-        }
-    }
-}
-
-// MARK: - Helpers
-
-private struct MacroChip: View {
-    let label: String
-    let value: Int
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Text(label)
-                .font(.caption2)
-                .fontWeight(.bold)
-                .foregroundStyle(color)
-            Text("\(value)g")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
+// MARK: - Avatar
 
 struct AvatarView: View {
     let displayName: String?

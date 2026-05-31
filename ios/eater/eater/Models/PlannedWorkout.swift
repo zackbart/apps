@@ -22,6 +22,13 @@ enum WorkoutType: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The workout types a user can currently plan, and the only ones the
+    /// Workouts tab surfaces. Health still syncs every activity (it all counts
+    /// toward the calorie budget) — this is just the curated set we show and
+    /// let people schedule for now. The full enum is kept so historical plans
+    /// of other types still render.
+    static let selectable: [WorkoutType] = [.run, .walk, .strength]
+
     var displayName: String {
         switch self {
         case .run: return "Run"
