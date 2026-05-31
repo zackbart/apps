@@ -21,9 +21,10 @@ function jsonResult(data: unknown) {
 }
 
 export function createMcpServer(ctx: ToolCtx): McpServer {
-  // Mutating tools are gated behind the `write` scope. A token granted only
-  // `read` never sees them registered, so it cannot invoke them at all.
-  const canWrite = ctx.scopes.includes('write')
+  // All tools are always registered. (Eater is a single-user personal tool;
+  // the read/write scope split added friction without value, so every token
+  // gets the full surface — reads and the planned-workout writes alike.)
+  const canWrite = true
 
   const server = new McpServer(
     { name: 'eater', version: '0.1.0' },
@@ -34,9 +35,9 @@ export function createMcpServer(ctx: ToolCtx): McpServer {
         'consumed, budget, macro goals, remaining). Use `list_meals` for history with ' +
         'pagination, `list_daily_summaries` for multi-day trends, and `get_profile` for ' +
         'goal configuration. Planned workouts are the only writable data: ' +
-        '`list_planned_workouts` reads scheduled intentions, and (when the `write` scope ' +
-        'is granted) `plan_workout`, `complete_planned_workout`, ' +
-        '`cancel_planned_workout`, and `skip_planned_workout` manage them. ' +
+        '`list_planned_workouts` reads scheduled intentions, and `plan_workout`, ' +
+        '`complete_planned_workout`, `cancel_planned_workout`, and ' +
+        '`skip_planned_workout` manage them. ' +
         'All calories are in kcal, all macros are in grams, all timestamps are ISO 8601 UTC, ' +
         'and workout days are YYYY-MM-DD in the user\'s local timezone.',
     },
