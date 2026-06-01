@@ -4,9 +4,17 @@ import Anthropic from '@anthropic-ai/sdk'
 import { getDb, safeDocGet, safeTxGet } from '../lib/db.js'
 import { FieldValue } from 'firebase-admin/firestore'
 import { getDayRange, getLogicalDate } from '../lib/day-boundary.js'
-import { stepsToCalories } from '../lib/calories.js'
+import { computeBudget, readBodyStats } from '../lib/calories.js'
 import { getSystemPrompt, buildEditPrompt, parseClaudeResponse, validateMealResponse } from '../lib/prompts.js'
+import { groundMealItems, type RawAnalyzedItem } from '../lib/grounding.js'
+import { isAtwaterConsistent, needsEscalation, aggregateSamples, type Confidence, type Sample } from '../lib/confidence.js'
 import type { AuthEnv, MealItem, AnalyzeResponse, DayTotals } from '../types.js'
+
+// Opt-in accuracy levers (default off → production behavior unchanged):
+//   EATER_TIERED_MODEL      — model id to escalate to on low confidence (e.g. claude-opus-4-8)
+//   EATER_MULTISAMPLE_COUNT — extra samples to draw on uncertain meals for agreement-based confidence
+const TIERED_MODEL = process.env['EATER_TIERED_MODEL']?.trim() || undefined
+const MULTISAMPLE_COUNT = Math.max(0, Math.min(4, Number(process.env['EATER_MULTISAMPLE_COUNT']) || 0))
 
 const MEAL_RESPONSE_SCHEMA = {
   type: 'object' as const,
@@ -25,8 +33,9 @@ const MEAL_RESPONSE_SCHEMA = {
           protein_g: { type: 'number' as const },
           carbs_g: { type: 'number' as const },
           fat_g: { type: 'number' as const },
+          fiber_g: { type: 'number' as const },
         },
-        required: ['name', 'quantity', 'calories', 'protein_g', 'carbs_g', 'fat_g'] as const,
+        required: ['name', 'quantity', 'calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g'] as const,
       },
     },
     confidence: { type: 'string' as const, enum: ['low', 'medium', 'high'] },
@@ -52,20 +61,28 @@ const MEAL_RESPONSE_SCHEMA = {
 
 // System prompt now comes from prompts.ts (includes USDA reference table + gram-based calculations)
 
-function buildUserPrompt(description: string, hasImage: boolean): string {
+// A weak time-of-day prior. Research (docs/calorie-accuracy-research.md) shows
+// information beats model size; meal timing is free context we already have.
+// Kept deliberately weak so it never overrides what the photo/description shows.
+function timeContextLine(timeOfDay?: string): string {
+  if (!timeOfDay) return ''
+  return `\n\nContext: this meal was logged around ${timeOfDay} local time. Use typical meal timing as a weak hint for identification and portion only — never override what the photo or description actually shows.`
+}
+
+function buildUserPrompt(description: string, hasImage: boolean, timeOfDay?: string): string {
   if (hasImage) {
     return `Analyze this food photo${description ? ` (described as: "${description}")` : ''}.
 
 Break the meal into individual components. For each component, estimate the portion size based on visual cues (plate size, utensils, reference objects) and calculate its macronutrients separately.
 
-If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.`
+If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.${timeContextLine(timeOfDay)}`
   }
 
   return `Analyze this meal based on the description: "${description}".
 
 Break the meal into individual components. For each component, estimate a typical portion size and calculate its macronutrients separately.
 
-If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.`
+If you have any uncertainty about portion sizes, preparation methods, or ingredients, generate clarification questions.${timeContextLine(timeOfDay)}`
 }
 
 function buildClarifyPrompt(answers: Record<string, string>): string {
@@ -88,6 +105,7 @@ function buildUserContent(
   imageBase64: string | undefined,
   mimeType: string | undefined,
   description: string,
+  timeOfDay?: string,
 ): ClaudeContent {
   const hasImage = !!imageBase64
   if (hasImage) {
@@ -103,18 +121,45 @@ function buildUserContent(
             | 'image/webp',
           data: imageBase64!,
         },
+        // Cache the (large) image so the multi-sample/escalation passes within a
+        // single request re-read it from cache instead of re-uploading. 5-min TTL
+        // easily covers one request's sequential calls. Cost/latency only.
+        cache_control: { type: 'ephemeral' },
       },
-      { type: 'text', text: buildUserPrompt(description, true) },
+      { type: 'text', text: buildUserPrompt(description, true, timeOfDay) },
     ]
   }
-  return [{ type: 'text', text: buildUserPrompt(description, false) }]
+  return [{ type: 'text', text: buildUserPrompt(description, false, timeOfDay) }]
 }
 
-function sumItems(items: Array<{ calories: number; protein_g: number; carbs_g: number; fat_g: number }>): {
+// Cache the large, static system prompt (USDA table + priors) across every call,
+// including the multi-sample loop within one request. Caching changes cost and
+// latency only — never the output.
+function cachedSystem(mode: 'analyze' | 'confirm' | 'edit'): Anthropic.MessageCreateParams['system'] {
+  return [{ type: 'text', text: getSystemPrompt(mode), cache_control: { type: 'ephemeral' } }]
+}
+
+// Derive a friendly local time-of-day string (e.g. "8:15 AM") from the request's
+// timezone, for the weak meal-time prior. Returns undefined on any failure.
+function localTimeOfDay(tz?: string): string | undefined {
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: tz || 'UTC',
+    }).format(new Date())
+  } catch {
+    return undefined
+  }
+}
+
+function sumItems(items: Array<{ calories: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number }>): {
   calories: number
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG: number
 } {
   const raw = items.reduce(
     (acc, item) => ({
@@ -122,8 +167,9 @@ function sumItems(items: Array<{ calories: number; protein_g: number; carbs_g: n
       proteinG: acc.proteinG + item.protein_g,
       carbsG: acc.carbsG + item.carbs_g,
       fatG: acc.fatG + item.fat_g,
+      fiberG: acc.fiberG + (item.fiber_g ?? 0),
     }),
-    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0 },
   )
   // Round to integers — iOS decodes as Int, fractional values would cause decode failures
   return {
@@ -131,10 +177,11 @@ function sumItems(items: Array<{ calories: number; protein_g: number; carbs_g: n
     proteinG: Math.round(raw.proteinG),
     carbsG: Math.round(raw.carbsG),
     fatG: Math.round(raw.fatG),
+    fiberG: Math.round(raw.fiberG),
   }
 }
 
-function toMealItems(rawItems: Array<{ name: string; quantity: string; calories: number; protein_g: number; carbs_g: number; fat_g: number }>): MealItem[] {
+function toMealItems(rawItems: Array<{ name: string; quantity: string; calories: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number }>): MealItem[] {
   return rawItems.map((item) => ({
     name: item.name,
     quantity: item.quantity,
@@ -142,6 +189,7 @@ function toMealItems(rawItems: Array<{ name: string; quantity: string; calories:
     proteinG: Math.round(item.protein_g),
     carbsG: Math.round(item.carbs_g),
     fatG: Math.round(item.fat_g),
+    fiberG: Math.round(item.fiber_g ?? 0),
   }))
 }
 
@@ -150,7 +198,7 @@ async function saveMeal(
   name: string,
   description: string | null,
   items: MealItem[],
-  totals: { calories: number; proteinG: number; carbsG: number; fatG: number },
+  totals: { calories: number; proteinG: number; carbsG: number; fatG: number; fiberG?: number },
   confidence: string,
   mealType?: string | null,
   tz?: string,
@@ -169,6 +217,7 @@ async function saveMeal(
     proteinG: totals.proteinG,
     carbsG: totals.carbsG,
     fatG: totals.fatG,
+    fiberG: totals.fiberG ?? 0,
     confidence,
     portionNotes: null,
     items,
@@ -187,6 +236,7 @@ async function saveMeal(
       proteinG: FieldValue.increment(totals.proteinG),
       carbsG: FieldValue.increment(totals.carbsG),
       fatG: FieldValue.increment(totals.fatG),
+      fiberG: FieldValue.increment(totals.fiberG ?? 0),
       mealCount: FieldValue.increment(1),
       updatedAt: createdAt,
     },
@@ -216,7 +266,6 @@ async function saveMeal(
 
       if (totalBudget === 0 && dailySteps > 0) {
         const { start: s, end: e } = getDayRange(tz)
-        const baselineCalories = stepsToCalories(dailySteps)
         const activitySnapshot = await db
           .collection('burns')
           .where('userId', '==', userId)
@@ -227,7 +276,13 @@ async function saveMeal(
         activitySnapshot.forEach((doc) => {
           activityCalories += (doc.data().calories as number) ?? 0
         })
-        totalBudget = baselineCalories + activityCalories
+        // BMR (from body stats when available) + activity, without double-counting
+        // steps against measured burns. Falls back to the flat 1500 baseline.
+        totalBudget = computeBudget({
+          bodyStats: readBodyStats(settingsData),
+          dailySteps,
+          activityCalories,
+        }).budget
         resolvedBudgetSource = 'steps'
       }
 
@@ -243,6 +298,68 @@ async function saveMeal(
   })()
 
   return { id: mealRef.id, createdAt }
+}
+
+type RawAnalysis = {
+  name?: string
+  items?: RawAnalyzedItem[]
+  calories?: number
+  protein_g?: number
+  carbs_g?: number
+  fat_g?: number
+  fiber_g?: number
+  confidence?: Confidence
+  user_provided_values?: boolean
+  questions?: Array<{ id: string; question: string; options: string[]; assumed: string; item_index?: number }>
+}
+
+// One analyze pass: call Claude, parse JSON. Returns null on transport/parse
+// failure — the whole call is guarded so a transient API error (429/529) during
+// an optional escalation or multi-sample pass degrades to the base result
+// instead of throwing out of the handler and 500-ing an already-good analysis.
+async function analyzeOnce(client: Anthropic, model: string, userContent: ClaudeContent): Promise<RawAnalysis | null> {
+  try {
+    const response = await client.messages.create({
+      model,
+      max_tokens: 1536,
+      system: cachedSystem('analyze'),
+      messages: [{ role: 'user', content: userContent }],
+      output_config: { format: { type: 'json_schema', schema: MEAL_RESPONSE_SCHEMA } },
+    })
+    const textContent = response.content.find((b) => b.type === 'text')
+    if (!textContent || textContent.type !== 'text') return null
+    return parseClaudeResponse(textContent.text) as RawAnalysis
+  } catch (err) {
+    console.error(`[meals] analyzeOnce failed (model=${model}):`, err)
+    return null
+  }
+}
+
+// Apply conservative server-side grounding to a pass's items (skip when the user
+// supplied explicit values). Mutates nothing; returns a possibly-grounded copy.
+function groundPass(result: RawAnalysis): RawAnalysis {
+  if (!result.items?.length || result.user_provided_values) return result
+  const { items, corrections } = groundMealItems(result.items)
+  if (corrections.length > 0) {
+    console.warn(
+      `[meals] Grounded ${corrections.length} item(s) vs canonical table: ` +
+        corrections.map((x) => `${x.item} ${x.before.calories}→${x.after.calories}cal`).join('; '),
+    )
+    return { ...result, items }
+  }
+  return result
+}
+
+function totalsOf(result: RawAnalysis): { calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number } {
+  return result.items?.length
+    ? sumItems(result.items)
+    : {
+        calories: Math.round(result.calories ?? 0),
+        proteinG: Math.round(result.protein_g ?? 0),
+        carbsG: Math.round(result.carbs_g ?? 0),
+        fatG: Math.round(result.fat_g ?? 0),
+        fiberG: Math.round(result.fiber_g ?? 0),
+      }
 }
 
 // Phase 1: Analyze meal — returns structured breakdown + questions, does NOT save unless high confidence
@@ -278,44 +395,23 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   const client = new Anthropic({ apiKey })
   const desc = description ?? ''
   const hasImage = !!imageBase64
-  const userContent = buildUserContent(imageBase64, mimeType, desc)
+  const timeOfDay = localTimeOfDay(c.req.header('X-Timezone') || undefined)
+  const userContent = buildUserContent(imageBase64, mimeType, desc, timeOfDay)
 
   // Use Sonnet for image analysis (better vision), Haiku for text-only (same accuracy, lower cost)
-  const model = hasImage ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001'
+  const baseModel = hasImage ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001'
 
-  const response = await client.messages.create({
-    model,
-    max_tokens: 1536,
-    system: getSystemPrompt('analyze'),
-    messages: [{ role: 'user', content: userContent }],
-    output_config: {
-      format: {
-        type: 'json_schema',
-        schema: MEAL_RESPONSE_SCHEMA,
-      },
-    },
-  })
-
-  const textContent = response.content.find((c) => c.type === 'text')
-  if (!textContent || textContent.type !== 'text') {
-    return c.json({ error: 'No text response from AI' }, 500)
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let result: any
-  try {
-    result = parseClaudeResponse(textContent.text)
-  } catch {
-    console.error('Failed to parse AI response')
+  let result = await analyzeOnce(client, baseModel, userContent)
+  if (!result) {
+    console.error('No parseable AI response')
     return c.json({ error: 'Failed to analyze meal. Please try again.' }, 500)
   }
 
-  const items = toMealItems(result.items ?? [])
-  const totals = result.items?.length
-    ? sumItems(result.items)
-    : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0) }
+  // Conservative server-side grounding against the canonical per-100g table.
+  result = groundPass(result)
 
-  const questions = (result.questions ?? []) as Array<{
+  let modelConfidence: Confidence = result.confidence ?? 'medium'
+  let questions = (result.questions ?? []) as Array<{
     id: string
     question: string
     options: string[]
@@ -323,25 +419,56 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
     item_index?: number
   }>
 
-  // Macro-calorie consistency check: if formula-derived calories (P×4 + C×4 + F×9)
-  // exceed stated calories by >15%, lower confidence to prevent auto-save.
-  // Only flag when formula > stated to avoid false positives on alcoholic beverages
-  // (alcohol contributes ~7 cal/g not captured by macros). Skip entirely when the
-  // user supplied explicit cals/macros — they trump our heuristic.
-  let effectiveConfidence: 'low' | 'medium' | 'high' = result.confidence ?? 'medium'
-  if (totals.calories > 0 && !result.user_provided_values) {
-    const macroDerived = (totals.proteinG * 4) + (totals.carbsG * 4) + (totals.fatG * 9)
-    const discrepancy = (macroDerived - totals.calories) / totals.calories
-    if (discrepancy > 0.15) {
-      console.warn(`[meals] Macro-calorie inconsistency: stated=${totals.calories}, formula=${Math.round(macroDerived)}, discrepancy=+${(discrepancy * 100).toFixed(1)}% — lowering confidence`)
-      effectiveConfidence = 'low'
+  // Tiered escalation (opt-in via EATER_TIERED_MODEL): on low confidence or open
+  // questions, retry image analysis with a stronger model and prefer its result.
+  if (TIERED_MODEL && hasImage && needsEscalation(modelConfidence, questions.length)) {
+    const escalated = await analyzeOnce(client, TIERED_MODEL, userContent)
+    if (escalated) {
+      result = groundPass(escalated)
+      modelConfidence = result.confidence ?? modelConfidence
+      questions = (result.questions ?? []) as typeof questions
     }
+  }
+
+  const totals = totalsOf(result)
+
+  // Multi-sample agreement (opt-in via EATER_MULTISAMPLE_COUNT): when still
+  // uncertain, draw extra samples and DERIVE confidence from how tightly they
+  // agree — a better signal than the model's self-reported confidence. We keep
+  // the primary result's items/totals (so they stay consistent) and only use the
+  // agreement to adjust confidence.
+  let derivedConfidence: Confidence | null = null
+  if (MULTISAMPLE_COUNT > 0 && needsEscalation(modelConfidence, questions.length)) {
+    const sampleModel = TIERED_MODEL && hasImage ? TIERED_MODEL : baseModel
+    const samples: Sample[] = [{ ...totals, confidence: modelConfidence }]
+    for (let i = 0; i < MULTISAMPLE_COUNT; i++) {
+      const s = await analyzeOnce(client, sampleModel, userContent)
+      if (s) samples.push({ ...totalsOf(groundPass(s)), confidence: s.confidence ?? 'medium' })
+    }
+    if (samples.length >= 2) {
+      const agg = aggregateSamples(samples)
+      derivedConfidence = agg.derivedConfidence
+      console.warn(`[meals] Multi-sample: n=${agg.sampleCount} calorieCV=${agg.calorieCV.toFixed(2)} → ${agg.derivedConfidence}`)
+    }
+  }
+
+  const items = toMealItems(result.items ?? [])
+
+  // Atwater 4/4/9 guardrail: if macro-derived calories exceed stated by >15%,
+  // the item is internally inconsistent — downgrade to prevent auto-save. Skipped
+  // when the user supplied explicit cals/macros, and the band tolerates alcohol
+  // (~7 cal/g not captured by macros). See lib/confidence.ts.
+  let effectiveConfidence: Confidence = derivedConfidence ?? modelConfidence
+  if (totals.calories > 0 && !result.user_provided_values && !isAtwaterConsistent(totals)) {
+    console.warn(`[meals] Macro-calorie inconsistency (Atwater) — lowering confidence`)
+    effectiveConfidence = 'low'
   }
 
   const isHighConfidence = effectiveConfidence === 'high' && questions.length === 0
 
+  const mealName = result.name ?? 'Meal'
   const analyzeResponse: AnalyzeResponse = {
-    name: result.name,
+    name: mealName,
     items,
     ...totals,
     confidence: effectiveConfidence,
@@ -358,7 +485,7 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   // Auto-save if high confidence with no questions
   if (isHighConfidence) {
     const tz = c.req.header('X-Timezone') || undefined
-    const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, effectiveConfidence, undefined, tz)
+    const { id, createdAt } = await saveMeal(userId, mealName, desc || null, items, totals, effectiveConfidence, undefined, tz)
     analyzeResponse.saved = true
     analyzeResponse.id = id
     analyzeResponse.createdAt = createdAt
@@ -411,6 +538,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
       proteinG: analysis.proteinG,
       carbsG: analysis.carbsG,
       fatG: analysis.fatG,
+      fiberG: analysis.fiberG,
     }
     const { id, createdAt } = await saveMeal(userId, analysis.name, desc || null, analysis.items, totals, analysis.confidence, validatedMealType, tz)
     return c.json({ ...analysis, saved: true, id, createdAt, questions: [], mealType: validatedMealType || null })
@@ -430,40 +558,47 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   const model = hasImage ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001'
 
   // Build multi-turn conversation: original analysis → user answers
-  const response = await client.messages.create({
-    model,
-    max_tokens: 1536,
-    system: getSystemPrompt('confirm'),
-    messages: [
-      { role: 'user', content: userContent },
-      { role: 'assistant', content: JSON.stringify({
-        name: analysis.name,
-        items: analysis.items.map((item) => ({
-          name: item.name,
-          quantity: item.quantity,
-          calories: item.calories,
-          protein_g: item.proteinG,
-          carbs_g: item.carbsG,
-          fat_g: item.fatG,
-        })),
-        confidence: analysis.confidence,
-        questions: analysis.questions.map((q) => ({
-          id: q.id,
-          question: q.question,
-          options: q.options,
-          assumed: q.assumed,
-          item_index: q.itemIndex,
-        })),
-      }) },
-      { role: 'user', content: buildClarifyPrompt(answers) },
-    ],
-    output_config: {
-      format: {
-        type: 'json_schema',
-        schema: MEAL_RESPONSE_SCHEMA,
+  let response
+  try {
+    response = await client.messages.create({
+      model,
+      max_tokens: 1536,
+      system: cachedSystem('confirm'),
+      messages: [
+        { role: 'user', content: userContent },
+        { role: 'assistant', content: JSON.stringify({
+          name: analysis.name,
+          items: analysis.items.map((item) => ({
+            name: item.name,
+            quantity: item.quantity,
+            calories: item.calories,
+            protein_g: item.proteinG,
+            carbs_g: item.carbsG,
+            fat_g: item.fatG,
+            fiber_g: item.fiberG ?? 0,
+          })),
+          confidence: analysis.confidence,
+          questions: analysis.questions.map((q) => ({
+            id: q.id,
+            question: q.question,
+            options: q.options,
+            assumed: q.assumed,
+            item_index: q.itemIndex,
+          })),
+        }) },
+        { role: 'user', content: buildClarifyPrompt(answers) },
+      ],
+      output_config: {
+        format: {
+          type: 'json_schema',
+          schema: MEAL_RESPONSE_SCHEMA,
+        },
       },
-    },
-  })
+    })
+  } catch (err) {
+    console.error('[meals] confirm refine call failed:', err)
+    return c.json({ error: 'Failed to refine analysis. Please try again.' }, 500)
+  }
 
   const textContent = response.content.find((c) => c.type === 'text')
   if (!textContent || textContent.type !== 'text') {
@@ -482,14 +617,16 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   const items = toMealItems(result.items ?? [])
   const totals = result.items?.length
     ? sumItems(result.items)
-    : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0) }
+    : { calories: Math.round(result.calories ?? 0), proteinG: Math.round(result.protein_g ?? 0), carbsG: Math.round(result.carbs_g ?? 0), fatG: Math.round(result.fat_g ?? 0), fiberG: Math.round(result.fiber_g ?? 0) }
+
+  const confirmName = result.name ?? 'Meal'
 
   // Dry-run: return the refined estimate without saving. The client displays these
   // exact values on the review step, then commits them via the no-answers save path
   // above (no second Claude call), so the saved meal matches what was shown.
   if (dryRun) {
     return c.json({
-      name: result.name,
+      name: confirmName,
       items,
       ...totals,
       confidence: result.confidence ?? 'medium',
@@ -499,10 +636,10 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
     })
   }
 
-  const { id, createdAt } = await saveMeal(userId, result.name, desc || null, items, totals, result.confidence ?? 'high', validatedMealType, tz)
+  const { id, createdAt } = await saveMeal(userId, confirmName, desc || null, items, totals, result.confidence ?? 'high', validatedMealType, tz)
 
   const confirmResponse: AnalyzeResponse = {
-    name: result.name,
+    name: confirmName,
     items,
     ...totals,
     confidence: result.confidence ?? 'high',
@@ -560,6 +697,7 @@ meals.delete('/:id', async (c) => {
         proteinG: Math.max(0, (data.proteinG ?? 0) - (mealData.proteinG ?? 0)),
         carbsG: Math.max(0, (data.carbsG ?? 0) - (mealData.carbsG ?? 0)),
         fatG: Math.max(0, (data.fatG ?? 0) - (mealData.fatG ?? 0)),
+        fiberG: Math.max(0, (data.fiberG ?? 0) - (mealData.fiberG ?? 0)),
         mealCount: Math.max(0, (data.mealCount ?? 0) - 1),
         updatedAt: new Date().toISOString(),
       })
@@ -606,6 +744,7 @@ meals.post('/relog/:id', async (c) => {
       proteinG: mealData.proteinG as number,
       carbsG: mealData.carbsG as number,
       fatG: mealData.fatG as number,
+      fiberG: (mealData.fiberG as number) ?? 0,
     },
     mealData.confidence as string || 'high',
     (mealData.mealType as string) || null,
@@ -657,6 +796,7 @@ meals.post('/:id/edit', async (c) => {
     proteinG: mealData.proteinG as number,
     carbsG: mealData.carbsG as number,
     fatG: mealData.fatG as number,
+    fiberG: (mealData.fiberG as number | undefined) ?? 0,
     confidence: mealData.confidence as string,
   }
 
@@ -664,18 +804,24 @@ meals.post('/:id/edit', async (c) => {
   const editPromptText = buildEditPrompt(currentMeal, prompt.trim())
 
   // Edits are always text-only, use Haiku
-  const response = await client.messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 1536,
-    system: getSystemPrompt('edit'),
-    messages: [{ role: 'user', content: editPromptText }],
-    output_config: {
-      format: {
-        type: 'json_schema',
-        schema: MEAL_RESPONSE_SCHEMA,
+  let response
+  try {
+    response = await client.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 1536,
+      system: cachedSystem('edit'),
+      messages: [{ role: 'user', content: editPromptText }],
+      output_config: {
+        format: {
+          type: 'json_schema',
+          schema: MEAL_RESPONSE_SCHEMA,
+        },
       },
-    },
-  })
+    })
+  } catch (err) {
+    console.error('[meals] edit call failed:', err)
+    return c.json({ error: 'Failed to edit meal. Please try again.' }, 500)
+  }
 
   const textContent = response.content.find((block) => block.type === 'text')
   if (!textContent || textContent.type !== 'text') {
@@ -691,7 +837,7 @@ meals.post('/:id/edit', async (c) => {
   }
 
   const validated = validateMealResponse(rawResult)
-  const { name, items, calories, proteinG, carbsG, fatG, confidence } = validated
+  const { name, items, calories, proteinG, carbsG, fatG, fiberG, confidence } = validated
 
   // Compute diff against the old values
   const createdAt = mealData.createdAt as string
@@ -712,6 +858,7 @@ meals.post('/:id/edit', async (c) => {
     const proteinDiff = proteinG - (freshData.proteinG as number)
     const carbsDiff = carbsG - (freshData.carbsG as number)
     const fatDiff = fatG - (freshData.fatG as number)
+    const fiberDiff = fiberG - ((freshData.fiberG as number) ?? 0)
 
     tx.update(mealRef, {
       name,
@@ -720,6 +867,7 @@ meals.post('/:id/edit', async (c) => {
       proteinG,
       carbsG,
       fatG,
+      fiberG,
       confidence,
       updatedAt,
     })
@@ -730,6 +878,7 @@ meals.post('/:id/edit', async (c) => {
         proteinG: FieldValue.increment(proteinDiff),
         carbsG: FieldValue.increment(carbsDiff),
         fatG: FieldValue.increment(fatDiff),
+        fiberG: FieldValue.increment(fiberDiff),
         updatedAt,
       })
     } else {
@@ -740,6 +889,7 @@ meals.post('/:id/edit', async (c) => {
         proteinG,
         carbsG,
         fatG,
+        fiberG,
         mealCount: 1,
         updatedAt,
       })
@@ -754,6 +904,7 @@ meals.post('/:id/edit', async (c) => {
     proteinG,
     carbsG,
     fatG,
+    fiberG,
     confidence,
     createdAt,
   })
@@ -806,6 +957,7 @@ meals.get('/today', async (c) => {
     proteinG: 0,
     carbsG: 0,
     fatG: 0,
+    fiberG: 0,
     mealCount: snapshot.size,
   }
 
@@ -815,6 +967,7 @@ meals.get('/today', async (c) => {
     totals.proteinG += data.proteinG ?? 0
     totals.carbsG += data.carbsG ?? 0
     totals.fatG += data.fatG ?? 0
+    totals.fiberG = (totals.fiberG ?? 0) + (data.fiberG ?? 0)
   })
 
   return c.json(totals)

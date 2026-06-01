@@ -1,3 +1,8 @@
+// `fiberG` is optional throughout: ABSENT means "not tracked" (meals logged
+// before fiber support, or older clients that don't send it) while `0` means
+// "tracked, genuinely zero fiber". Read paths default absent → 0 for display and
+// summation. A future change could surface "untracked" distinctly in the UI; for
+// now the two collapse to 0 in totals. Keep the field optional, never required.
 export type MealItem = {
   name: string
   quantity: string
@@ -5,6 +10,7 @@ export type MealItem = {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG?: number
 }
 
 export type ClarificationQuestion = {
@@ -22,6 +28,7 @@ export type AnalyzeResponse = {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG?: number
   confidence: 'low' | 'medium' | 'high'
   questions: ClarificationQuestion[]
   saved: boolean
@@ -40,6 +47,7 @@ export type Meal = {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG?: number
   confidence: 'low' | 'medium' | 'high'
   portionNotes: string | null
   items?: MealItem[]
@@ -62,6 +70,7 @@ export type DayTotals = {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG?: number
   mealCount: number
 }
 
@@ -73,6 +82,7 @@ export type DailySummary = {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG?: number
   mealCount: number
   budget: number
   budgetSource: 'healthkit' | 'steps' | 'none'

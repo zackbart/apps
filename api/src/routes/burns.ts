@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { getDb } from '../lib/db.js'
 import { getDayRange, getLogicalDate } from '../lib/day-boundary.js'
-import { stepsToCalories } from '../lib/calories.js'
+import { computeBudget, readBodyStats } from '../lib/calories.js'
 import type { AuthEnv, Burn } from '../types.js'
 
 export const burns = new Hono<AuthEnv>()
@@ -57,9 +57,6 @@ burns.get('/today', async (c) => {
     }
 
     if (totalBudget === 0 && dailySteps > 0) {
-      // Fallback to steps-based estimate
-      const baselineCalories = stepsToCalories(dailySteps)
-
       // Get activity burns for today
       const activitySnapshot = await db
         .collection('burns')
@@ -73,7 +70,13 @@ burns.get('/today', async (c) => {
         activityCalories += (doc.data().calories as number) ?? 0
       })
 
-      totalBudget = baselineCalories + activityCalories
+      // BMR (from body stats when available) + activity, without double-counting
+      // steps against measured burns. Falls back to the flat 1500 baseline.
+      totalBudget = computeBudget({
+        bodyStats: readBodyStats(settingsData),
+        dailySteps,
+        activityCalories,
+      }).budget
       resolvedBudgetSource = 'steps'
     }
 

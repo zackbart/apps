@@ -1,6 +1,6 @@
 import { getDb } from './db.js'
 import { getDayRange, getLogicalDate } from './day-boundary.js'
-import { stepsToCalories } from './calories.js'
+import { computeBudget, readBodyStats } from './calories.js'
 import type { DayTotals } from '../types.js'
 
 export type BudgetResult = {
@@ -34,6 +34,7 @@ export async function computeTodayTotals(userId: string, tz?: string): Promise<D
     proteinG: 0,
     carbsG: 0,
     fatG: 0,
+    fiberG: 0,
     mealCount: snapshot.size,
   }
 
@@ -43,6 +44,7 @@ export async function computeTodayTotals(userId: string, tz?: string): Promise<D
     totals.proteinG += data.proteinG ?? 0
     totals.carbsG += data.carbsG ?? 0
     totals.fatG += data.fatG ?? 0
+    totals.fiberG = (totals.fiberG ?? 0) + (data.fiberG ?? 0)
   })
 
   return totals
@@ -70,8 +72,6 @@ export async function computeTodayBudget(userId: string, tz?: string): Promise<B
   }
 
   if (totalBudget === 0 && dailySteps > 0) {
-    const baselineCalories = stepsToCalories(dailySteps)
-
     const activitySnapshot = await db
       .collection('burns')
       .where('userId', '==', userId)
@@ -84,7 +84,13 @@ export async function computeTodayBudget(userId: string, tz?: string): Promise<B
       activityCalories += (doc.data().calories as number) ?? 0
     })
 
-    totalBudget = baselineCalories + activityCalories
+    // BMR (from body stats when available) + activity, without double-counting
+    // steps against measured burns. Falls back to the flat 1500 baseline.
+    totalBudget = computeBudget({
+      bodyStats: readBodyStats(settingsData),
+      dailySteps,
+      activityCalories,
+    }).budget
     resolvedBudgetSource = 'steps'
   }
 

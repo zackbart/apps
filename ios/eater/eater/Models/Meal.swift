@@ -8,14 +8,16 @@ struct MealItem: Codable {
     var proteinG: Int
     var carbsG: Int
     var fatG: Int
+    var fiberG: Int
 
-    init(name: String, quantity: String, calories: Int, proteinG: Int, carbsG: Int, fatG: Int) {
+    init(name: String, quantity: String, calories: Int, proteinG: Int, carbsG: Int, fatG: Int, fiberG: Int = 0) {
         self.name = name
         self.quantity = quantity
         self.calories = calories
         self.proteinG = proteinG
         self.carbsG = carbsG
         self.fatG = fatG
+        self.fiberG = fiberG
     }
 
     init(from decoder: Decoder) throws {
@@ -26,6 +28,8 @@ struct MealItem: Codable {
         proteinG = Int(try container.decode(Double.self, forKey: .proteinG).rounded())
         carbsG = Int(try container.decode(Double.self, forKey: .carbsG).rounded())
         fatG = Int(try container.decode(Double.self, forKey: .fatG).rounded())
+        // Optional/defaulted so meals logged before fiber tracking still decode.
+        fiberG = Int((try container.decodeIfPresent(Double.self, forKey: .fiberG) ?? 0).rounded())
     }
 }
 
@@ -39,6 +43,7 @@ struct Meal: Identifiable, Codable {
     var proteinG: Int
     var carbsG: Int
     var fatG: Int
+    var fiberG: Int
     var confidence: String // "low" | "medium" | "high"
     var portionNotes: String?
     var items: [MealItem]?
@@ -49,7 +54,7 @@ struct Meal: Identifiable, Codable {
     }
 
     init(id: String? = nil, userId: String, createdAt: String, name: String, description: String? = nil,
-         calories: Int, proteinG: Int, carbsG: Int, fatG: Int, confidence: String,
+         calories: Int, proteinG: Int, carbsG: Int, fatG: Int, fiberG: Int = 0, confidence: String,
          portionNotes: String? = nil, items: [MealItem]? = nil, mealType: String? = nil) {
         self.id = id
         self.userId = userId
@@ -60,6 +65,7 @@ struct Meal: Identifiable, Codable {
         self.proteinG = proteinG
         self.carbsG = carbsG
         self.fatG = fatG
+        self.fiberG = fiberG
         self.confidence = confidence
         self.portionNotes = portionNotes
         self.items = items
@@ -77,6 +83,8 @@ struct Meal: Identifiable, Codable {
         proteinG = Int(try container.decode(Double.self, forKey: .proteinG).rounded())
         carbsG = Int(try container.decode(Double.self, forKey: .carbsG).rounded())
         fatG = Int(try container.decode(Double.self, forKey: .fatG).rounded())
+        // Optional/defaulted so meals logged before fiber tracking still decode.
+        fiberG = Int((try container.decodeIfPresent(Double.self, forKey: .fiberG) ?? 0).rounded())
         confidence = try container.decode(String.self, forKey: .confidence)
         portionNotes = try container.decodeIfPresent(String.self, forKey: .portionNotes)
         items = try container.decodeIfPresent([MealItem].self, forKey: .items)

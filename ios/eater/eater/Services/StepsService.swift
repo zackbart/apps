@@ -48,8 +48,17 @@ final class StepsService {
         }
     }
 
-    /// Total daily calorie budget = baseline (from steps) + activity burns
+    /// Total daily calorie budget without double-counting steps and burns.
+    ///
+    /// `dailyStepCalories` is already `baseBMR + steps × 0.035` (basal + step
+    /// energy in one number), so adding measured `activityCalories` on top counted
+    /// the same movement twice. Instead take a SINGLE activity signal — the larger
+    /// of step-derived energy vs measured burns — on top of the flat basal. This
+    /// mirrors the server's `computeBudget` (basal + max(steps, burns)) for the
+    /// no-HealthKit-BMR fallback case this method serves:
+    ///   max(dailyStepCalories, baseBMR + activityCalories)
+    ///     = baseBMR + max(steps × 0.035, activityCalories)
     func totalBudget(activityCalories: Int) -> Int {
-        dailyStepCalories + activityCalories
+        max(dailyStepCalories, CalorieCalculator.baseBMR + activityCalories)
     }
 }

@@ -21,7 +21,28 @@ final class HealthKitService {
     var todayRestingHeartRate: Int?
     var todayHeartRateVariabilityMs: Double?
 
-    var todayTotalCalories: Int { todayBasalCalories + todayActiveCalories }
+    /// Basal metabolic rate derived from body stats (Mifflin-St Jeor /
+    /// Katch-McArdle) when Apple Health doesn't measure basal energy directly
+    /// (e.g. no Apple Watch). 0 when we lack the inputs to compute it.
+    var derivedBasalCalories: Int = 0
+
+    /// Best-available basal energy for today: prefer Health's *measured*
+    /// `basalEnergyBurned`, otherwise our derived BMR. 0 when neither exists.
+    var effectiveBasalCalories: Int {
+        todayBasalCalories > 0 ? todayBasalCalories : derivedBasalCalories
+    }
+
+    /// Daily budget baseline = basal + measured active energy.
+    /// CRITICAL: we add *active energy* (not step-derived calories) on top of
+    /// basal so walking isn't double-counted. Returns 0 when we have no basal
+    /// component at all (neither measured nor derivable) so the upstream budget
+    /// logic falls back to the crude steps formula rather than shipping a
+    /// budget that's just active energy with no resting baseline.
+    var todayTotalCalories: Int {
+        let basal = effectiveBasalCalories
+        guard basal > 0 else { return 0 }
+        return basal + todayActiveCalories
+    }
 
     private let store = HKHealthStore()
     private var db: Firestore { Firestore.firestore() }
@@ -75,6 +96,11 @@ final class HealthKitService {
             HKQuantityType(.leanBodyMass),
             HKQuantityType(.height),
             HKCategoryType(.sleepAnalysis),
+            // Characteristics needed for a real BMR (Mifflin-St Jeor). These
+            // are read directly (no query) but still require read authorization
+            // and cannot be silently obtained, so we tolerate them being unset.
+            HKCharacteristicType(.biologicalSex),
+            HKCharacteristicType(.dateOfBirth),
         ]
         return types
     }
@@ -145,6 +171,83 @@ final class HealthKitService {
         if s > 0 || a > 0 || b > 0 {
             isAuthorized = true
         }
+
+        // Derive a BMR only when Health doesn't already measure basal energy.
+        // (When `todayBasalCalories > 0` we trust the measured value and skip this.)
+        if todayBasalCalories <= 0 {
+            await refreshDerivedBMR()
+        } else {
+            derivedBasalCalories = 0
+        }
+    }
+
+    // MARK: - Derived BMR (when Health doesn't measure basal energy)
+
+    /// Reads body stats + characteristics from Health and computes a BMR via
+    /// `CalorieCalculator.bestBMR`. Leaves `derivedBasalCalories` at 0 when any
+    /// required stat is missing or unauthorized — the upstream budget logic then
+    /// falls back to the crude steps formula, so nothing breaks and there's no
+    /// required onboarding wall.
+    func refreshDerivedBMR() async {
+        let stats = await currentBodyStats()
+        if let bmr = CalorieCalculator.bestBMR(stats) {
+            derivedBasalCalories = bmr
+        } else {
+            derivedBasalCalories = 0
+        }
+    }
+
+    /// Gathers the latest body stats + biological characteristics into a
+    /// `CalorieCalculator.BodyStats`. Any field we can't read stays nil.
+    private func currentBodyStats() async -> CalorieCalculator.BodyStats {
+        var stats = CalorieCalculator.BodyStats()
+
+        // Quantity samples: take the most recent of each. Look far back (not just a
+        // year) — height in particular is entered once and essentially never resampled,
+        // so a short window would drop it and silently defeat Mifflin-St Jeor. Must
+        // match syncBodyMetrics' snapshot lookback so the local budget and the
+        // server-side budget (from the user_settings snapshot) agree.
+        let now = Date()
+        guard let lookback = Calendar.current.date(byAdding: .day, value: -3650, to: now) else {
+            return stats
+        }
+        async let weights = fetchQuantitySamples(type: .bodyMass, from: lookback, to: now, limit: 1)
+        async let heights = fetchQuantitySamples(type: .height, from: lookback, to: now, limit: 1)
+        async let bodyFats = fetchQuantitySamples(type: .bodyFatPercentage, from: lookback, to: now, limit: 1)
+        async let leanMasses = fetchQuantitySamples(type: .leanBodyMass, from: lookback, to: now, limit: 1)
+        let (w, h, bf, lm) = await (weights, heights, bodyFats, leanMasses)
+
+        if let latest = w.first {
+            stats.weightKg = latest.quantity.doubleValue(for: .gramUnit(with: .kilo))
+        }
+        if let latest = h.first {
+            stats.heightCm = latest.quantity.doubleValue(for: .meterUnit(with: .centi))
+        }
+        if let latest = bf.first {
+            // HealthKit body fat is a 0...1 fraction on the `.percent()` unit.
+            stats.bodyFatFraction = latest.quantity.doubleValue(for: .percent())
+        }
+        if let latest = lm.first {
+            stats.leanBodyMassKg = latest.quantity.doubleValue(for: .gramUnit(with: .kilo))
+        }
+
+        // Characteristics: read directly (no query). These throw if the user
+        // hasn't entered them in Health or hasn't authorized the read — both
+        // are expected, so we swallow and leave the fields nil.
+        if let sex = try? store.biologicalSex().biologicalSex {
+            switch sex {
+            case .male: stats.sex = .male
+            case .female: stats.sex = .female
+            default: stats.sex = nil  // .notSet / .other → leave nil, falls back
+            }
+        }
+        if let dob = try? store.dateOfBirthComponents(),
+           let birthDate = Calendar.current.date(from: dob) {
+            let years = Calendar.current.dateComponents([.year], from: birthDate, to: now).year
+            if let years, years > 0 { stats.age = years }
+        }
+
+        return stats
     }
 
     // MARK: - Quantity Query Helpers
@@ -338,11 +441,13 @@ final class HealthKitService {
 
     /// Pulls weight, body fat %, lean mass, and height samples from the last `lastNDays` days,
     /// dedupes via the HealthKit sample UUID, writes to `body_metrics`, and updates the
-    /// snapshot fields on `user_settings`.
+    /// snapshot fields on `user_settings` (the latest value of each, plus age + biological
+    /// sex) that the server reads to derive BMR.
     func syncBodyMetrics(userId: String, lastNDays: Int = 90) async {
         guard let startDate = Calendar.current.date(byAdding: .day, value: -lastNDays, to: Date()) else { return }
         let now = Date()
 
+        // Time-series backfill (windowed): write recent samples into body_metrics.
         async let weights = fetchQuantitySamples(type: .bodyMass, from: startDate, to: now)
         async let bodyFats = fetchQuantitySamples(type: .bodyFatPercentage, from: startDate, to: now)
         async let leanMasses = fetchQuantitySamples(type: .leanBodyMass, from: startDate, to: now)
@@ -355,18 +460,47 @@ final class HealthKitService {
         await persistBodyMetrics(samples: lm, type: .leanMassKg, unit: "kg", userId: userId)
         await persistBodyMetrics(samples: h, type: .heightCm, unit: "cm", userId: userId)
 
+        // Snapshot of the LATEST known value of each metric. Body characteristics
+        // change rarely — height essentially never — so we look far back rather than
+        // reuse the time-series window. Otherwise a user whose last height/weight
+        // sample predates `lastNDays` would never get a snapshot, and the server's
+        // Mifflin-St Jeor BMR (which needs height) would silently fall back to the
+        // flat 1500 baseline. Mirrors `currentBodyStats`'s long lookback.
+        let snapshotLookback = Calendar.current.date(byAdding: .day, value: -3650, to: now) ?? startDate
+        async let latestWeights = fetchQuantitySamples(type: .bodyMass, from: snapshotLookback, to: now, limit: 1)
+        async let latestBodyFats = fetchQuantitySamples(type: .bodyFatPercentage, from: snapshotLookback, to: now, limit: 1)
+        async let latestLeanMasses = fetchQuantitySamples(type: .leanBodyMass, from: snapshotLookback, to: now, limit: 1)
+        async let latestHeights = fetchQuantitySamples(type: .height, from: snapshotLookback, to: now, limit: 1)
+        let (lw, lbf, llm, lh) = await (latestWeights, latestBodyFats, latestLeanMasses, latestHeights)
+
         var snapshot: [String: Any] = [:]
-        if let latest = w.max(by: { $0.endDate < $1.endDate }) {
+        if let latest = lw.first {
             snapshot["latestWeightKg"] = latest.quantity.doubleValue(for: .gramUnit(with: .kilo))
         }
-        if let latest = bf.max(by: { $0.endDate < $1.endDate }) {
+        if let latest = lbf.first {
             snapshot["latestBodyFatPct"] = latest.quantity.doubleValue(for: .percent()) * 100
         }
-        if let latest = lm.max(by: { $0.endDate < $1.endDate }) {
+        if let latest = llm.first {
             snapshot["latestLeanMassKg"] = latest.quantity.doubleValue(for: .gramUnit(with: .kilo))
         }
-        if let latest = h.max(by: { $0.endDate < $1.endDate }) {
+        if let latest = lh.first {
             snapshot["heightCm"] = latest.quantity.doubleValue(for: .meterUnit(with: .centi))
+        }
+
+        // Biological sex + age (from date of birth). The server's Mifflin-St Jeor
+        // BMR needs both. These are HealthKit characteristics (read directly; they
+        // throw if unset or unauthorized — expected, so swallow and skip).
+        if let sex = try? store.biologicalSex().biologicalSex {
+            switch sex {
+            case .male: snapshot["biologicalSex"] = "male"
+            case .female: snapshot["biologicalSex"] = "female"
+            default: break  // .notSet / .other → don't write; server falls back
+            }
+        }
+        if let dob = try? store.dateOfBirthComponents(),
+           let birthDate = Calendar.current.date(from: dob) {
+            let years = Calendar.current.dateComponents([.year], from: birthDate, to: now).year
+            if let years, years > 0 { snapshot["age"] = years }
         }
 
         if !snapshot.isEmpty {
@@ -993,6 +1127,8 @@ final class HealthKitService {
                 "latestBodyFatPct": FieldValue.delete(),
                 "latestLeanMassKg": FieldValue.delete(),
                 "heightCm": FieldValue.delete(),
+                "age": FieldValue.delete(),
+                "biologicalSex": FieldValue.delete(),
                 "bodyMetricsUpdatedAt": FieldValue.delete(),
                 "budgetSource": "manual",
             ], merge: true)
@@ -1001,6 +1137,7 @@ final class HealthKitService {
             todaySteps = 0
             todayActiveCalories = 0
             todayBasalCalories = 0
+            derivedBasalCalories = 0
             todayExerciseMinutes = 0
             todayStandHours = 0
             todayDistanceMeters = 0

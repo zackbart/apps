@@ -15,6 +15,7 @@ struct AnalysisResult: Codable {
     var proteinG: Int
     var carbsG: Int
     var fatG: Int
+    var fiberG: Int? = nil
     var confidence: String
     var questions: [ClarificationQuestion]
     var saved: Bool
@@ -34,6 +35,7 @@ struct AnalysisResult: Codable {
             proteinG: proteinG,
             carbsG: carbsG,
             fatG: fatG,
+            fiberG: fiberG ?? 0,
             confidence: confidence,
             items: items,
             mealType: mealType

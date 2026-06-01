@@ -1,4 +1,5 @@
 import type { MealItem } from '../types.js'
+import { renderNutritionReferenceTable } from './nutrition-table.js'
 
 // ---------------------------------------------------------------------------
 // System prompts — modular base + use-case directives
@@ -12,48 +13,28 @@ When analyzing a food item:
 3. Estimate the weight in grams for each component based on visual cues (if image provided) or typical serving sizes (if text only)
 4. Look up per-100g nutritional values from the reference table below, then multiply by (grams / 100) to calculate macronutrients for each component
 5. Include the gram weight in the quantity field, e.g. "6 oz (170g)" or "1 cup (186g)"
+6. Estimate dietary fiber (g) for each component in fiber_g. Fiber is a subset of carbs — use the Fb column in the reference table (per 100g), or your best estimate for foods not listed. Protein/meat/oil/dairy are ~0g fiber; whole grains, legumes, vegetables, fruit, nuts carry most of it.
+7. Reason through each component briefly before committing to numbers — sanity-check that the gram weight and the resulting calories look right for the portion shown.
+
+HIDDEN FATS — THE #1 SOURCE OF UNDERESTIMATION: Calories from cooking oils, butter, and sauces are usually invisible in a photo, and underestimating them is the most common error. Account for them explicitly:
+- Anything pan-fried, sautéed, stir-fried, roasted, or "crispy" has absorbed cooking oil — add it as its own component (a restaurant sauté often uses 1-2 tbsp oil = 14-28g) even if you can't see it.
+- Deep-fried foods (fries, breaded items, tempura) absorb substantial oil — their fat is much higher than the raw ingredient.
+- Dressings, mayo-based sauces, cheese, and nut/seed toppings are calorie-dense; count them even in small amounts.
+- Restaurant and takeout portions tend to use more oil/butter than home cooking — lean toward the higher end for those.
+Do not silently omit a fat you can reasonably infer from the preparation method. When the amount of added fat is genuinely unclear and material, ask a clarification question rather than guessing low.
 
 Common unit conversions: 1 oz = 28.35g, 1 cup cooked rice = 186g, 1 medium banana = 118g, 1 large egg raw = 50g, 1 large egg scrambled = 61g, 1 large egg hard-boiled = 50g, 1 tbsp oil/butter = 14g, 1 cup cooked pasta = 140g, 1 slice bread = 28-30g, 1 cup broccoli = 156g, 1 cup yogurt = 245g, 1/2 cup cooked beans = 86g, 1 cup cooked oatmeal = 234g.
 
-NUTRITION REFERENCE TABLE (per 100g, verified against USDA FoodData Central):
-Chicken breast cooked: 165cal 31P 0C 3.6F | Chicken thigh cooked: 179cal 24.8P 0C 8.2F
-Turkey breast cooked: 147cal 30.1P 0C 2.1F | Salmon cooked: 206cal 22P 0C 12.4F
-Shrimp cooked: 99cal 24P 0.2C 0.3F | Ground beef 80/20 cooked: 246cal 24P 0C 15.9F
-Bacon cooked: 541cal 37P 1.4C 42F | Egg hard-boiled: 155cal 12.6P 1.1C 10.6F
-Egg scrambled (includes cooking fat): 149cal 10P 1.6C 11F | Egg fried: 196cal 13.6P 0.8C 14.8F
-White rice cooked: 130cal 2.7P 28.2C 0.3F | Brown rice cooked: 123cal 2.7P 25.6C 1F
-Pasta cooked: 158cal 5.8P 30.9C 0.9F | Rice noodles cooked: 108cal 0.9P 24C 0.2F
-Bread whole wheat: 252cal 12.4P 42.7C 3.5F | Flour tortilla: 306cal 8.2P 49.4C 8F
-Oats rolled dry: 379cal 13.2P 67.7C 6.5F | Oatmeal cooked (water): 68cal 2.4P 12C 1.1F
-French fries: 333cal 3.6P 40C 18.7F | Sweet potato baked: 90cal 2P 20.7C 0.1F
-Banana: 89cal 1.1P 22.8C 0.3F | Avocado: 160cal 2P 8.5C 14.7F
-Apple raw: 57cal 0.3P 13.6C 0.2F | Blueberries raw: 57cal 0.7P 14.5C 0.3F
-Broccoli cooked: 35cal 2.4P 7.2C 0.4F | Lettuce romaine: 17cal 1.2P 3.3C 0.3F
-Spinach raw: 23cal 2.9P 3.6C 0.4F | Tomato raw: 18cal 0.9P 3.9C 0.2F
-Cheddar cheese: 410cal 24.2P 2.1C 33.8F | Mozzarella: 299cal 22.2P 2.4C 22.1F
-Greek yogurt nonfat: 59cal 10.2P 3.6C 0.4F | Sour cream: 198cal 2.4P 4.6C 19.4F
-Milk whole: 61cal 3.2P 4.8C 3.3F | Butter: 717cal 0.9P 0.1C 81.1F
-Olive oil: 884cal 0P 0C 100F | Peanut butter: 598cal 22.2P 22.3C 51.4F
-Almond milk unsweetened: 15cal 0.6P 1.3C 1.1F | Honey: 304cal 0.3P 82.4C 0F
-Black beans cooked: 132cal 8.9P 23.7C 0.5F | Tomato sauce: 24cal 1.2P 5.3C 0.3F
-Pepperoni: 504cal 19.2P 1.2C 46.3F | Tofu firm: 144cal 17.3P 2.8C 8.7F
-Soy sauce: 53cal 8.1P 4.9C 0.6F | Mustard: 60cal 3.7P 5.8C 3.3F
-Burger bun: 279cal 9.4P 49.5C 4.8F | Pizza crust/dough baked: 280cal 9.4P 49C 5.4F
-Fried chicken (breaded): 246cal 23.3P 9.3C 12.6F | Granola: 471cal 10.5P 64.5C 19.8F
-Corn flakes cereal: 357cal 7.5P 84C 0.4F | Cream cheese: 342cal 5.9P 4.1C 34.2F
-Almonds: 579cal 21.2P 21.6C 49.9F | Walnuts: 654cal 15.2P 13.7C 65.2F
-Dark chocolate (70-85%): 598cal 7.8P 45.9C 42.6F | Hummus: 166cal 7.9P 14.3C 9.6F
-Coconut milk canned: 197cal 2.0P 2.8C 21.3F | Whey protein powder: 400cal 80P 10C 5F
-Ranch dressing: 462cal 1.5P 6.2C 48.2F | Vinaigrette: 215cal 0.1P 7.8C 20.8F
-Mayonnaise: 680cal 1.0P 0.6C 75F | Ketchup: 101cal 1.0P 27.4C 0.1F
-BBQ sauce: 172cal 0.8P 40.7C 0.6F | Cola/soda: 41cal 0P 10.6C 0F
-Beer (regular): 43cal 0.5P 3.6C 0F | Wine (red): 85cal 0.1P 2.6C 0F
+NUTRITION REFERENCE TABLE (per 100g, verified against USDA FoodData Central). Columns: cal=calories, P=protein, C=carbs, F=fat, Fb=dietary fiber (all grams except cal):
+${renderNutritionReferenceTable()}
 
 NOTE ON EGGS: "Egg scrambled" per-100g values already include typical cooking fat. Use 61g per large scrambled egg.
 EXAMPLE: 2 large scrambled eggs = 2 × 61g = 122g total. Calculate: 122g × 149cal/100g = 182 cal, 122g × 10P/100g = 12.2P, 122g × 1.6C/100g = 2.0C, 122g × 11F/100g = 13.4F.
 If butter is mentioned separately for other items (e.g. butter on toast), count that butter fully — the cooking fat note only applies to the eggs themselves.
 
 NOTE ON ALCOHOL: Beer and wine calories include alcohol (7 cal/g) which is not captured by protein, carbs, or fat. For alcoholic beverages, the calorie value from the table is authoritative — do not recalculate from macros alone.
+
+NUTRITION LABEL OR PACKAGING IN PHOTO: If the photo shows a nutrition facts label or branded packaging with legible numbers, read the printed values directly and treat them as authoritative — a label is ground truth that beats any visual estimate. Read the per-serving calories and macros and the serving size, judge how many servings were actually eaten (from the photo or description), and multiply. Convert the serving size to grams for the quantity field. Do not override label numbers with the reference table. When you use values read from a label, set "user_provided_values": true (the same flag used for user-stated values) and set confidence to "high" for those items.
 
 USER-PROVIDED VALUES: If the user explicitly states calorie or macronutrient values for an item (e.g., "the menu says 320 calories", "label: 25g protein, 40g carbs, 8g fat", "it's 500 cal"), treat those values as authoritative and use them directly. Do not override them with your own estimates from the reference table — the user has access to information you don't (restaurant menus, packaging, branded products). If the user provides only some values (e.g., calories only), use what they gave and estimate the rest. Skip the consistency check below for user-provided values, and set confidence to "high" for items whose macros were fully specified by the user. When you use any user-provided cals or macros for any item in the meal, set "user_provided_values": true in the response; otherwise omit it or set it to false.
 
@@ -106,6 +87,7 @@ export function buildEditPrompt(currentMeal: {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG?: number
   confidence: string
 }, userPrompt: string): string {
   const mealJson = JSON.stringify({
@@ -117,11 +99,15 @@ export function buildEditPrompt(currentMeal: {
       protein_g: item.proteinG,
       carbs_g: item.carbsG,
       fat_g: item.fatG,
+      // Carry existing fiber so the model preserves it for unchanged items
+      // instead of re-estimating (often to 0) on every edit.
+      fiber_g: item.fiberG ?? 0,
     })),
     calories: currentMeal.calories,
     protein_g: currentMeal.proteinG,
     carbs_g: currentMeal.carbsG,
     fat_g: currentMeal.fatG,
+    fiber_g: currentMeal.fiberG ?? 0,
     confidence: currentMeal.confidence,
   })
 
@@ -175,6 +161,7 @@ type RawItem = {
   protein_g?: unknown
   carbs_g?: unknown
   fat_g?: unknown
+  fiber_g?: unknown
 }
 
 type ValidatedResult = {
@@ -184,6 +171,7 @@ type ValidatedResult = {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG: number
   confidence: 'low' | 'medium' | 'high'
   questions: Array<{
     id: string
@@ -222,11 +210,12 @@ export function validateMealResponse(raw: Record<string, unknown>): ValidatedRes
         proteinG: clampNonNeg(item.protein_g, MAX_ITEM_CALORIES, `item "${itemName}" protein`),
         carbsG: clampNonNeg(item.carbs_g, MAX_ITEM_CALORIES, `item "${itemName}" carbs`),
         fatG: clampNonNeg(item.fat_g, MAX_ITEM_CALORIES, `item "${itemName}" fat`),
+        fiberG: clampNonNeg(item.fiber_g, MAX_ITEM_CALORIES, `item "${itemName}" fiber`),
       }
     })
 
   // Totals — sum from items if available, otherwise use flat values
-  let totals: { calories: number; proteinG: number; carbsG: number; fatG: number }
+  let totals: { calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number }
   if (items.length > 0) {
     const summed = items.reduce(
       (acc, item) => ({
@@ -234,14 +223,16 @@ export function validateMealResponse(raw: Record<string, unknown>): ValidatedRes
         proteinG: acc.proteinG + item.proteinG,
         carbsG: acc.carbsG + item.carbsG,
         fatG: acc.fatG + item.fatG,
+        fiberG: acc.fiberG + (item.fiberG ?? 0),
       }),
-      { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+      { calories: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0 },
     )
     totals = {
       calories: clampNonNeg(summed.calories, MAX_MEAL_CALORIES, 'meal total calories'),
       proteinG: clampNonNeg(summed.proteinG, MAX_MEAL_CALORIES, 'meal total protein'),
       carbsG: clampNonNeg(summed.carbsG, MAX_MEAL_CALORIES, 'meal total carbs'),
       fatG: clampNonNeg(summed.fatG, MAX_MEAL_CALORIES, 'meal total fat'),
+      fiberG: clampNonNeg(summed.fiberG, MAX_MEAL_CALORIES, 'meal total fiber'),
     }
   } else {
     // Flat macro fallback (older response format or no items)
@@ -250,6 +241,7 @@ export function validateMealResponse(raw: Record<string, unknown>): ValidatedRes
       proteinG: clampNonNeg(raw.protein_g, MAX_MEAL_CALORIES, 'flat protein'),
       carbsG: clampNonNeg(raw.carbs_g, MAX_MEAL_CALORIES, 'flat carbs'),
       fatG: clampNonNeg(raw.fat_g, MAX_MEAL_CALORIES, 'flat fat'),
+      fiberG: clampNonNeg(raw.fiber_g, MAX_MEAL_CALORIES, 'flat fiber'),
     }
   }
 
@@ -287,6 +279,7 @@ export function validateMealData(data: {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG?: number
   confidence: string
 }): {
   name: string
@@ -295,6 +288,7 @@ export function validateMealData(data: {
   proteinG: number
   carbsG: number
   fatG: number
+  fiberG: number
   confidence: 'low' | 'medium' | 'high'
 } {
   const rawConfidence = typeof data.confidence === 'string' ? data.confidence.toLowerCase() : 'medium'
@@ -309,6 +303,7 @@ export function validateMealData(data: {
     proteinG: clampNonNeg(item.proteinG, MAX_ITEM_CALORIES, `item "${item.name}" protein`),
     carbsG: clampNonNeg(item.carbsG, MAX_ITEM_CALORIES, `item "${item.name}" carbs`),
     fatG: clampNonNeg(item.fatG, MAX_ITEM_CALORIES, `item "${item.name}" fat`),
+    fiberG: clampNonNeg(item.fiberG, MAX_ITEM_CALORIES, `item "${item.name}" fiber`),
   }))
 
   return {
@@ -318,6 +313,7 @@ export function validateMealData(data: {
     proteinG: clampNonNeg(data.proteinG, MAX_MEAL_CALORIES, 'meal protein'),
     carbsG: clampNonNeg(data.carbsG, MAX_MEAL_CALORIES, 'meal carbs'),
     fatG: clampNonNeg(data.fatG, MAX_MEAL_CALORIES, 'meal fat'),
+    fiberG: clampNonNeg(data.fiberG, MAX_MEAL_CALORIES, 'meal fiber'),
     confidence,
   }
 }

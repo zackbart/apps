@@ -37,6 +37,7 @@ export async function getTodaySummary(ctx: ToolCtx) {
       proteinG: Math.round(totals.proteinG * 10) / 10,
       carbsG: Math.round(totals.carbsG * 10) / 10,
       fatG: Math.round(totals.fatG * 10) / 10,
+      fiberG: Math.round((totals.fiberG ?? 0) * 10) / 10,
       mealCount: totals.mealCount,
     },
     budget: {
