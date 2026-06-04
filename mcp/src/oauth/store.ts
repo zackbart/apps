@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { log } from 'evlog'
 import { getDb } from '../lib/db.js'
 import type {
   OAuthClientInformationFull,
@@ -97,7 +98,8 @@ async function sweepExpired(collection: string): Promise<void> {
 
 function backgroundSweep(collection: string): void {
   sweepExpired(collection).catch((err) =>
-    console.error(`sweepExpired(${collection}) failed:`, err),
+    // Fire-and-forget background sweep (no request context) — standalone line.
+    log.error('oauth', `sweepExpired(${collection}) failed: ${err instanceof Error ? err.message : String(err)}`),
   )
 }
 

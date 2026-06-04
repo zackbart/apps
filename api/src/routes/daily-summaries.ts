@@ -26,7 +26,7 @@ dailySummaries.get('/', async (c) => {
 
     return c.json(data)
   } catch (err) {
-    console.error('getDailySummaries error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'getDailySummaries' })
     return c.json([])
   }
 })

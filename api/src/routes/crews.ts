@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { log } from 'evlog'
 import { getDb, safeDocGet, safeTxGet } from '../lib/db.js'
 import { FieldValue } from 'firebase-admin/firestore'
 import { getAuth } from 'firebase-admin/auth'
@@ -40,8 +41,8 @@ async function refreshUserDoc(uid: string): Promise<void> {
       .doc(uid)
       .set({ displayName, photoURL, updatedAt: new Date().toISOString() }, { merge: true })
   } catch (err) {
-    // Best-effort — don't fail the main request
-    console.error('refreshUserDoc error:', err)
+    // Best-effort helper (no request context) — standalone structured line.
+    log.error('crews', `refreshUserDoc error: ${err instanceof Error ? err.message : String(err)}`)
   }
 }
 
@@ -198,7 +199,7 @@ crews.get('/', async (c) => {
 
     return c.json(data)
   } catch (err) {
-    console.error('browseCrews error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'browseCrews' })
     return c.json([])
   }
 })
@@ -248,7 +249,7 @@ crews.post('/', async (c) => {
     if (err instanceof Error && (err as NodeJS.ErrnoException & { statusCode?: number }).statusCode === 409) {
       return c.json({ error: 'already in a crew' }, 409)
     }
-    console.error('createCrew error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'createCrew' })
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 
@@ -297,7 +298,7 @@ crews.post('/:id/join', async (c) => {
     if (statusCode === 404) {
       return c.json({ error: 'crew not found' }, 404)
     }
-    console.error('joinCrew error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'joinCrew' })
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 
@@ -340,7 +341,7 @@ crews.post('/leave', async (c) => {
     if (statusCode === 404) {
       return c.json({ error: 'not in a crew' }, 404)
     }
-    console.error('leaveCrew error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'leaveCrew' })
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 
@@ -395,7 +396,7 @@ crews.get('/mine', async (c) => {
       isAdmin: isAdmin(userId),
     })
   } catch (err) {
-    console.error('getMine error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'getMine' })
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 })
@@ -526,7 +527,7 @@ crews.get('/feed', async (c) => {
 
     return c.json(feedItems)
   } catch (err) {
-    console.error('getFeed error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'getFeed' })
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 })
@@ -604,7 +605,7 @@ crews.get('/members/:uid/profile', async (c) => {
 
     return c.json({ profile, today, recentMeals, recentBurns })
   } catch (err) {
-    console.error('getMemberProfile error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'getMemberProfile' })
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 })
@@ -670,7 +671,7 @@ crews.post('/reactions', async (c) => {
 
     return c.json({ reacted, emoji })
   } catch (err) {
-    console.error('postReaction error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'postReaction' })
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 })

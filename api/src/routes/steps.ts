@@ -35,7 +35,7 @@ steps.get('/', async (c) => {
       todayBudget,
     })
   } catch (err) {
-    console.error('getDailySteps error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'getDailySteps' })
     return c.json(null)
   }
 })

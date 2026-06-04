@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import Anthropic from '@anthropic-ai/sdk'
+import { log } from 'evlog'
 import { getDb, safeDocGet, safeTxGet } from '../lib/db.js'
 import { FieldValue } from 'firebase-admin/firestore'
 import { getDayRange, getLogicalDate } from '../lib/day-boundary.js'
@@ -293,7 +294,9 @@ async function saveMeal(
         )
       }
     } catch (err) {
-      console.error('budget snapshot error in saveMeal:', err)
+      // Detached side-effect — runs after the response, so it can't join the
+      // request wide event; emit a standalone structured line.
+      log.error('budget', `snapshot error in saveMeal: ${err instanceof Error ? err.message : String(err)}`)
     }
   })()
 
@@ -313,11 +316,44 @@ type RawAnalysis = {
   questions?: Array<{ id: string; question: string; options: string[]; assumed: string; item_index?: number }>
 }
 
+// Per-request Anthropic token accumulator. A single meal analysis can make
+// several Claude calls (base + optional escalation + multi-sample loop), so we
+// SUM usage across all of them and attach one `ai` object to the request's wide
+// event. Raw token counts only — cost is computed downstream, never with a
+// hardcoded price table that would silently rot.
+type AiUsage = {
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  callCount: number
+  model?: string
+}
+
+function newAiUsage(): AiUsage {
+  return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, callCount: 0 }
+}
+
+function recordUsage(acc: AiUsage, model: string, usage: Anthropic.Usage | undefined | null): void {
+  if (!usage) return
+  acc.inputTokens += usage.input_tokens ?? 0
+  acc.outputTokens += usage.output_tokens ?? 0
+  acc.cacheReadTokens += usage.cache_read_input_tokens ?? 0
+  acc.cacheWriteTokens += usage.cache_creation_input_tokens ?? 0
+  acc.callCount += 1
+  acc.model = model
+}
+
 // One analyze pass: call Claude, parse JSON. Returns null on transport/parse
 // failure — the whole call is guarded so a transient API error (429/529) during
 // an optional escalation or multi-sample pass degrades to the base result
 // instead of throwing out of the handler and 500-ing an already-good analysis.
-async function analyzeOnce(client: Anthropic, model: string, userContent: ClaudeContent): Promise<RawAnalysis | null> {
+async function analyzeOnce(
+  client: Anthropic,
+  model: string,
+  userContent: ClaudeContent,
+  usage?: AiUsage,
+): Promise<RawAnalysis | null> {
   try {
     const response = await client.messages.create({
       model,
@@ -326,11 +362,13 @@ async function analyzeOnce(client: Anthropic, model: string, userContent: Claude
       messages: [{ role: 'user', content: userContent }],
       output_config: { format: { type: 'json_schema', schema: MEAL_RESPONSE_SCHEMA } },
     })
+    if (usage) recordUsage(usage, model, response.usage)
     const textContent = response.content.find((b) => b.type === 'text')
     if (!textContent || textContent.type !== 'text') return null
     return parseClaudeResponse(textContent.text) as RawAnalysis
   } catch (err) {
-    console.error(`[meals] analyzeOnce failed (model=${model}):`, err)
+    // Helper has no request context — emit a standalone structured warn line.
+    log.warn('meals', `analyzeOnce failed (model=${model}): ${err instanceof Error ? err.message : String(err)}`)
     return null
   }
 }
@@ -341,8 +379,9 @@ function groundPass(result: RawAnalysis): RawAnalysis {
   if (!result.items?.length || result.user_provided_values) return result
   const { items, corrections } = groundMealItems(result.items)
   if (corrections.length > 0) {
-    console.warn(
-      `[meals] Grounded ${corrections.length} item(s) vs canonical table: ` +
+    log.warn(
+      'meals',
+      `Grounded ${corrections.length} item(s) vs canonical table: ` +
         corrections.map((x) => `${x.item} ${x.before.calories}→${x.after.calories}cal`).join('; '),
     )
     return { ...result, items }
@@ -388,7 +427,7 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
 
   const apiKey = process.env['ANTHROPIC_API_KEY']
   if (!apiKey) {
-    console.error('ANTHROPIC_API_KEY is not configured')
+    c.get('log')?.error('ANTHROPIC_API_KEY is not configured')
     return c.json({ error: 'Service temporarily unavailable' }, 503)
   }
 
@@ -398,12 +437,16 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   const timeOfDay = localTimeOfDay(c.req.header('X-Timezone') || undefined)
   const userContent = buildUserContent(imageBase64, mimeType, desc, timeOfDay)
 
+  // Accumulate Claude token usage across every call this request makes.
+  const ai = newAiUsage()
+
   // Use Sonnet for image analysis (better vision), Haiku for text-only (same accuracy, lower cost)
   const baseModel = hasImage ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001'
 
-  let result = await analyzeOnce(client, baseModel, userContent)
+  let result = await analyzeOnce(client, baseModel, userContent, ai)
   if (!result) {
-    console.error('No parseable AI response')
+    c.get('log')?.set({ ai })
+    c.get('log')?.error('No parseable AI response')
     return c.json({ error: 'Failed to analyze meal. Please try again.' }, 500)
   }
 
@@ -422,7 +465,7 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   // Tiered escalation (opt-in via EATER_TIERED_MODEL): on low confidence or open
   // questions, retry image analysis with a stronger model and prefer its result.
   if (TIERED_MODEL && hasImage && needsEscalation(modelConfidence, questions.length)) {
-    const escalated = await analyzeOnce(client, TIERED_MODEL, userContent)
+    const escalated = await analyzeOnce(client, TIERED_MODEL, userContent, ai)
     if (escalated) {
       result = groundPass(escalated)
       modelConfidence = result.confidence ?? modelConfidence
@@ -442,13 +485,19 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
     const sampleModel = TIERED_MODEL && hasImage ? TIERED_MODEL : baseModel
     const samples: Sample[] = [{ ...totals, confidence: modelConfidence }]
     for (let i = 0; i < MULTISAMPLE_COUNT; i++) {
-      const s = await analyzeOnce(client, sampleModel, userContent)
+      const s = await analyzeOnce(client, sampleModel, userContent, ai)
       if (s) samples.push({ ...totalsOf(groundPass(s)), confidence: s.confidence ?? 'medium' })
     }
     if (samples.length >= 2) {
       const agg = aggregateSamples(samples)
       derivedConfidence = agg.derivedConfidence
-      console.warn(`[meals] Multi-sample: n=${agg.sampleCount} calorieCV=${agg.calorieCV.toFixed(2)} → ${agg.derivedConfidence}`)
+      c.get('log')?.set({
+        multiSample: {
+          n: agg.sampleCount,
+          calorieCV: Number(agg.calorieCV.toFixed(2)),
+          derived: agg.derivedConfidence,
+        },
+      })
     }
   }
 
@@ -460,9 +509,12 @@ export const analyzeMealHandler = async (c: Context<AuthEnv>) => {
   // (~7 cal/g not captured by macros). See lib/confidence.ts.
   let effectiveConfidence: Confidence = derivedConfidence ?? modelConfidence
   if (totals.calories > 0 && !result.user_provided_values && !isAtwaterConsistent(totals)) {
-    console.warn(`[meals] Macro-calorie inconsistency (Atwater) — lowering confidence`)
+    c.get('log')?.set({ atwater: { consistent: false } })
     effectiveConfidence = 'low'
   }
+
+  // Attach the accumulated AI usage + final analysis signal to the wide event.
+  c.get('log')?.set({ ai, meal: { confidence: effectiveConfidence, items: items.length } })
 
   const isHighConfidence = effectiveConfidence === 'high' && questions.length === 0
 
@@ -596,9 +648,14 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
       },
     })
   } catch (err) {
-    console.error('[meals] confirm refine call failed:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error('confirm refine call failed'))
     return c.json({ error: 'Failed to refine analysis. Please try again.' }, 500)
   }
+
+  // One Claude call on this path — record its token usage on the wide event.
+  const ai = newAiUsage()
+  recordUsage(ai, model, response.usage)
+  c.get('log')?.set({ ai })
 
   const textContent = response.content.find((c) => c.type === 'text')
   if (!textContent || textContent.type !== 'text') {
@@ -610,7 +667,7 @@ export const confirmMealHandler = async (c: Context<AuthEnv>) => {
   try {
     result = parseClaudeResponse(textContent.text)
   } catch {
-    console.error('Failed to parse refined AI response')
+    c.get('log')?.error('Failed to parse refined AI response')
     return c.json({ error: 'Failed to refine analysis. Please try again.' }, 500)
   }
 
@@ -785,7 +842,7 @@ meals.post('/:id/edit', async (c) => {
 
   const apiKey = process.env['ANTHROPIC_API_KEY']
   if (!apiKey) {
-    console.error('ANTHROPIC_API_KEY is not configured')
+    c.get('log')?.error('ANTHROPIC_API_KEY is not configured')
     return c.json({ error: 'Service temporarily unavailable' }, 503)
   }
 
@@ -819,9 +876,14 @@ meals.post('/:id/edit', async (c) => {
       },
     })
   } catch (err) {
-    console.error('[meals] edit call failed:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error('edit call failed'))
     return c.json({ error: 'Failed to edit meal. Please try again.' }, 500)
   }
+
+  // One Claude call on this path — record its token usage on the wide event.
+  const ai = newAiUsage()
+  recordUsage(ai, 'claude-haiku-4-5-20251001', response.usage)
+  c.get('log')?.set({ ai })
 
   const textContent = response.content.find((block) => block.type === 'text')
   if (!textContent || textContent.type !== 'text') {
@@ -832,7 +894,7 @@ meals.post('/:id/edit', async (c) => {
   try {
     rawResult = parseClaudeResponse(textContent.text)
   } catch {
-    console.error('Failed to parse AI edit response')
+    c.get('log')?.error('Failed to parse AI edit response')
     return c.json({ error: 'Failed to parse edit result. Please try again.' }, 500)
   }
 

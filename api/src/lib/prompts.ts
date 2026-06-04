@@ -1,3 +1,4 @@
+import { log } from 'evlog'
 import type { MealItem } from '../types.js'
 import { renderNutritionReferenceTable } from './nutrition-table.js'
 
@@ -144,11 +145,11 @@ function clampNonNeg(value: unknown, max: number, label: string): number {
   const num = typeof value === 'number' ? value : Number(value) || 0
   const rounded = Math.round(num)
   if (rounded < 0) {
-    console.warn(`[prompts] Clamped negative ${label}: ${rounded} → 0`)
+    log.warn('prompts', `Clamped negative ${label}: ${rounded} → 0`)
     return 0
   }
   if (rounded > max) {
-    console.warn(`[prompts] Clamped excessive ${label}: ${rounded} → ${max}`)
+    log.warn('prompts', `Clamped excessive ${label}: ${rounded} → ${max}`)
     return max
   }
   return rounded
@@ -194,7 +195,9 @@ export function validateMealResponse(raw: Record<string, unknown>): ValidatedRes
     ? (rawConfidence as 'low' | 'medium' | 'high')
     : 'medium'
   if (!VALID_CONFIDENCE.has(rawConfidence)) {
-    console.warn(`[prompts] Invalid confidence "${raw.confidence}" → defaulting to "medium"`)
+    // raw.confidence is AI-influenced text — truncate before logging.
+    const shown = String(raw.confidence).slice(0, 40)
+    log.warn('prompts', `Invalid confidence "${shown}" → defaulting to "medium"`)
   }
 
   // Items — validate each, clamp macros

@@ -133,9 +133,13 @@ export type ChallengeProgress = {
   } | null
 }
 
-// Hono context variables set by auth middleware
+// Hono context variables. `userId` is set by auth middleware; `log` is the
+// per-request evlog wide-event logger attached by the evlog() middleware.
+import type { RequestLogger } from 'evlog'
+
 export type AuthEnv = {
   Variables: {
     userId: string
+    log: RequestLogger
   }
 }

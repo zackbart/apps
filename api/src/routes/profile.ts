@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { log } from 'evlog'
 import { getDb, safeDocGet } from '../lib/db.js'
 import { getAuth } from 'firebase-admin/auth'
 import type { AuthEnv } from '../types.js'
@@ -42,7 +43,7 @@ profile.get('/', async (c) => {
       },
     })
   } catch (err) {
-    console.error('getProfile error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'getProfile' })
     return c.json({
       displayName: null,
       budgetSource: 'manual',
@@ -143,7 +144,8 @@ profile.post('/', async (c) => {
         .doc(userId)
         .set({ displayName, photoURL, updatedAt: new Date().toISOString() }, { merge: true })
     } catch (err) {
-      console.error('profile users refresh error:', err)
+      // Detached refresh (runs after response) — standalone structured line.
+      log.error('profile', `users refresh error: ${err instanceof Error ? err.message : String(err)}`)
     }
   })()
 

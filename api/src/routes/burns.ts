@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { log } from 'evlog'
 import { getDb } from '../lib/db.js'
 import { getDayRange, getLogicalDate } from '../lib/day-boundary.js'
 import { computeBudget, readBodyStats } from '../lib/calories.js'
@@ -25,7 +26,7 @@ burns.get('/', async (c) => {
 
     return c.json(data)
   } catch (err) {
-    console.error('getBurns error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'getBurns' })
     return c.json([])
   }
 })
@@ -94,7 +95,9 @@ burns.get('/today', async (c) => {
           },
           { merge: true },
         )
-        .catch((err) => console.error('budget snapshot error:', err))
+        .catch((err) =>
+          log.error('burns', `budget snapshot error: ${err instanceof Error ? err.message : String(err)}`),
+        )
     }
 
     return c.json({
@@ -103,7 +106,7 @@ burns.get('/today', async (c) => {
       budgetSource: resolvedBudgetSource,
     })
   } catch (err) {
-    console.error('getTodayBurns error:', err)
+    c.get('log')?.error(err instanceof Error ? err : new Error(String(err)), { op: 'getTodayBurns' })
     return c.json({ calories: 0, burnCount: 0, budgetSource: 'none' })
   }
 })

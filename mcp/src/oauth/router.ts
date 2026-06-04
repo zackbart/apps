@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express'
 import cors from 'cors'
+import { log } from 'evlog'
 import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js'
 import { getAuth } from 'firebase-admin/auth'
 import { getDb } from '../lib/db.js'
@@ -32,9 +33,10 @@ export function buildOAuthRouter(): Router {
   // Fail loud at startup: without these the consent page's Firebase sign-in
   // throws in the browser and users just see a broken screen.
   if (!firebaseWebConfig.apiKey || !firebaseWebConfig.appId) {
-    console.warn(
-      '[oauth] FIREBASE_WEB_API_KEY / FIREBASE_WEB_APP_ID are not set — the ' +
-        'consent page Google sign-in will fail. Set the public Firebase web config.',
+    log.warn(
+      'oauth',
+      'FIREBASE_WEB_API_KEY / FIREBASE_WEB_APP_ID are not set — the consent page ' +
+        'Google sign-in will fail. Set the public Firebase web config.',
     )
   }
   // The consent page is static per-deploy (config injected from env), so render
@@ -69,7 +71,8 @@ export function buildOAuthRouter(): Router {
   })
 
   router.get('/oauth/auth-request/:id', async (req: Request, res: Response) => {
-    const id = req.params.id
+    // Express 5 types route params as string | string[]; this route has a single :id.
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id
     if (!id) {
       res.status(400).json({ error: 'invalid_request' })
       return
