@@ -55,12 +55,13 @@ also serves the OAuth consent page at `/oauth/consent` for the Claude.ai connect
 ```
 eater/
 ├── api/              ← Hono REST API (Node)
-│   └── src/
-│       ├── index.ts          # App entry, route mounting, CORS
-│       ├── middleware/auth.ts # Firebase ID token verification
-│       ├── routes/            # meals, burns, steps, profile, crews, challenges
-│       ├── lib/               # db, day-boundary, calories
-│       └── types.ts
+│   ├── src/
+│   │   ├── index.ts          # App entry, route mounting, CORS, evlog
+│   │   ├── middleware/auth.ts # Firebase ID token verification
+│   │   ├── routes/            # meals, burns, steps, profile, daily-summaries, crews, challenges
+│   │   ├── lib/               # db, day-boundary, calories (BMR), prompts, grounding, nutrition-table, confidence
+│   │   └── types.ts
+│   └── evals/                 # offline calorie-accuracy eval harness (dev tooling, not user-facing)
 ├── mcp/              ← Express MCP server (Node) — Claude.ai connector, OAuth 2.1
 │   └── src/
 │       ├── index.ts          # Express app, /mcp transport
@@ -90,8 +91,11 @@ eater/
 | `FIREBASE_PROJECT_ID` | Yes* | – | Firebase project ID (alternative to service account key) |
 | `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries |
 | `PORT` | No | `3001` | HTTP port |
+| `ALLOWED_ORIGINS` | No | localhost dev origins | Comma-separated CORS allowlist (native iOS sends no origin and is allowed) |
+| `EATER_TIERED_MODEL` | No | – | Stronger model to escalate to on low-confidence image meals (e.g. `claude-opus-4-8`) |
+| `EATER_MULTISAMPLE_COUNT` | No | – | Extra analysis samples on uncertain meals (agreement-based confidence) |
 
-*One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required.
+*One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required. Structured logging (`evlog`) also reads Railway-injected `RAILWAY_SERVICE_NAME` / `RAILWAY_GIT_COMMIT_SHA` / `NODE_ENV` when present — none required locally.
 
 ### MCP (`mcp/.env`)
 
