@@ -67,6 +67,16 @@ npx wrangler d1 execute brs-db --remote --file=seed/web.sql
 npm run deploy
 ```
 
+`npm run deploy` applies any pending remote migrations before deploying, so
+schema changes ship automatically with the code that needs them.
+
+## Continuous deployment
+
+The Worker deploys from GitHub via Workers Builds on every push to `main`:
+
+- Build command: `npm run build`
+- Deploy command: `npm run deploy:ci` (applies pending D1 migrations, then deploys)
+
 ## Email delivery
 
 Cloudflare Email Service requires an onboarded sending domain. Once that domain
