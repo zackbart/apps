@@ -1,0 +1,36 @@
+---
+import "@fontsource-variable/lexend";
+import "@fontsource-variable/crimson-pro";
+import "@fontsource-variable/lora";
+import "@fontsource-variable/eb-garamond";
+import "@fontsource/cardo/400.css";
+import "@fontsource/cardo/700.css";
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+---
+<!doctype html>
+<html lang="en" data-font="lexend">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>{title}</title>
+    <script is:inline>
+      (() => {
+        const saved = localStorage.getItem("ten-lists-font");
+        if (["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"].includes(saved)) {
+          document.documentElement.dataset.font = saved;
+        }
+      })();
+    </script>
+  </head>
+  <body><slot /></body>
+</html>

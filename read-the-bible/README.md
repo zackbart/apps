@@ -1,1 +1,115 @@
-# brs
+# Ten Lists
+
+A fast Astro site and Cloudflare Worker for Professor Grant Horner's ten-list
+Bible reading method. Astro prebuilds the interface, and Cloudflare serves those
+files and the self-hosted fonts directly from its static asset network. The
+Worker runs only the D1-backed profile, reading, email, and health routes.
+
+The site serves BSB, ASV, ESV, KJV, and WEB from D1. Each list stores a chapter
+anchor and advances automatically at midnight Pacific time.
+
+First-time readers see a short explanation and create or load a profile by
+entering an email address. There are no passwords, verification links, or
+third-party auth. Because this is deliberately lightweight, anyone who knows an
+address can load that address's rotation.
+
+## Local development
+
+```sh
+npm install
+npm run db:migrate:local
+npm run db:seed:local
+npm run dev
+```
+
+Open `http://localhost:8787`.
+
+The home page presents all ten chapters as one continuous daily reading.
+`/lists` documents the books and cycle length in each of the ten lists.
+
+Profiles store a primary reading font: Lexend, Crimson Pro, Lora, EB Garamond,
+or Cardo. Font files are packaged with the Astro build instead of loaded from a
+third-party font service. The preference is also used as the first-choice font
+in daily email HTML, with email-safe fallbacks.
+
+Profiles also store a Bible translation. Changing it refreshes all ten chapters
+immediately, and the same translation is used for the daily email.
+
+Daily reading email is enabled when a profile is created. The default is a
+compact list of references and a personalized link that restores the saved
+profile before opening that day's complete reading. A profile can instead put
+all ten full chapters directly in the email, or turn daily email off. Both
+formats use the saved translation and request the saved reading font, with
+email-safe fallbacks when an email app does not provide that family.
+
+Use the profile editor to choose today's chapter for each list. Open
+`/email-preview` to inspect the current daily email without configuring delivery.
+Open `/kindle-preview` to inspect the complete, self-contained HTML document
+that can be delivered to a Kindle.
+
+For styling-only work, `npm run dev:astro` starts Astro without the Worker APIs.
+The normal `npm run dev` command builds Astro and serves the complete application
+through Wrangler at `http://localhost:8787`.
+
+## Cloudflare setup
+
+Create the production database, replace `local` in `wrangler.jsonc` with the
+returned database ID, then migrate and import the text:
+
+```sh
+npx wrangler d1 create brs-db
+npx wrangler d1 migrations apply brs-db --remote
+npx wrangler d1 execute brs-db --remote --file=seed/bsb.sql
+npx wrangler d1 execute brs-db --remote --file=seed/asv.sql
+npx wrangler d1 execute brs-db --remote --file=seed/esv.sql
+npx wrangler d1 execute brs-db --remote --file=seed/kjv.sql
+npx wrangler d1 execute brs-db --remote --file=seed/web.sql
+npm run deploy
+```
+
+## Email delivery
+
+Cloudflare Email Service requires an onboarded sending domain. Once that domain
+is ready, update `APP_URL` and add `EMAIL_FROM` in `wrangler.jsonc`, then
+uncomment the `send_email` binding. The hourly Cron Trigger acts only at 5:00
+a.m. Pacific, after the reading rotation advances at midnight, and sends at most
+one message per profile per Pacific calendar day.
+
+### Kindle delivery
+
+Kindle delivery sends all ten chapters as one small, reflowable `.html`
+attachment named like `ten-lists-2026-08-04-web.html`. Set
+`KINDLE_EMAIL_FROM` to a stable address on the onboarded domain; when it is
+omitted, Kindle delivery falls back to `EMAIL_FROM`. Each reader must add that
+exact sender to Amazon's Approved Personal Document Email List before enabling
+delivery. The profile includes a separate Kindle toggle and a test-send action.
+
+The daily Kindle job has its own delivery marker and retry path, independent of
+the regular reading email. The document uses the profile's saved translation,
+contains no external fonts, scripts, or images, and lets Kindle control the
+reading typeface and size.
+
+## Bible sources
+
+`seed/bsb.sql` contains the Berean Standard Bible from eBible.org's
+verse-per-line export dated June 11, 2026. The BSB was placed in the public
+domain by its publisher on April 30, 2023.
+
+ASV, ESV, KJV, and WEB are generated from the JSON editions in
+[JavaScripture](https://github.com/javascripture/javascripture), pinned in each
+seed file to source commit `7513c92038ac80da6e78850c50fcb0396a8b1898`.
+
+To rebuild the BSB seed from a fresh `engbsb_vpl.txt` download:
+
+```sh
+node scripts/build-bible-seed.mjs bsb /path/to/engbsb_vpl.txt seed/bsb.sql https://ebible.org/Scriptures/engbsb_vpl.zip
+```
+
+To rebuild a JavaScripture edition from a local clone:
+
+```sh
+node scripts/build-javascripture-seed.mjs esv /path/to/javascripture/bibles/ESV.json seed/esv.sql
+```
+
+The visual system is defined in `DESIGN.md` and adapted specifically for Ten
+Lists.

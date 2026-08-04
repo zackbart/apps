@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "brs",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-03",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/r/*", "/health", "/email-preview", "/kindle-preview"]
+  },
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    "APP_URL": "http://localhost:8787"
+  },
+  // To enable daily reading emails, onboard a sending domain
+  // in Cloudflare Email Service, set EMAIL_FROM below, and uncomment the binding.
+  // "send_email": [{ "name": "EMAIL", "remote": true }],
+  // "vars": {
+  //   "APP_URL": "https://your-domain.example",
+  //   "EMAIL_FROM": "readings@your-domain.example",
+  //   "KINDLE_EMAIL_FROM": "kindle@your-domain.example"
+  // },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "brs-db",
+      "database_id": "local",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
