@@ -1,7 +1,7 @@
 // Ten Lists service worker.
 // Strategy: hashed assets are cache-first (immutable), pages and API are
 // network-first with cache fallback so the last loaded reading works offline.
-const VERSION = "v1";
+const VERSION = "v3";
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGE_CACHE = `pages-${VERSION}`;
 const API_CACHE = `api-${VERSION}`;
@@ -12,7 +12,7 @@ const OFFLINE_APIS = new Set(["/api/bootstrap", "/api/readings", "/api/profile"]
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(PAGE_CACHE)
-      .then((cache) => cache.addAll(["/", "/lists"]))
+      .then((cache) => cache.addAll(["/", "/lists", "/profile"]))
       .then(() => self.skipWaiting()),
   );
 });

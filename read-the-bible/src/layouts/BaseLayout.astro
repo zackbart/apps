@@ -7,6 +7,7 @@ import "@fontsource/cardo/400.css";
 import "@fontsource/cardo/700.css";
 import "../styles/global.css";
 import lexendWoff2 from "@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2?url";
+import crimsonWoff2 from "@fontsource-variable/crimson-pro/files/crimson-pro-latin-wght-normal.woff2?url";
 
 interface Props {
   title: string;
@@ -16,23 +17,29 @@ interface Props {
 const { title, description } = Astro.props;
 ---
 <!doctype html>
-<html lang="en" data-font="lexend">
+<html lang="en" data-font="crimson-pro">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#ffffff" id="theme-color" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href={lexendWoff2} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={crimsonWoff2} as="font" type="font/woff2" crossorigin />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>{title}</title>
     <script is:inline>
+      // Both preferences are applied before first paint so the page never
+      // flashes the wrong surface or the wrong reading face.
       (() => {
-        const saved = localStorage.getItem("ten-lists-font");
-        if (["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"].includes(saved)) {
-          document.documentElement.dataset.font = saved;
+        const root = document.documentElement;
+        const font = localStorage.getItem("ten-lists-font");
+        if (["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"].includes(font)) {
+          root.dataset.font = font;
         }
+        const theme = localStorage.getItem("ten-lists-theme");
+        if (theme === "paper" || theme === "night") root.dataset.theme = theme;
       })();
     </script>
   </head>
@@ -49,6 +56,30 @@ const { title, description } = Astro.props;
       if ("serviceWorker" in navigator) {
         addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));
       }
+      // Surface toggle. With no stored choice the system decides; one click
+      // pins it. The label names the surface you are going to, not the one
+      // you are on.
+      (() => {
+        const root = document.documentElement;
+        const button = document.getElementById("theme-toggle");
+        const meta = document.getElementById("theme-color");
+        const system = matchMedia("(prefers-color-scheme: dark)");
+        const resolved = () => root.dataset.theme || (system.matches ? "night" : "paper");
+        const sync = () => {
+          const night = resolved() === "night";
+          meta.setAttribute("content", night ? "#14120f" : "#ffffff");
+          if (!button) return;
+          button.textContent = night ? "Paper" : "Night";
+          button.setAttribute("aria-label", night ? "Switch to the paper surface" : "Switch to the night surface");
+        };
+        system.addEventListener("change", sync);
+        button?.addEventListener("click", () => {
+          root.dataset.theme = resolved() === "night" ? "paper" : "night";
+          localStorage.setItem("ten-lists-theme", root.dataset.theme);
+          sync();
+        });
+        sync();
+      })();
       (() => {
         const bar = document.getElementById("install-bar");
         const copy = document.getElementById("install-copy");

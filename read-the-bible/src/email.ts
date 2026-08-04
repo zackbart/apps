@@ -24,12 +24,17 @@ type EmailContent = {
 export type FontPreference = "lexend" | "crimson-pro" | "lora" | "eb-garamond" | "cardo";
 export type EmailContentPreference = "link" | "full";
 
-const EMAIL_FONTS: Record<FontPreference, string> = {
-  lexend: "'Lexend','Helvetica Neue',Arial,sans-serif",
-  "crimson-pro": "'Crimson Pro',Georgia,serif",
-  lora: "'Lora',Georgia,serif",
-  "eb-garamond": "'EB Garamond',Garamond,Georgia,serif",
-  cardo: "'Cardo',Georgia,serif",
+// The email keeps the app's two voices: the interface is always the UI sans,
+// only the Scripture takes the reader's face. Email clients load no webfonts,
+// so each stack has to survive on its fallbacks alone.
+const UI_FONT = "'Lexend','Helvetica Neue',Arial,sans-serif";
+
+const EMAIL_READING: Record<FontPreference, { family: string; size: number }> = {
+  lexend: { family: UI_FONT, size: 16 },
+  "crimson-pro": { family: "'Crimson Pro',Georgia,serif", size: 18 },
+  lora: { family: "'Lora',Georgia,serif", size: 16 },
+  "eb-garamond": { family: "'EB Garamond',Garamond,Georgia,serif", size: 18 },
+  cardo: { family: "'Cardo',Georgia,serif", size: 18 },
 };
 
 const escapeHtml = (value: string): string => value
@@ -39,7 +44,8 @@ const escapeHtml = (value: string): string => value
   .replaceAll('"', "&quot;");
 
 export function readingEmail({ dateLabel, readings, appUrl, fontPreference, translation, contentPreference }: EmailContent): { subject: string; text: string; html: string } {
-  const fontFamily = EMAIL_FONTS[fontPreference];
+  const readingFace = EMAIL_READING[fontPreference];
+  const readingStyle = `font-family:${readingFace.family};font-size:${readingFace.size}px;line-height:24px;`;
   const references = readings.map((reading) =>
     `${String(reading.listId).padStart(2, "0")}  ${reading.reference}`,
   ).join("\n");
@@ -55,14 +61,14 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
 
   const chapters = readings.map((reading) => {
     const verses = reading.verses.map((verse) =>
-      `<span><span style="color:#777777;font-size:12px;vertical-align:.18em;margin-right:4px;">${verse.verse}</span>${escapeHtml(verse.text)}</span>`,
+      `<span><span style="font-family:${UI_FONT};color:#6b6b6b;font-size:12px;vertical-align:.18em;margin-right:4px;">${verse.verse}</span>${escapeHtml(verse.text)}</span>`,
     ).join(" ");
     return `<table class="chapter" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:48px;border-collapse:collapse;border-top:1px solid #cccccc;">
       <tr>
         <td style="width:33%;padding-top:18px;vertical-align:top;color:#555555;">${String(reading.listId).padStart(2, "0")} · ${escapeHtml(reading.listName)}</td>
         <td style="padding-top:18px;vertical-align:top;">
-          <div style="margin-bottom:24px;font-weight:600;">${escapeHtml(reading.reference)} <span style="color:#777777;font-size:12px;font-weight:400;">${escapeHtml(translation.shortName)}</span></div>
-          <div>${verses}</div>
+          <div style="margin-bottom:24px;font-weight:600;">${escapeHtml(reading.reference)} <span style="color:#6b6b6b;font-size:12px;font-weight:400;">${escapeHtml(translation.shortName)}</span></div>
+          <div style="${readingStyle}">${verses}</div>
         </td>
       </tr>
     </table>`;
@@ -86,7 +92,7 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
   <title>Ten Lists — ${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</title>
   <style>@media(max-width:560px){.shell{padding:16px!important}.intro td,.chapter td{display:block!important;width:100%!important;padding-left:0!important}.chapter td:first-child{padding-bottom:12px!important}.ledger td:nth-child(2){display:none!important}}</style>
 </head>
-<body style="margin:0;background:#ffffff;color:#000000;font-family:${fontFamily};font-size:16px;line-height:1.5;">
+<body style="margin:0;background:#ffffff;color:#000000;font-family:${UI_FONT};font-size:16px;line-height:1.5;">
   <div class="shell" style="max-width:680px;margin:0 auto;padding:24px 24px 96px;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
       <tr>

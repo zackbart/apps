@@ -13,7 +13,12 @@ const lists = LISTS.map((list) => ({
   <main class="shell">
     <header class="grid">
       <a class="wordmark" href="/">Ten Lists</a>
-      <div class="document-label">The lists</div>
+      <nav class="nav" aria-label="Primary">
+        <a href="/">Today</a>
+        <a href="/lists" aria-current="page">The lists</a>
+        <a href="/profile">Profile</a>
+        <button id="theme-toggle" type="button">Night</button>
+      </nav>
     </header>
     <section class="intro grid">
       <div class="caption">The system</div>

@@ -47,6 +47,8 @@ type ReaderProfile = {
   kindle_email: string | null;
   kindle_enabled: number;
   kindle_sender_confirmed: number;
+  time_zone: string;
+  delivery_hour: number;
 };
 
 type EmailReader = {
@@ -55,12 +57,18 @@ type EmailReader = {
   font_preference: FontPreference;
   translation_preference: TranslationPreference;
   email_content_preference: EmailContentPreference;
+  time_zone: string;
+  delivery_hour: number;
+  last_emailed_on: string | null;
 };
 
 type KindleReader = {
   id: string;
   kindle_email: string;
   translation_preference: TranslationPreference;
+  time_zone: string;
+  delivery_hour: number;
+  last_kindle_emailed_on: string | null;
 };
 
 type Reading = {
@@ -73,9 +81,17 @@ type Reading = {
 };
 
 const READER_COOKIE = "ten_lists_reader";
-const PACIFIC_TIME_ZONE = "America/Los_Angeles";
-const DAILY_DELIVERY_HOUR = 5;
+const DEFAULT_TIME_ZONE = "America/Los_Angeles";
+const DEFAULT_DELIVERY_HOUR = 5;
+// The furthest-ahead zone on earth (UTC+14). Its date is the widest possible
+// "today", which the delivery query uses to pre-filter before the exact
+// per-reader test runs in JS.
+const MAX_AHEAD_ZONE = "Pacific/Kiritimati";
 const FONT_PREFERENCES = new Set<FontPreference>(["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"]);
+// The reading face for anyone who has not chosen one. Set explicitly on insert
+// because migration 0003 still carries 'lexend' as the column default and
+// SQLite cannot alter it in place.
+const DEFAULT_FONT: FontPreference = "crimson-pro";
 const TRANSLATION_PREFERENCES = new Set<TranslationPreference>(TRANSLATION_IDS);
 const EMAIL_CONTENT_PREFERENCES = new Set<EmailContentPreference>(["link", "full"]);
 
@@ -102,15 +118,6 @@ const cookieHeader = (id: string, request: Request): string => {
   return `${READER_COOKIE}=${encodeURIComponent(id)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`;
 };
 
-const PACIFIC_PARTS = new Intl.DateTimeFormat("en-US", {
-  timeZone: PACIFIC_TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  hourCycle: "h23",
-});
-
 const DATE_LABEL = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
@@ -118,16 +125,47 @@ const DATE_LABEL = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-const dateParts = (timestamp: number): Record<string, string> => Object.fromEntries(
-  PACIFIC_PARTS.formatToParts(new Date(timestamp)).map((part) => [part.type, part.value]),
+// Constructing an Intl.DateTimeFormat is expensive and the cron needs one per
+// reader zone, so formatters are memoized for the lifetime of the isolate.
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+
+const zoneFormatter = (timeZone: string): Intl.DateTimeFormat => {
+  let formatter = zoneFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+    });
+    zoneFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+};
+
+// Intl is the source of truth for which zones exist: an unknown identifier
+// makes the constructor throw, so no zone list has to be shipped or maintained.
+const normalizeTimeZone = (value: unknown): string | null => {
+  if (typeof value !== "string" || value.length === 0 || value.length > 64) return null;
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: value }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+};
+
+const dateParts = (timeZone: string, timestamp: number): Record<string, string> => Object.fromEntries(
+  zoneFormatter(timeZone).formatToParts(new Date(timestamp)).map((part) => [part.type, part.value]),
 );
 
-const pacificDate = (timestamp = Date.now()): string => {
-  const parts = dateParts(timestamp);
+const localDate = (timeZone = DEFAULT_TIME_ZONE, timestamp = Date.now()): string => {
+  const parts = dateParts(timeZone, timestamp);
   return `${parts.year}-${parts.month}-${parts.day}`;
 };
 
-const pacificHour = (timestamp: number): number => Number(dateParts(timestamp).hour);
+const localHour = (timeZone: string, timestamp: number): number => Number(dateParts(timeZone, timestamp).hour);
 
 const dateLabel = (date: string): string => DATE_LABEL.format(new Date(`${date}T00:00:00Z`));
 
@@ -139,10 +177,9 @@ const daysBetween = (start: string, end: string): number => {
   return Math.max(0, Math.round((parse(end) - parse(start)) / 86_400_000));
 };
 
-async function ensureReader(db: D1Database, id: string): Promise<void> {
-  const today = pacificDate();
+async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<void> {
   await db.batch([
-    db.prepare("INSERT OR IGNORE INTO readers (id) VALUES (?)").bind(id),
+    db.prepare("INSERT OR IGNORE INTO readers (id, font_preference) VALUES (?, ?)").bind(id, DEFAULT_FONT),
     ...LISTS.map((list) => db.prepare(
       "INSERT OR IGNORE INTO progress (reader_id, list_id, anchor_date) VALUES (?, ?, ?)",
     ).bind(id, list.id, today)),
@@ -150,18 +187,18 @@ async function ensureReader(db: D1Database, id: string): Promise<void> {
   ]);
 }
 
-async function loadProgress(db: D1Database, id: string): Promise<ProgressRow[]> {
+async function loadProgress(db: D1Database, id: string, today = localDate()): Promise<ProgressRow[]> {
   const query = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
   let rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
   if (rows.length < LISTS.length || rows.some((row) => row.anchor_date === null)) {
-    await ensureReader(db, id);
+    await ensureReader(db, id, today);
     rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
   }
   return rows;
 }
 
-async function readingSelections(db: D1Database, id: string, today = pacificDate()): Promise<Omit<Reading, "verses">[]> {
-  const progress = await loadProgress(db, id);
+async function readingSelections(db: D1Database, id: string, today = localDate()): Promise<Omit<Reading, "verses">[]> {
+  const progress = await loadProgress(db, id, today);
   return progress.map((row) => {
     const list = LISTS[row.list_id - 1];
     const elapsed = daysBetween(row.anchor_date ?? today, today);
@@ -200,7 +237,7 @@ async function attachVerses(
 async function readingsForReader(
   db: D1Database,
   id: string,
-  today = pacificDate(),
+  today = localDate(),
   translation: TranslationPreference = "bsb",
 ): Promise<Reading[]> {
   return attachVerses(db, await readingSelections(db, id, today), translation);
@@ -209,15 +246,16 @@ async function readingsForReader(
 async function readerRow(db: D1Database, id: string): Promise<ReaderProfile | null> {
   return db.prepare(
     `SELECT id, email, emails_enabled, font_preference, translation_preference,
-            kindle_email, kindle_enabled, kindle_sender_confirmed, email_content_preference
+            kindle_email, kindle_enabled, kindle_sender_confirmed, email_content_preference,
+            time_zone, delivery_hour
      FROM readers WHERE id = ?`,
   ).bind(id).first<ReaderProfile>();
 }
 
 async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
-  const today = pacificDate();
   const profile = await readerRow(env.DB, reader.id);
+  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
   const translation = profile?.translation_preference ?? "bsb";
   const readings = await readingsForReader(env.DB, reader.id, today, translation);
   return json({ date: today, dateLabel: dateLabel(today), translation: TRANSLATIONS[translation], readings }, {
@@ -249,12 +287,14 @@ function profilePayload(
     email: profile?.email ?? null,
     emailsEnabled: profile?.emails_enabled === 1,
     emailContentPreference: profile?.email_content_preference ?? "link",
-    fontPreference: profile?.font_preference ?? "lexend",
+    fontPreference: profile?.font_preference ?? DEFAULT_FONT,
     translationPreference: profile?.translation_preference ?? "bsb",
     kindleEmail: profile?.kindle_email ?? null,
     kindleEnabled: profile?.kindle_enabled === 1,
     kindleSenderConfirmed: profile?.kindle_sender_confirmed === 1,
     kindleSender: kindleSender(env),
+    timeZone: profile?.time_zone ?? DEFAULT_TIME_ZONE,
+    deliveryHour: profile?.delivery_hour ?? DEFAULT_DELIVERY_HOUR,
     translations: TRANSLATION_IDS.map((translation) => TRANSLATIONS[translation]),
     date: today,
     lists: LISTS.map((list, index) => ({
@@ -271,9 +311,9 @@ function profilePayload(
 
 async function getProfile(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
-  const today = pacificDate();
-  const selections = await readingSelections(env.DB, reader.id, today);
   const profile = await readerRow(env.DB, reader.id);
+  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  const selections = await readingSelections(env.DB, reader.id, today);
   return json(profilePayload(env, profile, selections, today), {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
@@ -281,9 +321,9 @@ async function getProfile(request: Request, env: Env): Promise<Response> {
 
 async function getBootstrap(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
-  const today = pacificDate();
-  const selections = await readingSelections(env.DB, reader.id, today);
   const profile = await readerRow(env.DB, reader.id);
+  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  const selections = await readingSelections(env.DB, reader.id, today);
   const translation = profile?.translation_preference ?? "bsb";
   const readings = await attachVerses(env.DB, selections, translation);
   return json({
@@ -296,9 +336,9 @@ async function getBootstrap(request: Request, env: Env): Promise<Response> {
 }
 
 async function saveProfile(request: Request, env: Env): Promise<Response> {
-  let payload: { email?: unknown };
+  let payload: { email?: unknown; timeZone?: unknown };
   try {
-    payload = await request.json<{ email?: unknown }>();
+    payload = await request.json<{ email?: unknown; timeZone?: unknown }>();
   } catch {
     return json({ error: "Enter a valid email address." }, { status: 400 });
   }
@@ -310,7 +350,12 @@ async function saveProfile(request: Request, env: Env): Promise<Response> {
   const existing = await env.DB.prepare("SELECT id FROM readers WHERE email = ?").bind(email).first<{ id: string }>();
   const targetId = existing?.id ?? current.id;
   if (!existing) {
-    await env.DB.prepare("UPDATE readers SET email = ?, emails_enabled = 1 WHERE id = ?").bind(email, current.id).run();
+    // The browser knows the reader's zone; adopting it here means the delivery
+    // time they pick later already means what they expect.
+    const timeZone = normalizeTimeZone(payload.timeZone) ?? DEFAULT_TIME_ZONE;
+    await env.DB.prepare(
+      "UPDATE readers SET email = ?, emails_enabled = 1, time_zone = ? WHERE id = ?",
+    ).bind(email, timeZone, current.id).run();
   }
 
   return json({ ok: true, existing: Boolean(existing) }, {
@@ -335,8 +380,9 @@ async function savePositions(request: Request, env: Env): Promise<Response> {
   if (!valid) return json({ error: "One or more chapter selections are invalid." }, { status: 400 });
 
   const reader = readerId(request);
-  await ensureReader(env.DB, reader.id);
-  const today = pacificDate();
+  const profile = await readerRow(env.DB, reader.id);
+  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  await ensureReader(env.DB, reader.id, today);
   await env.DB.batch(positions.map((position, index) => env.DB.prepare(
     "UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP WHERE reader_id = ? AND list_id = ?",
   ).bind(position, today, reader.id, LISTS[index].id)));
@@ -368,27 +414,48 @@ async function savePreferences(request: Request, env: Env): Promise<Response> {
   return json({ ok: true, fontPreference: payload.fontPreference, translationPreference: payload.translationPreference });
 }
 
+type DeliveryPayload = {
+  enabled?: unknown;
+  contentPreference?: unknown;
+  timeZone?: unknown;
+  deliveryHour?: unknown;
+};
+
 async function saveEmailSettings(request: Request, env: Env): Promise<Response> {
-  let payload: { enabled?: unknown; contentPreference?: unknown };
+  let payload: DeliveryPayload;
   try {
-    payload = await request.json<{ enabled?: unknown; contentPreference?: unknown }>();
+    payload = await request.json<DeliveryPayload>();
   } catch {
-    return json({ error: "The daily email settings could not be read." }, { status: 400 });
+    return json({ error: "Your delivery settings could not be read." }, { status: 400 });
   }
   if (typeof payload.enabled !== "boolean") {
     return json({ error: "Choose whether the daily email is on." }, { status: 400 });
   }
   if (typeof payload.contentPreference !== "string" || !EMAIL_CONTENT_PREFERENCES.has(payload.contentPreference as EmailContentPreference)) {
-    return json({ error: "Choose a daily email format." }, { status: 400 });
+    return json({ error: "Choose what the email should contain." }, { status: 400 });
   }
+  const timeZone = normalizeTimeZone(payload.timeZone);
+  if (!timeZone) return json({ error: "Choose your time zone." }, { status: 400 });
+  const deliveryHour = Number(payload.deliveryHour);
+  if (!Number.isInteger(deliveryHour) || deliveryHour < 0 || deliveryHour > 23) {
+    return json({ error: "Choose a delivery time." }, { status: 400 });
+  }
+
   const reader = readerId(request);
   await ensureReader(env.DB, reader.id);
   const profile = await env.DB.prepare("SELECT email FROM readers WHERE id = ?").bind(reader.id).first<{ email: string | null }>();
-  if (!profile?.email) return json({ error: "Create or load a profile before enabling daily email." }, { status: 400 });
+  if (!profile?.email) return json({ error: "Add your email before turning on delivery." }, { status: 400 });
   await env.DB.prepare(
-    "UPDATE readers SET emails_enabled = ?, email_content_preference = ? WHERE id = ?",
-  ).bind(Number(payload.enabled), payload.contentPreference, reader.id).run();
-  return json({ ok: true, emailsEnabled: payload.enabled, emailContentPreference: payload.contentPreference });
+    `UPDATE readers SET emails_enabled = ?, email_content_preference = ?, time_zone = ?, delivery_hour = ?
+     WHERE id = ?`,
+  ).bind(Number(payload.enabled), payload.contentPreference, timeZone, deliveryHour, reader.id).run();
+  return json({
+    ok: true,
+    emailsEnabled: payload.enabled,
+    emailContentPreference: payload.contentPreference,
+    timeZone,
+    deliveryHour,
+  });
 }
 
 async function saveKindleSettings(request: Request, env: Env): Promise<Response> {
@@ -425,14 +492,14 @@ const sameOrigin = (request: Request): boolean => {
 async function emailPreview(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
-  const today = pacificDate();
+  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
   const translation = profile?.translation_preference ?? "bsb";
   const baseUrl = (env.APP_URL ?? new URL(request.url).origin).replace(/\/$/, "");
   const content = readingEmail({
     dateLabel: dateLabel(today),
     readings: await readingsForReader(env.DB, reader.id, today, translation),
     appUrl: `${baseUrl}/r/${reader.id}`,
-    fontPreference: profile?.font_preference ?? "lexend",
+    fontPreference: profile?.font_preference ?? DEFAULT_FONT,
     translation: TRANSLATIONS[translation],
     contentPreference: profile?.email_content_preference ?? "link",
   });
@@ -442,7 +509,7 @@ async function emailPreview(request: Request, env: Env): Promise<Response> {
 async function kindleContent(request: Request, env: Env): Promise<ReturnType<typeof kindleDocument>> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
-  const today = pacificDate();
+  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
   const translation = profile?.translation_preference ?? "bsb";
   return kindleDocument({
     date: today,
@@ -528,25 +595,42 @@ async function forEachDueReader<T extends { id: string }>(
   }
 }
 
+// A reader is due once the clock in their own zone has passed their delivery
+// hour and they have not already been sent that zone's current date. SQLite
+// knows nothing about time zones, so the query pre-filters on the widest date
+// in play anywhere (UTC+14) and this makes the exact call per reader.
+const deliveryDate = (
+  reader: { time_zone: string; delivery_hour: number },
+  lastSentOn: string | null,
+  scheduledTime: number,
+): string | null => {
+  const timeZone = reader.time_zone || DEFAULT_TIME_ZONE;
+  if (localHour(timeZone, scheduledTime) < reader.delivery_hour) return null;
+  const today = localDate(timeZone, scheduledTime);
+  return lastSentOn && lastSentOn >= today ? null : today;
+};
+
 async function sendDailyReadings(env: Env, scheduledTime: number): Promise<void> {
-  // Any hour from 5:00 Pacific onward retries readers still due today, so one
-  // failed invocation no longer skips the whole day.
-  if (pacificHour(scheduledTime) < DAILY_DELIVERY_HOUR) return;
   if (!env.EMAIL) {
     console.log("Daily delivery skipped: EMAIL is not configured.");
     return;
   }
-  const today = pacificDate(scheduledTime);
+  // Every hour from a reader's delivery hour onward retries them, so one failed
+  // invocation no longer skips their whole day.
+  const horizon = localDate(MAX_AHEAD_ZONE, scheduledTime);
   const appUrl = env.APP_URL && !env.APP_URL.includes("localhost")
     ? env.APP_URL.replace(/\/$/, "")
     : null;
 
   if (env.EMAIL_FROM && appUrl) {
     await forEachDueReader<EmailReader>(env.DB, `
-      SELECT id, email, font_preference, translation_preference, email_content_preference FROM readers
+      SELECT id, email, font_preference, translation_preference, email_content_preference,
+             time_zone, delivery_hour, last_emailed_on FROM readers
       WHERE email IS NOT NULL AND emails_enabled = 1
         AND (last_emailed_on IS NULL OR last_emailed_on < ?)
-      ORDER BY last_emailed_on LIMIT ${DELIVERY_BATCH}`, today, async (reader) => {
+      ORDER BY last_emailed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (reader) => {
+      const today = deliveryDate(reader, reader.last_emailed_on, scheduledTime);
+      if (!today) return;
       const content = readingEmail({
         dateLabel: dateLabel(today),
         readings: await readingsForReader(env.DB, reader.id, today, reader.translation_preference),
@@ -567,10 +651,13 @@ async function sendDailyReadings(env: Env, scheduledTime: number): Promise<void>
     return;
   }
   await forEachDueReader<KindleReader>(env.DB, `
-    SELECT id, kindle_email, translation_preference FROM readers
+    SELECT id, kindle_email, translation_preference,
+           time_zone, delivery_hour, last_kindle_emailed_on FROM readers
     WHERE kindle_email IS NOT NULL AND kindle_enabled = 1 AND kindle_sender_confirmed = 1
       AND (last_kindle_emailed_on IS NULL OR last_kindle_emailed_on < ?)
-    ORDER BY last_kindle_emailed_on LIMIT ${DELIVERY_BATCH}`, today, async (reader) => {
+    ORDER BY last_kindle_emailed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (reader) => {
+    const today = deliveryDate(reader, reader.last_kindle_emailed_on, scheduledTime);
+    if (!today) return;
     const content = kindleDocument({
       date: today,
       dateLabel: dateLabel(today),
