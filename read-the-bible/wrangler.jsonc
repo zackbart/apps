@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "brs",
+  "name": "readthebible",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-03",
   "assets": {
@@ -8,27 +8,31 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*", "/r/*", "/health", "/email-preview", "/kindle-preview"]
   },
+  "routes": [
+    { "pattern": "readthebible.nyc", "custom_domain": true },
+    { "pattern": "www.readthebible.nyc", "custom_domain": true }
+  ],
   "triggers": {
     "crons": ["0 * * * *"]
   },
   "vars": {
-    "APP_URL": "https://brs.onemany.workers.dev",
-    "EMAIL_FROM": "readings@from.onemany.xyz"
+    "APP_URL": "https://readthebible.nyc",
+    "EMAIL_FROM": "from@readthebible.nyc"
   },
-  // Daily reading + Kindle email. `from.onemany.xyz` is onboarded in
+  // Daily reading + Kindle email. The sender domain is onboarded in
   // Cloudflare Email Service; keep the binding locked to this sender.
   "send_email": [
     {
       "name": "EMAIL",
-      "allowed_sender_addresses": ["readings@from.onemany.xyz"],
+      "allowed_sender_addresses": ["from@readthebible.nyc"],
       "remote": true
     }
   ],
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "brs-db",
-      "database_id": "a6e21155-1d05-4049-ac38-a0f8b88a517d",
+      "database_name": "readthebible-db",
+      "database_id": "0e7b9065-281f-4a5c-b3c5-61a13b65ec3d",
       "migrations_dir": "migrations"
     }
   ],

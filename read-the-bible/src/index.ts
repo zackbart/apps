@@ -80,7 +80,7 @@ type Reading = {
   verses: VerseRow[];
 };
 
-const READER_COOKIE = "ten_lists_reader";
+const READER_COOKIE = "read_the_bible_reader";
 const DEFAULT_TIME_ZONE = "America/Los_Angeles";
 const DEFAULT_DELIVERY_HOUR = 5;
 // The furthest-ahead zone on earth (UTC+14). Its date is the widest possible
@@ -536,8 +536,8 @@ async function sendKindleDocument(env: Env, to: string, content: ReturnType<type
     to,
     from,
     subject: content.title,
-    text: `Your Ten Lists reading for ${content.title.replace("Ten Lists — ", "")} is attached.`,
-    html: `<p>Your Ten Lists reading is attached as a Kindle document.</p>`,
+    text: `Your reading for ${content.title.replace("Read the Bible — ", "")} is attached.`,
+    html: `<p>Your daily reading is attached as a Kindle document.</p>`,
     attachments: [{
       content: base64Utf8(content.html),
       filename: content.filename,
@@ -686,7 +686,7 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
 
-    if (request.method === "GET" && url.pathname === "/health") return json({ name: "brs", status: "ok" });
+    if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
     if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
     if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
     if (request.method === "GET" && url.pathname === "/api/profile") return getProfile(request, env);

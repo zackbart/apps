@@ -34,19 +34,19 @@ const { title, description } = Astro.props;
       // flashes the wrong surface or the wrong reading face.
       (() => {
         const root = document.documentElement;
-        const font = localStorage.getItem("ten-lists-font");
+        const font = localStorage.getItem("read-the-bible-font");
         if (["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"].includes(font)) {
           root.dataset.font = font;
         }
-        const theme = localStorage.getItem("ten-lists-theme");
+        const theme = localStorage.getItem("read-the-bible-theme");
         if (theme === "paper" || theme === "night") root.dataset.theme = theme;
       })();
     </script>
   </head>
   <body>
     <slot />
-    <aside class="install-bar" id="install-bar" aria-label="Install Ten Lists" hidden>
-      <p id="install-copy">Add Ten Lists to your Home Screen for quick daily reading.</p>
+    <aside class="install-bar" id="install-bar" aria-label="Install Read the Bible" hidden>
+      <p id="install-copy">Add Read the Bible to your Home Screen for quick daily reading.</p>
       <div class="install-actions">
         <button class="action" id="install-action" type="button" hidden>Add to Home Screen</button>
         <button class="text-button" id="install-dismiss" type="button">Not now</button>
@@ -75,7 +75,7 @@ const { title, description } = Astro.props;
         system.addEventListener("change", sync);
         button?.addEventListener("click", () => {
           root.dataset.theme = resolved() === "night" ? "paper" : "night";
-          localStorage.setItem("ten-lists-theme", root.dataset.theme);
+          localStorage.setItem("read-the-bible-theme", root.dataset.theme);
           sync();
         });
         sync();
@@ -84,8 +84,8 @@ const { title, description } = Astro.props;
         const bar = document.getElementById("install-bar");
         const copy = document.getElementById("install-copy");
         const action = document.getElementById("install-action");
-        const DISMISSED = "ten-lists-install-dismissed";
-        const VISITED = "ten-lists-visited";
+        const DISMISSED = "read-the-bible-install-dismissed";
+        const VISITED = "read-the-bible-visited";
         const returning = Boolean(localStorage.getItem(VISITED));
         localStorage.setItem(VISITED, "1");
         const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -106,7 +106,7 @@ const { title, description } = Astro.props;
           if (!bar.hidden) return;
           if (isIos) {
             // iOS has no install API; show Share-menu instructions instead.
-            copy.innerHTML = 'Add Ten Lists to your Home Screen: tap '
+            copy.innerHTML = 'Add Read the Bible to your Home Screen: tap '
               + '<svg class="install-share-icon" viewBox="0 0 16 20" aria-label="Share" role="img"><g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V2M4.5 5 8 1.5 11.5 5"/><path d="M5 8H2v10.5h12V8h-3"/></g></svg>'
               + ' Share, then “Add to Home Screen.”';
             bar.hidden = false;
@@ -130,7 +130,7 @@ const { title, description } = Astro.props;
             if (outcome === "accepted") bar.hidden = true; else dismiss();
           });
         }
-        addEventListener("ten-lists:install-invite", () => {
+        addEventListener("read-the-bible:install-invite", () => {
           invited = true;
           reveal();
         });

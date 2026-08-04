@@ -1,4 +1,4 @@
-# Ten Lists
+# Read the Bible
 
 A fast Astro site and Cloudflare Worker for Professor Grant Horner's ten-list
 Bible reading method. Astro prebuilds the interface, and Cloudflare serves those
@@ -57,13 +57,13 @@ Create the production database, replace `local` in `wrangler.jsonc` with the
 returned database ID, then migrate and import the text:
 
 ```sh
-npx wrangler d1 create brs-db
-npx wrangler d1 migrations apply brs-db --remote
-npx wrangler d1 execute brs-db --remote --file=seed/bsb.sql
-npx wrangler d1 execute brs-db --remote --file=seed/asv.sql
-npx wrangler d1 execute brs-db --remote --file=seed/esv.sql
-npx wrangler d1 execute brs-db --remote --file=seed/kjv.sql
-npx wrangler d1 execute brs-db --remote --file=seed/web.sql
+npx wrangler d1 create readthebible-db
+npx wrangler d1 migrations apply readthebible-db --remote
+npx wrangler d1 execute readthebible-db --remote --file=seed/bsb.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/asv.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/esv.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/kjv.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/web.sql
 npm run deploy
 ```
 
@@ -88,7 +88,7 @@ one message per profile per Pacific calendar day.
 ### Kindle delivery
 
 Kindle delivery sends all ten chapters as one small, reflowable `.html`
-attachment named like `ten-lists-2026-08-04-web.html`. Set
+attachment named like `read-the-bible-2026-08-04-web.html`. Set
 `KINDLE_EMAIL_FROM` to a stable address on the onboarded domain; when it is
 omitted, Kindle delivery falls back to `EMAIL_FROM`. Each reader must add that
 exact sender to Amazon's Approved Personal Document Email List before enabling

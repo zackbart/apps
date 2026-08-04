@@ -1,10 +1,10 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 ---
-<BaseLayout title="Ten Lists" description="Today's reading in Professor Grant Horner's ten-list Bible reading method.">
+<BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method.">
   <main class="shell">
     <header class="grid">
-      <a class="wordmark" href="/">Ten Lists</a>
+      <a class="wordmark" href="/">Read the Bible</a>
       <nav class="nav" aria-label="Primary">
         <a href="/" aria-current="page">Today</a>
         <a href="/lists">The lists</a>
@@ -110,7 +110,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       return;
     }
     welcome.hidden = true;
-    dispatchEvent(new Event("ten-lists:install-invite"));
+    dispatchEvent(new Event("read-the-bible:install-invite"));
   }
 
   emailForm.addEventListener("submit", async (event) => {
@@ -137,7 +137,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       savedCopy.innerHTML = data.existing
         ? `Welcome back. Your reading below picks up where you left off. <a href="/profile">Open your profile</a> to change delivery, translation, or type.`
         : `Saved to ${escapeHtml(profileEmail.value)}. Tomorrow’s reading will be emailed to you. <a href="/profile">Open your profile</a> to set the time, translation, and type.`;
-      dispatchEvent(new Event("ten-lists:install-invite"));
+      dispatchEvent(new Event("read-the-bible:install-invite"));
       await loadReadings();
     } catch {
       welcomeMessage.textContent = "Your place could not be saved. Check your connection and try again.";

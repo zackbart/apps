@@ -17,7 +17,7 @@ const escapeHtml = (value: string): string => value
 const slug = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 export function kindleDocument({ date, dateLabel, readings, translation }: KindleDocumentInput): { filename: string; title: string; html: string } {
-  const title = `Ten Lists — ${dateLabel} — ${translation.shortName}`;
+  const title = `Read the Bible — ${dateLabel} — ${translation.shortName}`;
   const contents = readings.map((reading) =>
     `<li><a href="#list-${reading.listId}">${String(reading.listId).padStart(2, "0")} · ${escapeHtml(reading.reference)}</a></li>`,
   ).join("\n");
@@ -34,7 +34,7 @@ export function kindleDocument({ date, dateLabel, readings, translation }: Kindl
   }).join("\n");
 
   return {
-    filename: `ten-lists-${date}-${slug(translation.shortName)}.html`,
+    filename: `read-the-bible-${date}-${slug(translation.shortName)}.html`,
     title,
     html: `<!doctype html>
 <html lang="en">
@@ -52,7 +52,7 @@ export function kindleDocument({ date, dateLabel, readings, translation }: Kindl
   </style>
 </head>
 <body>
-  <header><h1>Ten Lists</h1><p class="date">${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</p></header>
+  <header><h1>Read the Bible</h1><p class="date">${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</p></header>
   <nav id="contents" aria-label="Contents"><h2>Today’s reading</h2><ol>${contents}</ol></nav>
   <main>${chapters}</main>
   <p class="source">${escapeHtml(translation.name)}. ${escapeHtml(translation.note)}</p>

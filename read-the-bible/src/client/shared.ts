@@ -43,7 +43,7 @@ export const escapeHtml = (value: unknown): string => String(value)
 
 export const applyFont = (font: FontPreference): void => {
   document.documentElement.dataset.font = font;
-  localStorage.setItem("ten-lists-font", font);
+  localStorage.setItem("read-the-bible-font", font);
 };
 
 // Error responses are not guaranteed to be JSON (e.g. a gateway error page).

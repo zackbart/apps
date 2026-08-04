@@ -1,4 +1,4 @@
-# Ten Lists (brs)
+# Read the Bible (brs)
 
 Daily Bible reading app for Grant Horner's ten-list method: one chapter from
 each of ten lists per day, each list cycling independently. Installable PWA
@@ -8,8 +8,8 @@ with optional daily email and Kindle delivery.
 
 - Astro static frontend (`src/pages`, `src/layouts`, `src/styles`) built to `dist/`
 - Cloudflare Worker API + hourly cron (`src/index.ts`), config in `wrangler.jsonc`
-- D1 database `brs-db`; schema in `migrations/`, Bible text in `seed/*.sql`
-- Cloudflare Email Service, sender `readings@from.onemany.xyz`
+- D1 database `readthebible-db`; schema in `migrations/`, Bible text in `seed/*.sql`
+- Cloudflare Email Service, sender `from@readthebible.nyc`
 
 ## Commands
 
@@ -23,10 +23,10 @@ npm run deploy             # build + remote migrations + deploy
 
 ## Facts and gotchas
 
-- Production: https://brs.onemany.workers.dev (One&Many Cloudflare account).
+- Production: https://readthebible.nyc (One&Many Cloudflare account).
   Pushes to `main` deploy via Workers Builds; deploys auto-apply pending
   migrations, so schema changes ship in the same commit as the code.
-- Readers are identified by the `ten_lists_reader` cookie (UUID, no passwords).
+- Readers are identified by the `read_the_bible_reader` cookie (UUID, no passwords).
   The UUID is the auth token — profile links `/r/<id>` restore it.
 - Rotation state is virtual: `position + days since anchor_date`, computed at
   read time. Never write daily position updates.

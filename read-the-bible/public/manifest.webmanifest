@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Ten Lists",
-  "short_name": "Ten Lists",
+  "name": "Read the Bible",
+  "short_name": "Read the Bible",
   "description": "Today's reading in Professor Grant Horner's ten-list Bible reading method.",
   "start_url": "/",
   "scope": "/",

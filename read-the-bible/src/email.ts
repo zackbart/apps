@@ -80,23 +80,23 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
       <p style="margin:48px 0 0;"><a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;background:#000000;color:#ffffff;text-decoration:none;text-transform:uppercase;letter-spacing:.04em;">Open today’s reading</a></p>`;
 
   return {
-    subject: `Ten Lists — ${dateLabel} · ${translation.shortName}`,
+    subject: `Read the Bible — ${dateLabel} · ${translation.shortName}`,
     text: contentPreference === "full"
-      ? `TEN LISTS\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\n${fullText}\n\nContinue on the site: ${appUrl}`
-      : `TEN LISTS\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\nYour readings\n\n${references}\n\nOpen today's complete reading: ${appUrl}`,
+      ? `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\n${fullText}\n\nContinue on the site: ${appUrl}`
+      : `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\nYour readings\n\n${references}\n\nOpen today's complete reading: ${appUrl}`,
     html: `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Ten Lists — ${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</title>
+  <title>Read the Bible — ${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</title>
   <style>@media(max-width:560px){.shell{padding:16px!important}.intro td,.chapter td{display:block!important;width:100%!important;padding-left:0!important}.chapter td:first-child{padding-bottom:12px!important}.ledger td:nth-child(2){display:none!important}}</style>
 </head>
 <body style="margin:0;background:#ffffff;color:#000000;font-family:${UI_FONT};font-size:16px;line-height:1.5;">
   <div class="shell" style="max-width:680px;margin:0 auto;padding:24px 24px 96px;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
       <tr>
-        <td style="font-weight:500;vertical-align:top;">Ten Lists</td>
+        <td style="font-weight:500;vertical-align:top;">Read the Bible</td>
         <td style="padding-bottom:12px;border-bottom:1px solid #cccccc;text-align:right;text-transform:uppercase;letter-spacing:.04em;vertical-align:top;">${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</td>
       </tr>
     </table>

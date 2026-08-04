@@ -1,6 +1,6 @@
 ---
 version: 1
-name: Ten Lists
+name: Read the Bible
 description: >
   Bible reading companion for Professor Grant Horner's ten-list method.
   A typographic reading ledger on a strict 24px baseline, set on two
@@ -64,7 +64,7 @@ components:
 
 ## Overview
 
-Ten Lists is where someone reads ten chapters of Scripture every morning. The
+Read the Bible is where someone reads ten chapters of Scripture every morning. The
 design has one job: get out of the way of that, and make the return trip feel
 identical every day.
 
@@ -267,7 +267,7 @@ bar, which has to be the platform's own mark to mean anything.
 - **Surface toggle** — last item in the nav, a nav button. The label names the
   surface you are going *to* ("Night" on paper, "Paper" at night), not the one
   you are on. With no stored choice the system preference decides; one click
-  pins it to `localStorage` (`ten-lists-theme`). Applied before first paint in
+  pins it to `localStorage` (`read-the-bible-theme`). Applied before first paint in
   the head, alongside the reading face, so the page never flashes the wrong
   surface. The `theme-color` meta follows the resolved value.
 - **Reading index** — a two-column ordered list of `NN · Reference` on the
@@ -364,7 +364,7 @@ the implementation. Rules:
   On screen: what happened, and what they can do.
 - **A checkbox label is a sentence the reader can agree with.** If it names an
   external requirement, name the actual value — "I've added
-  `readings@from.onemany.xyz` to my approved senders," not "the sending
+  `from@readthebible.nyc` to my approved senders," not "the sending
   address."
 - **Cut the sentence that only matters to us.** Font fallback behaviour in
   third-party mail clients is true and irrelevant.
