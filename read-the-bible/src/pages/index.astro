@@ -119,6 +119,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   type Translation = { id: TranslationPreference; shortName: string; name: string; note: string; href: string };
   type EmailContentPreference = "link" | "full";
   type Profile = { email: string | null; emailsEnabled: boolean; emailContentPreference: EmailContentPreference; fontPreference: FontPreference; translationPreference: TranslationPreference; translations: Translation[]; kindleEmail: string | null; kindleEnabled: boolean; kindleSenderConfirmed: boolean; kindleSender: string | null; lists: ProfileList[] };
+  type ReadingsPayload = { dateLabel: string; translation: Translation; readings: Reading[] };
+  type Bootstrap = ReadingsPayload & { profile: Profile };
 
   const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
   const scripture = byId<HTMLElement>("scripture");
@@ -168,22 +170,39 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     return `<article class="chapter-section" id="list-${reading.listId}"><div class="chapter-meta"><span class="chapter-number">${String(reading.listId).padStart(2, "0")}</span><span class="chapter-list">${escapeHtml(reading.listName)}</span></div><div class="chapter-body"><h2 class="chapter-title">${escapeHtml(reading.reference)} <span class="translation-mark">${escapeHtml(translation.shortName)}</span></h2><p class="chapter-text">${verses}</p></div></article>`;
   };
 
+  function renderReadings(data: ReadingsPayload): void {
+    todayDate.textContent = `${data.dateLabel} · Pacific time`;
+    readingIndex.innerHTML = data.readings.map(indexMarkup).join("");
+    scripture.innerHTML = data.readings.map((reading) => chapterMarkup(reading, data.translation)).join("");
+    translationNote.innerHTML = `Scripture quotations are from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
+  }
+
+  function renderReadingsError(): void {
+    readingIndex.innerHTML = "";
+    scripture.innerHTML = '<div class="grid"><p class="status">The reading could not be loaded. Apply the local D1 migrations and Bible seed, then refresh.</p></div>';
+  }
+
+  // Stale responses from rapid translation switches must not overwrite newer ones.
+  let readingsRequest = 0;
+
   async function loadReadings(): Promise<void> {
+    const requestId = ++readingsRequest;
     try {
       const response = await fetch("/api/readings");
       if (!response.ok) throw new Error("Unable to load readings");
-      const data = await response.json() as { dateLabel: string; translation: Translation; readings: Reading[] };
-      todayDate.textContent = `${data.dateLabel} · Pacific time`;
-      readingIndex.innerHTML = data.readings.map(indexMarkup).join("");
-      scripture.innerHTML = data.readings.map((reading) => chapterMarkup(reading, data.translation)).join("");
-      translationNote.innerHTML = `Scripture quotations are from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
+      const data = await response.json() as ReadingsPayload;
+      if (requestId !== readingsRequest) return;
+      renderReadings(data);
     } catch {
-      readingIndex.innerHTML = "";
-      scripture.innerHTML = '<div class="grid"><p class="status">The reading could not be loaded. Apply the local D1 migrations and Bible seed, then refresh.</p></div>';
+      if (requestId !== readingsRequest) return;
+      renderReadingsError();
     }
   }
 
+  let hasKindleSender = false;
+
   function renderProfile(profile: Profile, openEditor = false): void {
+    hasKindleSender = Boolean(profile.kindleSender);
     if (!profile.email) {
       profileSettings.hidden = true;
       profileSection.hidden = true;
@@ -192,6 +211,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     }
     welcome.hidden = true;
     profileSection.hidden = false;
+    dispatchEvent(new Event("ten-lists:install-invite"));
     profileEmail.value = profile.email;
     profileCopy.textContent = `${profile.email} · Your rotation advances automatically at midnight Pacific.`;
     profileSettings.hidden = false;
@@ -223,9 +243,17 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   }
 
   async function loadProfile(openEditor = false): Promise<void> {
-    const response = await fetch("/api/profile");
-    if (response.ok) renderProfile(await response.json() as Profile, openEditor);
+    try {
+      const response = await fetch("/api/profile");
+      if (response.ok) renderProfile(await response.json() as Profile, openEditor);
+    } catch {
+      /* keep whatever is currently rendered */
+    }
   }
+
+  // Error responses are not guaranteed to be JSON (e.g. a gateway error page).
+  const jsonBody = (response: Response): Promise<{ error?: string; existing?: boolean }> =>
+    response.json().catch(() => ({})) as Promise<{ error?: string; existing?: boolean }>;
 
   editRotation.addEventListener("click", () => {
     rotationForm.hidden = false;
@@ -238,21 +266,29 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     const font = input.value as FontPreference;
     applyFont(font);
     profileMessage.textContent = "Saving font…";
-    const response = await fetch("/api/profile/preferences", { method:"PUT", headers:{ "content-type":"application/json" }, body:JSON.stringify({ fontPreference:font }) });
-    profileMessage.textContent = response.ok ? "Font saved to your profile." : "The font changed here, but could not be saved.";
+    try {
+      const response = await fetch("/api/profile/preferences", { method:"PUT", headers:{ "content-type":"application/json" }, body:JSON.stringify({ fontPreference:font }) });
+      profileMessage.textContent = response.ok ? "Font saved to your profile." : "The font changed here, but could not be saved.";
+    } catch {
+      profileMessage.textContent = "The font changed here, but could not be saved.";
+    }
   });
 
   translationOptions.addEventListener("change", async (event) => {
     const input = event.target as HTMLInputElement;
     if (input.name !== "translation") return;
     profileMessage.textContent = "Loading translation…";
-    const response = await fetch("/api/profile/preferences", { method:"PUT", headers:{ "content-type":"application/json" }, body:JSON.stringify({ translationPreference:input.value }) });
-    if (!response.ok) {
+    try {
+      const response = await fetch("/api/profile/preferences", { method:"PUT", headers:{ "content-type":"application/json" }, body:JSON.stringify({ translationPreference:input.value }) });
+      if (!response.ok) {
+        profileMessage.textContent = "The translation could not be saved.";
+        return;
+      }
+      await loadReadings();
+      profileMessage.textContent = "Translation saved to your profile.";
+    } catch {
       profileMessage.textContent = "The translation could not be saved.";
-      return;
     }
-    await loadReadings();
-    profileMessage.textContent = "Translation saved to your profile.";
   });
 
   dailyEmailForm.addEventListener("submit", async (event) => {
@@ -261,15 +297,20 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     button.disabled = true;
     button.textContent = "Saving…";
     dailyEmailMessage.textContent = "";
-    const response = await fetch("/api/profile/email", {
-      method:"PUT",
-      headers:{ "content-type":"application/json" },
-      body:JSON.stringify({ enabled:dailyEmailEnabled.checked, contentPreference:emailContent.value }),
-    });
-    const data = await response.json() as { error?: string };
-    button.disabled = false;
-    button.textContent = "Save email settings";
-    dailyEmailMessage.textContent = response.ok ? "Daily email settings saved." : (data.error || "The daily email settings could not be saved.");
+    try {
+      const response = await fetch("/api/profile/email", {
+        method:"PUT",
+        headers:{ "content-type":"application/json" },
+        body:JSON.stringify({ enabled:dailyEmailEnabled.checked, contentPreference:emailContent.value }),
+      });
+      const data = await jsonBody(response);
+      dailyEmailMessage.textContent = response.ok ? "Daily email settings saved." : (data.error || "The daily email settings could not be saved.");
+    } catch {
+      dailyEmailMessage.textContent = "The daily email settings could not be saved. Check your connection and try again.";
+    } finally {
+      button.disabled = false;
+      button.textContent = "Save email settings";
+    }
   });
 
   kindleForm.addEventListener("submit", async (event) => {
@@ -278,26 +319,36 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     button.disabled = true;
     button.textContent = "Saving…";
     kindleMessage.textContent = "";
-    const response = await fetch("/api/profile/kindle", {
-      method:"PUT",
-      headers:{ "content-type":"application/json" },
-      body:JSON.stringify({ kindleEmail:kindleEmail.value, enabled:kindleEnabled.checked, senderConfirmed:kindleConfirmed.checked }),
-    });
-    const data = await response.json() as { error?: string };
-    button.disabled = false;
-    button.textContent = "Save Kindle settings";
-    kindleMessage.textContent = response.ok ? "Kindle settings saved." : (data.error || "The Kindle settings could not be saved.");
+    try {
+      const response = await fetch("/api/profile/kindle", {
+        method:"PUT",
+        headers:{ "content-type":"application/json" },
+        body:JSON.stringify({ kindleEmail:kindleEmail.value, enabled:kindleEnabled.checked, senderConfirmed:kindleConfirmed.checked }),
+      });
+      const data = await jsonBody(response);
+      kindleMessage.textContent = response.ok ? "Kindle settings saved." : (data.error || "The Kindle settings could not be saved.");
+    } catch {
+      kindleMessage.textContent = "The Kindle settings could not be saved. Check your connection and try again.";
+    } finally {
+      button.disabled = false;
+      button.textContent = "Save Kindle settings";
+    }
   });
 
   kindleTest.addEventListener("click", async () => {
     kindleTest.disabled = true;
     kindleTest.textContent = "Sending…";
     kindleMessage.textContent = "";
-    const response = await fetch("/api/profile/kindle/test", { method:"POST" });
-    const data = await response.json() as { error?: string };
-    kindleTest.disabled = false;
-    kindleTest.textContent = "Send test document";
-    kindleMessage.textContent = response.ok ? "Test document sent. Check your Kindle library." : (data.error || "The test document could not be sent.");
+    try {
+      const response = await fetch("/api/profile/kindle/test", { method:"POST" });
+      const data = await jsonBody(response);
+      kindleMessage.textContent = response.ok ? "Test document sent. Check your Kindle library." : (data.error || "The test document could not be sent.");
+    } catch {
+      kindleMessage.textContent = "The test document could not be sent. Check your connection and try again.";
+    } finally {
+      kindleTest.disabled = !hasKindleSender;
+      kindleTest.textContent = "Send test document";
+    }
   });
 
   emailForm.addEventListener("submit", async (event) => {
@@ -306,17 +357,22 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     button.disabled = true;
     button.textContent = "Loading…";
     welcomeMessage.textContent = "";
-    const response = await fetch("/api/profile", { method:"POST", headers:{ "content-type":"application/json" }, body:JSON.stringify({ email:profileEmail.value }) });
-    const data = await response.json() as { error?: string; existing?: boolean };
-    button.disabled = false;
-    button.textContent = "Save my reading";
-    if (!response.ok) {
-      welcomeMessage.textContent = data.error || "The profile could not be loaded.";
-      return;
+    try {
+      const response = await fetch("/api/profile", { method:"POST", headers:{ "content-type":"application/json" }, body:JSON.stringify({ email:profileEmail.value }) });
+      const data = await jsonBody(response);
+      if (!response.ok) {
+        welcomeMessage.textContent = data.error || "The profile could not be loaded.";
+        return;
+      }
+      await loadProfile(!data.existing);
+      profileMessage.textContent = data.existing ? "Existing rotation loaded." : "Profile created. Daily link email is on.";
+      await loadReadings();
+    } catch {
+      welcomeMessage.textContent = "The profile could not be loaded. Check your connection and try again.";
+    } finally {
+      button.disabled = false;
+      button.textContent = "Save my reading";
     }
-    await loadProfile(!data.existing);
-    profileMessage.textContent = data.existing ? "Existing rotation loaded." : "Profile created. Daily link email is on.";
-    await loadReadings();
   });
 
   rotationForm.addEventListener("submit", async (event) => {
@@ -325,17 +381,33 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     const positions = Array.from(rotationFields.querySelectorAll("select")).map((select) => Number((select as HTMLSelectElement).value));
     button.disabled = true;
     button.textContent = "Saving…";
-    const response = await fetch("/api/profile/positions", { method:"PUT", headers:{ "content-type":"application/json" }, body:JSON.stringify({ positions }) });
-    const data = await response.json() as { error?: string };
-    button.disabled = false;
-    button.textContent = "Save rotation";
-    profileMessage.textContent = response.ok ? "Rotation saved. It advances at midnight Pacific." : (data.error || "The rotation could not be saved.");
-    if (response.ok) {
-      await loadProfile();
-      await loadReadings();
+    try {
+      const response = await fetch("/api/profile/positions", { method:"PUT", headers:{ "content-type":"application/json" }, body:JSON.stringify({ positions }) });
+      const data = await jsonBody(response);
+      profileMessage.textContent = response.ok ? "Rotation saved. It advances at midnight Pacific." : (data.error || "The rotation could not be saved.");
+      if (response.ok) {
+        await loadProfile();
+        await loadReadings();
+      }
+    } catch {
+      profileMessage.textContent = "The rotation could not be saved. Check your connection and try again.";
+    } finally {
+      button.disabled = false;
+      button.textContent = "Save rotation";
     }
   });
 
-  await loadReadings();
-  await loadProfile();
+  async function bootstrap(): Promise<void> {
+    try {
+      const response = await fetch("/api/bootstrap");
+      if (!response.ok) throw new Error("Unable to load readings");
+      const data = await response.json() as Bootstrap;
+      renderReadings(data);
+      renderProfile(data.profile);
+    } catch {
+      renderReadingsError();
+    }
+  }
+
+  await bootstrap();
 </script>

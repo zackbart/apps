@@ -6,6 +6,7 @@ import "@fontsource-variable/eb-garamond";
 import "@fontsource/cardo/400.css";
 import "@fontsource/cardo/700.css";
 import "../styles/global.css";
+import lexendWoff2 from "@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2?url";
 
 interface Props {
   title: string;
@@ -22,6 +23,9 @@ const { title, description } = Astro.props;
     <meta name="description" content={description} />
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href={lexendWoff2} as="font" type="font/woff2" crossorigin />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>{title}</title>
     <script is:inline>
       (() => {
@@ -32,5 +36,75 @@ const { title, description } = Astro.props;
       })();
     </script>
   </head>
-  <body><slot /></body>
+  <body>
+    <slot />
+    <aside class="install-bar" id="install-bar" aria-label="Install Ten Lists" hidden>
+      <p id="install-copy">Add Ten Lists to your Home Screen for quick daily reading.</p>
+      <div class="install-actions">
+        <button class="action" id="install-action" type="button" hidden>Add to Home Screen</button>
+        <button class="text-button" id="install-dismiss" type="button">Not now</button>
+      </div>
+    </aside>
+    <script is:inline>
+      if ("serviceWorker" in navigator) {
+        addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));
+      }
+      (() => {
+        const bar = document.getElementById("install-bar");
+        const copy = document.getElementById("install-copy");
+        const action = document.getElementById("install-action");
+        const DISMISSED = "ten-lists-install-dismissed";
+        const VISITED = "ten-lists-visited";
+        const returning = Boolean(localStorage.getItem(VISITED));
+        localStorage.setItem(VISITED, "1");
+        const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+        if (installed || localStorage.getItem(DISMISSED) || !matchMedia("(max-width: 36.99em)").matches) return;
+
+        const dismiss = () => { bar.hidden = true; localStorage.setItem(DISMISSED, "1"); };
+        document.getElementById("install-dismiss").addEventListener("click", dismiss);
+        addEventListener("appinstalled", dismiss);
+
+        const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent)
+          || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+        let deferred = null;
+        // A first-time visitor sees only the welcome; the install invitation
+        // waits until they have a profile or come back.
+        let invited = returning;
+
+        const reveal = () => {
+          if (!bar.hidden) return;
+          if (isIos) {
+            // iOS has no install API; show Share-menu instructions instead.
+            copy.innerHTML = 'Add Ten Lists to your Home Screen: tap '
+              + '<svg class="install-share-icon" viewBox="0 0 16 20" aria-label="Share" role="img"><g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V2M4.5 5 8 1.5 11.5 5"/><path d="M5 8H2v10.5h12V8h-3"/></g></svg>'
+              + ' Share, then “Add to Home Screen.”';
+            bar.hidden = false;
+          } else if (deferred) {
+            action.hidden = false;
+            bar.hidden = false;
+          }
+        };
+
+        if (!isIos) {
+          addEventListener("beforeinstallprompt", (event) => {
+            event.preventDefault();
+            deferred = event;
+            if (invited) reveal();
+          });
+          action.addEventListener("click", async () => {
+            if (!deferred) return;
+            deferred.prompt();
+            const { outcome } = await deferred.userChoice;
+            deferred = null;
+            if (outcome === "accepted") bar.hidden = true; else dismiss();
+          });
+        }
+        addEventListener("ten-lists:install-invite", () => {
+          invited = true;
+          reveal();
+        });
+        if (invited) reveal();
+      })();
+    </script>
+  </body>
 </html>

@@ -102,15 +102,24 @@ const cookieHeader = (id: string, request: Request): string => {
   return `${READER_COOKIE}=${encodeURIComponent(id)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`;
 };
 
+const PACIFIC_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: PACIFIC_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+
+const DATE_LABEL = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 const dateParts = (timestamp: number): Record<string, string> => Object.fromEntries(
-  new Intl.DateTimeFormat("en-US", {
-    timeZone: PACIFIC_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(timestamp)).map((part) => [part.type, part.value]),
+  PACIFIC_PARTS.formatToParts(new Date(timestamp)).map((part) => [part.type, part.value]),
 );
 
 const pacificDate = (timestamp = Date.now()): string => {
@@ -120,12 +129,7 @@ const pacificDate = (timestamp = Date.now()): string => {
 
 const pacificHour = (timestamp: number): number => Number(dateParts(timestamp).hour);
 
-const dateLabel = (date: string): string => new Intl.DateTimeFormat("en-US", {
-  month: "long",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-}).format(new Date(`${date}T00:00:00Z`));
+const dateLabel = (date: string): string => DATE_LABEL.format(new Date(`${date}T00:00:00Z`));
 
 const daysBetween = (start: string, end: string): number => {
   const parse = (value: string): number => {
@@ -146,13 +150,19 @@ async function ensureReader(db: D1Database, id: string): Promise<void> {
   ]);
 }
 
-async function readingSelections(db: D1Database, id: string, today = pacificDate()): Promise<Omit<Reading, "verses">[]> {
-  await ensureReader(db, id);
-  const progress = await db.prepare(
-    "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id",
-  ).bind(id).all<ProgressRow>();
+async function loadProgress(db: D1Database, id: string): Promise<ProgressRow[]> {
+  const query = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
+  let rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
+  if (rows.length < LISTS.length || rows.some((row) => row.anchor_date === null)) {
+    await ensureReader(db, id);
+    rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
+  }
+  return rows;
+}
 
-  return progress.results.map((row) => {
+async function readingSelections(db: D1Database, id: string, today = pacificDate()): Promise<Omit<Reading, "verses">[]> {
+  const progress = await loadProgress(db, id);
+  return progress.map((row) => {
     const list = LISTS[row.list_id - 1];
     const elapsed = daysBetween(row.anchor_date ?? today, today);
     const position = (row.position + elapsed) % list.chapters.length;
@@ -167,37 +177,52 @@ async function readingSelections(db: D1Database, id: string, today = pacificDate
   });
 }
 
+async function attachVerses(
+  db: D1Database,
+  selections: Omit<Reading, "verses">[],
+  translation: TranslationPreference,
+): Promise<Reading[]> {
+  const results = await db.batch<VerseRow>(selections.map((reading) => {
+    const chapter = LISTS[reading.listId - 1].chapters[reading.position];
+    return db.prepare(
+      "SELECT verse, text FROM verses WHERE translation = ? AND book_code = ? AND chapter = ? ORDER BY verse",
+    ).bind(translation, chapter.bookCode, chapter.chapter);
+  }));
+  return selections.map((reading, index) => {
+    const verses = results[index].results;
+    if (verses.length === 0) {
+      throw new Error(`Missing ${translation.toUpperCase()} text for ${reading.reference}`);
+    }
+    return { ...reading, verses };
+  });
+}
+
 async function readingsForReader(
   db: D1Database,
   id: string,
   today = pacificDate(),
   translation: TranslationPreference = "bsb",
 ): Promise<Reading[]> {
-  const selections = await readingSelections(db, id, today);
-  return Promise.all(selections.map(async (reading) => {
-    const chapter = LISTS[reading.listId - 1].chapters[reading.position];
-    const verses = await db.prepare(
-      "SELECT verse, text FROM verses WHERE translation = ? AND book_code = ? AND chapter = ? ORDER BY verse",
-    ).bind(translation, chapter.bookCode, chapter.chapter).all<VerseRow>();
-    if (verses.results.length === 0) {
-      throw new Error(`Missing ${translation.toUpperCase()} text for ${chapter.bookCode} ${chapter.chapter}`);
-    }
-    return { ...reading, verses: verses.results };
-  }));
+  return attachVerses(db, await readingSelections(db, id, today), translation);
+}
+
+async function readerRow(db: D1Database, id: string): Promise<ReaderProfile | null> {
+  return db.prepare(
+    `SELECT id, email, emails_enabled, font_preference, translation_preference,
+            kindle_email, kindle_enabled, kindle_sender_confirmed, email_content_preference
+     FROM readers WHERE id = ?`,
+  ).bind(id).first<ReaderProfile>();
 }
 
 async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const today = pacificDate();
-  await ensureReader(env.DB, reader.id);
-  const profile = await env.DB.prepare(
-    "SELECT translation_preference FROM readers WHERE id = ?",
-  ).bind(reader.id).first<{ translation_preference: TranslationPreference }>();
+  const profile = await readerRow(env.DB, reader.id);
   const translation = profile?.translation_preference ?? "bsb";
   const readings = await readingsForReader(env.DB, reader.id, today, translation);
-  const headers = new Headers();
-  if (reader.isNew) headers.set("set-cookie", cookieHeader(reader.id, request));
-  return json({ date: today, dateLabel: dateLabel(today), translation: TRANSLATIONS[translation], readings }, { headers });
+  return json({ date: today, dateLabel: dateLabel(today), translation: TRANSLATIONS[translation], readings }, {
+    headers: { "set-cookie": cookieHeader(reader.id, request) },
+  });
 }
 
 const normalizeEmail = (value: unknown): string | null => {
@@ -214,15 +239,12 @@ const normalizeKindleEmail = (value: unknown): string | null => {
 
 const kindleSender = (env: Env): string | null => env.KINDLE_EMAIL_FROM ?? env.EMAIL_FROM ?? null;
 
-async function profilePayload(env: Env, id: string): Promise<Record<string, unknown>> {
-  await ensureReader(env.DB, id);
-  const profile = await env.DB.prepare(
-    `SELECT id, email, emails_enabled, font_preference, translation_preference,
-            kindle_email, kindle_enabled, kindle_sender_confirmed, email_content_preference
-     FROM readers WHERE id = ?`,
-  ).bind(id).first<ReaderProfile>();
-  const today = pacificDate();
-  const selections = await readingSelections(env.DB, id, today);
+function profilePayload(
+  env: Env,
+  profile: ReaderProfile | null,
+  selections: Omit<Reading, "verses">[],
+  today: string,
+): Record<string, unknown> {
   return {
     email: profile?.email ?? null,
     emailsEnabled: profile?.emails_enabled === 1,
@@ -249,9 +271,28 @@ async function profilePayload(env: Env, id: string): Promise<Record<string, unkn
 
 async function getProfile(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
-  const headers = new Headers();
-  if (reader.isNew) headers.set("set-cookie", cookieHeader(reader.id, request));
-  return json(await profilePayload(env, reader.id), { headers });
+  const today = pacificDate();
+  const selections = await readingSelections(env.DB, reader.id, today);
+  const profile = await readerRow(env.DB, reader.id);
+  return json(profilePayload(env, profile, selections, today), {
+    headers: { "set-cookie": cookieHeader(reader.id, request) },
+  });
+}
+
+async function getBootstrap(request: Request, env: Env): Promise<Response> {
+  const reader = readerId(request);
+  const today = pacificDate();
+  const selections = await readingSelections(env.DB, reader.id, today);
+  const profile = await readerRow(env.DB, reader.id);
+  const translation = profile?.translation_preference ?? "bsb";
+  const readings = await attachVerses(env.DB, selections, translation);
+  return json({
+    date: today,
+    dateLabel: dateLabel(today),
+    translation: TRANSLATIONS[translation],
+    readings,
+    profile: profilePayload(env, profile, selections, today),
+  }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
 async function saveProfile(request: Request, env: Env): Promise<Response> {
@@ -383,10 +424,7 @@ const sameOrigin = (request: Request): boolean => {
 
 async function emailPreview(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
-  await ensureReader(env.DB, reader.id);
-  const profile = await env.DB.prepare(
-    "SELECT font_preference, translation_preference, email_content_preference FROM readers WHERE id = ?",
-  ).bind(reader.id).first<{ font_preference: FontPreference; translation_preference: TranslationPreference; email_content_preference: EmailContentPreference }>();
+  const profile = await readerRow(env.DB, reader.id);
   const today = pacificDate();
   const translation = profile?.translation_preference ?? "bsb";
   const baseUrl = (env.APP_URL ?? new URL(request.url).origin).replace(/\/$/, "");
@@ -403,10 +441,7 @@ async function emailPreview(request: Request, env: Env): Promise<Response> {
 
 async function kindleContent(request: Request, env: Env): Promise<ReturnType<typeof kindleDocument>> {
   const reader = readerId(request);
-  await ensureReader(env.DB, reader.id);
-  const profile = await env.DB.prepare(
-    "SELECT translation_preference FROM readers WHERE id = ?",
-  ).bind(reader.id).first<{ translation_preference: TranslationPreference }>();
+  const profile = await readerRow(env.DB, reader.id);
   const today = pacificDate();
   const translation = profile?.translation_preference ?? "bsb";
   return kindleDocument({
@@ -466,67 +501,85 @@ async function sendKindleTest(request: Request, env: Env): Promise<Response> {
   }
 }
 
+const DELIVERY_BATCH = 100;
+
+// Fetch due readers in batches, skipping ones already attempted this run so a
+// send failure cannot re-select the same rows and loop forever.
+async function forEachDueReader<T extends { id: string }>(
+  db: D1Database,
+  query: string,
+  today: string,
+  deliver: (reader: T) => Promise<void>,
+): Promise<void> {
+  const attempted = new Set<string>();
+  while (true) {
+    const batch = (await db.prepare(query).bind(today).all<T>()).results;
+    const due = batch.filter((reader) => !attempted.has(reader.id));
+    if (due.length === 0) break;
+    for (const reader of due) {
+      attempted.add(reader.id);
+      try {
+        await deliver(reader);
+      } catch (error) {
+        console.error(`Daily delivery failed for reader ${reader.id}`, error);
+      }
+    }
+    if (batch.length < DELIVERY_BATCH) break;
+  }
+}
+
 async function sendDailyReadings(env: Env, scheduledTime: number): Promise<void> {
-  if (pacificHour(scheduledTime) !== DAILY_DELIVERY_HOUR) return;
+  // Any hour from 5:00 Pacific onward retries readers still due today, so one
+  // failed invocation no longer skips the whole day.
+  if (pacificHour(scheduledTime) < DAILY_DELIVERY_HOUR) return;
   if (!env.EMAIL) {
     console.log("Daily delivery skipped: EMAIL is not configured.");
     return;
   }
   const today = pacificDate(scheduledTime);
+  const appUrl = env.APP_URL && !env.APP_URL.includes("localhost")
+    ? env.APP_URL.replace(/\/$/, "")
+    : null;
 
-  if (env.EMAIL_FROM && env.APP_URL) {
-    const readers = await env.DB.prepare(
-      `SELECT id, email, font_preference, translation_preference, email_content_preference FROM readers
-       WHERE email IS NOT NULL AND emails_enabled = 1
-         AND (last_emailed_on IS NULL OR last_emailed_on < ?)
-       LIMIT 100`,
-    ).bind(today).all<EmailReader>();
-
-    for (const reader of readers.results) {
+  if (env.EMAIL_FROM && appUrl) {
+    await forEachDueReader<EmailReader>(env.DB, `
+      SELECT id, email, font_preference, translation_preference, email_content_preference FROM readers
+      WHERE email IS NOT NULL AND emails_enabled = 1
+        AND (last_emailed_on IS NULL OR last_emailed_on < ?)
+      ORDER BY last_emailed_on LIMIT ${DELIVERY_BATCH}`, today, async (reader) => {
       const content = readingEmail({
         dateLabel: dateLabel(today),
         readings: await readingsForReader(env.DB, reader.id, today, reader.translation_preference),
-        appUrl: `${env.APP_URL.replace(/\/$/, "")}/r/${reader.id}`,
+        appUrl: `${appUrl}/r/${reader.id}`,
         fontPreference: reader.font_preference,
         translation: TRANSLATIONS[reader.translation_preference],
         contentPreference: reader.email_content_preference,
       });
-      try {
-        await env.EMAIL.send({ to: reader.email, from: env.EMAIL_FROM, ...content });
-        await env.DB.prepare("UPDATE readers SET last_emailed_on = ? WHERE id = ?").bind(today, reader.id).run();
-      } catch (error) {
-        console.error(`Daily reading email failed for reader ${reader.id}`, error);
-      }
-    }
+      await env.EMAIL!.send({ to: reader.email, from: env.EMAIL_FROM!, ...content });
+      await env.DB.prepare("UPDATE readers SET last_emailed_on = ? WHERE id = ?").bind(today, reader.id).run();
+    });
   } else {
-    console.log("Daily reading email skipped: EMAIL_FROM or APP_URL is not configured.");
+    console.log("Daily reading email skipped: EMAIL_FROM or a non-localhost APP_URL is not configured.");
   }
 
-  const from = kindleSender(env);
-  if (!from) {
+  if (!kindleSender(env)) {
     console.log("Daily Kindle delivery skipped: KINDLE_EMAIL_FROM or EMAIL_FROM is not configured.");
     return;
   }
-  const kindleReaders = await env.DB.prepare(
-    `SELECT id, kindle_email, translation_preference FROM readers
-     WHERE kindle_email IS NOT NULL AND kindle_enabled = 1 AND kindle_sender_confirmed = 1
-       AND (last_kindle_emailed_on IS NULL OR last_kindle_emailed_on < ?)
-     LIMIT 100`,
-  ).bind(today).all<KindleReader>();
-  for (const reader of kindleReaders.results) {
-    try {
-      const content = kindleDocument({
-        date: today,
-        dateLabel: dateLabel(today),
-        readings: await readingsForReader(env.DB, reader.id, today, reader.translation_preference),
-        translation: TRANSLATIONS[reader.translation_preference],
-      });
-      await sendKindleDocument(env, reader.kindle_email, content);
-      await env.DB.prepare("UPDATE readers SET last_kindle_emailed_on = ? WHERE id = ?").bind(today, reader.id).run();
-    } catch (error) {
-      console.error(`Daily Kindle delivery failed for reader ${reader.id}`, error);
-    }
-  }
+  await forEachDueReader<KindleReader>(env.DB, `
+    SELECT id, kindle_email, translation_preference FROM readers
+    WHERE kindle_email IS NOT NULL AND kindle_enabled = 1 AND kindle_sender_confirmed = 1
+      AND (last_kindle_emailed_on IS NULL OR last_kindle_emailed_on < ?)
+    ORDER BY last_kindle_emailed_on LIMIT ${DELIVERY_BATCH}`, today, async (reader) => {
+    const content = kindleDocument({
+      date: today,
+      dateLabel: dateLabel(today),
+      readings: await readingsForReader(env.DB, reader.id, today, reader.translation_preference),
+      translation: TRANSLATIONS[reader.translation_preference],
+    });
+    await sendKindleDocument(env, reader.kindle_email, content);
+    await env.DB.prepare("UPDATE readers SET last_kindle_emailed_on = ? WHERE id = ?").bind(today, reader.id).run();
+  });
 }
 
 async function restoreProfile(request: Request, env: Env, id: string): Promise<Response> {
@@ -547,6 +600,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "brs", status: "ok" });
+    if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
     if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
     if (request.method === "GET" && url.pathname === "/api/profile") return getProfile(request, env);
     if (request.method === "GET" && url.pathname === "/email-preview") return emailPreview(request, env);

@@ -12,21 +12,23 @@
     "crons": ["0 * * * *"]
   },
   "vars": {
-    "APP_URL": "http://localhost:8787"
+    "APP_URL": "https://brs.onemany.workers.dev",
+    "EMAIL_FROM": "readings@from.onemany.xyz"
   },
-  // To enable daily reading emails, onboard a sending domain
-  // in Cloudflare Email Service, set EMAIL_FROM below, and uncomment the binding.
-  // "send_email": [{ "name": "EMAIL", "remote": true }],
-  // "vars": {
-  //   "APP_URL": "https://your-domain.example",
-  //   "EMAIL_FROM": "readings@your-domain.example",
-  //   "KINDLE_EMAIL_FROM": "kindle@your-domain.example"
-  // },
+  // Daily reading + Kindle email. `from.onemany.xyz` is onboarded in
+  // Cloudflare Email Service; keep the binding locked to this sender.
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_sender_addresses": ["readings@from.onemany.xyz"],
+      "remote": true
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "brs-db",
-      "database_id": "local",
+      "database_id": "a6e21155-1d05-4049-ac38-a0f8b88a517d",
       "migrations_dir": "migrations"
     }
   ],
