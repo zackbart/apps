@@ -1,0 +1,38 @@
+# Ten Lists (brs)
+
+Daily Bible reading app for Grant Horner's ten-list method: one chapter from
+each of ten lists per day, each list cycling independently. Installable PWA
+with optional daily email and Kindle delivery.
+
+## Stack
+
+- Astro static frontend (`src/pages`, `src/layouts`, `src/styles`) built to `dist/`
+- Cloudflare Worker API + hourly cron (`src/index.ts`), config in `wrangler.jsonc`
+- D1 database `brs-db`; schema in `migrations/`, Bible text in `seed/*.sql`
+- Cloudflare Email Service, sender `readings@from.onemany.xyz`
+
+## Commands
+
+```sh
+npm run dev                # build + wrangler dev on :8787
+npm run check              # astro check + tsc
+npm run db:migrate:local   # apply migrations to local D1
+npm run db:seed:local      # seed all five translations locally
+npm run deploy             # build + remote migrations + deploy
+```
+
+## Facts and gotchas
+
+- Production: https://brs.onemany.workers.dev (One&Many Cloudflare account).
+  Pushes to `main` deploy via Workers Builds; deploys auto-apply pending
+  migrations, so schema changes ship in the same commit as the code.
+- Readers are identified by the `ten_lists_reader` cookie (UUID, no passwords).
+  The UUID is the auth token — profile links `/r/<id>` restore it.
+- Rotation state is virtual: `position + days since anchor_date`, computed at
+  read time. Never write daily position updates.
+- When changing cached behavior (pages, API, assets), bump `VERSION` in
+  `public/sw.js` or clients keep the old service worker caches.
+- Local dev needs a seeded local D1 (`db:migrate:local` + `db:seed:local`)
+  or every reading endpoint 500s.
+- Times are America/Los_Angeles everywhere; email/Kindle delivery runs
+  hourly from 5:00 Pacific and is idempotent per day.
