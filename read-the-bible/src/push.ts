@@ -83,6 +83,14 @@ const signingKey = async (keys: VapidKeys): Promise<CryptoKey> => {
   if (point.length !== 65 || point[0] !== 0x04) {
     throw new Error("VAPID_PUBLIC_KEY is not an uncompressed P-256 point.");
   }
+  // The stored secret is decoded and re-encoded rather than passed through:
+  // JWK's "d" must be unpadded url-safe base64 exactly, and a secret pasted
+  // with padding, +/ alphabet, or a trailing newline fails the import with
+  // an unhelpful DataError. The bytes are what matter, not the spelling.
+  const scalar = decodeBase64Url(keys.privateKey.trim());
+  if (scalar.length !== 32) {
+    throw new Error("VAPID_PRIVATE_KEY does not decode to a 32-byte P-256 scalar.");
+  }
   return crypto.subtle.importKey(
     "jwk",
     {
@@ -90,7 +98,7 @@ const signingKey = async (keys: VapidKeys): Promise<CryptoKey> => {
       crv: "P-256",
       x: encodeBase64Url(point.subarray(1, 33)),
       y: encodeBase64Url(point.subarray(33, 65)),
-      d: keys.privateKey,
+      d: encodeBase64Url(scalar),
     },
     { name: "ECDSA", namedCurve: "P-256" },
     false,

@@ -28,6 +28,10 @@ const installPrompt = (): InstallPrompt | null =>
   (window as Window & { __rtbInstall?: { deferred: InstallPrompt | null } }).__rtbInstall?.deferred ?? null;
 
 const SHARE_GLYPH = '<svg class="install-share-icon" viewBox="0 0 16 20" aria-label="Share" role="img"><g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V2M4.5 5 8 1.5 11.5 5"/><path d="M5 8H2v10.5h12V8h-3"/></g></svg>';
+// The rounded square with a plus — the exact icon "Add to Home Screen" wears
+// in the share menu, so the reader is matching a picture, not parsing words.
+const ADD_GLYPH = '<svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="1.75" width="16.5" height="16.5" rx="4"/><path d="M10 6.5v7M6.5 10h7"/></g></svg>';
+const HOME_GLYPH = '<svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="6.6" height="6.6"/><rect x="11.4" y="2" width="6.6" height="6.6"/><rect x="2" y="11.4" width="6.6" height="6.6"/><rect x="11.4" y="11.4" width="6.6" height="6.6"/></g></svg>';
 
 const reduced = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -386,9 +390,15 @@ export const startOnboarding = (profile: Profile): boolean => {
     } else {
       // iOS has no install API, and the sheet navigator.share() opens does
       // not carry "Add to Home Screen" — only Safari's own toolbar share
-      // does. So the instruction is the button, and it has to point there.
+      // does. No button can do this for the reader, so the instruction
+      // carries the whole weight: three steps, wearing the same icons iOS
+      // itself will show them.
       installCopy.innerHTML = isIos()
-        ? `From the Home Screen it opens full screen and can remind you each morning. In Safari’s toolbar, tap ${SHARE_GLYPH} <strong>Share</strong>, then <strong>Add to Home Screen</strong>.`
+        ? `<ol class="install-steps">
+            <li><span class="install-step-icon">${SHARE_GLYPH}</span><span>Tap <strong>Share</strong> in Safari’s toolbar — the bottom of the screen on iPhone.</span></li>
+            <li><span class="install-step-icon">${ADD_GLYPH}</span><span>Choose <strong>Add to Home Screen</strong>. It’s a little way down the list — scroll if you don’t see it.</span></li>
+            <li><span class="install-step-icon">${HOME_GLYPH}</span><span>Open <strong>Read the Bible</strong> from your Home Screen. It opens full screen and can remind you each morning.</span></li>
+          </ol>`
         : "You can add Read the Bible to your Home Screen from your browser’s menu whenever you like. It opens full screen and keeps your place.";
       finishButton.textContent = "Start reading";
       finishButton.className = "action";
