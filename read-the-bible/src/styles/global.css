@@ -269,6 +269,21 @@ a:hover { text-decoration-color:transparent; }
 .group-note { margin:9px 0 0; padding:0 4px; color:var(--faint); font-size:12px; line-height:18px; }
 .group-note a { color:inherit; }
 
+/* Preferences has three jobs: delivery, reading choices, and progress. Each
+   section keeps the grouped-row vocabulary, while the small headings make the
+   three delivery channels legible without adding explanatory paragraphs. */
+.preference-section { margin-top:32px; }
+#delivery-section { margin-top:0; }
+.preference-block { margin-top:18px; }
+.preference-block + .preference-block { margin-top:26px; }
+.preference-block-title {
+  margin:0 0 9px; padding:0 4px; font-size:15px; font-weight:600;
+  line-height:20px; letter-spacing:-.01em;
+}
+.preference-choice + .preference-choice { margin-top:20px; }
+.preference-section .sheet-actions { margin-top:12px; }
+.preference-section .profile-message:empty { min-height:0; margin-top:0; }
+
 .row {
   display:flex; align-items:center; gap:12px; width:100%; min-height:54px;
   padding:9px 16px; border:0; background:none; text-align:left; font-size:15px;
