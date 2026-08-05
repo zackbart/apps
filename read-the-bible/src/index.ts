@@ -199,22 +199,7 @@ const daysBetween = (start: string, end: string): number => {
     const [year, month, day] = value.split("-").map(Number);
     return Date.UTC(year, month - 1, day);
   };
-  return Math.round((parse(end) - parse(start)) / 86_400_000);
-};
-
-// Dates travel through query strings when someone turns to another day's
-// reading. Keep the accepted form deliberately narrow and round-trip it
-// through UTC so values such as 2026-02-31 cannot silently become March.
-const normalizeDate = (value: string | null, fallback: string): string | null => {
-  if (value === null || value === "") return fallback;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const [year, month, day] = value.split("-").map(Number);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  return parsed.getUTCFullYear() === year
-    && parsed.getUTCMonth() === month - 1
-    && parsed.getUTCDate() === day
-    ? value
-    : null;
+  return Math.max(0, Math.round((parse(end) - parse(start)) / 86_400_000));
 };
 
 async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<void> {
@@ -239,19 +224,18 @@ async function loadProgress(db: D1Database, id: string, today = localDate()): Pr
   return rows;
 }
 
-async function readingSelections(
-  db: D1Database,
-  id: string,
-  date = localDate(),
-  initializeOn = date,
-): Promise<Omit<Reading, "verses">[]> {
-  const progress = await loadProgress(db, id, initializeOn);
-  return progress.map((row) => {
+// Every list starts together, but using the least elapsed list keeps the
+// boundary honest for older or repaired profiles whose anchors may differ.
+// No adjustment may put even one list before the point the reader chose.
+const rewindAvailable = (progress: ProgressRow[], today: string): number => Math.max(0, Math.min(
+  ...progress.map((row) => daysBetween(row.anchor_date ?? today, today)),
+));
+
+const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses">[] =>
+  progress.map((row) => {
     const list = LISTS[row.list_id - 1];
-    const elapsed = daysBetween(row.anchor_date ?? initializeOn, date);
-    // JavaScript's % keeps a negative sign. Normalize it so dates before the
-    // anchor wrap backwards through each list just as future dates wrap ahead.
-    const position = ((row.position + elapsed) % list.chapters.length + list.chapters.length) % list.chapters.length;
+    const elapsed = daysBetween(row.anchor_date ?? today, today);
+    const position = (row.position + elapsed) % list.chapters.length;
     const chapter = list.chapters[position];
     return {
       listId: list.id,
@@ -261,6 +245,9 @@ async function readingSelections(
       reference: `${chapter.bookName} ${chapter.chapter}`,
     };
   });
+
+async function readingSelections(db: D1Database, id: string, today = localDate()): Promise<Omit<Reading, "verses">[]> {
+  return selectionsFromProgress(await loadProgress(db, id, today), today);
 }
 
 async function attachVerses(
@@ -286,11 +273,10 @@ async function attachVerses(
 async function readingsForReader(
   db: D1Database,
   id: string,
-  date = localDate(),
+  today = localDate(),
   translation: TranslationPreference = DEFAULT_TRANSLATION,
-  initializeOn = date,
 ): Promise<Reading[]> {
-  return attachVerses(db, await readingSelections(db, id, date, initializeOn), translation);
+  return attachVerses(db, await readingSelections(db, id, today), translation);
 }
 
 async function readerRow(db: D1Database, id: string): Promise<ReaderProfile | null> {
@@ -306,8 +292,6 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const date = normalizeDate(new URL(request.url).searchParams.get("date"), today);
-  if (!date) return json({ error: "Choose a valid reading date." }, { status: 400 });
   // The walkthrough shows a translation the moment it is tapped, so the reading
   // can be asked for by name rather than waiting for the choice to finish
   // saving. Only a name we ship counts; anything else falls back to the row.
@@ -315,8 +299,15 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const translation = (TRANSLATION_IDS as string[]).includes(asked ?? "")
     ? asked as TranslationPreference
     : profile?.translation_preference ?? DEFAULT_TRANSLATION;
-  const readings = await readingsForReader(env.DB, reader.id, date, translation, today);
-  return json({ date, today, dateLabel: dateLabel(date), translation: TRANSLATIONS[translation], readings }, {
+  const progress = await loadProgress(env.DB, reader.id, today);
+  const readings = await attachVerses(env.DB, selectionsFromProgress(progress, today), translation);
+  return json({
+    date: today,
+    dateLabel: dateLabel(today),
+    rewindAvailable: rewindAvailable(progress, today),
+    translation: TRANSLATIONS[translation],
+    readings,
+  }, {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
 }
@@ -381,18 +372,14 @@ async function getBootstrap(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const date = normalizeDate(new URL(request.url).searchParams.get("date"), today);
-  if (!date) return json({ error: "Choose a valid reading date." }, { status: 400 });
-  const selections = await readingSelections(env.DB, reader.id, today);
+  const progress = await loadProgress(env.DB, reader.id, today);
+  const selections = selectionsFromProgress(progress, today);
   const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
-  const readingSelectionsForDate = date === today
-    ? selections
-    : await readingSelections(env.DB, reader.id, date);
-  const readings = await attachVerses(env.DB, readingSelectionsForDate, translation);
+  const readings = await attachVerses(env.DB, selections, translation);
   return json({
-    date,
-    today,
-    dateLabel: dateLabel(date),
+    date: today,
+    dateLabel: dateLabel(today),
+    rewindAvailable: rewindAvailable(progress, today),
     translation: TRANSLATIONS[translation],
     readings,
     profile: profilePayload(env, profile, selections, today),
@@ -452,6 +439,54 @@ async function savePositions(request: Request, env: Env): Promise<Response> {
     "UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP WHERE reader_id = ? AND list_id = ?",
   ).bind(position, today, reader.id, LISTS[index].id)));
   return json({ ok: true, date: today });
+}
+
+// Move the virtual clock behind all ten lists. A negative value means "I
+// missed this many days" and moves the anchor forward; a positive value moves
+// it back. Because anchors never move past today, the reader can return to the
+// starting chapters they chose but cannot cycle into chapters before them.
+async function adjustProgress(request: Request, env: Env): Promise<Response> {
+  let payload: { days?: unknown };
+  try {
+    payload = await request.json<{ days?: unknown }>();
+  } catch {
+    return json({ error: "The adjustment could not be read." }, { status: 400 });
+  }
+  const days = Number(payload.days);
+  if (!Number.isInteger(days) || days === 0 || Math.abs(days) > 3650) {
+    return json({ error: "Choose between 1 and 3,650 days." }, { status: 400 });
+  }
+
+  const reader = readerId(request);
+  const profile = await readerRow(env.DB, reader.id);
+  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  const progress = await loadProgress(env.DB, reader.id, today);
+  const available = rewindAvailable(progress, today);
+  if (days < -available) {
+    return json({
+      error: available === 0
+        ? "You are already at your starting point."
+        : `You can move back ${available} more ${available === 1 ? "day" : "days"}.`,
+      rewindAvailable: available,
+    }, { status: 400 });
+  }
+
+  const anchorDelta = -days;
+  const modifier = `${anchorDelta >= 0 ? "+" : ""}${anchorDelta} days`;
+  await env.DB.prepare(
+    "UPDATE progress SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP WHERE reader_id = ?",
+  ).bind(modifier, reader.id).run();
+
+  const updatedProgress = await loadProgress(env.DB, reader.id, today);
+  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
+  const readings = await attachVerses(env.DB, selectionsFromProgress(updatedProgress, today), translation);
+  return json({
+    date: today,
+    dateLabel: dateLabel(today),
+    rewindAvailable: rewindAvailable(updatedProgress, today),
+    translation: TRANSLATIONS[translation],
+    readings,
+  }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
 async function savePreferences(request: Request, env: Env): Promise<Response> {
@@ -1115,6 +1150,10 @@ export default {
     if (request.method === "PUT" && url.pathname === "/api/profile/positions") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return savePositions(request, env);
+    }
+    if (request.method === "PUT" && url.pathname === "/api/profile/progress") {
+      if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
+      return adjustProgress(request, env);
     }
 
     if (request.method === "PUT" && url.pathname === "/api/profile/preferences") {
