@@ -12,7 +12,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     <div class="page-head">
       <span id="chapter-list">Loading…</span>
       <span class="spacer"></span>
-      <button class="page-date" id="reading-date" type="button" aria-haspopup="dialog" aria-label="Choose reading day"></button>
+      <button class="page-date" id="today-date" type="button" aria-haspopup="dialog" aria-label="Adjust your reading place" disabled></button>
     </div>
 
     <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
@@ -58,17 +58,27 @@ import TypeSheet from "../components/TypeSheet.astro";
     <button class="dock-type" id="dock-type" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Type and surface">Aa</button>
   </nav>
 
-  <Sheet id="day-sheet" label="Choose a reading day" title="The day’s ten" metaId="day-sheet-meta">
-    <div class="day-turner" aria-label="Reading day">
-      <button class="day-arrow" id="day-prev" type="button" aria-label="Previous day">←</button>
-      <div class="day-folio">
-        <strong id="day-date">Today</strong>
-        <button id="day-today" type="button" hidden>Return to today</button>
-      </div>
-      <button class="day-arrow" id="day-next" type="button" aria-label="Next day">→</button>
-    </div>
-    <p class="day-message" id="day-message" aria-live="polite"></p>
+  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s ten" metaId="day-sheet-meta">
     <div id="day-list"></div>
+  </Sheet>
+
+  <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
+    <p class="place-copy">Missed a day? Move today’s reading back. Tomorrow will continue from the new place.</p>
+    <div class="place-turner" aria-label="Progress adjustment">
+      <button class="place-arrow" id="place-back" type="button" aria-label="Move one day back">←</button>
+      <div class="place-folio">
+        <strong id="place-shift">Today</strong>
+        <span>across all ten lists</span>
+      </div>
+      <button class="place-arrow" id="place-forward" type="button" aria-label="Move one day forward">→</button>
+    </div>
+    <p class="place-boundary" id="place-boundary"></p>
+    <p class="profile-message" id="place-message" aria-live="polite"></p>
+
+    <div slot="foot" class="sheet-foot sheet-foot--stack">
+      <button class="action" id="place-save" type="button" disabled>No change</button>
+      <button class="text-button" id="place-cancel" type="button">Cancel</button>
+    </div>
   </Sheet>
 
   <TypeSheet />
@@ -89,7 +99,7 @@ import TypeSheet from "../components/TypeSheet.astro";
   const chapterSub = byId<HTMLElement>("chapter-sub");
   const chapterText = byId<HTMLElement>("chapter-text");
   const readingEnd = byId<HTMLElement>("reading-end");
-  const readingDate = byId<HTMLButtonElement>("reading-date");
+  const todayDate = byId<HTMLButtonElement>("today-date");
   const welcome = byId<HTMLElement>("welcome");
   const emailForm = byId<HTMLFormElement>("email-form");
   const profileEmail = byId<HTMLInputElement>("profile-email");
@@ -104,32 +114,30 @@ import TypeSheet from "../components/TypeSheet.astro";
   const dockCount = byId<HTMLElement>("dock-count");
   const dayList = byId<HTMLElement>("day-list");
   const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
-  const dayPrev = byId<HTMLButtonElement>("day-prev");
-  const dayNext = byId<HTMLButtonElement>("day-next");
-  const dayDate = byId<HTMLElement>("day-date");
-  const dayToday = byId<HTMLButtonElement>("day-today");
-  const dayMessage = byId<HTMLElement>("day-message");
+  const placeBack = byId<HTMLButtonElement>("place-back");
+  const placeForward = byId<HTMLButtonElement>("place-forward");
+  const placeShift = byId<HTMLElement>("place-shift");
+  const placeBoundary = byId<HTMLElement>("place-boundary");
+  const placeMessage = byId<HTMLElement>("place-message");
+  const placeSave = byId<HTMLButtonElement>("place-save");
+  const placeCancel = byId<HTMLButtonElement>("place-cancel");
 
   let readings: Reading[] = [];
   let translation: Translation | null = null;
   let current = 0;
-  let selectedDate = "";
-  let today = "";
+  let availableToRewind = 0;
+  let placeDraft = 0;
+  let placeSaving = false;
 
   const pad = (value: number): string => String(value).padStart(2, "0");
 
-  const shiftDate = (date: string, days: number): string => {
-    const shifted = new Date(`${date}T00:00:00Z`);
-    shifted.setUTCDate(shifted.getUTCDate() + days);
-    return shifted.toISOString().slice(0, 10);
-  };
-
   // ---------------------------------------------------------------------------
-  // The day's ten, in a sheet. Tapping the date or the middle of the dock asks
-  // "where am I?" and this is the answer — the whole day at once, on one screen.
+  // The day's ten, in a sheet. Tapping the middle of the dock asks "where am I
+  // in today?" and this is the answer — the whole day at once, on one screen.
   // ---------------------------------------------------------------------------
 
   const daySheet = createSheet("day-sheet");
+  const placeSheet = createSheet("place-sheet", { onClose: () => resetPlaceDraft() });
 
   const renderDayList = (): void => {
     dayList.innerHTML = readings.map((reading, index) => `
@@ -144,11 +152,6 @@ import TypeSheet from "../components/TypeSheet.astro";
     daySheetMeta.textContent = readings.length ? `${current + 1} of ${readings.length}` : "";
   };
 
-  const openDaySheet = (): void => {
-    renderDayList();
-    daySheet?.open();
-  };
-
   dayList.addEventListener("click", (event) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>(".sheet-row");
     if (!row) return;
@@ -156,11 +159,89 @@ import TypeSheet from "../components/TypeSheet.astro";
     daySheet?.close();
   });
 
-  dockWhere.addEventListener("click", openDaySheet);
-  readingDate.addEventListener("click", openDaySheet);
-  dayPrev.addEventListener("click", () => void loadReadings(undefined, shiftDate(selectedDate, -1)));
-  dayNext.addEventListener("click", () => void loadReadings(undefined, shiftDate(selectedDate, 1)));
-  dayToday.addEventListener("click", () => void loadReadings(undefined, today));
+  dockWhere.addEventListener("click", () => {
+    renderDayList();
+    daySheet?.open();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Adjusting the virtual clock. The arrows stage a change; the saved anchor
+  // moves only after the reader confirms it. Back stops at the chapters the
+  // reader chose as their starting point.
+  // ---------------------------------------------------------------------------
+
+  function renderPlaceDraft(): void {
+    const amount = Math.abs(placeDraft);
+    placeShift.textContent = placeDraft === 0
+      ? "Today"
+      : `${amount} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
+    placeBack.disabled = placeSaving || placeDraft <= -availableToRewind;
+    placeForward.disabled = placeSaving || placeDraft >= 3650;
+    placeSave.disabled = placeSaving || placeDraft === 0;
+    placeSave.textContent = placeSaving
+      ? "Moving…"
+      : placeDraft === 0
+        ? "No change"
+        : `Move ${placeDraft < 0 ? "back" : "forward"} ${amount} ${amount === 1 ? "day" : "days"}`;
+    placeBoundary.textContent = placeDraft <= -availableToRewind
+      ? availableToRewind === 0
+        ? "You’re at your starting point."
+        : "This is your starting point."
+      : "";
+  }
+
+  function resetPlaceDraft(): void {
+    placeDraft = 0;
+    placeSaving = false;
+    placeMessage.textContent = "";
+    renderPlaceDraft();
+  }
+
+  todayDate.addEventListener("click", () => {
+    resetPlaceDraft();
+    placeSheet?.open();
+  });
+  placeBack.addEventListener("click", () => {
+    placeDraft -= 1;
+    renderPlaceDraft();
+  });
+  placeForward.addEventListener("click", () => {
+    placeDraft += 1;
+    renderPlaceDraft();
+  });
+  placeCancel.addEventListener("click", () => placeSheet?.close());
+
+  placeSave.addEventListener("click", async () => {
+    if (placeDraft === 0 || placeSaving) return;
+    placeSaving = true;
+    placeMessage.textContent = "";
+    renderPlaceDraft();
+    try {
+      const response = await fetch("/api/profile/progress", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ days: placeDraft }),
+      });
+      const data = await response.json() as ReadingsPayload & { error?: string };
+      if (!response.ok) {
+        if (typeof data.rewindAvailable === "number") {
+          availableToRewind = data.rewindAvailable;
+          placeDraft = Math.max(placeDraft, -availableToRewind);
+        }
+        placeMessage.textContent = data.error || "Your place could not be moved.";
+        return;
+      }
+      renderReadings(data);
+      placeSheet?.close();
+      scrollTo({ top: 0, behavior: "auto" });
+      revealChrome();
+    } catch {
+      placeMessage.textContent = "Your place could not be moved. Check your connection and try again.";
+    } finally {
+      placeSaving = false;
+      renderPlaceDraft();
+    }
+  });
 
   // ---------------------------------------------------------------------------
   // One chapter on the page at a time, turned rather than scrolled.
@@ -206,14 +287,9 @@ import TypeSheet from "../components/TypeSheet.astro";
   // ---------------------------------------------------------------------------
 
   function renderReadings(data: ReadingsPayload): void {
-    dayMessage.textContent = "";
-    selectedDate = data.date;
-    today = data.today;
-    const isToday = selectedDate === today;
-    readingDate.textContent = isToday ? `Today · ${data.dateLabel}` : data.dateLabel;
-    readingDate.setAttribute("aria-label", `${isToday ? "Today, " : ""}${data.dateLabel}. Choose reading day`);
-    dayDate.textContent = isToday ? "Today" : data.dateLabel;
-    dayToday.hidden = isToday;
+    todayDate.textContent = data.dateLabel;
+    todayDate.disabled = false;
+    availableToRewind = Number.isInteger(data.rewindAvailable) ? data.rewindAvailable : 0;
     readings = data.readings;
     translation = data.translation;
     readingEnd.hidden = readings.length === 0;
@@ -223,15 +299,11 @@ import TypeSheet from "../components/TypeSheet.astro";
     // Only the sentence is replaced, never the paragraph, so the colophon's
     // quieter treatment survives a translation change.
     translationNote.innerHTML = `Scripture from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
-    const url = new URL(location.href);
-    if (isToday) url.searchParams.delete("date");
-    else url.searchParams.set("date", selectedDate);
-    history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
   function renderReadingsError(): void {
     chapterList.textContent = "";
-    chapterSub.textContent = "The reading could not be loaded. Check your connection and refresh.";
+    chapterSub.textContent = "Today’s reading could not be loaded. Check your connection and refresh.";
     chapterText.innerHTML = "";
     readingEnd.hidden = true;
     dock.hidden = true;
@@ -243,35 +315,22 @@ import TypeSheet from "../components/TypeSheet.astro";
   // the earlier requests happen to land.
   let inflight: AbortController | null = null;
 
-  async function loadReadings(translationId?: string, date = selectedDate): Promise<void> {
+  async function loadReadings(translation?: string): Promise<void> {
     inflight?.abort();
     const controller = new AbortController();
     inflight = controller;
-    const params = new URLSearchParams();
-    if (translationId) params.set("translation", translationId);
-    if (date && date !== today) params.set("date", date);
-    const query = params.toString();
-    const url = `/api/readings${query ? `?${query}` : ""}`;
-    dayPrev.disabled = true;
-    dayNext.disabled = true;
-    dayToday.disabled = true;
-    dayDate.setAttribute("aria-busy", "true");
+    const url = translation
+      ? `/api/readings?translation=${encodeURIComponent(translation)}`
+      : "/api/readings";
     try {
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error("Unable to load readings");
       renderReadings(await response.json() as ReadingsPayload);
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
-      if (readings.length) dayMessage.textContent = "That day could not be loaded. Check your connection and try again.";
-      else renderReadingsError();
+      renderReadingsError();
     } finally {
-      if (inflight === controller) {
-        inflight = null;
-        dayPrev.disabled = false;
-        dayNext.disabled = false;
-        dayToday.disabled = false;
-        dayDate.removeAttribute("aria-busy");
-      }
+      if (inflight === controller) inflight = null;
     }
   }
 
@@ -360,8 +419,7 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   async function bootstrap(): Promise<void> {
     try {
-      const requestedDate = new URL(location.href).searchParams.get("date");
-      const response = await fetch(`/api/bootstrap${requestedDate ? `?date=${encodeURIComponent(requestedDate)}` : ""}`);
+      const response = await fetch("/api/bootstrap");
       if (!response.ok) throw new Error("Unable to load readings");
       const data = await response.json() as Bootstrap;
       renderReadings(data);

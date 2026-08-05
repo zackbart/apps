@@ -26,9 +26,8 @@ export type Profile = {
 };
 
 export type ReadingsPayload = {
-  date: string;
-  today: string;
   dateLabel: string;
+  rewindAvailable: number;
   translation: Translation;
   readings: Reading[];
 };
