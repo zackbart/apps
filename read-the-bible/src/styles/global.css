@@ -40,6 +40,10 @@
 
   --head:54px;
   --col:36em;
+  /* How much of the bottom of the layout viewport is currently hidden under a
+     browser's own toolbar. Measured and kept up to date by client/chrome.ts;
+     0 wherever a fixed element already lands where it should. */
+  --viewport-bottom:0px;
 }
 html[data-theme="paper"] { color-scheme:light; }
 html[data-theme="night"] { color-scheme:dark; }
@@ -81,7 +85,7 @@ a:hover { text-decoration-color:transparent; }
    that is up too — otherwise the colophon ends up underneath them both, which
    is exactly where it went on a phone. Long-hand, because the narrow override
    below sets .col's padding as a shorthand and would reset this to nothing. */
-.page { padding-bottom:calc(140px + var(--install-bar,0px)); }
+.page { padding-bottom:calc(140px + var(--install-bar,0px) + var(--viewport-bottom)); }
 
 /* ---------------------------------------------------------------------------
    Header
@@ -370,7 +374,8 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
    --------------------------------------------------------------------------- */
 
 .dock {
-  position:fixed; z-index:30; left:50%; bottom:calc(18px + env(safe-area-inset-bottom));
+  position:fixed; z-index:30; left:50%;
+  bottom:calc(18px + env(safe-area-inset-bottom) + var(--viewport-bottom));
   translate:-50% 0;
   display:flex; align-items:center; height:52px; padding:0 6px;
   border:1px solid var(--rule); border-radius:26px;
@@ -397,7 +402,10 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
    day's ten, type & surface, the walkthrough, and the reminder invitation.
    --------------------------------------------------------------------------- */
 
-.sheet-root { position:fixed; inset:0; z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+/* Bottom inset rather than 0: a sheet's foot is the whole point of a sheet,
+   and a browser toolbar drawn over the bottom of the viewport would take the
+   buttons with it. */
+.sheet-root { position:fixed; inset:0 0 var(--viewport-bottom) 0; z-index:50; display:flex; align-items:flex-end; justify-content:center; }
 .sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s ease; touch-action:none; }
 .sheet-root[data-state="open"] .sheet-scrim { opacity:1; }
 /* Lifted while a step is about changing the reading, so the reading can be
@@ -654,7 +662,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    --------------------------------------------------------------------------- */
 
 .install-bar {
-  position:fixed; inset:auto 0 0 0; z-index:31;
+  position:fixed; inset:auto 0 0 0; bottom:var(--viewport-bottom); z-index:31;
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 16px;
   padding:12px 16px calc(12px + env(safe-area-inset-bottom));
   background:var(--paper); border-top:1px solid var(--rule);
@@ -666,7 +674,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 /* With the bar up, the dock stands off the bottom edge rather than over it.
    Its height is measured and published by BaseLayout, because the copy is two
    lines on some phones and one on others. */
-body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) + 14px); }
+body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) + 14px + var(--viewport-bottom)); }
 @media (min-width:37em) { .install-bar { display:none !important; } }
 
 /* ---------------------------------------------------------------------------
@@ -697,7 +705,7 @@ body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) 
    centred, and above the install bar when that is up. */
 .debug-fab {
   position:fixed; right:12px; z-index:31;
-  bottom:calc(var(--install-bar,0px) + 14px + env(safe-area-inset-bottom));
+  bottom:calc(var(--install-bar,0px) + 14px + env(safe-area-inset-bottom) + var(--viewport-bottom));
   display:flex; flex-direction:column; align-items:flex-end; gap:8px;
   font-family:var(--font-ui);
 }
