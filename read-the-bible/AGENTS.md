@@ -47,3 +47,6 @@ npm run deploy             # build + remote migrations + deploy
   or every reading endpoint 500s.
 - Times are America/Los_Angeles everywhere; email/Kindle delivery runs
   hourly from 5:00 Pacific and is idempotent per day.
+- `GET /reset` wipes this device (cookie, storage, caches, service worker)
+  to test the new-reader experience; the D1 row survives and `/r/<id>` can
+  restore it.

@@ -831,11 +831,45 @@ async function restoreProfile(request: Request, env: Env, id: string): Promise<R
   });
 }
 
+// Start over as a brand-new reader on this device. The reader cookie is
+// HttpOnly, so only the server can expire it; Clear-Site-Data wipes storage,
+// caches, and the service worker where the browser honors it, and the page's
+// own script does the same by hand for the ones that don't. The reader's row
+// in the database is untouched — a profile link can always bring it back.
+function resetDevice(request: Request): Response {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  const page = `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Starting over</title>
+<p style="font-family:sans-serif;margin:3em 1em">Starting over as a new reader…</p>
+<script>
+(async () => {
+  try { localStorage.clear(); sessionStorage.clear(); } catch {}
+  try { for (const key of await caches.keys()) await caches.delete(key); } catch {}
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((registration) => registration.unregister()));
+  } catch {}
+  location.replace("/");
+})();
+</script>`;
+  return new Response(page, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "clear-site-data": '"cache", "cookies", "storage"',
+      "set-cookie": `${READER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`,
+    },
+  });
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
+    if (request.method === "GET" && url.pathname === "/reset") return resetDevice(request);
     if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
     if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
     if (request.method === "GET" && url.pathname === "/api/profile") return getProfile(request, env);
