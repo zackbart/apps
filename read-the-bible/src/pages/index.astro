@@ -12,7 +12,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     <div class="page-head">
       <span id="chapter-list">Loading…</span>
       <span class="spacer"></span>
-      <span id="today-date"></span>
+      <button class="page-date" id="reading-date" type="button" aria-haspopup="dialog" aria-label="Choose reading day"></button>
     </div>
 
     <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
@@ -58,7 +58,16 @@ import TypeSheet from "../components/TypeSheet.astro";
     <button class="dock-type" id="dock-type" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Type and surface">Aa</button>
   </nav>
 
-  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s ten" metaId="day-sheet-meta">
+  <Sheet id="day-sheet" label="Choose a reading day" title="The day’s ten" metaId="day-sheet-meta">
+    <div class="day-turner" aria-label="Reading day">
+      <button class="day-arrow" id="day-prev" type="button" aria-label="Previous day">←</button>
+      <div class="day-folio">
+        <strong id="day-date">Today</strong>
+        <button id="day-today" type="button" hidden>Return to today</button>
+      </div>
+      <button class="day-arrow" id="day-next" type="button" aria-label="Next day">→</button>
+    </div>
+    <p class="day-message" id="day-message" aria-live="polite"></p>
     <div id="day-list"></div>
   </Sheet>
 
@@ -80,7 +89,7 @@ import TypeSheet from "../components/TypeSheet.astro";
   const chapterSub = byId<HTMLElement>("chapter-sub");
   const chapterText = byId<HTMLElement>("chapter-text");
   const readingEnd = byId<HTMLElement>("reading-end");
-  const todayDate = byId<HTMLElement>("today-date");
+  const readingDate = byId<HTMLButtonElement>("reading-date");
   const welcome = byId<HTMLElement>("welcome");
   const emailForm = byId<HTMLFormElement>("email-form");
   const profileEmail = byId<HTMLInputElement>("profile-email");
@@ -95,16 +104,29 @@ import TypeSheet from "../components/TypeSheet.astro";
   const dockCount = byId<HTMLElement>("dock-count");
   const dayList = byId<HTMLElement>("day-list");
   const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
+  const dayPrev = byId<HTMLButtonElement>("day-prev");
+  const dayNext = byId<HTMLButtonElement>("day-next");
+  const dayDate = byId<HTMLElement>("day-date");
+  const dayToday = byId<HTMLButtonElement>("day-today");
+  const dayMessage = byId<HTMLElement>("day-message");
 
   let readings: Reading[] = [];
   let translation: Translation | null = null;
   let current = 0;
+  let selectedDate = "";
+  let today = "";
 
   const pad = (value: number): string => String(value).padStart(2, "0");
 
+  const shiftDate = (date: string, days: number): string => {
+    const shifted = new Date(`${date}T00:00:00Z`);
+    shifted.setUTCDate(shifted.getUTCDate() + days);
+    return shifted.toISOString().slice(0, 10);
+  };
+
   // ---------------------------------------------------------------------------
-  // The day's ten, in a sheet. Tapping the middle of the dock asks "where am I
-  // in today?" and this is the answer — the whole day at once, on one screen.
+  // The day's ten, in a sheet. Tapping the date or the middle of the dock asks
+  // "where am I?" and this is the answer — the whole day at once, on one screen.
   // ---------------------------------------------------------------------------
 
   const daySheet = createSheet("day-sheet");
@@ -122,6 +144,11 @@ import TypeSheet from "../components/TypeSheet.astro";
     daySheetMeta.textContent = readings.length ? `${current + 1} of ${readings.length}` : "";
   };
 
+  const openDaySheet = (): void => {
+    renderDayList();
+    daySheet?.open();
+  };
+
   dayList.addEventListener("click", (event) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>(".sheet-row");
     if (!row) return;
@@ -129,10 +156,11 @@ import TypeSheet from "../components/TypeSheet.astro";
     daySheet?.close();
   });
 
-  dockWhere.addEventListener("click", () => {
-    renderDayList();
-    daySheet?.open();
-  });
+  dockWhere.addEventListener("click", openDaySheet);
+  readingDate.addEventListener("click", openDaySheet);
+  dayPrev.addEventListener("click", () => void loadReadings(undefined, shiftDate(selectedDate, -1)));
+  dayNext.addEventListener("click", () => void loadReadings(undefined, shiftDate(selectedDate, 1)));
+  dayToday.addEventListener("click", () => void loadReadings(undefined, today));
 
   // ---------------------------------------------------------------------------
   // One chapter on the page at a time, turned rather than scrolled.
@@ -178,7 +206,14 @@ import TypeSheet from "../components/TypeSheet.astro";
   // ---------------------------------------------------------------------------
 
   function renderReadings(data: ReadingsPayload): void {
-    todayDate.textContent = data.dateLabel;
+    dayMessage.textContent = "";
+    selectedDate = data.date;
+    today = data.today;
+    const isToday = selectedDate === today;
+    readingDate.textContent = isToday ? `Today · ${data.dateLabel}` : data.dateLabel;
+    readingDate.setAttribute("aria-label", `${isToday ? "Today, " : ""}${data.dateLabel}. Choose reading day`);
+    dayDate.textContent = isToday ? "Today" : data.dateLabel;
+    dayToday.hidden = isToday;
     readings = data.readings;
     translation = data.translation;
     readingEnd.hidden = readings.length === 0;
@@ -188,11 +223,15 @@ import TypeSheet from "../components/TypeSheet.astro";
     // Only the sentence is replaced, never the paragraph, so the colophon's
     // quieter treatment survives a translation change.
     translationNote.innerHTML = `Scripture from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
+    const url = new URL(location.href);
+    if (isToday) url.searchParams.delete("date");
+    else url.searchParams.set("date", selectedDate);
+    history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
   function renderReadingsError(): void {
     chapterList.textContent = "";
-    chapterSub.textContent = "Today’s reading could not be loaded. Check your connection and refresh.";
+    chapterSub.textContent = "The reading could not be loaded. Check your connection and refresh.";
     chapterText.innerHTML = "";
     readingEnd.hidden = true;
     dock.hidden = true;
@@ -204,22 +243,35 @@ import TypeSheet from "../components/TypeSheet.astro";
   // the earlier requests happen to land.
   let inflight: AbortController | null = null;
 
-  async function loadReadings(translation?: string): Promise<void> {
+  async function loadReadings(translationId?: string, date = selectedDate): Promise<void> {
     inflight?.abort();
     const controller = new AbortController();
     inflight = controller;
-    const url = translation
-      ? `/api/readings?translation=${encodeURIComponent(translation)}`
-      : "/api/readings";
+    const params = new URLSearchParams();
+    if (translationId) params.set("translation", translationId);
+    if (date && date !== today) params.set("date", date);
+    const query = params.toString();
+    const url = `/api/readings${query ? `?${query}` : ""}`;
+    dayPrev.disabled = true;
+    dayNext.disabled = true;
+    dayToday.disabled = true;
+    dayDate.setAttribute("aria-busy", "true");
     try {
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error("Unable to load readings");
       renderReadings(await response.json() as ReadingsPayload);
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
-      renderReadingsError();
+      if (readings.length) dayMessage.textContent = "That day could not be loaded. Check your connection and try again.";
+      else renderReadingsError();
     } finally {
-      if (inflight === controller) inflight = null;
+      if (inflight === controller) {
+        inflight = null;
+        dayPrev.disabled = false;
+        dayNext.disabled = false;
+        dayToday.disabled = false;
+        dayDate.removeAttribute("aria-busy");
+      }
     }
   }
 
@@ -308,7 +360,8 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   async function bootstrap(): Promise<void> {
     try {
-      const response = await fetch("/api/bootstrap");
+      const requestedDate = new URL(location.href).searchParams.get("date");
+      const response = await fetch(`/api/bootstrap${requestedDate ? `?date=${encodeURIComponent(requestedDate)}` : ""}`);
       if (!response.ok) throw new Error("Unable to load readings");
       const data = await response.json() as Bootstrap;
       renderReadings(data);
