@@ -180,7 +180,7 @@ export const startOnboarding = (profile: Profile): boolean => {
   // Scripture itself that is put there — the title and the first verses, where
   // a change of translation or face can actually be seen.
   const revealReading = (): void => {
-    const body = document.querySelector<HTMLElement>(".chapter-body");
+    const body = document.querySelector<HTMLElement>(".chapter-title");
     if (!body) return;
     // Summed offsetTops rather than a client rect: the page is scaled while
     // it recedes behind the sheet, and a rect would measure the scaled page.

@@ -1,17 +1,22 @@
 ---
-// The shell of a bottom sheet. Two things use it: the first-visit walkthrough
-// and the reminder invitation in the installed app. Both get the same handle,
-// the same rise, and the same ways out — only the contents differ.
+// The shell of a bottom sheet. Four things use it — the day's ten chapters,
+// type & surface, the first-visit walkthrough, and the reminder invitation.
+// All get the same handle, the same rise, and the same ways out; only the
+// contents differ.
 //
 // Driven from src/client/sheet.ts; hidden until that module opens it.
 interface Props {
   id: string;
   label: string;
+  /** A fixed heading above the scrolling body, for sheets that are lists. */
+  title?: string;
+  /** Id for the quiet line opposite the title, written by the caller. */
+  metaId?: string;
   /** The hairline that fills across the top, for sheets with steps. */
   progress?: boolean;
 }
 
-const { id, label, progress = false } = Astro.props;
+const { id, label, title, metaId, progress = false } = Astro.props;
 ---
 <div class="sheet-root" id={id} hidden>
   <div class="sheet-scrim" data-sheet-scrim></div>
@@ -24,6 +29,12 @@ const { id, label, progress = false } = Astro.props;
         </div>
       )}
     </div>
+    {title && (
+      <div class="sheet-title">
+        <h2>{title}</h2>
+        {metaId && <span class="sheet-meta" id={metaId}></span>}
+      </div>
+    )}
     <div class="sheet-body" data-sheet-body><slot /></div>
     <slot name="foot" />
   </section>

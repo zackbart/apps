@@ -45,7 +45,7 @@ export type SurfaceChoice = ThemePreference | "system";
 export const THEME_COLORS: Record<ThemePreference, string> = {
   paper: "#ffffff",
   sepia: "#f6ecd9",
-  night: "#14120f",
+  night: "#111111",
 };
 
 export const THEME_KEY = "read-the-bible-theme";
@@ -116,11 +116,11 @@ const TEXT_VARS: Record<TextPreference, string> = {
 // Mirrors the per-family --reading-base sizes in global.css, so the size
 // readout can name the px a reader is actually getting.
 export const FONT_BASE_SIZE: Record<FontPreference, number> = {
-  "lexend": 16,
-  "crimson-pro": 18,
-  "lora": 16,
-  "eb-garamond": 18,
-  "cardo": 18,
+  "lexend": 17,
+  "crimson-pro": 19,
+  "lora": 17,
+  "eb-garamond": 19,
+  "cardo": 19,
 };
 
 // localStorage is reader-editable and survives across versions, so every read
