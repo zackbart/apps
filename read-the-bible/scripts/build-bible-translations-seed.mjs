@@ -15,12 +15,41 @@ const bible = JSON.parse(await readFile(input, "utf8"));
 const books = Object.entries(bible);
 if (books.length !== bookCodes.length) throw new Error(`Expected 66 books, found ${books.length}.`);
 
+// BibleGateway lays the census and leader lists out as HTML tables. The
+// upstream scrape drops the markup without putting anything in its place, so
+// the header cells survive as text and the remaining cells run together.
+const TABLE_HEADINGS = ["TribeLeaderNumber", "TribeLeader", "TribeNumber"];
+
+function repairFlattenedTable(text) {
+  let repaired = text;
+  for (const heading of TABLE_HEADINGS) repaired = repaired.replaceAll(heading, " ");
+  // Only a lowercase letter can start a lost boundary: the apostrophe in an
+  // all-capitals verse ("WON’T") is not one.
+  repaired = repaired.replace(/([a-z])([A-Z])/g, "$1 $2");
+  repaired = repaired.replace(/(\))([A-Z])/g, "$1 $2");
+  repaired = repaired.replace(/([a-zA-Z])(\d)/g, "$1 $2");
+  repaired = repaired.replace(/,([A-Za-z])/g, ", $1");
+  // The one cell boundary that fell between two lowercase words.
+  return repaired.replaceAll("descendantsfrom", "descendants from");
+}
+
 const rows = [];
 books.forEach(([, chapters], bookIndex) => {
   Object.entries(chapters).forEach(([chapter, verses]) => {
-    Object.entries(verses).forEach(([verse, text]) => {
-      const quoted = String(text).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().replaceAll("'", "''");
-      rows.push(`('${translation}','${bookCodes[bookIndex]}',${chapter},${verse},'${quoted}')`);
+    const entries = Object.entries(verses);
+    // Where the printed text combines a verse range ("20-21"), the scrape keeps
+    // one entry marked with a leading hyphen and renumbers the chapter from
+    // there. Walk the chapter so every entry carries its printed verse number.
+    const hasRanges = entries.some(([, text]) => String(text).startsWith("-"));
+    let printed = 1;
+    entries.forEach(([verse, text]) => {
+      const stripped = String(text).replace(/<[^>]+>/g, "");
+      const isRange = hasRanges && stripped.startsWith("-");
+      const number = hasRanges ? printed : verse;
+      printed += isRange ? 2 : 1;
+      const repaired = repairFlattenedTable(stripped.replace(/^-\s*/, ""));
+      const quoted = repaired.replace(/\s+/g, " ").trim().replaceAll("'", "''");
+      rows.push(`('${translation}','${bookCodes[bookIndex]}',${chapter},${number},'${quoted}')`);
     });
   });
 });
