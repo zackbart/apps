@@ -12,9 +12,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   <div class="sheet-steps" data-steps>
     <section class="sheet-step" data-step="intro" data-active>
       <h2 class="sheet-eyebrow">Ten lists, every day</h2>
-      <p>Professor Grant Horner’s method is ten lists — the Gospels, the Law, Paul’s letters, the Psalms, Proverbs, and five more. You read one chapter from each of them, every day.</p>
-      <p>The lists are different lengths, and each one starts over when it ends. So the ten chapters you hold on any morning have never been read together before, and won’t be again for years.</p>
-      <p><strong>Today is your day one:</strong> chapter one of all ten, waiting behind this. Tomorrow it moves on by itself — there is nothing to mark off and nothing to catch up on.</p>
+      <p>Grant Horner’s method: ten lists — Gospels, Law, Psalms, Proverbs, letters, and more. You read one chapter from each, every day.</p>
+      <p>The lists are different lengths and each restarts when it ends, so the ten never line up the same way twice. <strong>Today is your day one</strong> — it’s waiting behind this, and tomorrow moves on by itself.</p>
       <div class="sheet-actions">
         <button class="action" type="button" data-next>Begin</button>
       </div>
@@ -22,8 +21,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
     <section class="sheet-step" data-step="email" inert>
       <h2 class="sheet-eyebrow">Keep your place</h2>
-      <p>Your reading lives on this device. Add your email and it follows you to any other — and tomorrow’s ten chapters can arrive in your inbox each morning.</p>
-      <p>There is no password to make. The link in your email is the way back in.</p>
+      <p>Your place lives on this device. Add your email to open it anywhere — and to get each morning’s reading in your inbox. No password; the link in the email is your way back in.</p>
       <form class="email-form" data-email-form novalidate>
         <input type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" data-email-input required />
         <button class="action" type="submit">Save my place</button>
@@ -35,28 +33,30 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     </section>
 
     <section class="sheet-step" data-step="scripture" inert>
-      <h2 class="sheet-eyebrow">Choose your Scripture</h2>
-      <p>Both of these change the reading behind this sheet as you pick them, and both follow you into the daily email. You can change them any time from Preferences.</p>
+      <h2 class="sheet-eyebrow">Make it yours</h2>
+      <p>The reading above changes as you tap. Both can be changed later in Preferences.</p>
 
       <h3 class="sheet-subhead">Translation</h3>
-      <div class="prefs-options" role="radiogroup" aria-label="Bible translation" data-translation>
+      <div class="chip-group" role="radiogroup" aria-label="Bible translation" data-translation>
         {TRANSLATION_OPTIONS.map((option) => (
-          <label class="preference-option">
-            <input type="radio" name="onboard-translation" value={option.value} />
-            <span><span class="option-name">{option.name}</span><span class="option-note">{option.note}</span></span>
+          <label class="chip">
+            <input type="radio" name="onboard-translation" value={option.value} data-note={`${option.name} — ${option.note}.`} />
+            <span class="chip-face">{option.short}</span>
           </label>
         ))}
       </div>
+      <p class="chip-note" data-translation-note></p>
 
-      <h3 class="sheet-subhead">Type</h3>
-      <div class="prefs-options" role="radiogroup" aria-label="Reading type" data-font>
+      <h3 class="sheet-subhead">Typeface</h3>
+      <div class="chip-group" role="radiogroup" aria-label="Reading typeface" data-font>
         {FONT_OPTIONS.map((option) => (
-          <label class="font-option" data-value={option.value}>
-            <input type="radio" name="onboard-font" value={option.value} />
-            <span><span class="font-name">{option.name}</span><span class="font-note">{option.note}</span></span>
+          <label class="chip chip-font" data-value={option.value}>
+            <input type="radio" name="onboard-font" value={option.value} data-note={option.note} />
+            <span class="chip-face">{option.name}</span>
           </label>
         ))}
       </div>
+      <p class="chip-note" data-font-note></p>
 
       <div class="sheet-actions">
         <button class="action" type="button" data-next>Continue</button>
@@ -64,8 +64,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     </section>
 
     <section class="sheet-step" data-step="delivery" inert>
-      <h2 class="sheet-eyebrow">When it should arrive</h2>
-      <p>One email each morning, with the day’s ten chapters. The rest — Kindle, and where each list starts — is on your profile whenever you want it.</p>
+      <h2 class="sheet-eyebrow">Your morning email</h2>
+      <p>One email a day, with the day’s ten chapters. Choose when it should arrive.</p>
       <div class="schedule">
         <div class="schedule-field">
           <label class="field-label" for="onboard-hour">Time</label>
@@ -77,10 +77,10 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         </div>
       </div>
       <p class="setting-note" data-schedule-note></p>
-      <label class="field-label" for="onboard-content">What the email contains</label>
+      <label class="field-label" for="onboard-content">What it contains</label>
       <span class="select-wrap"><select id="onboard-content" data-content>
-        <option value="link">The list of ten chapters, with a link to read them</option>
-        <option value="full">The full text of all ten chapters</option>
+        <option value="link">The ten chapters, with a link to read here</option>
+        <option value="full">The full text, right in the email</option>
       </select></span>
       <p class="profile-message" aria-live="polite" data-delivery-message></p>
       <div class="sheet-actions">
@@ -90,12 +90,12 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     </section>
 
     <section class="sheet-step" data-step="install" inert>
-      <h2 class="sheet-eyebrow">Take it with you</h2>
-      <p data-install-copy>On the Home Screen it opens full screen, keeps your place, and can wake you with the morning’s reading.</p>
-      <p>Skipping this is completely fine. Read the Bible works exactly the same in your browser — same reading, same place kept, nothing withheld.</p>
+      <h2 class="sheet-eyebrow">Add it to your Home Screen</h2>
+      <p data-install-copy>From the Home Screen it opens full screen, keeps your place, and can remind you each morning.</p>
       <div class="sheet-actions">
+        <button class="text-button" type="button" data-finish>Not now</button>
         <button class="action" type="button" data-install-action hidden>Add to Home Screen</button>
-        <button class="action" type="button" data-finish>Start reading</button>
+        <button class="action" type="button" data-install-share hidden>Open the Share menu</button>
       </div>
     </section>
   </div>

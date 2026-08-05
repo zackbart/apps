@@ -26,7 +26,7 @@ import Masthead from "../components/Masthead.astro";
 
     <section class="day grid">
       <div class="caption">Today</div>
-      <p class="day-copy"><span class="date" id="today-date">Loading…</span>Ten chapters, set as one continuous reading. Tomorrow’s set begins at midnight where you are.</p>
+      <p class="day-copy"><span class="date" id="today-date">Loading…</span>Ten chapters, one page at a time. Tomorrow’s set begins at midnight where you are.</p>
     </section>
 
     <section class="reading-index grid" aria-labelledby="reading-index-label">
@@ -34,9 +34,17 @@ import Masthead from "../components/Masthead.astro";
       <ol class="index-list" id="reading-index"><li>Loading today’s chapters…</li></ol>
     </section>
 
-    <section class="scripture" id="scripture" aria-label="Today's complete reading">
+    <section class="scripture" id="scripture" aria-label="Today's reading">
       <div class="grid"><p class="status">Loading today’s reading…</p></div>
     </section>
+
+    <nav class="pager grid" id="pager" aria-label="Today's chapters" hidden>
+      <div class="pager-controls">
+        <button class="text-button pager-prev" id="pager-prev" type="button"></button>
+        <span class="pager-count" id="pager-count" aria-live="polite"></span>
+        <button class="text-button pager-next" id="pager-next" type="button"></button>
+      </div>
+    </nav>
 
     <section class="about grid">
       <div class="caption">Colophon</div>
@@ -75,10 +83,57 @@ import Masthead from "../components/Masthead.astro";
     return `<article class="chapter-section" id="list-${reading.listId}"><div class="chapter-meta"><span class="chapter-number">${String(reading.listId).padStart(2, "0")}</span><span class="chapter-list">${escapeHtml(reading.listName)}</span></div><div class="chapter-body"><h2 class="chapter-title">${escapeHtml(reading.reference)} <span class="translation-mark">${escapeHtml(translation.shortName)}</span></h2><p class="chapter-text">${verses}</p></div></article>`;
   };
 
+  // ---------------------------------------------------------------------------
+  // The pager: one chapter on the page at a time, turned rather than scrolled.
+  // ---------------------------------------------------------------------------
+
+  const pager = byId<HTMLElement>("pager");
+  const pagerPrev = byId<HTMLButtonElement>("pager-prev");
+  const pagerNext = byId<HTMLButtonElement>("pager-next");
+  const pagerCount = byId<HTMLElement>("pager-count");
+
+  let readings: Reading[] = [];
+  let currentChapter = 0;
+
+  const showChapter = (index: number, scroll = true): void => {
+    currentChapter = Math.min(Math.max(index, 0), readings.length - 1);
+    const sections = Array.from(scripture.querySelectorAll<HTMLElement>(".chapter-section"));
+    sections.forEach((section, i) => { section.hidden = i !== currentChapter; });
+    pagerCount.textContent = `${currentChapter + 1} of ${readings.length}`;
+    const previous = readings[currentChapter - 1];
+    const next = readings[currentChapter + 1];
+    // Invisible rather than hidden at the ends, so the three slots of the
+    // pager keep their places and the count stays centered.
+    pagerPrev.style.visibility = previous ? "" : "hidden";
+    pagerNext.style.visibility = next ? "" : "hidden";
+    if (previous) pagerPrev.textContent = `← ${previous.reference}`;
+    if (next) pagerNext.textContent = `${next.reference} →`;
+    // A turned page starts at its top, instantly — a long animated scroll
+    // would only replay the distance the pager exists to remove.
+    if (scroll) scrollTo({ top: scripture.getBoundingClientRect().top + scrollY - 12, behavior: "auto" });
+  };
+
+  pagerPrev.addEventListener("click", () => showChapter(currentChapter - 1));
+  pagerNext.addEventListener("click", () => showChapter(currentChapter + 1));
+
+  // The reading-order list is the other way to turn: each entry opens its
+  // chapter instead of jumping down a long page.
+  readingIndex.addEventListener("click", (event) => {
+    const link = (event.target as HTMLElement).closest("a");
+    if (!link) return;
+    event.preventDefault();
+    const index = readings.findIndex((reading) => `#list-${reading.listId}` === link.hash);
+    if (index >= 0) showChapter(index);
+  });
+
   function renderReadings(data: ReadingsPayload): void {
     todayDate.textContent = data.dateLabel;
+    readings = data.readings;
     readingIndex.innerHTML = data.readings.map(indexMarkup).join("");
     scripture.innerHTML = data.readings.map((reading) => chapterMarkup(reading, data.translation)).join("");
+    pager.hidden = readings.length === 0;
+    // A translation change re-renders in place; the open chapter stays open.
+    showChapter(currentChapter, false);
     // Only the sentence is replaced, never the paragraph, so the colophon's
     // quieter treatment survives a translation change.
     translationNote.innerHTML = `Scripture quotations are from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
@@ -86,6 +141,7 @@ import Masthead from "../components/Masthead.astro";
 
   function renderReadingsError(): void {
     readingIndex.innerHTML = "";
+    pager.hidden = true;
     scripture.innerHTML = '<div class="grid"><p class="status">Today’s reading could not be loaded. Check your connection and refresh.</p></div>';
   }
 

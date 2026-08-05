@@ -7,6 +7,7 @@
 import {
   FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES, THEME_COLORS, TRANSLATION_CHANGED_EVENT,
   announcePreferences, applyFont, applyText, applyTheme, isFont, isTheme, readText, resolvedTheme,
+  syncChipNote,
   type FontPreference, type PreferenceSync, type Profile, type TextPreference,
   type TranslationPreference,
 } from "./shared";
@@ -28,17 +29,17 @@ const syncThemeColor = (): void => {
 };
 
 // Colors normally snap. Switching surface is the one moment where a reader is
-// looking at the whole page change at once, so the tokens cross-fade for a
-// beat and then the transition is taken away again.
+// looking at the whole page change at once, so the old page cross-fades into
+// the new one — as one snapshot, via a view transition, because transitioning
+// every element's colors separately left form controls and light-dark() tokens
+// flashing out of step with each other.
 const crossfade = (run: () => void): void => {
-  const root = document.documentElement;
-  if (reducedMotion.matches) {
+  const doc = document as Document & { startViewTransition?: (update: () => void) => void };
+  if (reducedMotion.matches || !doc.startViewTransition) {
     run();
     return;
   }
-  root.classList.add("theme-shifting");
-  run();
-  setTimeout(() => root.classList.remove("theme-shifting"), 320);
+  doc.startViewTransition(run);
 };
 
 systemDark.addEventListener("change", syncThemeColor);
@@ -139,11 +140,18 @@ document.getElementById("prefs-reset")?.addEventListener("click", () => {
 const message = document.getElementById("prefs-message");
 const surfaceOptions = document.getElementById("surface-options");
 const fontOptions = document.getElementById("prefs-font-options");
+const fontNote = document.getElementById("prefs-font-note");
 const translationOptions = document.getElementById("prefs-translation-options");
+const translationNote = document.getElementById("prefs-translation-note");
 
 const check = (group: HTMLElement | null, value: string): void => {
   const input = group?.querySelector<HTMLInputElement>(`input[value="${value}"]`);
   if (input) input.checked = true;
+};
+
+const syncNotes = (): void => {
+  syncChipNote(fontOptions, fontNote);
+  syncChipNote(translationOptions, translationNote);
 };
 
 const say = (text: string): void => {
@@ -178,6 +186,7 @@ fontOptions?.addEventListener("change", (event) => {
   if (!isFont(value)) return;
   applyFont(value);
   syncTextControls();
+  syncNotes();
   announcePreferences({ fontPreference: value });
   void savePreference({ fontPreference: value }, "Saved.");
 });
@@ -185,6 +194,7 @@ fontOptions?.addEventListener("change", (event) => {
 translationOptions?.addEventListener("change", (event) => {
   const value = (event.target as HTMLInputElement).value;
   knownTranslation = value as TranslationPreference;
+  syncNotes();
   announcePreferences({ translationPreference: value as TranslationPreference });
   void (async () => {
     // The reading is refetched only after the choice is stored, or the server
@@ -206,8 +216,10 @@ const syncFromProfile = (): void => {
   check(surfaceOptions, resolvedTheme());
   check(fontOptions, currentFont());
   syncTextControls();
+  syncNotes();
   if (knownTranslation) {
     check(translationOptions, knownTranslation);
+    syncNotes();
     return;
   }
   // /lists never loads a profile of its own, so the menu asks for one the
@@ -221,6 +233,7 @@ const syncFromProfile = (): void => {
       const profile = await response.json() as Profile;
       knownTranslation = profile.translationPreference;
       check(translationOptions, profile.translationPreference);
+      syncNotes();
     } catch {
       fetched = false;
     }
@@ -240,9 +253,11 @@ addEventListener(PREFERENCES_EVENT, (event) => {
     check(fontOptions, detail.fontPreference);
     syncTextControls();
   }
+  syncNotes();
 });
 
 panel?.setAttribute("inert", "");
 syncTextControls();
 check(surfaceOptions, resolvedTheme());
 check(fontOptions, currentFont());
+syncNotes();

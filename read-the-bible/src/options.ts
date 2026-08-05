@@ -3,6 +3,7 @@
 import type { FontPreference, ThemePreference, TranslationPreference } from "./client/shared";
 
 export type Option<T> = { value: T; name: string; note: string };
+export type TranslationOption = Option<TranslationPreference> & { short: string };
 
 export const SURFACE_OPTIONS: Option<ThemePreference>[] = [
   { value: "paper", name: "Paper", note: "Black on white." },
@@ -18,10 +19,10 @@ export const FONT_OPTIONS: Option<FontPreference>[] = [
   { value: "lexend", name: "Lexend", note: "Sans serif, built for easy reading." },
 ];
 
-export const TRANSLATION_OPTIONS: Option<TranslationPreference>[] = [
-  { value: "bsb", name: "Berean Standard Bible", note: "BSB · modern and literal" },
-  { value: "esv", name: "English Standard Version", note: "ESV · modern and literal" },
-  { value: "kjv", name: "King James Version", note: "KJV · the 1611 Authorized Version" },
-  { value: "asv", name: "American Standard Version", note: "ASV · 1901" },
-  { value: "web", name: "World English Bible", note: "WEB · modern, public domain" },
+export const TRANSLATION_OPTIONS: TranslationOption[] = [
+  { value: "bsb", short: "BSB", name: "Berean Standard Bible", note: "modern and literal" },
+  { value: "esv", short: "ESV", name: "English Standard Version", note: "modern and literal" },
+  { value: "kjv", short: "KJV", name: "King James Version", note: "the 1611 Authorized Version" },
+  { value: "asv", short: "ASV", name: "American Standard Version", note: "the 1901 revision" },
+  { value: "web", short: "WEB", name: "World English Bible", note: "modern, public domain" },
 ];

@@ -138,8 +138,13 @@ export const applyText = (key: TextPreference, value: number): number => {
 export const ONBOARDED_KEY = "read-the-bible-onboarded";
 export const VISITED_KEY = "read-the-bible-visited";
 
-// Written when the walkthrough is finished or dismissed, at any step. Asking
-// twice would be worse than never asking.
+// How the walkthrough was answered on this device. "completed" and "skipped"
+// are the reader's own answers; "existing" is a profile arriving from another
+// device, which settles the question just as finally. Written only for an
+// answer — a walkthrough merely swiped away or abandoned mid-step leaves
+// nothing, so it offers itself again on the next visit.
+export type OnboardingAnswer = "completed" | "skipped" | "existing";
+
 export const onboarded = (): boolean => {
   try {
     return localStorage.getItem(ONBOARDED_KEY) !== null;
@@ -148,21 +153,15 @@ export const onboarded = (): boolean => {
   }
 };
 
-export const markOnboarded = (): void => {
-  try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch { /* private mode */ }
+export const markOnboarded = (answer: OnboardingAnswer = "existing"): void => {
+  try { localStorage.setItem(ONBOARDED_KEY, answer); } catch { /* private mode */ }
 };
-
-// The pre-paint script in BaseLayout reads the visited flag before it writes
-// it, and leaves the answer here — by the time any module runs, the flag alone
-// can no longer tell a first visit from a second.
-export const firstVisit = (): boolean =>
-  (window as Window & { __rtbReturning?: boolean }).__rtbReturning === false;
 
 // Whether the walkthrough may still appear this page load. Deliberately
 // synchronous: the reminder sheet uses it to stay out of the way before the
 // profile request has resolved, so the two can never stack.
 export const onboardingPending = (): boolean =>
-  location.pathname === "/" && !onboarded() && firstVisit();
+  location.pathname === "/" && !onboarded();
 
 // ---------------------------------------------------------------------------
 // Cross-script events
@@ -185,6 +184,14 @@ export type PreferenceSync = {
 
 export const announcePreferences = (detail: PreferenceSync): void => {
   dispatchEvent(new CustomEvent(PREFERENCES_EVENT, { detail }));
+};
+
+// The chips show only a short label, so the line under the group carries the
+// full name of whichever chip is checked. Every chip writes its own caption
+// into data-note; this copies the checked one out.
+export const syncChipNote = (group: HTMLElement | null, note: HTMLElement | null): void => {
+  const checked = group?.querySelector<HTMLInputElement>("input:checked");
+  if (note) note.textContent = checked?.dataset.note ?? "";
 };
 
 export const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;

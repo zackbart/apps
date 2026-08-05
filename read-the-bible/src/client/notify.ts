@@ -53,12 +53,25 @@ if (copy && action && dismiss) {
   });
 
   // Standalone only, once, and only while the question is still open — a
-  // reader who has already answered the browser is not asked again. A first
-  // visit inside the installed app belongs to the walkthrough; this waits for
-  // the next morning rather than following it up with a second sheet.
-  if (sheet && standalone() && pushSupported() && !offered()
-    && Notification.permission === "default" && !onboardingPending()) {
-    setTimeout(() => sheet.open(), 600);
+  // reader who has already answered the browser is not asked again.
+  const wanted = (): boolean =>
+    standalone() && pushSupported() && !offered() && Notification.permission === "default";
+
+  if (sheet && wanted()) {
+    if (!onboardingPending()) {
+      setTimeout(() => sheet.open(), 600);
+    } else {
+      // The walkthrough may still claim this page load. If it stands down
+      // because a profile already exists — the first standalone open of an app
+      // installed from Safari — the reading page announces install-invite, and
+      // that is this sheet's moment: the first open from the Home Screen is
+      // exactly when the reminder question makes sense. If the walkthrough
+      // actually runs, no invite fires, and this waits for the next morning
+      // rather than stacking a second sheet on the first.
+      addEventListener("read-the-bible:install-invite", () => {
+        if (wanted()) setTimeout(() => sheet.open(), 600);
+      }, { once: true });
+    }
   }
 }
 

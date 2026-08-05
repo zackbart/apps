@@ -85,6 +85,7 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     root.dataset.state = "closing";
     panel.style.transform = "";
     scrim.style.opacity = "";
+    document.documentElement.style.removeProperty("--sheet-pull");
     root.removeAttribute("data-dragging");
     const finish = (): void => {
       root.hidden = true;
@@ -170,6 +171,9 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     panel.style.transform = `translateY(${Math.max(0, offset)}px)`;
     const fade = Math.max(0, 1 - Math.max(0, offset) / (panel.offsetHeight || 400));
     scrim.style.opacity = String(fade);
+    // The receded page follows the pull (global.css reads this), so dragging
+    // the sheet down brings the page back up under the same finger.
+    document.documentElement.style.setProperty("--sheet-pull", String(1 - fade));
   };
 
   const endDrag = (event: PointerEvent): void => {
@@ -182,9 +186,11 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
       doClose("drag");
       return;
     }
-    // Not far enough: it springs back to where it was.
+    // Not far enough: it springs back to where it was, and the page settles
+    // back down behind it.
     panel.style.transform = "";
     scrim.style.opacity = "";
+    document.documentElement.style.removeProperty("--sheet-pull");
   };
 
   panel.addEventListener("pointerdown", beginDrag);

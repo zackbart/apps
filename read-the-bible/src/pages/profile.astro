@@ -67,7 +67,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
             {TRANSLATION_OPTIONS.map((option) => (
               <label class="preference-option">
                 <input type="radio" name="translation" value={option.value} />
-                <span><span class="option-name">{option.name}</span><span class="option-note">{option.note}</span></span>
+                <span><span class="option-name">{option.name}</span><span class="option-note">{option.short} · {option.note}</span></span>
               </label>
             ))}
           </div>
@@ -96,7 +96,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
             <p class="setting-note" id="kindle-sender-note"></p>
             <div class="kindle-actions">
               <a href="/kindle-preview" target="_blank" rel="noopener">See a preview</a>
-              <button class="text-button" id="kindle-test" type="button">Send a test</button>
+              <button class="text-button" id="kindle-test" type="button">Send today’s reading now</button>
               <button class="action" type="submit">Save Kindle</button>
             </div>
             <p class="profile-message" id="kindle-message" aria-live="polite"></p>
@@ -381,13 +381,13 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       const response = await fetch("/api/profile/kindle/test", { method: "POST" });
       const data = await jsonBody(response);
       kindleMessage.textContent = response.ok
-        ? "Sent. It should appear in your Kindle library shortly."
-        : (data.error || "The test could not be sent.");
+        ? "Sent. Today’s reading should appear in your Kindle library shortly."
+        : (data.error || "Today’s reading could not be sent.");
     } catch {
-      kindleMessage.textContent = "The test could not be sent. Check your connection and try again.";
+      kindleMessage.textContent = "Today’s reading could not be sent. Check your connection and try again.";
     } finally {
       kindleTest.disabled = !hasKindleSender;
-      kindleTest.textContent = "Send a test";
+      kindleTest.textContent = "Send today’s reading now";
     }
   });
 

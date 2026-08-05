@@ -25,19 +25,46 @@ const page = (key: Props["current"]) => (current === key ? "page" : undefined);
         <div class="prefs-column">
           <section class="prefs-section" style="--stagger:1">
             <h2 class="prefs-heading">Surface</h2>
-            <div class="prefs-options" id="surface-options" role="radiogroup" aria-label="Surface">
+            <div class="chip-group chip-group--row" id="surface-options" role="radiogroup" aria-label="Surface">
               {SURFACE_OPTIONS.map((option) => (
-                <label class="preference-option">
+                <label class="chip">
                   <input type="radio" name="prefs-surface" value={option.value} />
-                  <span><span class="option-name">{option.name}</span><span class="option-note">{option.note}</span></span>
+                  <span class="chip-face">{option.name}</span>
                 </label>
               ))}
             </div>
           </section>
 
           <section class="prefs-section" style="--stagger:2">
+            <h2 class="prefs-heading">Type</h2>
+            <div class="chip-group" id="prefs-font-options" role="radiogroup" aria-label="Reading typeface">
+              {FONT_OPTIONS.map((option) => (
+                <label class="chip chip-font" data-value={option.value}>
+                  <input type="radio" name="prefs-font" value={option.value} data-note={option.note} />
+                  <span class="chip-face">{option.name}</span>
+                </label>
+              ))}
+            </div>
+            <p class="chip-note" id="prefs-font-note"></p>
+          </section>
+
+          <section class="prefs-section" style="--stagger:3">
+            <h2 class="prefs-heading">Translation</h2>
+            <div class="chip-group" id="prefs-translation-options" role="radiogroup" aria-label="Bible translation">
+              {TRANSLATION_OPTIONS.map((option) => (
+                <label class="chip">
+                  <input type="radio" name="prefs-translation" value={option.value} data-note={`${option.name} — ${option.note}.`} />
+                  <span class="chip-face">{option.short}</span>
+                </label>
+              ))}
+            </div>
+            <p class="chip-note" id="prefs-translation-note"></p>
+          </section>
+        </div>
+
+        <div class="prefs-column">
+          <section class="prefs-section" style="--stagger:4">
             <h2 class="prefs-heading">Text</h2>
-            <p class="setting-note">Applies to the Scripture on this device only.</p>
             <div class="steppers" id="text-controls">
               <div class="stepper" data-pref="size">
                 <span class="stepper-label" id="stepper-size-label">Size</span>
@@ -64,32 +91,13 @@ const page = (key: Props["current"]) => (current === key ? "page" : undefined);
                 </span>
               </div>
             </div>
-            <button class="text-button prefs-reset" id="prefs-reset" type="button">Reset text</button>
-          </section>
-        </div>
-
-        <div class="prefs-column">
-          <section class="prefs-section" style="--stagger:3">
-            <h2 class="prefs-heading">Type</h2>
-            <div class="prefs-options" id="prefs-font-options" role="radiogroup" aria-label="Reading type">
-              {FONT_OPTIONS.map((option) => (
-                <label class="font-option" data-value={option.value}>
-                  <input type="radio" name="prefs-font" value={option.value} />
-                  <span><span class="font-name">{option.name}</span><span class="font-note">{option.note}</span></span>
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <section class="prefs-section" style="--stagger:4">
-            <h2 class="prefs-heading">Translation</h2>
-            <div class="prefs-options" id="prefs-translation-options" role="radiogroup" aria-label="Bible translation">
-              {TRANSLATION_OPTIONS.map((option) => (
-                <label class="preference-option">
-                  <input type="radio" name="prefs-translation" value={option.value} />
-                  <span><span class="option-name">{option.name}</span><span class="option-note">{option.note}</span></span>
-                </label>
-              ))}
+            <!-- The sample is set with the same custom properties the reading
+                 column uses, so every stepper tap and typeface change lands on
+                 it in the same frame. -->
+            <p class="prefs-preview" aria-hidden="true"><span class="verse-number">105</span>Your word is a lamp to my feet and a light to my path.</p>
+            <div class="prefs-preview-row">
+              <span class="setting-note">This device only.</span>
+              <button class="text-button prefs-reset" id="prefs-reset" type="button">Reset text</button>
             </div>
           </section>
         </div>

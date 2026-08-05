@@ -438,6 +438,32 @@ async function savePreferences(request: Request, env: Env): Promise<Response> {
   return json({ ok: true, fontPreference: payload.fontPreference, translationPreference: payload.translationPreference });
 }
 
+const ONBOARDING_ANSWERS = new Set(["seen", "completed", "skipped"]);
+
+// The walkthrough reports how it went so the outcome can be read straight off
+// the readers table: NULL never started, 'seen' started and walked away,
+// 'completed' and 'skipped' answered. 'seen' is written when the sheet rises
+// and never overwrites an answer.
+async function saveOnboarding(request: Request, env: Env): Promise<Response> {
+  let payload: { answer?: unknown };
+  try {
+    payload = await request.json<{ answer?: unknown }>();
+  } catch {
+    return json({ error: "The answer could not be read." }, { status: 400 });
+  }
+  if (typeof payload.answer !== "string" || !ONBOARDING_ANSWERS.has(payload.answer)) {
+    return json({ error: "Unknown onboarding answer." }, { status: 400 });
+  }
+  const reader = readerId(request);
+  await ensureReader(env.DB, reader.id);
+  await env.DB.prepare(
+    payload.answer === "seen"
+      ? "UPDATE readers SET onboarding = ? WHERE id = ? AND onboarding IS NULL"
+      : "UPDATE readers SET onboarding = ? WHERE id = ?",
+  ).bind(payload.answer, reader.id).run();
+  return json({ ok: true });
+}
+
 type DeliveryPayload = {
   enabled?: unknown;
   contentPreference?: unknown;
@@ -902,6 +928,10 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/profile/kindle/test") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return sendKindleTest(request, env);
+    }
+    if (request.method === "POST" && url.pathname === "/api/onboarding") {
+      if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
+      return saveOnboarding(request, env);
     }
     if (request.method === "POST" && url.pathname === "/api/push/subscribe") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });

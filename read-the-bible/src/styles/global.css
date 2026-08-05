@@ -73,8 +73,14 @@ a:hover { text-decoration-color:transparent; }
 .index-list a:hover,.index-list a:focus-visible { text-decoration-color:currentColor; }
 .index-number,.chapter-number,.rotation-number,.number { font-variant-numeric:tabular-nums; }
 .scripture { margin-top:96px; }
-.chapter-section { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 24px; padding-top:24px; margin-top:48px; border-top:1px solid var(--rule); scroll-margin-top:24px; }
-.chapter-section:first-child { margin-top:0; }
+/* One chapter is shown at a time, so no chapter carries its own rule on top;
+   the pager below is what closes the page and turns it. */
+.chapter-section { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 24px; scroll-margin-top:24px; }
+.pager { margin-top:48px; }
+.pager-controls { grid-column:2 / -1; max-width:34em; display:grid; grid-template-columns:1fr auto 1fr; align-items:baseline; gap:24px; padding-top:24px; border-top:1px solid var(--rule); }
+.pager-prev { justify-self:start; text-align:left; }
+.pager-next { justify-self:end; text-align:right; }
+.pager-count { color:var(--muted); font-size:.85em; font-variant-numeric:tabular-nums; text-align:center; }
 .chapter-meta { position:sticky; top:24px; grid-column:1; align-self:start; display:grid; grid-template-columns:2.5em 1fr; gap:12px; }
 .chapter-list,.rotation-name { color:var(--muted); }
 .chapter-body { grid-column:2 / -1; max-width:34em; font-family:var(--font-reading); font-size:var(--reading-size); line-height:var(--reading-leading); font-weight:var(--reading-weight); }
@@ -187,10 +193,12 @@ a:hover { text-decoration-color:transparent; }
 .sheet {
   position:relative; z-index:1; display:flex; flex-direction:column;
   width:min(100%,28em); max-height:min(86dvh,46em);
-  background:var(--paper); border-top:1px solid var(--ink);
+  background:var(--paper);
   /* Zero radius is right everywhere else and wrong here: a panel that meets
-     the screen edge with square corners is a page, not a sheet. */
-  border-radius:14px 14px 0 0 !important;
+     the screen edge with square corners is a page, not a sheet. No border,
+     either — a native sheet is held up by depth, not drawn on. */
+  border-radius:16px 16px 0 0 !important;
+  box-shadow:0 -12px 40px rgb(0 0 0 / .28);
   transform:translateY(101%);
   transition:transform .3s cubic-bezier(.4,0,.9,.4);
   will-change:transform;
@@ -205,7 +213,7 @@ a:hover { text-decoration-color:transparent; }
 
 .sheet-head { flex:none; padding:8px 0 0; cursor:grab; touch-action:none; }
 .sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
-.sheet-handle { display:block; width:36px; height:4px; margin:0 auto; background:var(--rule); border-radius:2px !important; }
+.sheet-handle { display:block; width:36px; height:5px; margin:0 auto; background:var(--rule); border-radius:2.5px !important; }
 .sheet-progress { position:relative; height:2px; margin-top:10px; background:var(--rule); overflow:hidden; }
 .sheet-progress-fill { position:absolute; inset:0; background:var(--ink); transform:scaleX(var(--sheet-progress,0)); transform-origin:left center; transition:transform .5s cubic-bezier(.22,.9,.3,1); }
 
@@ -239,6 +247,26 @@ a:hover { text-decoration-color:transparent; }
   .sheet-steps,.sheet-step,.sheet-step[data-active],.sheet-progress-fill { transition:none !important; }
 }
 
+/* While a sheet is up at full strength, the page recedes the way an iOS
+   presenting view does: pushed back, corners rounded, dark behind it. Phones
+   only — on a desktop the sheet is a floating card and the page simply dims —
+   and only under a full scrim: the scripture step lifts the scrim to watch
+   the reading change, and the page comes forward again to be read, the way a
+   medium-detent sheet leaves its presenter alone. --sheet-pull is the drag
+   fraction (set in sheet.ts), so a sheet pulled down brings the page back up
+   under the reader's finger. */
+@media (max-width:36.99em) and (prefers-reduced-motion:no-preference) {
+  body::before { content:""; position:fixed; inset:0; z-index:0; background:#000; opacity:0; pointer-events:none; transition:opacity .56s cubic-bezier(.19,1.1,.28,1); }
+  main.shell { position:relative; z-index:1; background:var(--paper); transform-origin:50% 0; transition:transform .56s cubic-bezier(.19,1.1,.28,1),border-radius .56s cubic-bezier(.19,1.1,.28,1); }
+  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
+  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) main.shell {
+    transform:scale(calc(.94 + .06 * var(--sheet-pull,0)));
+    border-radius:16px 16px 0 0 !important;
+  }
+  html:has(.sheet-root[data-dragging]) main.shell,
+  html:has(.sheet-root[data-dragging]) body::before { transition:none; }
+}
+
 /* Preferences menu. State snaps everywhere else in the app; this is the one
    place it moves. The panel unfolds in the flow of the page directly under
    the nav — nothing floats, nothing is layered — and the surface swap
@@ -265,17 +293,39 @@ a:hover { text-decoration-color:transparent; }
 .stepper-button { width:48px; height:48px; padding:0; border:0; background:none; line-height:1; cursor:pointer; }
 .stepper-button:disabled { color:var(--faint); cursor:not-allowed; }
 .stepper-value { min-width:3.5em; text-align:center; color:var(--muted); font-variant-numeric:tabular-nums; }
-.prefs-reset { margin-top:24px; }
 
-/* Applied for the length of the swap only, so ordinary state still snaps. */
-html.theme-shifting *,html.theme-shifting *::before,html.theme-shifting *::after { transition:background-color .3s ease,color .3s ease,border-color .3s ease,text-decoration-color .3s ease,outline-color .3s ease; }
-html.theme-shifting .prefs { transition:grid-template-rows .42s cubic-bezier(.16,.84,.28,1); }
-html.theme-shifting .prefs-toggle::after { transition:transform .34s cubic-bezier(.22,.61,.24,1),border-color .3s ease; }
+/* The surface swap cross-fades the whole page as one snapshot (a view
+   transition, started in prefs.ts) rather than transitioning every element's
+   colors separately — which left controls flashing out of step. */
+::view-transition-old(root),::view-transition-new(root) { animation-duration:.3s; }
+
+/* Compact choice chips: short labels in bordered boxes, the checked one set in
+   ink. The full name of the checked chip goes to the .chip-note line below. */
+.chip-group { display:flex; flex-wrap:wrap; gap:8px; }
+.chip-group--row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.chip { position:relative; display:block; cursor:pointer; }
+.chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.chip-face { display:flex; align-items:center; justify-content:center; min-height:40px; padding:7px 13px; border:1px solid var(--field); line-height:1.2; text-align:center; }
+.chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.chip input:focus-visible + .chip-face { outline:2px solid var(--ink); outline-offset:3px; }
+.chip-note { min-height:20px; margin:10px 0 0; color:var(--muted); font-size:.85em; }
+/* Each typeface chip is set in its own face at that face's reading size, so
+   the chip is the specimen. */
+.chip-font[data-value="lexend"] .chip-face { font-family:"Lexend Variable",sans-serif; font-size:16px; }
+.chip-font[data-value="crimson-pro"] .chip-face { font-family:"Crimson Pro Variable",Georgia,serif; font-size:18px; }
+.chip-font[data-value="lora"] .chip-face { font-family:"Lora Variable",Georgia,serif; font-size:16px; }
+.chip-font[data-value="eb-garamond"] .chip-face { font-family:"EB Garamond Variable",Garamond,serif; font-size:18px; }
+.chip-font[data-value="cardo"] .chip-face { font-family:"Cardo",Georgia,serif; font-size:18px; }
+
+/* The sample verse under the text steppers: set with the reading column's own
+   custom properties, so it answers every adjustment in the same frame. */
+.prefs-preview { margin:16px 0 0; padding:14px 16px; border:1px solid var(--rule); font-family:var(--font-reading); font-size:var(--reading-size); line-height:var(--reading-leading); font-weight:var(--reading-weight); }
+.prefs-preview-row { display:flex; align-items:baseline; justify-content:space-between; gap:24px; margin-top:12px; }
+.prefs-preview-row .setting-note { margin:0; }
 
 @media(prefers-reduced-motion:reduce) {
   .prefs,.masthead[data-prefs-open] .prefs,.prefs-section,.masthead[data-prefs-open] .prefs-section,
-  .prefs-toggle::after,.masthead[data-prefs-open] .prefs-toggle::after,
-  html.theme-shifting *,html.theme-shifting *::before,html.theme-shifting *::after { transition:none !important; }
+  .prefs-toggle::after,.masthead[data-prefs-open] .prefs-toggle::after { transition:none !important; }
 }
 
 .intro { margin-top:96px; }
@@ -300,6 +350,7 @@ html.theme-shifting .prefs-toggle::after { transition:transform .34s cubic-bezie
   .chapter-meta { position:static; }
   .email-form { grid-template-columns:1fr; }
   .email-form .action { margin-top:12px; }
+  .pager-controls { grid-column:1 / -1; max-width:none; }
   .rotation-row { grid-template-columns:2.5em minmax(0,1fr); }
   .rotation-select-wrap { grid-column:1 / -1; }
   .rotation-actions { align-items:flex-start; flex-direction:column-reverse; }

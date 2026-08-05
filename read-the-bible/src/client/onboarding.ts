@@ -5,14 +5,16 @@
 // with the reading. So this is five short questions in a sheet, every one of
 // them skippable, over a page that has already loaded the chapters behind it.
 //
-// It is offered exactly once. Finishing it, skipping it, or pushing it back
-// down all count as an answer, and the answer is remembered.
+// It is offered until it is answered. Reaching the end and pressing skip are
+// answers, and both are remembered here and on the reader's row; a sheet
+// swiped away mid-flow, or a tab closed on step two, is not — the walkthrough
+// simply offers itself again on the next visit.
 import { createSheet } from "./sheet";
 import { isIos, standalone } from "./push";
 import {
   ONBOARDING_CLOSED_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont,
-  detectedTimeZone, escapeHtml, hourLabel, jsonBody, markOnboarded, timeInZone, timeZones,
-  zoneCity, zoneRegion,
+  detectedTimeZone, escapeHtml, hourLabel, jsonBody, markOnboarded, syncChipNote,
+  timeInZone, timeZones, zoneCity, zoneRegion,
   type FontPreference, type Profile, type TranslationPreference,
 } from "./shared";
 
@@ -41,6 +43,19 @@ const savePreference = async (body: Record<string, string>): Promise<void> => {
   }
 };
 
+// How the walkthrough went, told to the reader's row so the outcomes can be
+// read off the table. "seen" goes when the sheet rises; an answer replaces it.
+const reportOnboarding = (answer: "seen" | "completed" | "skipped"): void => {
+  void fetch("/api/onboarding", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ answer }),
+    // The completed/skipped report often races a page close; keepalive lets
+    // the browser finish it on the way out.
+    keepalive: true,
+  }).catch(() => { /* the row stays 'seen'; next visit reports again */ });
+};
+
 /** Answers whether the walkthrough was actually started, so a page that hides
     its own welcome for it can put the welcome back if it was not. */
 export const startOnboarding = (profile: Profile): boolean => {
@@ -67,13 +82,25 @@ export const startOnboarding = (profile: Profile): boolean => {
   let savedEmail: string | null = null;
   let reachedInstall = false;
   let deliveryBuilt = false;
+  // How this walkthrough ended. Only the skip button and reaching the last
+  // step are answers; a sheet swiped away mid-flow, or a tab closed on step
+  // two, leaves this null — and an unanswered walkthrough offers itself again
+  // on the next visit.
+  let answered: "completed" | "skipped" | null = null;
 
   const sequence = (): HTMLElement[] =>
     steps.filter((step) => !skipped.has(step.dataset.step ?? ""));
 
   const sheet = createSheet("onboarding", {
     onClose: () => {
-      markOnboarded();
+      // Closing on the final step — however it is closed — is completion:
+      // there was nothing left to see.
+      const order = sequence();
+      if (!answered && order[order.length - 1] === current) answered = "completed";
+      if (answered) {
+        markOnboarded(answered);
+        reportOnboarding(answered);
+      }
       // Only someone who actually reached the invitation has declined it; a
       // reader who left at step one still meets the install bar on a later
       // visit, the way they always did.
@@ -149,9 +176,14 @@ export const startOnboarding = (profile: Profile): boolean => {
   // Scripture itself that is put there — the title and the first verses, where
   // a change of translation or face can actually be seen.
   const revealReading = (): void => {
-    const body = document.querySelector(".chapter-body");
+    const body = document.querySelector<HTMLElement>(".chapter-body");
     if (!body) return;
-    const top = body.getBoundingClientRect().top + scrollY - 12;
+    // Summed offsetTops rather than a client rect: the page is scaled while
+    // it recedes behind the sheet, and a rect would measure the scaled page.
+    let top = -12;
+    for (let node: HTMLElement | null = body; node; node = node.offsetParent as HTMLElement | null) {
+      top += node.offsetTop;
+    }
     scrollTo({ top, behavior: reduced() ? "auto" : "smooth" });
   };
 
@@ -167,7 +199,9 @@ export const startOnboarding = (profile: Profile): boolean => {
       reachedInstall = true;
       configureInstall();
     }
-    if (foot) foot.hidden = key === "install" && !installPrompt();
+    // The install step carries its own "Not now", so the foot's skip would be
+    // the same button twice.
+    if (foot) foot.hidden = key === "install";
   };
 
   // ---------------------------------------------------------------------------
@@ -221,7 +255,9 @@ export const startOnboarding = (profile: Profile): boolean => {
   // ---------------------------------------------------------------------------
 
   const translationGroup = find<HTMLElement>("scripture", "[data-translation]");
+  const translationNote = find<HTMLElement>("scripture", "[data-translation-note]");
   const fontGroup = find<HTMLElement>("scripture", "[data-font]");
+  const fontNote = find<HTMLElement>("scripture", "[data-font-note]");
 
   const check = (group: HTMLElement | null, value: string): void => {
     const input = group?.querySelector<HTMLInputElement>(`input[value="${value}"]`);
@@ -230,9 +266,13 @@ export const startOnboarding = (profile: Profile): boolean => {
 
   check(translationGroup, profile.translationPreference);
   check(fontGroup, profile.fontPreference);
+  syncChipNote(translationGroup, translationNote);
+  syncChipNote(fontGroup, fontNote);
 
   translationGroup?.addEventListener("change", (event) => {
     const value = (event.target as HTMLInputElement).value as TranslationPreference;
+    syncChipNote(translationGroup, translationNote);
+    layout(current);
     announcePreferences({ translationPreference: value });
     void (async () => {
       // Stored first, or the server answers with the translation just left.
@@ -244,6 +284,8 @@ export const startOnboarding = (profile: Profile): boolean => {
   fontGroup?.addEventListener("change", (event) => {
     const value = (event.target as HTMLInputElement).value as FontPreference;
     applyFont(value);
+    syncChipNote(fontGroup, fontNote);
+    layout(current);
     announcePreferences({ fontPreference: value });
     void savePreference({ fontPreference: value });
   });
@@ -333,26 +375,29 @@ export const startOnboarding = (profile: Profile): boolean => {
 
   const installCopy = find<HTMLElement>("install", "[data-install-copy]");
   const installAction = find<HTMLButtonElement>("install", "[data-install-action]");
+  const installShare = find<HTMLButtonElement>("install", "[data-install-share]");
   const finishButton = find<HTMLButtonElement>("install", "[data-finish]");
 
+  const canShare = (): boolean => typeof navigator.share === "function";
+
   const configureInstall = (): void => {
-    if (!installCopy || !installAction || !finishButton) return;
+    if (!installCopy || !installAction || !installShare || !finishButton) return;
     const prompt = installPrompt();
+    installAction.hidden = !prompt;
+    installShare.hidden = Boolean(prompt) || !isIos() || !canShare();
     if (prompt) {
-      installCopy.textContent = "On the Home Screen it opens full screen, keeps your place, and can wake you with the morning’s reading.";
-      installAction.hidden = false;
-      finishButton.hidden = true;
+      installCopy.textContent = "From the Home Screen it opens full screen, keeps your place, and can remind you each morning.";
+    } else if (isIos() && canShare()) {
+      // iOS has no install API, but the share sheet holds the way in — so the
+      // button opens it, and the copy says which row to pick before it rises.
+      installCopy.innerHTML = `From the Home Screen it opens full screen and can remind you each morning. Tap the button, then choose <strong>${SHARE_GLYPH} Add to Home Screen</strong> from the menu.`;
     } else if (isIos()) {
-      // iOS has no install API, so the instruction is the button.
-      installCopy.innerHTML = `On iPhone and iPad, tap ${SHARE_GLYPH} Share, then “Add to Home Screen.” It opens full screen, keeps your place, and can wake you with the morning’s reading.`;
-      installAction.hidden = true;
-      finishButton.hidden = false;
+      installCopy.innerHTML = `From the Home Screen it opens full screen and can remind you each morning. Tap ${SHARE_GLYPH} Share in Safari’s toolbar, then “Add to Home Screen.”`;
     } else {
       installCopy.textContent = "You can add Read the Bible to your Home Screen from your browser’s menu whenever you like. It opens full screen and keeps your place.";
-      installAction.hidden = true;
-      finishButton.hidden = false;
+      finishButton.textContent = "Start reading";
+      finishButton.className = "action";
     }
-    if (foot) foot.hidden = !prompt;
     layout(current);
   };
 
@@ -371,6 +416,19 @@ export const startOnboarding = (profile: Profile): boolean => {
     sheet.close();
   });
 
+  installShare?.addEventListener("click", async () => {
+    if (!installCopy || !installShare) return;
+    try {
+      await navigator.share({ title: "Read the Bible", url: `${location.origin}/` });
+      // The share sheet has come and gone; whether they added it or not, the
+      // only thing left to say is where the app now lives.
+      installCopy.textContent = "If you added it, Read the Bible is on your Home Screen now — open it from there tomorrow.";
+      installShare.hidden = true;
+      if (finishButton) { finishButton.textContent = "Start reading"; finishButton.className = "action"; }
+      layout(current);
+    } catch { /* cancelled, or the browser refused — the button still works */ }
+  });
+
   finishButton?.addEventListener("click", () => sheet.close());
 
   // ---------------------------------------------------------------------------
@@ -380,12 +438,16 @@ export const startOnboarding = (profile: Profile): boolean => {
   for (const button of Array.from(root.querySelectorAll<HTMLButtonElement>("[data-next]"))) {
     button.addEventListener("click", advance);
   }
-  root.querySelector<HTMLButtonElement>("[data-skip]")?.addEventListener("click", () => sheet.close());
+  root.querySelector<HTMLButtonElement>("[data-skip]")?.addEventListener("click", () => {
+    answered = "skipped";
+    sheet.close();
+  });
 
   // The reading is already behind the sheet by the time it rises; the pause is
   // long enough for the page to have settled and read as a place.
   setTimeout(() => {
     sheet.open();
+    reportOnboarding("seen");
     // Height is only measurable once the sheet is displayed, and the first one
     // is a starting position rather than a change, so it is not animated.
     stepsEl.style.transition = "none";
