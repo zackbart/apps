@@ -66,6 +66,12 @@ html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:1
 
 * { box-sizing:border-box; }
 html { font-size:16px; }
+/* Installed on a home screen, the native scroll indicator just doubles the
+   reading-progress bar — hide it. Safari 18.2+ honors this on iOS; older
+   versions ignore it and keep the indicator. */
+@media (display-mode: standalone) {
+  html { scrollbar-width:none; }
+}
 body {
   margin:0; min-height:100dvh;
   padding-top:calc(var(--head) + env(safe-area-inset-top));
