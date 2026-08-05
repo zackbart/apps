@@ -1,7 +1,7 @@
 // Read the Bible service worker.
 // Strategy: hashed assets are cache-first (immutable), pages and API are
 // network-first with cache fallback so the last loaded reading works offline.
-const VERSION = "v14";
+const VERSION = "v15";
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGE_CACHE = `pages-${VERSION}`;
 const API_CACHE = `api-${VERSION}`;
@@ -57,7 +57,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(request, STATIC_CACHE));
   } else if (request.mode === "navigate") {
     event.respondWith(networkFirst(request, PAGE_CACHE, "/"));
-  } else if (OFFLINE_APIS.has(url.pathname)) {
+  } else if (OFFLINE_APIS.has(url.pathname) && !url.search) {
+    // Only the reader's own reading is kept for offline. The walkthrough asks
+    // for a named translation to preview it (/api/readings?translation=…), and
+    // eight of those in the cache would be eight copies of a day nobody chose.
     event.respondWith(networkFirst(request, API_CACHE));
   }
   // Everything else (previews, /r/ links, POST/PUT) goes straight to the network.
