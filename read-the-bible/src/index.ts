@@ -1,5 +1,5 @@
 import { readingEmail, type EmailContentPreference, type FontPreference } from "./email";
-import { base64Utf8, kindleDocument } from "./kindle";
+import { kindleDocument } from "./kindle";
 import { LISTS } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
 import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./translations";
@@ -15,7 +15,7 @@ interface Env {
       text: string;
       html: string;
       attachments?: Array<{
-        content: string;
+        content: ArrayBuffer;
         filename: string;
         type: string;
         disposition: "attachment";
@@ -589,7 +589,9 @@ async function sendKindleDocument(env: Env, to: string, content: ReturnType<type
     text: `Your reading for ${content.title.replace("Read the Bible — ", "")} is attached.`,
     html: `<p>Your daily reading is attached as a Kindle document.</p>`,
     attachments: [{
-      content: base64Utf8(content.html),
+      // Raw bytes, not a base64 string: the Email Service forwards string
+      // content as the literal file, which put a wall of base64 on the Kindle.
+      content: new TextEncoder().encode(content.html).buffer as ArrayBuffer,
       filename: content.filename,
       type: "text/html; charset=utf-8",
       disposition: "attachment",
