@@ -6,7 +6,7 @@ files and the self-hosted fonts directly from its static asset network. The
 Worker runs only the D1-backed profile, reading, email, and health routes.
 
 The site serves BSB, ASV, ESV, KJV, and WEB from D1. Each list stores a chapter
-anchor and advances automatically at midnight Pacific time.
+anchor and advances automatically at midnight in the reader's own time zone.
 
 First-time readers see a short explanation and create or load a profile by
 entering an email address. There are no passwords, verification links, or
