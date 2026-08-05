@@ -1,0 +1,152 @@
+import { expect, test } from "@playwright/test";
+
+const firstReference = (page: import("@playwright/test").Page): Promise<string | null> =>
+  page.locator("#chapter-reference").textContent();
+
+test("warm and offline launches render real Scripture from the device", async ({ page, context }) => {
+  const cspErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && message.text().includes("Content Security Policy")) cspErrors.push(message.text());
+  });
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    await document.fonts.ready;
+    return document.fonts.check('16px "Crimson Pro Variable"');
+  })).toBe(true);
+  expect(cspErrors).toEqual([]);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+  const onlineReference = await firstReference(page);
+
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  expect(await firstReference(page)).toBe(onlineReference);
+  const readyMs = await page.evaluate(() =>
+    performance.getEntriesByName("navigation-to-reading").at(-1)?.duration ?? Number.POSITIVE_INFINITY);
+  expect(readyMs).toBeLessThan(1_000);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  expect(await firstReference(page)).toBe(onlineReference);
+
+  await page.goto("/about");
+  await expect(page.getByRole("heading", { name: "Ten lists, ten chapters, every day." })).toBeVisible();
+  await expect(page.locator("[data-list-today]:not([hidden])").first()).toBeVisible();
+});
+
+test("profile restore bypasses the prior reader snapshot", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: `pwa-${Date.now()}@example.com`,
+        timeZone: "America/Los_Angeles",
+      }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+  const cookie = (await context.cookies()).find((item) => item.name === "read_the_bible_reader");
+  expect(cookie?.value).toBeTruthy();
+
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile/progress", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ days: 1 }),
+    });
+    if (!response.ok) throw new Error("Could not move test profile");
+  });
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  const restoredReference = await firstReference(page);
+
+  await page.goto("/reset");
+  await page.waitForURL("**/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  const newReference = await firstReference(page);
+  expect(newReference).not.toBe(restoredReference);
+
+  await page.goto(`/r/${cookie!.value}?to=/preferences`);
+  await expect(page.getByRole("heading", { name: "What you read, and when it arrives." })).toBeVisible();
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+  expect(await firstReference(page)).toBe(restoredReference);
+  expect(page.url()).not.toContain("profile-restored");
+});
+
+test("a saved translation replaces the offline snapshot", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `translation-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+  await page.goto("/preferences");
+  await expect(page.locator("#translation-options")).toBeVisible();
+  await page.locator('#translation-options input[value="kjv"]').check({ force: true });
+  await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+});
+
+test("rapid preference taps persist and cache the last choice", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `rapid-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+
+  let translationWrites = 0;
+  await page.route("**/api/profile/preferences", async (route) => {
+    const body = route.request().postDataJSON() as { translationPreference?: string };
+    if (body.translationPreference) {
+      translationWrites += 1;
+      if (translationWrites === 1) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    await route.continue();
+  });
+
+  await page.goto("/preferences");
+  await page.locator('#translation-options input[value="kjv"]').check({ force: true });
+  await page.locator('#translation-options input[value="esv"]').check({ force: true });
+  await expect.poll(() => translationWrites).toBe(2);
+  await expect.poll(() => page.evaluate(async () => {
+    const profile = await fetch("/api/profile", { cache: "no-store" }).then((response) => response.json()) as {
+      translationPreference: string;
+    };
+    return profile.translationPreference;
+  })).toBe("esv");
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-sub")).toContainText("English Standard Version");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-sub")).toContainText("English Standard Version");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+});

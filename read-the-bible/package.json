@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "npm run build && wrangler dev",
     "dev:astro": "astro dev",
-    "build": "astro build",
+    "build": "astro build && node scripts/inject-sw-manifest.mjs",
     "preview": "astro preview",
     "check": "astro check && tsc --noEmit && npm run verify:seed",
+    "test:unit": "vitest run",
+    "test:pwa": "playwright test",
     "verify:seed": "node scripts/verify-seed.mjs",
     "verify:seed:remote": "node scripts/verify-seed-db.mjs readthebible-db --remote",
     "verify:seed:preview": "node scripts/verify-seed-db.mjs readthebible-db-preview --env preview --remote",
@@ -29,7 +31,9 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
     "@cloudflare/workers-types": "^5.20260730.1",
+    "@playwright/test": "^1.62.1",
     "typescript": "^5.6.3",
+    "vitest": "^3.2.7",
     "wrangler": "^4.118.0"
   },
   "dependencies": {

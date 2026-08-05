@@ -1,10 +1,5 @@
 ---
-import "@fontsource-variable/lexend";
-import "@fontsource-variable/crimson-pro";
-import "@fontsource-variable/lora";
-import "@fontsource-variable/eb-garamond";
-import "@fontsource/cardo/400.css";
-import "@fontsource/cardo/700.css";
+import "../styles/fonts.css";
 import "../styles/global.css";
 import lexendWoff2 from "@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2?url";
 import crimsonWoff2 from "@fontsource-variable/crimson-pro/files/crimson-pro-latin-wght-normal.woff2?url";
@@ -71,6 +66,13 @@ const { title, description, onboarding = false } = Astro.props;
       })();
     </script>
     <script is:inline>
+      // A profile restore or content-affecting save in another tab rotates
+      // the device-data scope. Every page must abandon its old reader state,
+      // not just the Today page.
+      addEventListener("storage", (event) => {
+        if (event.key === "read-the-bible-cache-scope") location.reload();
+      });
+
       // The browser offers the install prompt once, and two places want it —
       // the install bar and the walkthrough's last step — so it is caught here
       // and shared. Captured early because the event fires before the modules.
@@ -104,7 +106,14 @@ const { title, description, onboarding = false } = Astro.props;
     </script>
     <script is:inline>
       if ("serviceWorker" in navigator) {
-        addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));
+        addEventListener("load", () => {
+          void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+          // Installed apps are strong candidates for persistent storage in
+          // Safari and Chromium. The request is heuristic and never required:
+          // eviction still falls back to an ordinary online cold launch.
+          const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+          if (installed) void navigator.storage?.persist?.();
+        });
       }
       // The surface, the reading face, and the text settings all live in the
       // Aa sheet on the dock (src/client/prefs.ts), which also keeps the

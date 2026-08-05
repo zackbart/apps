@@ -1,19 +1,26 @@
-// Read the Bible service worker.
-// Strategy: hashed assets are cache-first (immutable), pages and API are
-// network-first with cache fallback so the last loaded reading works offline.
-const VERSION = "v26";
-const STATIC_CACHE = `static-${VERSION}`;
-const PAGE_CACHE = `pages-${VERSION}`;
-const API_CACHE = `api-${VERSION}`;
-const KNOWN_CACHES = new Set([STATIC_CACHE, PAGE_CACHE, API_CACHE]);
+// Read the Bible service worker. The installed shell is one atomic build: its
+// HTML and hashed assets switch together when a fully precached worker takes
+// over. Reader data has an independent schema/lifetime and is owned by the
+// page's date- and profile-scoped snapshot store.
+// The post-build manifest step replaces this token with a digest of every
+// precached file. A waiting worker therefore installs into its own cache and
+// cannot mix a new release into the active worker's shell.
+const SHELL_CACHE = "shell-__SHELL_VERSION__";
+const READING_CACHE = "reading-data-v1";
+const KNOWN_CACHES = new Set([SHELL_CACHE, READING_CACHE]);
+const SHELL_PAGES = new Set(["/", "/about", "/preferences"]);
 
-const OFFLINE_APIS = new Set(["/api/bootstrap", "/api/readings", "/api/profile"]);
+// A post-build step replaces this array in dist/sw.js with the complete set of
+// emitted JS/CSS plus the fonts and metadata needed for first paint. Keeping a
+// valid source fallback makes local/static analysis deterministic.
+const PRECACHE_URLS = /* __PRECACHE_MANIFEST__ */ [
+  "/", "/about", "/preferences", "/manifest.webmanifest", "/favicon.svg",
+  "/icons/icon-192.png", "/icons/icon-monochrome-512.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(PAGE_CACHE)
-      .then((cache) => cache.addAll(["/", "/about", "/preferences"]))
-      .then(() => self.skipWaiting()),
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE_URLS)),
   );
 });
 
@@ -25,26 +32,13 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function cacheFirst(request, cacheName) {
-  const cache = await caches.open(cacheName);
+async function cacheFirst(request) {
+  const cache = await caches.open(SHELL_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
-  if (response.ok) cache.put(request, response.clone());
+  if (response.ok) await cache.put(request, response.clone());
   return response;
-}
-
-async function networkFirst(request, cacheName, fallbackUrl) {
-  const cache = await caches.open(cacheName);
-  try {
-    const response = await fetch(request);
-    if (response.ok) cache.put(request, response.clone());
-    return response;
-  } catch (error) {
-    const cached = await cache.match(request) || (fallbackUrl && await cache.match(fallbackUrl));
-    if (cached) return cached;
-    throw error;
-  }
 }
 
 self.addEventListener("fetch", (event) => {
@@ -53,17 +47,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/icons/")) {
-    event.respondWith(cacheFirst(request, STATIC_CACHE));
-  } else if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request, PAGE_CACHE, "/"));
-  } else if (OFFLINE_APIS.has(url.pathname) && !url.search) {
-    // Only the reader's own reading is kept for offline. The walkthrough asks
-    // for a named translation to preview it (/api/readings?translation=…), and
-    // eight of those in the cache would be eight copies of a day nobody chose.
-    event.respondWith(networkFirst(request, API_CACHE));
+  if (request.mode === "navigate") {
+    // Only static application pages are shell routes. Identity, reset, preview,
+    // and unknown navigations must reach the Worker and must never fall back to
+    // a cached page carrying the previous reader's local state.
+    if (SHELL_PAGES.has(url.pathname)) {
+      event.respondWith(cacheFirst(new Request(new URL(url.pathname, self.location.origin))));
+    }
+  } else if (
+    url.pathname.startsWith("/_astro/")
+    || url.pathname.startsWith("/icons/")
+    || url.pathname === "/manifest.webmanifest"
+    || url.pathname === "/favicon.svg"
+  ) {
+    event.respondWith(cacheFirst(request));
   }
-  // Everything else (previews, /r/ links, POST/PUT) goes straight to the network.
+  // Personalized APIs and every mutation always go to the network. Their
+  // explicit on-device snapshots are namespaced and validated in page code.
 });
 
 // The daily reminder. The payload is written by the Worker's cron, but a push

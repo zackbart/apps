@@ -60,19 +60,26 @@ const lists = LISTS.map((list) => {
 
 <script>
   import { escapeHtml, type ReadingsPayload } from "../client/shared";
+  import { readCachedToday } from "../client/reading-cache";
+
+  const showToday = (data: ReadingsPayload): void => {
+    for (const reading of data.readings) {
+      const slot = document.querySelector<HTMLElement>(`[data-list-today="${reading.listId}"]`);
+      if (!slot) continue;
+      slot.innerHTML = `${escapeHtml(reading.reference)}<small>today</small>`;
+      slot.hidden = false;
+    }
+  };
 
   // Where each list stands today, filled in beside the cycle length. Quiet on
   // failure: the page is about the method, and the method is already on it.
+  const cached = await readCachedToday();
+  if (cached) showToday(cached);
   try {
     const response = await fetch("/api/readings");
     if (response.ok) {
       const data = await response.json() as ReadingsPayload;
-      for (const reading of data.readings) {
-        const slot = document.querySelector<HTMLElement>(`[data-list-today="${reading.listId}"]`);
-        if (!slot) continue;
-        slot.innerHTML = `${escapeHtml(reading.reference)}<small>today</small>`;
-        slot.hidden = false;
-      }
+      showToday(data);
     }
   } catch { /* the lists stand on their own */ }
 </script>
