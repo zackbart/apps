@@ -108,9 +108,15 @@ reading typeface and size.
 verse-per-line export dated June 11, 2026. The BSB was placed in the public
 domain by its publisher on April 30, 2023.
 
-ASV, ESV, KJV, and WEB are generated from the JSON editions in
+ASV, ESV, and KJV are generated from the JSON editions in
 [JavaScripture](https://github.com/javascripture/javascripture), pinned in each
 seed file to source commit `7513c92038ac80da6e78850c50fcb0396a8b1898`.
+
+`seed/web.sql` contains the World English Bible from eBible.org's `eng-web`
+verse-per-line export, the edition that keeps the divine name as Yahweh. It
+came from JavaScripture until that edition turned out to have Haggai 1 and 2
+zipped word by word into Zechariah 1 and 2; ASV, ESV, and KJV are unaffected
+there. The WEB is in the public domain.
 
 CSB, NASB, and NLT are licensed translations generated for personal use with
 [BibleTranslations](https://github.com/jadenzaleski/bible-translations), pinned
@@ -135,6 +141,25 @@ To rebuild a BibleTranslations edition after running its generator:
 ```sh
 node scripts/build-bible-translations-seed.mjs csb /path/to/bible-translations/CSB/CSB_bible.json seed/csb.sql
 ```
+
+## Checking the seeds
+
+A bad seed does not announce itself: a chapter can arrive with two books zipped
+together, or with its closing verses missing, and still load into D1 without a
+single SQL error. `npm run verify:seed` reads the files in `seed/` and compares
+the editions against each other — canon and chapter structure, verse
+continuity, chapter length, and the scrape artifacts that flattened HTML tables
+leave behind. It runs as part of `npm run check` and before `db:seed:local`,
+and it should pass before any remote seeding:
+
+```sh
+npm run verify:seed
+npx wrangler d1 execute readthebible-db --remote --file=seed/web.sql
+```
+
+Genuine differences between editions are listed as expected outliers in
+`scripts/verify-seed.mjs`, each with the reason it is not a defect. Anything
+not on that list is treated as one.
 
 The visual system is defined in `DESIGN.md` and adapted specifically for Ten
 Lists.
