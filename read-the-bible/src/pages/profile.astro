@@ -57,6 +57,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
             <input id="notify-enabled" type="checkbox" />
             <span>Send a notification when my reading is ready</span>
           </label>
+          <button class="text-button notify-test" id="notify-test" type="button" hidden>Send a test notification</button>
           <p class="profile-message" id="notify-message" aria-live="polite"></p>
         </div>
 
@@ -136,6 +137,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const notifyNote = byId<HTMLElement>("notify-note");
   const notifyRow = byId<HTMLElement>("notify-row");
   const notifyEnabled = byId<HTMLInputElement>("notify-enabled");
+  const notifyTest = byId<HTMLButtonElement>("notify-test");
   const notifyMessage = byId<HTMLElement>("notify-message");
   const deliveryForm = byId<HTMLFormElement>("delivery-form");
   const dailyEmailEnabled = byId<HTMLInputElement>("daily-email-enabled");
@@ -427,6 +429,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   // refusing, it says so plainly rather than offering a switch that cannot work.
   async function renderNotifications(): Promise<void> {
     const state = pushState();
+    // Hidden until the granted-and-subscribed path below proves otherwise.
+    notifyTest.hidden = true;
     if (state === "unsupported") {
       notifySection.hidden = true;
       return;
@@ -448,6 +452,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     notifyNote.textContent = "Arrives on this device at your delivery time, once a day. Every device is set separately.";
     const subscription = state === "granted" ? await currentSubscription() : null;
     notifyEnabled.checked = Boolean(subscription);
+    // The test only means anything on a device that is actually subscribed.
+    notifyTest.hidden = !subscription;
     // A subscription this browser still holds but the server may have lost:
     // handing it back is what makes the switch's "on" true again.
     if (subscription) void registerSubscription(subscription);
@@ -468,6 +474,31 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       notifyMessage.textContent = NOTIFY_RESULTS[result] ?? NOTIFY_RESULTS.failed;
       await renderNotifications();
     });
+  });
+
+  notifyTest.addEventListener("click", async () => {
+    notifyTest.disabled = true;
+    notifyMessage.textContent = "Sending…";
+    try {
+      const subscription = await currentSubscription();
+      if (!subscription) {
+        notifyMessage.textContent = "This device is not subscribed. Turn notifications off and on again.";
+        return;
+      }
+      const response = await fetch("/api/push/test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ endpoint: subscription.endpoint }),
+      });
+      const data = await jsonBody(response);
+      notifyMessage.textContent = response.ok
+        ? "Sent. It should appear on this device in a moment."
+        : (data.error || "The test could not be sent.");
+    } catch {
+      notifyMessage.textContent = "The test could not be sent. Check your connection and try again.";
+    } finally {
+      notifyTest.disabled = false;
+    }
   });
 
   // Not awaited: navigator.serviceWorker.ready waits for the registration that

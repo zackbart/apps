@@ -693,6 +693,48 @@ async function unsubscribePush(request: Request, env: Env): Promise<Response> {
   return json({ ok: true });
 }
 
+// A reader checking that notifications actually reach this device. The test
+// goes only to the subscription this browser handed over, and only if it is
+// this reader's; last_pushed_on is left alone, so the morning's real
+// notification still arrives.
+async function sendPushTest(request: Request, env: Env): Promise<Response> {
+  const keys = vapidKeys(env);
+  if (!keys) return json({ error: "Notifications are not switched on for this site yet." }, { status: 503 });
+  let payload: { endpoint?: unknown };
+  try {
+    payload = await request.json<{ endpoint?: unknown }>();
+  } catch {
+    return json({ error: "That notification subscription could not be read." }, { status: 400 });
+  }
+  if (typeof payload.endpoint !== "string" || payload.endpoint.length === 0) {
+    return json({ error: "This browser holds no subscription. Turn notifications on first." }, { status: 400 });
+  }
+  const reader = readerId(request);
+  const target = await env.DB.prepare(
+    "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE endpoint = ? AND reader_id = ?",
+  ).bind(payload.endpoint, reader.id).first<{ id: string } & PushSubscriptionRecord>();
+  if (!target) {
+    return json({ error: "This device is not subscribed. Turn notifications off and on again." }, { status: 404 });
+  }
+
+  const result = await sendPush(target, {
+    title: "Test notification",
+    body: "Notifications are working. Your reading will knock like this each morning.",
+    url: "/",
+    tag: "test-notification",
+  }, keys, `mailto:${env.EMAIL_FROM ?? "from@readthebible.nyc"}`);
+
+  if (!result.ok) {
+    if (result.gone) {
+      await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(target.id).run();
+      return json({ error: "The push service says this subscription is gone. Turn notifications off and on again." }, { status: 410 });
+    }
+    console.error(`Push test refused with ${result.status}: ${result.detail}`);
+    return json({ error: "The push service refused the test. Try again in a moment." }, { status: 502 });
+  }
+  return json({ ok: true });
+}
+
 const DELIVERY_BATCH = 100;
 
 // Fetch due readers in batches, skipping ones already attempted this run so a
@@ -942,6 +984,10 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/push/unsubscribe") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return unsubscribePush(request, env);
+    }
+    if (request.method === "POST" && url.pathname === "/api/push/test") {
+      if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
+      return sendPushTest(request, env);
     }
 
     return env.ASSETS.fetch(request);
