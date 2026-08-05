@@ -1,4 +1,4 @@
-export type TranslationPreference = "bsb" | "asv" | "esv" | "kjv" | "web";
+export type TranslationPreference = "bsb" | "asv" | "csb" | "esv" | "kjv" | "nasb" | "nlt" | "web";
 
 export type TranslationDetails = {
   id: TranslationPreference;
@@ -23,6 +23,13 @@ export const TRANSLATIONS: Record<TranslationPreference, TranslationDetails> = {
     note: "The historic 1901 American revision; public domain.",
     href: "https://github.com/javascripture/javascripture",
   },
+  csb: {
+    id: "csb",
+    shortName: "CSB",
+    name: "Christian Standard Bible",
+    note: "A modern, readable translation; © Holman Bible Publishers.",
+    href: "https://www.biblegateway.com/versions/Christian-Standard-Bible-CSB/",
+  },
   esv: {
     id: "esv",
     shortName: "ESV",
@@ -36,6 +43,20 @@ export const TRANSLATIONS: Record<TranslationPreference, TranslationDetails> = {
     name: "King James Version",
     note: "The Authorized Version in traditional English.",
     href: "https://github.com/javascripture/javascripture",
+  },
+  nasb: {
+    id: "nasb",
+    shortName: "NASB",
+    name: "New American Standard Bible",
+    note: "A modern, formal-equivalence translation; © The Lockman Foundation.",
+    href: "https://www.biblegateway.com/versions/New-American-Standard-Bible-NASB/",
+  },
+  nlt: {
+    id: "nlt",
+    shortName: "NLT",
+    name: "New Living Translation",
+    note: "A modern, meaning-based translation; © Tyndale House Foundation.",
+    href: "https://www.biblegateway.com/versions/New-Living-Translation-NLT-Bible/",
   },
   web: {
     id: "web",
