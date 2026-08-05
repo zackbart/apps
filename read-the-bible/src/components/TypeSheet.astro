@@ -6,6 +6,10 @@
 // Preferences page: what you read and when it arrives is a different question,
 // and a different storage.
 //
+// The sheet is one screen: the same tile grid as onboarding and Preferences
+// (each tile set in the face it names, so the tile is the specimen), and the
+// two steppers share a row. Nothing here should need scrolling to reach.
+//
 // Logic lives in src/client/prefs.ts.
 import Sheet from "./Sheet.astro";
 import { FONT_OPTIONS, SURFACE_OPTIONS } from "../options";
@@ -31,24 +35,36 @@ const SPACING = [
 
   <div class="sheet-block">
     <div class="sheet-block-label">Typeface</div>
-    {/* Each row is set in the face it names, so the list is the specimen. */}
-    <div id="prefs-font-options" role="radiogroup" aria-label="Reading typeface">
-      {FONT_OPTIONS.map((option) => (
-        <button class="face-row" type="button" role="radio" aria-checked="false" data-value={option.value} data-note={option.note}>
-          <span class="specimen">{option.name}</span>
-          <span class="row-tick" aria-hidden="true">✓</span>
-        </button>
-      ))}
+    <div class="option-card">
+      <div class="tiles tiles--faces" id="prefs-font-options" role="radiogroup" aria-label="Reading typeface">
+        {FONT_OPTIONS.map((option) => (
+          <label class="chip chip-font" data-value={option.value}>
+            <input type="radio" name="sheet-font" value={option.value} />
+            <span class="chip-face">{option.name}</span>
+          </label>
+        ))}
+      </div>
     </div>
-    <p class="chip-note" id="prefs-font-note"></p>
   </div>
 
   <div class="sheet-block" id="text-controls">
-    <div class="sheet-block-label">Text size</div>
-    <div class="stepper" data-pref="size">
-      <button class="stepper-button" type="button" data-step="-1" aria-label="Smaller text">−</button>
-      <output class="stepper-value" data-value="size" aria-live="polite">19px</output>
-      <button class="stepper-button" type="button" data-step="1" aria-label="Larger text">+</button>
+    <div class="sheet-duo">
+      <div>
+        <div class="sheet-block-label">Text size</div>
+        <div class="stepper" data-pref="size">
+          <button class="stepper-button" type="button" data-step="-1" aria-label="Smaller text">−</button>
+          <output class="stepper-value" data-value="size" aria-live="polite">19px</output>
+          <button class="stepper-button" type="button" data-step="1" aria-label="Larger text">+</button>
+        </div>
+      </div>
+      <div>
+        <div class="sheet-block-label">Weight</div>
+        <div class="stepper" data-pref="weight">
+          <button class="stepper-button" type="button" data-step="-1" aria-label="Lighter text">−</button>
+          <output class="stepper-value" data-value="weight" aria-live="polite">400</output>
+          <button class="stepper-button" type="button" data-step="1" aria-label="Heavier text">+</button>
+        </div>
+      </div>
     </div>
 
     <div class="sheet-block">
@@ -63,17 +79,9 @@ const SPACING = [
       </div>
     </div>
 
-    <div class="sheet-block">
-      <div class="sheet-block-label">Weight</div>
-      <div class="stepper" data-pref="weight">
-        <button class="stepper-button" type="button" data-step="-1" aria-label="Lighter text">−</button>
-        <output class="stepper-value" data-value="weight" aria-live="polite">400</output>
-        <button class="stepper-button" type="button" data-step="1" aria-label="Heavier text">+</button>
-      </div>
-      {/* Set with the reading column's own custom properties, so every tap
-          lands on it in the same frame. */}
-      <p class="sheet-sample" aria-hidden="true"><span class="verse-number">105</span>Your word is a lamp to my feet and a light to my path.</p>
-    </div>
+    {/* Set with the reading column's own custom properties, so every tap
+        lands on it in the same frame. */}
+    <p class="sheet-sample" aria-hidden="true"><span class="verse-number">105</span>Your word is a lamp to my feet and a light to my path.</p>
   </div>
 
   <div class="sheet-foot" slot="foot">

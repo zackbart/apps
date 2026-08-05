@@ -82,30 +82,23 @@ surfaceOptions?.addEventListener("change", (event) => {
 // ---------------------------------------------------------------------------
 
 const fontOptions = document.getElementById("prefs-font-options");
-const fontNote = document.getElementById("prefs-font-note");
 
 const currentFont = (): FontPreference => {
   const font = document.documentElement.dataset.font;
   return isFont(font) ? font : "crimson-pro";
 };
 
+// The tiles are radios, so choosing marks itself; this is for arriving — the
+// sheet opening, or another surface announcing a change.
 const syncFont = (): void => {
-  const font = currentFont();
-  let note = "";
-  for (const row of Array.from(fontOptions?.querySelectorAll<HTMLElement>(".face-row") ?? [])) {
-    const chosen = row.dataset.value === font;
-    row.setAttribute("aria-checked", String(chosen));
-    if (chosen) note = row.dataset.note ?? "";
-  }
-  if (fontNote) fontNote.textContent = note;
+  const input = fontOptions?.querySelector<HTMLInputElement>(`input[value="${currentFont()}"]`);
+  if (input) input.checked = true;
 };
 
-fontOptions?.addEventListener("click", (event) => {
-  const row = (event.target as HTMLElement).closest<HTMLElement>(".face-row");
-  const value = row?.dataset.value;
+fontOptions?.addEventListener("change", (event) => {
+  const value = (event.target as HTMLInputElement).value;
   if (!isFont(value)) return;
   applyFont(value);
-  syncFont();
   // A different family has a different base size, so the readout has to be
   // re-asked what the reader is now actually getting.
   syncTextControls();
