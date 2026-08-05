@@ -524,6 +524,10 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 }
 .step-note { margin-top:-6px; color:var(--faint) !important; font-size:13px !important; line-height:20px !important; }
 .step-note strong { color:var(--ink); }
+.step-note a { color:inherit; text-underline-offset:3px; }
+.step-source { margin-top:-8px !important; font-size:12px !important; line-height:18px !important; }
+.step-source a { color:var(--faint); text-underline-offset:3px; }
+.step-source a:hover { color:var(--ink); }
 .step-block { margin-top:20px; }
 .sheet-step .email-form { margin-bottom:14px; }
 /* Fixed, so choosing an option never changes the height of the step and the
