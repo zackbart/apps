@@ -50,12 +50,18 @@ const progress = document.getElementById("reading-progress");
 const viewport = window.visualViewport;
 
 // No size, no paint, no pointer: the probe exists only to be laid out. It
-// lives in <body> so it is subject to everything the dock is subject to.
+// lives in <body> so it is subject to everything the dock is subject to. Its
+// padding resolves env() so the safe area can be read back as a number; the
+// padding grows the box upward while bottom:0 pins the edge being measured.
 const probe = document.createElement("div");
 probe.setAttribute("aria-hidden", "true");
 probe.style.cssText =
-  "position:fixed;bottom:0;left:0;width:1px;height:1px;visibility:hidden;pointer-events:none;";
+  "position:fixed;bottom:0;left:0;width:1px;height:1px;box-sizing:border-box;"
+  + "padding-bottom:env(safe-area-inset-bottom,0px);"
+  + "visibility:hidden;pointer-events:none;";
 document.body.appendChild(probe);
+
+let published = -1;
 
 const syncViewportBottom = (): void => {
   if (!viewport) return;
@@ -64,27 +70,43 @@ const syncViewportBottom = (): void => {
   const covered = viewport.scale > 1.01
     ? 0
     : probe.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height);
-  // > 1, not > 0: sub-pixel disagreement between a client rect and the visual
-  // viewport is rounding, not a toolbar.
-  const inset = covered > 1 && covered < MAX_CHROME_INSET ? Math.round(covered) : 0;
+  // Everything that consumes --viewport-bottom adds env(safe-area-inset-bottom)
+  // of its own, and a toolbar that covers the bottom edge covers the safe area
+  // with it — so only the part of the overlap the safe area does not already
+  // answer for is published. Otherwise the dock stands off twice and floats
+  // high above the bar.
+  const safe = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+  // covered > 1, not > 0: sub-pixel disagreement between a client rect and
+  // the visual viewport is rounding, not a toolbar.
+  const inset = covered > 1 && covered < MAX_CHROME_INSET
+    ? Math.max(0, Math.round(covered - safe))
+    : 0;
+  if (inset === published) return;
+  published = inset;
   document.documentElement.style.setProperty("--viewport-bottom", `${inset}px`);
 };
 
-// The probe read forces a layout, so bursts of viewport events are coalesced
-// to one measurement a frame — and because the last event of a toolbar
-// animation arrives before the geometry stops moving, one more look is taken
-// after everything has settled.
-let syncFrame = 0;
-let settle: ReturnType<typeof setTimeout> | undefined;
+// A toolbar animates over a third of a second or so, and its events arrive
+// whenever they please — sometimes mid-animation, sometimes only once it is
+// done. Rather than guess which, any viewport event starts a short per-frame
+// watch that measures until the geometry has held still for a dozen frames,
+// so the dock rides the bar as closely as the browser reports it instead of
+// lurching after it. Between events the loop does not exist, so a page at
+// rest — which is almost always — pays nothing.
+const SETTLED_FRAMES = 12;
+let stable = 0;
+let watchFrame = 0;
+
+const watch = (): void => {
+  const before = published;
+  syncViewportBottom();
+  stable = published === before ? stable + 1 : 0;
+  watchFrame = stable < SETTLED_FRAMES ? requestAnimationFrame(watch) : 0;
+};
+
 const requestSync = (): void => {
-  if (!syncFrame) {
-    syncFrame = requestAnimationFrame(() => {
-      syncFrame = 0;
-      syncViewportBottom();
-    });
-  }
-  clearTimeout(settle);
-  settle = setTimeout(syncViewportBottom, 350);
+  stable = 0;
+  if (!watchFrame) watchFrame = requestAnimationFrame(watch);
 };
 
 if (viewport) {
