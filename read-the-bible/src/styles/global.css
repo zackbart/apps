@@ -138,6 +138,18 @@ a:hover { text-decoration-color:transparent; }
   font-feature-settings:"case" 1;
 }
 .page-head .spacer { margin-left:auto; }
+.page-date {
+  display:inline-flex; align-items:center; gap:7px; min-height:32px; margin:-8px -6px -8px 0;
+  padding:0 6px; border:0; border-radius:8px; background:none; cursor:pointer;
+  letter-spacing:inherit; text-transform:inherit; touch-action:manipulation;
+}
+.page-date::after {
+  content:""; width:5px; height:5px; margin-top:-3px;
+  border-right:1px solid currentColor; border-bottom:1px solid currentColor;
+  transform:rotate(45deg);
+}
+.page-date:hover { color:var(--ink); background:var(--hair); }
+.page-date:disabled { cursor:wait; }
 .page-title { margin:22px 0 8px; font-size:26px; font-weight:600; line-height:1.2; letter-spacing:-.025em; }
 .lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
 .status { padding:60px 0; color:var(--muted); }
@@ -401,6 +413,10 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   bottom:calc(18px + env(safe-area-inset-bottom) + var(--viewport-bottom));
   translate:-50% 0;
   display:flex; align-items:center; height:52px; padding:0 6px;
+  /* A reserved middle is a fixed width, and a fixed width has to answer for
+     the narrowest phone there is: past that the reference gives up characters
+     rather than let the arrows walk off the screen. */
+  max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px);
   border:1px solid var(--rule); border-radius:26px;
   background:var(--paper); box-shadow:var(--lift);
   /* bottom is retargetable mid-flight, so the two or three discrete values a
@@ -416,10 +432,33 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
      paging twice, toggling Aa — must land as a tap, immediately. */
   touch-action:manipulation;
 }
+/* The targets never give. On a screen too narrow for the whole dock the flex
+   shrink would otherwise be spread across every child, taking the arrows down
+   with the label — the one part of this that is not allowed to get smaller. */
+.dock-arrow, .dock-type, .dock-divider { flex:none; }
 .dock-arrow { width:44px; font-size:17px; }
 .dock-arrow:disabled { color:var(--hair); cursor:not-allowed; }
-.dock-where { gap:9px; padding:0 12px; font-size:14px; white-space:nowrap; }
-.dock-position { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+/* The middle is sized once, by a hidden gauge holding the longest reference
+   the plan can produce, and the live one is laid over it.
+   Before this the dock was as wide as whatever it happened to say, and it is
+   centred on the screen — so a longer book walked both arrows outward by half
+   the difference. "Job 38" to "Song of Solomon 4" moved each arrow 41.6px of
+   its own 44px width, leaving 2.4px of button under a finger that had not
+   moved: the tap that turned the page missed the arrow coming back, and it
+   "needed two presses". A gauge rather than a hard number keeps the
+   reservation honest through a change of type or size. */
+.dock .dock-where {
+  /* max-content is the gauge; the minmax(0,…) is what lets the column give on
+     a screen too narrow for it. The lines stretch to the column rather than
+     centring inside it (justify-items:center would size each to its own text
+     and let it hang out over the arrows) — they do their own centring. */
+  display:inline-grid; grid-template-columns:minmax(0,max-content);
+  min-width:0; padding:0 12px; font-size:14px; white-space:nowrap;
+}
+.dock-line { grid-area:1/1; display:flex; align-items:center; justify-content:center; gap:9px; min-width:0; }
+.dock-reference { overflow:hidden; text-overflow:ellipsis; }
+.dock-gauge { visibility:hidden; }
+.dock-position { flex:none; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
 .dock-where:hover, .dock-type:hover { background:var(--hair); }
 .dock-divider { width:1px; height:24px; margin:0 4px; background:var(--rule); }
 .dock-type { width:44px; font-size:14px; }
@@ -673,6 +712,36 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .sheet-row[aria-current="true"] .list-name { color:var(--paper); opacity:.66; }
 .sheet-row[aria-current="true"] .mark { color:var(--paper); }
 
+/* Progress adjustment borrows its form from a book's folio: the reader's
+   current place held between backward and forward. The arrows stage a change;
+   the foot is deliberately separate because moving the anchor is permanent. */
+.place-copy {
+  max-width:29em; color:var(--muted); font-size:15px; line-height:23px;
+  text-wrap:pretty;
+}
+.place-turner {
+  display:grid; grid-template-columns:58px minmax(0,1fr) 58px; align-items:stretch;
+  min-height:76px; margin:24px 0 10px; border-top:1px solid var(--rule);
+  border-bottom:1px solid var(--rule);
+}
+.place-arrow {
+  border:0; border-radius:12px; background:none; font-size:19px; cursor:pointer;
+  touch-action:manipulation;
+}
+.place-arrow:hover:not(:disabled) { background:var(--hair); }
+.place-arrow:disabled { color:var(--hair); cursor:not-allowed; }
+.place-folio {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  min-width:0; text-align:center;
+}
+.place-folio strong { font-size:17px; font-weight:600; line-height:24px; letter-spacing:-.01em; }
+.place-folio span { color:var(--faint); font-size:11px; line-height:17px; }
+.place-boundary {
+  min-height:18px; margin:0 !important; color:var(--faint); font-size:12px;
+  line-height:18px; text-align:center;
+}
+#place-message { min-height:18px; margin:8px 0 0; text-align:center; }
+
 /* The iOS way onto the Home Screen, spelled out: no web API can open the right
    menu, so the steps wear the icons iOS itself shows, at a size that reads as
    an icon and not as an illustration. */
@@ -721,6 +790,14 @@ body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) 
   .tabs a[aria-current="page"]::after { left:7px; right:7px; }
   .schedule { grid-template-columns:1fr; }
   .book-list { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); padding-left:26px; }
+}
+
+/* The dock's middle is reserved for the longest reference in the Bible, which
+   at 375px leaves it a comfortable 13px of air either side and at 360px leaves
+   it none. The slack around the label goes first — the 44px arrows are the
+   last thing to give. */
+@media (max-width:375px) {
+  .dock .dock-where { padding:0 6px; }
 }
 
 @media (prefers-reduced-motion:reduce) {

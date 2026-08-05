@@ -12,7 +12,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     <div class="page-head">
       <span id="chapter-list">Loading…</span>
       <span class="spacer"></span>
-      <span id="today-date"></span>
+      <button class="page-date" id="today-date" type="button" aria-haspopup="dialog" aria-label="Adjust your reading place" disabled></button>
     </div>
 
     <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
@@ -44,8 +44,14 @@ import TypeSheet from "../components/TypeSheet.astro";
   <nav class="dock" id="dock" aria-label="Reading controls">
     <button class="dock-arrow" id="dock-prev" type="button" aria-label="Previous chapter">←</button>
     <button class="dock-where" id="dock-where" type="button" aria-haspopup="dialog">
-      <span id="dock-reference">Today</span>
-      <span class="dock-position" id="dock-count"></span>
+      <span class="dock-line"><span class="dock-reference" id="dock-reference">Today</span><span class="dock-position" id="dock-count"></span></span>
+      <!-- The gauge: a hidden copy of the widest thing this button will ever
+           hold, which is what the middle is sized to. Nothing else in the dock
+           moves when the reference changes.
+           "Song of Solomon 4" is the widest of all 1,189 references the plan
+           can name — wider than the longer-by-a-character "1 Thessalonians 5",
+           because the numerals here are proportional. Measured, not guessed. -->
+      <span class="dock-line dock-gauge" aria-hidden="true"><span class="dock-reference">Song of Solomon 4</span><span class="dock-position">10/10</span></span>
     </button>
     <button class="dock-arrow" id="dock-next" type="button" aria-label="Next chapter">→</button>
     <span class="dock-divider" aria-hidden="true"></span>
@@ -54,6 +60,25 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   <Sheet id="day-sheet" label="Today’s chapters" title="Today’s ten" metaId="day-sheet-meta">
     <div id="day-list"></div>
+  </Sheet>
+
+  <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
+    <p class="place-copy">Missed a day? Move today’s reading back. Tomorrow will continue from the new place.</p>
+    <div class="place-turner" aria-label="Progress adjustment">
+      <button class="place-arrow" id="place-back" type="button" aria-label="Move one day back">←</button>
+      <div class="place-folio">
+        <strong id="place-shift">Today</strong>
+        <span>across all ten lists</span>
+      </div>
+      <button class="place-arrow" id="place-forward" type="button" aria-label="Move one day forward">→</button>
+    </div>
+    <p class="place-boundary" id="place-boundary"></p>
+    <p class="profile-message" id="place-message" aria-live="polite"></p>
+
+    <div slot="foot" class="sheet-foot sheet-foot--stack">
+      <button class="action" id="place-save" type="button" disabled>No change</button>
+      <button class="text-button" id="place-cancel" type="button">Cancel</button>
+    </div>
   </Sheet>
 
   <TypeSheet />
@@ -74,7 +99,7 @@ import TypeSheet from "../components/TypeSheet.astro";
   const chapterSub = byId<HTMLElement>("chapter-sub");
   const chapterText = byId<HTMLElement>("chapter-text");
   const readingEnd = byId<HTMLElement>("reading-end");
-  const todayDate = byId<HTMLElement>("today-date");
+  const todayDate = byId<HTMLButtonElement>("today-date");
   const welcome = byId<HTMLElement>("welcome");
   const emailForm = byId<HTMLFormElement>("email-form");
   const profileEmail = byId<HTMLInputElement>("profile-email");
@@ -89,10 +114,20 @@ import TypeSheet from "../components/TypeSheet.astro";
   const dockCount = byId<HTMLElement>("dock-count");
   const dayList = byId<HTMLElement>("day-list");
   const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
+  const placeBack = byId<HTMLButtonElement>("place-back");
+  const placeForward = byId<HTMLButtonElement>("place-forward");
+  const placeShift = byId<HTMLElement>("place-shift");
+  const placeBoundary = byId<HTMLElement>("place-boundary");
+  const placeMessage = byId<HTMLElement>("place-message");
+  const placeSave = byId<HTMLButtonElement>("place-save");
+  const placeCancel = byId<HTMLButtonElement>("place-cancel");
 
   let readings: Reading[] = [];
   let translation: Translation | null = null;
   let current = 0;
+  let availableToRewind = 0;
+  let placeDraft = 0;
+  let placeSaving = false;
 
   const pad = (value: number): string => String(value).padStart(2, "0");
 
@@ -102,6 +137,7 @@ import TypeSheet from "../components/TypeSheet.astro";
   // ---------------------------------------------------------------------------
 
   const daySheet = createSheet("day-sheet");
+  const placeSheet = createSheet("place-sheet", { onClose: () => resetPlaceDraft() });
 
   const renderDayList = (): void => {
     dayList.innerHTML = readings.map((reading, index) => `
@@ -126,6 +162,85 @@ import TypeSheet from "../components/TypeSheet.astro";
   dockWhere.addEventListener("click", () => {
     renderDayList();
     daySheet?.open();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Adjusting the virtual clock. The arrows stage a change; the saved anchor
+  // moves only after the reader confirms it. Back stops at the chapters the
+  // reader chose as their starting point.
+  // ---------------------------------------------------------------------------
+
+  function renderPlaceDraft(): void {
+    const amount = Math.abs(placeDraft);
+    placeShift.textContent = placeDraft === 0
+      ? "Today"
+      : `${amount} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
+    placeBack.disabled = placeSaving || placeDraft <= -availableToRewind;
+    placeForward.disabled = placeSaving || placeDraft >= 3650;
+    placeSave.disabled = placeSaving || placeDraft === 0;
+    placeSave.textContent = placeSaving
+      ? "Moving…"
+      : placeDraft === 0
+        ? "No change"
+        : `Move ${placeDraft < 0 ? "back" : "forward"} ${amount} ${amount === 1 ? "day" : "days"}`;
+    placeBoundary.textContent = placeDraft <= -availableToRewind
+      ? availableToRewind === 0
+        ? "You’re at your starting point."
+        : "This is your starting point."
+      : "";
+  }
+
+  function resetPlaceDraft(): void {
+    placeDraft = 0;
+    placeSaving = false;
+    placeMessage.textContent = "";
+    renderPlaceDraft();
+  }
+
+  todayDate.addEventListener("click", () => {
+    resetPlaceDraft();
+    placeSheet?.open();
+  });
+  placeBack.addEventListener("click", () => {
+    placeDraft -= 1;
+    renderPlaceDraft();
+  });
+  placeForward.addEventListener("click", () => {
+    placeDraft += 1;
+    renderPlaceDraft();
+  });
+  placeCancel.addEventListener("click", () => placeSheet?.close());
+
+  placeSave.addEventListener("click", async () => {
+    if (placeDraft === 0 || placeSaving) return;
+    placeSaving = true;
+    placeMessage.textContent = "";
+    renderPlaceDraft();
+    try {
+      const response = await fetch("/api/profile/progress", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ days: placeDraft }),
+      });
+      const data = await response.json() as ReadingsPayload & { error?: string };
+      if (!response.ok) {
+        if (typeof data.rewindAvailable === "number") {
+          availableToRewind = data.rewindAvailable;
+          placeDraft = Math.max(placeDraft, -availableToRewind);
+        }
+        placeMessage.textContent = data.error || "Your place could not be moved.";
+        return;
+      }
+      renderReadings(data);
+      placeSheet?.close();
+      scrollTo({ top: 0, behavior: "auto" });
+      revealChrome();
+    } catch {
+      placeMessage.textContent = "Your place could not be moved. Check your connection and try again.";
+    } finally {
+      placeSaving = false;
+      renderPlaceDraft();
+    }
   });
 
   // ---------------------------------------------------------------------------
@@ -173,6 +288,8 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   function renderReadings(data: ReadingsPayload): void {
     todayDate.textContent = data.dateLabel;
+    todayDate.disabled = false;
+    availableToRewind = Number.isInteger(data.rewindAvailable) ? data.rewindAvailable : 0;
     readings = data.readings;
     translation = data.translation;
     readingEnd.hidden = readings.length === 0;

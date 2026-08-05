@@ -224,9 +224,15 @@ async function loadProgress(db: D1Database, id: string, today = localDate()): Pr
   return rows;
 }
 
-async function readingSelections(db: D1Database, id: string, today = localDate()): Promise<Omit<Reading, "verses">[]> {
-  const progress = await loadProgress(db, id, today);
-  return progress.map((row) => {
+// Every list starts together, but using the least elapsed list keeps the
+// boundary honest for older or repaired profiles whose anchors may differ.
+// No adjustment may put even one list before the point the reader chose.
+const rewindAvailable = (progress: ProgressRow[], today: string): number => Math.max(0, Math.min(
+  ...progress.map((row) => daysBetween(row.anchor_date ?? today, today)),
+));
+
+const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses">[] =>
+  progress.map((row) => {
     const list = LISTS[row.list_id - 1];
     const elapsed = daysBetween(row.anchor_date ?? today, today);
     const position = (row.position + elapsed) % list.chapters.length;
@@ -239,6 +245,9 @@ async function readingSelections(db: D1Database, id: string, today = localDate()
       reference: `${chapter.bookName} ${chapter.chapter}`,
     };
   });
+
+async function readingSelections(db: D1Database, id: string, today = localDate()): Promise<Omit<Reading, "verses">[]> {
+  return selectionsFromProgress(await loadProgress(db, id, today), today);
 }
 
 async function attachVerses(
@@ -290,8 +299,15 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const translation = (TRANSLATION_IDS as string[]).includes(asked ?? "")
     ? asked as TranslationPreference
     : profile?.translation_preference ?? DEFAULT_TRANSLATION;
-  const readings = await readingsForReader(env.DB, reader.id, today, translation);
-  return json({ date: today, dateLabel: dateLabel(today), translation: TRANSLATIONS[translation], readings }, {
+  const progress = await loadProgress(env.DB, reader.id, today);
+  const readings = await attachVerses(env.DB, selectionsFromProgress(progress, today), translation);
+  return json({
+    date: today,
+    dateLabel: dateLabel(today),
+    rewindAvailable: rewindAvailable(progress, today),
+    translation: TRANSLATIONS[translation],
+    readings,
+  }, {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
 }
@@ -356,12 +372,14 @@ async function getBootstrap(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const selections = await readingSelections(env.DB, reader.id, today);
+  const progress = await loadProgress(env.DB, reader.id, today);
+  const selections = selectionsFromProgress(progress, today);
   const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const readings = await attachVerses(env.DB, selections, translation);
   return json({
     date: today,
     dateLabel: dateLabel(today),
+    rewindAvailable: rewindAvailable(progress, today),
     translation: TRANSLATIONS[translation],
     readings,
     profile: profilePayload(env, profile, selections, today),
@@ -421,6 +439,54 @@ async function savePositions(request: Request, env: Env): Promise<Response> {
     "UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP WHERE reader_id = ? AND list_id = ?",
   ).bind(position, today, reader.id, LISTS[index].id)));
   return json({ ok: true, date: today });
+}
+
+// Move the virtual clock behind all ten lists. A negative value means "I
+// missed this many days" and moves the anchor forward; a positive value moves
+// it back. Because anchors never move past today, the reader can return to the
+// starting chapters they chose but cannot cycle into chapters before them.
+async function adjustProgress(request: Request, env: Env): Promise<Response> {
+  let payload: { days?: unknown };
+  try {
+    payload = await request.json<{ days?: unknown }>();
+  } catch {
+    return json({ error: "The adjustment could not be read." }, { status: 400 });
+  }
+  const days = Number(payload.days);
+  if (!Number.isInteger(days) || days === 0 || Math.abs(days) > 3650) {
+    return json({ error: "Choose between 1 and 3,650 days." }, { status: 400 });
+  }
+
+  const reader = readerId(request);
+  const profile = await readerRow(env.DB, reader.id);
+  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  const progress = await loadProgress(env.DB, reader.id, today);
+  const available = rewindAvailable(progress, today);
+  if (days < -available) {
+    return json({
+      error: available === 0
+        ? "You are already at your starting point."
+        : `You can move back ${available} more ${available === 1 ? "day" : "days"}.`,
+      rewindAvailable: available,
+    }, { status: 400 });
+  }
+
+  const anchorDelta = -days;
+  const modifier = `${anchorDelta >= 0 ? "+" : ""}${anchorDelta} days`;
+  await env.DB.prepare(
+    "UPDATE progress SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP WHERE reader_id = ?",
+  ).bind(modifier, reader.id).run();
+
+  const updatedProgress = await loadProgress(env.DB, reader.id, today);
+  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
+  const readings = await attachVerses(env.DB, selectionsFromProgress(updatedProgress, today), translation);
+  return json({
+    date: today,
+    dateLabel: dateLabel(today),
+    rewindAvailable: rewindAvailable(updatedProgress, today),
+    translation: TRANSLATIONS[translation],
+    readings,
+  }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
 async function savePreferences(request: Request, env: Env): Promise<Response> {
@@ -1084,6 +1150,10 @@ export default {
     if (request.method === "PUT" && url.pathname === "/api/profile/positions") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return savePositions(request, env);
+    }
+    if (request.method === "PUT" && url.pathname === "/api/profile/progress") {
+      if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
+      return adjustProgress(request, env);
     }
 
     if (request.method === "PUT" && url.pathname === "/api/profile/preferences") {
