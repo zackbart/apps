@@ -199,7 +199,22 @@ const daysBetween = (start: string, end: string): number => {
     const [year, month, day] = value.split("-").map(Number);
     return Date.UTC(year, month - 1, day);
   };
-  return Math.max(0, Math.round((parse(end) - parse(start)) / 86_400_000));
+  return Math.round((parse(end) - parse(start)) / 86_400_000);
+};
+
+// Dates travel through query strings when someone turns to another day's
+// reading. Keep the accepted form deliberately narrow and round-trip it
+// through UTC so values such as 2026-02-31 cannot silently become March.
+const normalizeDate = (value: string | null, fallback: string): string | null => {
+  if (value === null || value === "") return fallback;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return parsed.getUTCFullYear() === year
+    && parsed.getUTCMonth() === month - 1
+    && parsed.getUTCDate() === day
+    ? value
+    : null;
 };
 
 async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<void> {
@@ -224,12 +239,19 @@ async function loadProgress(db: D1Database, id: string, today = localDate()): Pr
   return rows;
 }
 
-async function readingSelections(db: D1Database, id: string, today = localDate()): Promise<Omit<Reading, "verses">[]> {
-  const progress = await loadProgress(db, id, today);
+async function readingSelections(
+  db: D1Database,
+  id: string,
+  date = localDate(),
+  initializeOn = date,
+): Promise<Omit<Reading, "verses">[]> {
+  const progress = await loadProgress(db, id, initializeOn);
   return progress.map((row) => {
     const list = LISTS[row.list_id - 1];
-    const elapsed = daysBetween(row.anchor_date ?? today, today);
-    const position = (row.position + elapsed) % list.chapters.length;
+    const elapsed = daysBetween(row.anchor_date ?? initializeOn, date);
+    // JavaScript's % keeps a negative sign. Normalize it so dates before the
+    // anchor wrap backwards through each list just as future dates wrap ahead.
+    const position = ((row.position + elapsed) % list.chapters.length + list.chapters.length) % list.chapters.length;
     const chapter = list.chapters[position];
     return {
       listId: list.id,
@@ -264,10 +286,11 @@ async function attachVerses(
 async function readingsForReader(
   db: D1Database,
   id: string,
-  today = localDate(),
+  date = localDate(),
   translation: TranslationPreference = DEFAULT_TRANSLATION,
+  initializeOn = date,
 ): Promise<Reading[]> {
-  return attachVerses(db, await readingSelections(db, id, today), translation);
+  return attachVerses(db, await readingSelections(db, id, date, initializeOn), translation);
 }
 
 async function readerRow(db: D1Database, id: string): Promise<ReaderProfile | null> {
@@ -283,6 +306,8 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  const date = normalizeDate(new URL(request.url).searchParams.get("date"), today);
+  if (!date) return json({ error: "Choose a valid reading date." }, { status: 400 });
   // The walkthrough shows a translation the moment it is tapped, so the reading
   // can be asked for by name rather than waiting for the choice to finish
   // saving. Only a name we ship counts; anything else falls back to the row.
@@ -290,8 +315,8 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const translation = (TRANSLATION_IDS as string[]).includes(asked ?? "")
     ? asked as TranslationPreference
     : profile?.translation_preference ?? DEFAULT_TRANSLATION;
-  const readings = await readingsForReader(env.DB, reader.id, today, translation);
-  return json({ date: today, dateLabel: dateLabel(today), translation: TRANSLATIONS[translation], readings }, {
+  const readings = await readingsForReader(env.DB, reader.id, date, translation, today);
+  return json({ date, today, dateLabel: dateLabel(date), translation: TRANSLATIONS[translation], readings }, {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
 }
@@ -356,12 +381,18 @@ async function getBootstrap(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  const date = normalizeDate(new URL(request.url).searchParams.get("date"), today);
+  if (!date) return json({ error: "Choose a valid reading date." }, { status: 400 });
   const selections = await readingSelections(env.DB, reader.id, today);
   const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
-  const readings = await attachVerses(env.DB, selections, translation);
+  const readingSelectionsForDate = date === today
+    ? selections
+    : await readingSelections(env.DB, reader.id, date);
+  const readings = await attachVerses(env.DB, readingSelectionsForDate, translation);
   return json({
-    date: today,
-    dateLabel: dateLabel(today),
+    date,
+    today,
+    dateLabel: dateLabel(date),
     translation: TRANSLATIONS[translation],
     readings,
     profile: profilePayload(env, profile, selections, today),

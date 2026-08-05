@@ -25,7 +25,13 @@ export type Profile = {
   lists: ProfileList[];
 };
 
-export type ReadingsPayload = { dateLabel: string; translation: Translation; readings: Reading[] };
+export type ReadingsPayload = {
+  date: string;
+  today: string;
+  dateLabel: string;
+  translation: Translation;
+  readings: Reading[];
+};
 export type Bootstrap = ReadingsPayload & { profile: Profile };
 
 export const FONTS: FontPreference[] = ["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"];
