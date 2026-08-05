@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Read the Bible — Today · Direction 02: Instrument</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   Direction 02 — INSTRUMENT
+   The reading plan as a beautifully-made utility.
+   Cloudflare-dashboard dialect: calm, dense, trustworthy.
+   ============================================================ */
+
+:root {
+  --canvas: #F8F9FA;
+  --card: #FFFFFF;
+  --border: #E1E4E8;
+  --border-strong: #C3C9D1;
+  --ink: #1D1F24;
+  --muted: #5E6470;
+  --link: #0051C3;
+  --primary: #0051C3;
+  --primary-hover: #003D96;
+  --primary-ink: #FFFFFF;
+  --orange: #F6821F;          /* progress + today markers ONLY */
+  --row-hover: #F1F3F5;
+  --track: #ECEEF1;
+  --tint-today: rgba(246, 130, 31, 0.07);
+  --shadow-pop: 0 4px 16px rgba(29, 31, 36, 0.10), 0 1px 3px rgba(29, 31, 36, 0.06);
+  --r-card: 8px;
+  --r-ctl: 6px;
+  --reading-size: 18px;
+}
+
+[data-theme="dark"] {
+  --canvas: #16181D;
+  --card: #1D2026;
+  --border: #2A2E36;
+  --border-strong: #454C57;
+  --ink: #E6E8EC;
+  --muted: #9AA1AD;
+  --link: #8AB4F8;
+  --primary: #2E63C4;
+  --primary-hover: #3B73DB;
+  --primary-ink: #FFFFFF;
+  --row-hover: #23262E;
+  --track: #2A2E36;
+  --tint-today: rgba(246, 130, 31, 0.10);
+  --shadow-pop: 0 4px 16px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+* { box-sizing: border-box; }
+
+html { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 400 14px/1.5 "Inter", -apple-system, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background: rgba(0, 81, 195, 0.16); }
+[data-theme="dark"] ::selection { background: rgba(138, 180, 248, 0.28); }
+
+:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px;
+  margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.skip {
+  position: absolute; left: 12px; top: -48px; z-index: 60;
+  background: var(--card); color: var(--link);
+  border: 1px solid var(--border); border-radius: var(--r-ctl);
+  padding: 8px 12px; font-weight: 500; text-decoration: none;
+}
+.skip:focus-visible { top: 12px; }
+
+/* ---------- Masthead ---------- */
+
+.masthead {
+  position: sticky; top: 0; z-index: 40;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.masthead-inner {
+  max-width: 1160px; margin: 0 auto;
+  padding: 0 16px;
+  height: 52px;
+  display: flex; align-items: center; gap: 20px;
+}
+
+.wordmark {
+  font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
+  color: var(--ink); text-decoration: none; white-space: nowrap;
+}
+
+.masthead nav {
+  display: flex; gap: 2px; align-self: stretch; align-items: stretch;
+}
+
+.masthead nav a {
+  display: flex; align-items: center;
+  padding: 0 10px;
+  font-size: 13px; font-weight: 500;
+  color: var(--muted); text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.masthead nav a:hover { color: var(--ink); }
+.masthead nav a[aria-current="page"] {
+  color: var(--link);
+  border-bottom-color: var(--link);
+}
+
+.mast-actions {
+  margin-left: auto;
+  display: flex; align-items: center; gap: 8px;
+  position: relative;
+}
+
+/* ---------- Buttons & controls ---------- */
+
+.btn {
+  appearance: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--card); color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  padding: 6px 12px;
+  font: 500 13px/1.4 "Inter", sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.btn:hover:not(:disabled) { border-color: var(--border-strong); }
+.btn:active:not(:disabled) { background: var(--row-hover); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+
+.btn-primary {
+  background: var(--primary); color: var(--primary-ink);
+  border-color: var(--primary);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover); border-color: var(--primary-hover);
+}
+.btn-primary:active:not(:disabled) { background: var(--primary-hover); }
+
+.btn-ghost {
+  border-color: transparent; background: transparent; color: var(--muted);
+}
+.btn-ghost:hover:not(:disabled) { border-color: var(--border); color: var(--ink); }
+
+.iconbtn {
+  appearance: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px;
+  background: transparent; color: var(--muted);
+  border: 1px solid transparent; border-radius: var(--r-ctl);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+.iconbtn:hover { border-color: var(--border); color: var(--ink); }
+.iconbtn svg { display: block; }
+
+kbd {
+  display: inline-block; min-width: 18px; text-align: center;
+  padding: 1px 5px;
+  font: 500 11px/1.5 "Inter", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
+
+/* ---------- Shortcuts popover ---------- */
+
+.shortcuts-pop {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 50;
+  width: 232px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-pop);
+  padding: 6px 0;
+}
+.shortcuts-pop[hidden] { display: none; }
+.shortcuts-pop h3 {
+  margin: 0; padding: 6px 14px 8px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.shortcuts-pop dl {
+  margin: 6px 0 2px; padding: 0 14px;
+  display: grid; grid-template-columns: auto 1fr; gap: 7px 12px;
+  align-items: center;
+}
+.shortcuts-pop dt { display: flex; gap: 3px; }
+.shortcuts-pop dd { margin: 0; font-size: 12.5px; color: var(--ink); }
+
+/* ---------- Page shell ---------- */
+
+.shell {
+  max-width: 1160px; margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+
+.today-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+  margin: 4px 2px 16px;
+}
+.today-head h1 {
+  margin: 0;
+  font-size: 19px; font-weight: 600; letter-spacing: -0.015em;
+}
+.day-count {
+  margin: 0;
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 13px; font-weight: 500; color: var(--muted);
+  white-space: nowrap;
+}
+.day-count .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--orange);
+  flex: none;
+}
+.day-count strong { color: var(--ink); font-weight: 600; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+
+/* ---------- Cards ---------- */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+
+.card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.label {
+  margin: 0;
+  font-size: 11px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted);
+}
+
+.count { font-size: 12px; color: var(--muted); }
+
+/* ---------- Rotation board (signature) ---------- */
+
+.board-chip {
+  appearance: none;
+  width: 100%;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--card); color: var(--ink);
+  border: 1px solid var(--border); border-radius: var(--r-card);
+  padding: 11px 14px;
+  font: 500 13px/1.4 "Inter", sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease;
+}
+.board-chip:hover { border-color: var(--border-strong); }
+.board-chip .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--orange); flex: none;
+}
+.board-chip .chip-label { flex: 1; }
+.board-chip .chev {
+  color: var(--muted); flex: none;
+  transition: transform 150ms ease;
+}
+.board-chip[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+.board[hidden] { display: none; }
+
+.board ol { list-style: none; margin: 0; padding: 4px 0; }
+
+.row {
+  appearance: none;
+  display: block; width: 100%;
+  background: transparent; color: var(--ink);
+  border: 0; border-left: 2px solid transparent;
+  padding: 9px 14px 10px 12px;
+  font: inherit; font-variant-numeric: tabular-nums;
+  text-align: left; cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.row:hover { background: var(--row-hover); }
+.row:focus-visible { outline-offset: -2px; border-radius: 0; }
+.row.is-open {
+  background: var(--tint-today);
+  border-left-color: var(--orange);
+}
+
+.row-top {
+  display: flex; align-items: baseline; gap: 8px;
+}
+.row-num {
+  font-size: 11px; font-weight: 600; color: var(--muted);
+  width: 18px; flex: none;
+}
+.row-list {
+  flex: 1;
+  font-size: 11px; font-weight: 600;
+  letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--muted);
+}
+.row-check { flex: none; align-self: center; height: 14px; }
+.row-check .ring { fill: none; stroke: var(--border-strong); stroke-width: 1.5; }
+.row-check .tick { fill: none; stroke: transparent; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.row.is-read .row-check .ring { fill: var(--link); stroke: var(--link); }
+.row.is-read .row-check .tick { stroke: var(--card); }
+
+.row-mid {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  margin: 1px 0 6px 26px;
+}
+.row-ref { font-size: 13.5px; font-weight: 500; }
+.row-frac { font-size: 12px; color: var(--muted); }
+
+.bar {
+  display: block; height: 3px; border-radius: 2px;
+  margin-left: 26px;
+  background: var(--track);
+  overflow: hidden;
+}
+.bar i {
+  display: block; height: 100%; width: 0;
+  border-radius: 2px;
+  background: var(--orange);
+  transition: width 250ms ease-out;
+}
+
+.board-foot {
+  padding: 9px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 12px; color: var(--muted);
+}
+
+/* ---------- Reading card ---------- */
+
+.strip {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.strip h2 {
+  margin: 0;
+  font-size: 15px; font-weight: 600; letter-spacing: -0.01em;
+}
+.badge {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.05em;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.strip-pos {
+  margin-left: auto;
+  font-size: 12px; color: var(--muted);
+  white-space: nowrap;
+}
+.copied-note {
+  font-size: 12px; color: var(--link); font-weight: 500;
+}
+.copied-note[hidden] { display: none; }
+
+/* Scripture — the one serif on the page */
+
+.scripture {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 26px 20px 8px;
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: var(--reading-size);
+  line-height: 1.55;
+  font-variant-numeric: normal;
+}
+.scripture p { margin: 0 0 0.85em; }
+.scripture .vn {
+  font-family: "Inter", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.62em; font-weight: 600;
+  color: var(--muted);
+  vertical-align: 0.42em;
+  margin-right: 0.45em;
+  letter-spacing: 0.02em;
+}
+.scripture .sc { font-variant-caps: small-caps; letter-spacing: 0.03em; }
+.scripture .note {
+  font-style: italic; color: var(--muted);
+  font-size: 0.86em;
+  margin-top: 1.4em;
+}
+.scripture .placeholder {
+  color: var(--muted); font-style: italic;
+  padding: 24px 0 32px;
+}
+.scripture .placeholder-list {
+  font-family: "Inter", sans-serif;
+  font-size: 12px; font-style: normal;
+  letter-spacing: 0.05em; text-transform: uppercase;
+  font-weight: 600; color: var(--muted);
+  margin-bottom: 6px;
+}
+
+/* Poetry setting (Psalms) */
+.scripture.poem p {
+  margin: 0 0 0.55em;
+  padding-left: 1.4em; text-indent: -1.4em;
+}
+
+.pager {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.pager .pos { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.pager .btn { min-width: 0; }
+.pager .btn .lbl {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 110px;
+}
+
+/* ---------- Save my place ---------- */
+
+.save { padding: 18px 16px 20px; }
+.save h2 {
+  margin: 0 0 4px;
+  font-size: 15px; font-weight: 600; letter-spacing: -0.01em;
+}
+.save > p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.save form { display: flex; gap: 8px; flex-wrap: wrap; }
+.save input[type="email"] {
+  flex: 1 1 200px;
+  background: var(--card); color: var(--ink);
+  border: 1px solid var(--border); border-radius: var(--r-ctl);
+  padding: 7px 10px;
+  font: 400 13.5px/1.4 "Inter", sans-serif;
+  transition: border-color 120ms ease;
+}
+.save input[type="email"]::placeholder { color: var(--muted); }
+.save input[type="email"]:hover { border-color: var(--border-strong); }
+.save input[type="email"]:focus-visible { outline-offset: 0; }
+
+.save-done { display: flex; align-items: flex-start; gap: 10px; }
+.save-done[hidden] { display: none; }
+.save-done svg { flex: none; margin-top: 1px; color: var(--link); }
+.save-done p { margin: 0; font-size: 13.5px; }
+.save-done .sub { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.linklike {
+  appearance: none; background: none; border: 0; padding: 0;
+  font: inherit; color: var(--link); cursor: pointer;
+  text-decoration: underline; text-underline-offset: 2px;
+}
+
+/* ---------- Preferences ---------- */
+
+.prefs-backdrop {
+  position: fixed; inset: 0; z-index: 70;
+  background: rgba(22, 24, 29, 0.4);
+}
+.prefs-backdrop[hidden] { display: none; }
+
+.prefs {
+  position: fixed; z-index: 71;
+  left: 0; right: 0; bottom: 0;
+  background: var(--card);
+  border: 1px solid var(--border); border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  box-shadow: var(--shadow-pop);
+  padding: 4px 0 max(10px, env(safe-area-inset-bottom));
+  max-height: 86vh; overflow-y: auto;
+}
+.prefs[hidden] { display: none; }
+
+.prefs-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.prefs-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+
+.prefs fieldset {
+  margin: 0; padding: 14px 18px 16px;
+  border: 0; border-bottom: 1px solid var(--border);
+}
+.prefs legend {
+  padding: 0; margin-bottom: 10px;
+  font-size: 11px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted);
+  float: left; width: 100%;
+}
+.prefs legend + * { clear: both; }
+
+.seg {
+  display: inline-flex;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  padding: 2px;
+  gap: 2px;
+}
+.seg label { position: relative; }
+.seg input {
+  position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer;
+}
+.seg .seg-lbl {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px;
+  padding: 5px 12px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 13px; font-weight: 500; color: var(--muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.seg input:hover + .seg-lbl { color: var(--ink); }
+.seg input:checked + .seg-lbl {
+  background: var(--card); color: var(--ink);
+  border-color: var(--border);
+  box-shadow: 0 1px 2px rgba(29, 31, 36, 0.07);
+}
+.seg input:focus-visible + .seg-lbl {
+  outline: 2px solid var(--link); outline-offset: 1px;
+}
+
+.pref-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 18px;
+}
+.pref-row .pref-copy p { margin: 0; font-size: 13.5px; font-weight: 500; }
+.pref-row .pref-copy .sub {
+  margin-top: 1px; font-size: 12.5px; font-weight: 400; color: var(--muted);
+}
+
+.switch {
+  appearance: none; flex: none;
+  width: 38px; height: 22px;
+  border-radius: 11px;
+  background: var(--border-strong);
+  border: 0; margin: 0;
+  position: relative; cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.switch::after {
+  content: "";
+  position: absolute; top: 2px; left: 2px;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 150ms ease;
+}
+.switch:checked { background: var(--primary); }
+.switch:checked::after { transform: translateX(16px); }
+
+.prefs-foot {
+  display: flex; justify-content: flex-end;
+  padding: 12px 18px 6px;
+}
+
+/* ---------- Footer ---------- */
+
+.foot {
+  max-width: 1160px; margin: 0 auto;
+  padding: 0 16px 40px;
+  font-size: 12px; color: var(--muted);
+  display: flex; gap: 6px; flex-wrap: wrap;
+}
+
+/* ---------- Responsive masthead ---------- */
+
+@media (max-width: 699px) {
+  .masthead-inner { gap: 10px; }
+  #shortcutsBtn { display: none; }   /* keyboard hint is a desktop affordance */
+  #prefsBtn .btn-text { display: none; }
+  #prefsBtn { width: 32px; height: 32px; padding: 0; }
+}
+
+/* ---------- Desktop ---------- */
+
+@media (min-width: 700px) {
+  .today-head h1 { font-size: 21px; }
+  .scripture { padding: 34px 32px 12px; }
+}
+
+@media (min-width: 1100px) {
+  .shell { padding-top: 28px; }
+  .layout {
+    grid-template-columns: 318px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .board-chip { display: none; }
+  .board[hidden] { display: block; }   /* board always docked on desktop */
+  .board-col { position: sticky; top: 72px; }
+  .scripture { padding: 44px 48px 16px; }
+  .pager .btn .lbl { max-width: 160px; }
+  .prefs {
+    left: auto; right: 24px; bottom: auto; top: 64px;
+    width: 380px;
+    border-radius: var(--r-card);
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+/* ---------- Motion discipline ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+</style>
+</head>
+<body data-theme-pref="system">
+
+<a class="skip" href="#reading">Skip to today's reading</a>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <a class="wordmark" href="#">Read the Bible</a>
+    <nav aria-label="Primary">
+      <a href="#" aria-current="page">Today</a>
+      <a href="#">Lists</a>
+      <a href="#">Profile</a>
+    </nav>
+    <div class="mast-actions">
+      <button type="button" id="shortcutsBtn" class="btn btn-ghost" aria-expanded="false" aria-controls="shortcutsPop">
+        <kbd aria-hidden="true">⌘</kbd> shortcuts
+      </button>
+      <div id="shortcutsPop" class="shortcuts-pop" hidden>
+        <h3>Keyboard</h3>
+        <dl>
+          <dt><kbd>j</kbd> <kbd>→</kbd></dt><dd>Next chapter</dd>
+          <dt><kbd>k</kbd> <kbd>←</kbd></dt><dd>Previous chapter</dd>
+          <dt><kbd>1</kbd>–<kbd>0</kbd></dt><dd>Open list 1–10</dd>
+          <dt><kbd>?</kbd></dt><dd>Show this panel</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Close</dd>
+        </dl>
+      </div>
+      <button type="button" id="prefsBtn" class="btn" aria-haspopup="dialog" aria-label="Preferences">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4Z" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M13.3 8c0-.4.5-.8.5-1.2 0-.5-.7-.7-.9-1.1-.2-.4.1-1-.2-1.4-.3-.3-1 0-1.4-.2-.4-.2-.6-.9-1-.9-.5-.1-.9.5-1.3.5S7.2 3.1 6.7 3.2c-.5 0-.7.7-1.1.9-.4.2-1-.1-1.4.2-.3.3 0 1-.2 1.4-.2.4-.9.6-.9 1 0 .5.5.9.5 1.3s-.5.8-.5 1.2c0 .5.7.7.9 1.1.2.4-.1 1 .2 1.4.3.3 1 0 1.4.2.4.2.6.9 1 .9.5.1.9-.5 1.3-.5s.9.6 1.3.5c.5 0 .7-.7 1.1-.9.4-.2 1 .1 1.4-.2.3-.3 0-1 .2-1.4.2-.4.9-.6.9-1 0-.5-.5-.9-.5-1.3Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+        </svg>
+        <span class="btn-text">Preferences</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="shell">
+
+  <section class="today-head">
+    <h1>Tuesday, August 4, 2026</h1>
+    <p class="day-count"><span class="dot" aria-hidden="true"></span><strong>Day 213</strong>&nbsp;· ten lists, one chapter each</p>
+  </section>
+
+  <div class="layout">
+
+    <div class="board-col">
+      <button type="button" id="boardChip" class="board-chip" aria-expanded="false" aria-controls="board">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="chip-label" id="chipLabel">6 of 10 · Psalm 23</span>
+        <svg class="chev" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+
+      <section id="board" class="card board" aria-label="Reading order" hidden>
+        <header class="card-head">
+          <h2 class="label">Reading order</h2>
+          <span class="count" id="boardCount">6 of 10</span>
+        </header>
+        <ol id="boardList"><!-- rows rendered by JS --></ol>
+        <p class="board-foot">Each list cycles on its own; the mix never repeats.</p>
+      </section>
+    </div>
+
+    <section aria-label="Today's chapter">
+      <article id="reading" class="card">
+        <div class="strip">
+          <h2 id="chTitle">Psalm 23</h2>
+          <span class="badge" id="chTrans">KJV</span>
+          <span class="copied-note" id="copiedNote" role="status" hidden>Link copied</span>
+          <span class="strip-pos" id="stripPos">Psalms · 23 of 150</span>
+          <button type="button" id="copyBtn" class="iconbtn" aria-label="Copy link to this chapter">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2.4-2.4a2.83 2.83 0 0 0-4-4L7.9 4.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+              <path d="M9.2 6.8a2.8 2.8 0 0 0-4 0L2.8 9.2a2.83 2.83 0 0 0 4 4l1.3-1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <div id="chBody" class="scripture"><!-- chapter rendered by JS --></div>
+
+        <nav class="pager" aria-label="Chapter pager">
+          <button type="button" id="prevBtn" class="btn">
+            <span aria-hidden="true">←</span>
+            <span class="lbl" id="prevLbl">Job 38</span>
+          </button>
+          <span class="pos" id="pagerPos">6 of 10</span>
+          <button type="button" id="nextBtn" class="btn">
+            <span class="lbl" id="nextLbl">Proverbs 4</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </nav>
+      </article>
+
+      <section class="card save" style="margin-top:16px" aria-labelledby="saveTitle">
+        <h2 id="saveTitle">Save my place</h2>
+        <p>No password. We email you a link that restores your reading on any device.</p>
+        <form id="saveForm" novalidate>
+          <label class="visually-hidden" for="saveEmail">Email address</label>
+          <input type="email" id="saveEmail" name="email" required autocomplete="email"
+                 inputmode="email" placeholder="you@example.com">
+          <button type="submit" class="btn btn-primary">Save my place</button>
+        </form>
+        <div class="save-done" id="saveDone" role="status" hidden>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="7" fill="currentColor"/>
+            <path d="M5 8.2l2 2 4-4.2" stroke="var(--card)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <div>
+            <p>Saved. Your link is on its way to <strong id="savedTo"></strong>.</p>
+            <p class="sub">Open it anywhere to pick up at Day 213.
+              <button type="button" class="linklike" id="saveAgain">Use a different email</button></p>
+          </div>
+        </div>
+      </section>
+    </section>
+
+  </div>
+</main>
+
+<footer class="foot">
+  <span>Read the Bible · Grant Horner's ten-list plan</span>
+  <span aria-hidden="true">·</span>
+  <span>Mockup — direction 02 “Instrument”</span>
+</footer>
+
+<!-- Preferences -->
+<div class="prefs-backdrop" id="prefsBackdrop" hidden></div>
+<div class="prefs" id="prefs" role="dialog" aria-modal="true" aria-labelledby="prefsTitle" hidden>
+  <header class="prefs-head">
+    <h2 id="prefsTitle">Preferences</h2>
+    <button type="button" class="iconbtn" id="prefsClose" aria-label="Close preferences">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+        <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </header>
+
+  <fieldset>
+    <legend>Theme</legend>
+    <div class="seg" role="radiogroup" aria-label="Theme">
+      <label><input type="radio" name="theme" value="light"><span class="seg-lbl">Light</span></label>
+      <label><input type="radio" name="theme" value="dark"><span class="seg-lbl">Dark</span></label>
+      <label><input type="radio" name="theme" value="system" checked><span class="seg-lbl">System</span></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Text size</legend>
+    <div class="seg" role="radiogroup" aria-label="Text size">
+      <label><input type="radio" name="tsize" value="16.5"><span class="seg-lbl">Small</span></label>
+      <label><input type="radio" name="tsize" value="18" checked><span class="seg-lbl">Standard</span></label>
+      <label><input type="radio" name="tsize" value="20"><span class="seg-lbl">Large</span></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Translation</legend>
+    <div class="seg" role="radiogroup" aria-label="Translation">
+      <label><input type="radio" name="trans" value="ASV"><span class="seg-lbl">ASV</span></label>
+      <label><input type="radio" name="trans" value="ESV"><span class="seg-lbl">ESV</span></label>
+      <label><input type="radio" name="trans" value="KJV" checked><span class="seg-lbl">KJV</span></label>
+      <label><input type="radio" name="trans" value="WEB"><span class="seg-lbl">WEB</span></label>
+    </div>
+  </fieldset>
+
+  <div class="pref-row">
+    <div class="pref-copy">
+      <p><label for="emailDaily">Email me the reading every day</label></p>
+      <p class="sub">Arrives at 5:00 each morning, Pacific.</p>
+    </div>
+    <input type="checkbox" class="switch" id="emailDaily" role="switch">
+  </div>
+
+  <div class="prefs-foot">
+    <button type="button" class="btn" id="prefsDone">Done</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- Data ---------- */
+
+  var SC = function (t) { return t.replace(/LORD/g, '<span class="sc">Lord</span>'); };
+  var V = function (n, t) { return '<span class="vn">' + n + '</span>' + SC(t); };
+
+  var PSALM_23 =
+    '<p>' + V(1, "The LORD is my shepherd; I shall not want.") + '</p>' +
+    '<p>' + V(2, "He maketh me to lie down in green pastures: he leadeth me beside the still waters.") + '</p>' +
+    '<p>' + V(3, "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake.") + '</p>' +
+    '<p>' + V(4, "Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me.") + '</p>' +
+    '<p>' + V(5, "Thou preparest a table before me in the presence of mine enemies: thou anointest my head with oil; my cup runneth over.") + '</p>' +
+    '<p>' + V(6, "Surely goodness and mercy shall follow me all the days of my life: and I will dwell in the house of the LORD for ever.") + '</p>';
+
+  var JOB_38 =
+    '<p>' + V(1, "Then the LORD answered Job out of the whirlwind, and said,") + ' ' +
+            V(2, "Who is this that darkeneth counsel by words without knowledge?") + ' ' +
+            V(3, "Gird up now thy loins like a man; for I will demand of thee, and answer thou me.") + '</p>' +
+    '<p>' + V(4, "Where wast thou when I laid the foundations of the earth? declare, if thou hast understanding.") + ' ' +
+            V(5, "Who hath laid the measures thereof, if thou knowest? or who hath stretched the line upon it?") + ' ' +
+            V(6, "Whereupon are the foundations thereof fastened? or who laid the corner stone thereof;") + ' ' +
+            V(7, "When the morning stars sang together, and all the sons of God shouted for joy?") + '</p>' +
+    '<p class="note">Chapter continues — mockup shows the opening.</p>';
+
+  var PROV_4 =
+    '<p>' + V(1, "Hear, ye children, the instruction of a father, and attend to know understanding.") + ' ' +
+            V(2, "For I give you good doctrine, forsake ye not my law.") + ' ' +
+            V(3, "For I was my father's son, tender and only beloved in the sight of my mother.") + '</p>' +
+    '<p>' + V(4, "He taught me also, and said unto me, Let thine heart retain my words: keep my commandments, and live.") + ' ' +
+            V(5, "Get wisdom, get understanding: forget it not; neither decline from the words of my mouth.") + ' ' +
+            V(6, "Forsake her not, and she shall preserve thee: she will keep thee and love thee.") + ' ' +
+            V(7, "Wisdom is the principal thing; therefore get wisdom: and with all thy getting get understanding.") + '</p>' +
+    '<p class="note">Chapter continues — mockup shows the opening.</p>';
+
+  var CHAPTERS = [
+    { list: "Gospels",     ref: "Mark 4",       pos: 32, cycle: 89,  body: null },
+    { list: "Pentateuch",  ref: "Exodus 26",    pos: 76, cycle: 187, body: null },
+    { list: "Epistles I",  ref: "Romans 8",     pos: 8,  cycle: 78,  body: null },
+    { list: "Epistles II", ref: "Revelation 3", pos: 46, cycle: 65,  body: null },
+    { list: "Wisdom",      ref: "Job 38",       pos: 38, cycle: 62,  body: JOB_38 },
+    { list: "Psalms",      ref: "Psalm 23",     pos: 23, cycle: 150, body: PSALM_23, poem: true },
+    { list: "Proverbs",    ref: "Proverbs 4",   pos: 4,  cycle: 31,  body: PROV_4 },
+    { list: "History",     ref: "2 Samuel 7",   pos: 87, cycle: 249, body: null },
+    { list: "Prophets",    ref: "Isaiah 55",    pos: 55, cycle: 250, body: null },
+    { list: "Acts",        ref: "Acts 9",       pos: 9,  cycle: 28,  body: null }
+  ];
+
+  var current = 5;      // Psalm 23, 6 of 10
+  var readHigh = 5;     // chapters before this index are read
+  var translation = "KJV";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var pad2 = function (n) { return (n < 10 ? "0" : "") + n; };
+
+  /* ---------- Rotation board ---------- */
+
+  var boardList = $("boardList");
+
+  function buildBoard() {
+    var html = "";
+    for (var i = 0; i < CHAPTERS.length; i++) {
+      var c = CHAPTERS[i];
+      html +=
+        '<li>' +
+        '<button type="button" class="row" data-i="' + i + '">' +
+          '<span class="row-top">' +
+            '<span class="row-num" aria-hidden="true">' + pad2(i + 1) + '</span>' +
+            '<span class="row-list">' + c.list + '</span>' +
+            '<svg class="row-check" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">' +
+              '<circle class="ring" cx="8" cy="8" r="6.4"/>' +
+              '<path class="tick" d="M5.1 8.3l1.9 1.9 3.9-4.1"/>' +
+            '</svg>' +
+          '</span>' +
+          '<span class="row-mid">' +
+            '<span class="row-ref">' + c.ref + '</span>' +
+            '<span class="row-frac" aria-hidden="true">' + c.pos + ' / ' + c.cycle + '</span>' +
+          '</span>' +
+          '<span class="bar" aria-hidden="true"><i data-w="' + (c.pos / c.cycle * 100).toFixed(1) + '"></i></span>' +
+        '</button>' +
+        '</li>';
+    }
+    boardList.innerHTML = html;
+
+    boardList.addEventListener("click", function (e) {
+      var btn = e.target.closest(".row");
+      if (btn) openChapter(parseInt(btn.dataset.i, 10), true);
+    });
+
+    // Animate progress bars in (width 250ms ease-out — the one moving thing).
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        var bars = boardList.querySelectorAll(".bar i");
+        for (var i = 0; i < bars.length; i++) {
+          bars[i].style.width = bars[i].dataset.w + "%";
+        }
+      });
+    });
+  }
+
+  function syncBoard() {
+    var rows = boardList.querySelectorAll(".row");
+    for (var i = 0; i < rows.length; i++) {
+      var c = CHAPTERS[i];
+      var open = i === current;
+      var read = i < readHigh;
+      rows[i].classList.toggle("is-open", open);
+      rows[i].classList.toggle("is-read", read);
+      if (open) rows[i].setAttribute("aria-current", "true");
+      else rows[i].removeAttribute("aria-current");
+      rows[i].setAttribute("aria-label",
+        "List " + (i + 1) + ", " + c.list + " — " + c.ref +
+        ", chapter " + c.pos + " of " + c.cycle + " in this cycle" +
+        (read ? ", read" : "") + (open ? ", open now" : ""));
+    }
+  }
+
+  /* ---------- Chapter view ---------- */
+
+  function renderChapter() {
+    var c = CHAPTERS[current];
+    $("chTitle").textContent = c.ref;
+    $("chTrans").textContent = translation;
+    $("stripPos").textContent = c.list + " · " + c.pos + " of " + c.cycle;
+
+    var body = $("chBody");
+    body.classList.toggle("poem", !!c.poem);
+    if (c.body) {
+      body.innerHTML = c.body;
+    } else {
+      body.innerHTML =
+        '<div class="placeholder">' +
+          '<p class="placeholder-list">List ' + pad2(current + 1) + ' · ' + c.list + '</p>' +
+          '<p style="margin:0">Mockup — full text omitted.</p>' +
+        '</div>';
+    }
+
+    var prev = current > 0 ? CHAPTERS[current - 1] : null;
+    var next = current < 9 ? CHAPTERS[current + 1] : null;
+    $("prevBtn").disabled = !prev;
+    $("nextBtn").disabled = !next;
+    $("prevLbl").textContent = prev ? prev.ref : "Start";
+    $("nextLbl").textContent = next ? next.ref : "Done for today";
+    $("pagerPos").textContent = (current + 1) + " of 10";
+
+    $("chipLabel").textContent = (current + 1) + " of 10 · " + c.ref;
+    $("boardCount").textContent = (current + 1) + " of 10";
+  }
+
+  function openChapter(i, fromBoard) {
+    if (i < 0 || i > 9 || i === current) { syncBoard(); return; }
+    current = i;
+    if (i > readHigh) readHigh = i;   // paging past fills the checks
+    renderChapter();
+    syncBoard();
+    // Instant reposition (precision, not animation): only when the
+    // reading card's top is out of comfortable view.
+    var top = $("reading").getBoundingClientRect().top;
+    if (fromBoard && (top < 0 || top > window.innerHeight * 0.4)) {
+      $("reading").scrollIntoView({ behavior: "auto", block: "start" });
+    } else if (!fromBoard && top < 0) {
+      $("reading").scrollIntoView({ behavior: "auto", block: "start" });
+    }
+  }
+
+  $("prevBtn").addEventListener("click", function () { openChapter(current - 1); });
+  $("nextBtn").addEventListener("click", function () { openChapter(current + 1); });
+
+  /* ---------- Mobile board chip ---------- */
+
+  var chip = $("boardChip");
+  chip.addEventListener("click", function () {
+    var open = chip.getAttribute("aria-expanded") === "true";
+    chip.setAttribute("aria-expanded", String(!open));
+    $("board").hidden = open;
+  });
+
+  /* ---------- Copy link ---------- */
+
+  var copiedTimer = null;
+  $("copyBtn").addEventListener("click", function () {
+    var url = "https://readthebible.nyc/#day-213-" + CHAPTERS[current].ref.toLowerCase().replace(/ /g, "-");
+    try {
+      if (navigator.clipboard) navigator.clipboard.writeText(url).catch(function () {});
+    } catch (e) { /* clipboard unavailable on file:// — mockup still confirms */ }
+    var note = $("copiedNote");
+    note.hidden = false;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(function () { note.hidden = true; }, 1600);
+  });
+
+  /* ---------- Shortcuts popover ---------- */
+
+  var scBtn = $("shortcutsBtn");
+  var scPop = $("shortcutsPop");
+
+  function setShortcuts(open) {
+    scPop.hidden = !open;
+    scBtn.setAttribute("aria-expanded", String(open));
+  }
+  scBtn.addEventListener("click", function () { setShortcuts(scPop.hidden); });
+  document.addEventListener("click", function (e) {
+    if (!scPop.hidden && !scPop.contains(e.target) && e.target !== scBtn && !scBtn.contains(e.target)) {
+      setShortcuts(false);
+    }
+  });
+
+  /* ---------- Preferences ---------- */
+
+  var prefs = $("prefs");
+  var backdrop = $("prefsBackdrop");
+  var prefsBtn = $("prefsBtn");
+  var prefsOpen = false;
+
+  function setPrefs(open) {
+    prefsOpen = open;
+    prefs.hidden = !open;
+    backdrop.hidden = !open;
+    if (open) {
+      $("prefsClose").focus();
+    } else {
+      prefsBtn.focus();
+    }
+  }
+  prefsBtn.addEventListener("click", function () { setPrefs(true); });
+  $("prefsClose").addEventListener("click", function () { setPrefs(false); });
+  $("prefsDone").addEventListener("click", function () { setPrefs(false); });
+  backdrop.addEventListener("click", function () { setPrefs(false); });
+
+  // Light focus trap
+  prefs.addEventListener("keydown", function (e) {
+    if (e.key !== "Tab") return;
+    var f = prefs.querySelectorAll("button, input");
+    var first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); }
+    else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+  });
+
+  /* Theme */
+  var mq = window.matchMedia("(prefers-color-scheme: dark)");
+  var themePref = "system";
+
+  function applyTheme() {
+    var dark = themePref === "dark" || (themePref === "system" && mq.matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }
+  mq.addEventListener("change", applyTheme);
+
+  function store(k, v) { try { localStorage.setItem("rtb-mock-" + k, v); } catch (e) {} }
+  function read(k)     { try { return localStorage.getItem("rtb-mock-" + k); } catch (e) { return null; } }
+
+  prefs.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.name === "theme") { themePref = t.value; applyTheme(); store("theme", t.value); }
+    if (t.name === "tsize") {
+      document.documentElement.style.setProperty("--reading-size", t.value + "px");
+      store("tsize", t.value);
+    }
+    if (t.name === "trans") {
+      translation = t.value;
+      $("chTrans").textContent = translation;
+      store("trans", t.value);
+    }
+  });
+
+  // Restore stored preferences (harmless if storage is unavailable).
+  (function restore() {
+    var t = read("theme"), s = read("tsize"), tr = read("trans");
+    if (t) { themePref = t; var r = prefs.querySelector('input[name="theme"][value="' + t + '"]'); if (r) r.checked = true; }
+    if (s) { document.documentElement.style.setProperty("--reading-size", s + "px");
+             var r2 = prefs.querySelector('input[name="tsize"][value="' + s + '"]'); if (r2) r2.checked = true; }
+    if (tr) { translation = tr; var r3 = prefs.querySelector('input[name="trans"][value="' + tr + '"]'); if (r3) r3.checked = true; }
+    applyTheme();
+  })();
+
+  /* ---------- Save my place ---------- */
+
+  var saveForm = $("saveForm");
+  saveForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var input = $("saveEmail");
+    if (!input.checkValidity()) { input.reportValidity(); return; }
+    $("savedTo").textContent = input.value;
+    saveForm.hidden = true;
+    $("saveDone").hidden = false;
+  });
+  $("saveAgain").addEventListener("click", function () {
+    $("saveDone").hidden = true;
+    saveForm.hidden = false;
+    $("saveEmail").focus();
+  });
+
+  /* ---------- Keyboard ---------- */
+
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+    if (e.key === "Escape") {
+      if (prefsOpen) { setPrefs(false); e.preventDefault(); }
+      else if (!scPop.hidden) { setShortcuts(false); e.preventDefault(); }
+      return;
+    }
+    if (prefsOpen) return;
+
+    var tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable) return;
+
+    if (e.key === "j" || e.key === "ArrowRight") { openChapter(current + 1); e.preventDefault(); }
+    else if (e.key === "k" || e.key === "ArrowLeft") { openChapter(current - 1); e.preventDefault(); }
+    else if (e.key === "?") { setShortcuts(scPop.hidden); e.preventDefault(); }
+    else if (/^[0-9]$/.test(e.key)) {
+      var i = e.key === "0" ? 9 : parseInt(e.key, 10) - 1;
+      openChapter(i, true);
+      e.preventDefault();
+    }
+  });
+
+  /* ---------- Boot ---------- */
+
+  buildBoard();
+  renderChapter();
+  syncBoard();
+})();
+</script>
+</body>
+</html>

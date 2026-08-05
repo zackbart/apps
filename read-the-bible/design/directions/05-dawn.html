@@ -1,0 +1,1077 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Read the Bible — Dawn</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Schibsted+Grotesk:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500&display=swap" rel="stylesheet">
+<style>
+  /* ---------- tokens ---------- */
+  :root {
+    --surface: #FCFCFA;
+    --card: #FFFFFF;
+    --ink: #17181F;
+    --secondary: #70737E;
+    --hair: #EAEAE6;
+    --coral: #D97757;
+    --coral-ink: #B85A3C;
+    --coral-tint: rgba(217, 119, 87, 0.09);
+    --coral-tint-strong: rgba(217, 119, 87, 0.16);
+    --dock-bg: rgba(255, 255, 255, 0.86);
+    --scrim: rgba(23, 24, 31, 0.38);
+    --shadow: 0 10px 30px rgba(23, 24, 31, 0.10), 0 2px 8px rgba(23, 24, 31, 0.06);
+    --shadow-soft: 0 1px 3px rgba(23, 24, 31, 0.05);
+    --radius: 16px;
+    --scripture-size: 18.5px;
+    --sky-ink: #F5F1EA;
+    --sky-ink-dim: rgba(245, 241, 234, 0.72);
+    --ui: "Schibsted Grotesk", system-ui, sans-serif;
+    --serif: "Lora", Georgia, serif;
+  }
+  [data-theme="dark"] {
+    --surface: #12141D;
+    --card: #191C28;
+    --ink: #ECEDF2;
+    --secondary: #9A9EAC;
+    --hair: #262A38;
+    --coral: #E08A6B;
+    --coral-ink: #E89A7E;
+    --coral-tint: rgba(224, 138, 107, 0.13);
+    --coral-tint-strong: rgba(224, 138, 107, 0.22);
+    --dock-bg: rgba(25, 28, 40, 0.88);
+    --scrim: rgba(6, 8, 14, 0.55);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --shadow-soft: 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--ui);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--ink);
+    background: var(--surface);
+    transition: background-color 600ms ease, color 600ms ease;
+  }
+  body.locked { overflow: hidden; }
+
+  :focus-visible {
+    outline: 2px solid var(--coral);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button { font: inherit; color: inherit; }
+
+  /* ---------- sky header (signature) ---------- */
+  .sky {
+    position: relative;
+    height: clamp(300px, 46vh, 380px);
+    overflow: hidden;
+    color: var(--sky-ink);
+    transition: color 600ms ease;
+  }
+  .sky-layer {
+    position: absolute; inset: 0;
+    transition: opacity 600ms ease;
+  }
+  .sun {
+    position: absolute;
+    width: 54px; height: 54px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    transition: top 600ms ease, left 600ms ease, opacity 600ms ease, background-color 600ms ease;
+    filter: blur(0.5px);
+  }
+  .sky-content {
+    position: relative;
+    z-index: 2;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: max(14px, env(safe-area-inset-top)) 20px 26px;
+  }
+
+  .masthead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .wordmark {
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: -0.01em;
+    color: inherit;
+    text-decoration: none;
+  }
+  .masthead nav { display: flex; align-items: center; gap: 2px; }
+  .masthead nav a {
+    color: var(--sky-ink-dim);
+    text-decoration: none;
+    font-weight: 500;
+    font-size: 14px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    transition: color 200ms ease, background-color 200ms ease;
+  }
+  .masthead nav a[aria-current="page"] {
+    color: var(--sky-ink);
+    background: rgba(127, 127, 127, 0.16);
+  }
+  .masthead nav a:hover { color: var(--sky-ink); }
+  .btn-settings {
+    display: grid; place-items: center;
+    width: 36px; height: 36px;
+    border: 0; border-radius: 999px;
+    background: rgba(127, 127, 127, 0.16);
+    color: inherit;
+    cursor: pointer;
+    transition: background-color 200ms ease;
+  }
+  .btn-settings:hover { background: rgba(127, 127, 127, 0.28); }
+
+  .sky-hero { margin-top: auto; }
+  .sky-date {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--sky-ink-dim);
+  }
+  .sky-day {
+    margin: 0;
+    font-size: clamp(40px, 11vw, 54px);
+    line-height: 1.02;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+  .sky-read {
+    margin: 10px 0 0;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--sky-ink-dim);
+  }
+  .sky-dots {
+    display: flex;
+    gap: 7px;
+    margin-top: 14px;
+  }
+  .sky-dots i {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    opacity: 0.45;
+    transition: opacity 300ms ease, background-color 300ms ease, box-shadow 300ms ease;
+  }
+  .sky-dots i.read { background: currentColor; opacity: 0.95; }
+  .sky-dots i.current { opacity: 1; box-shadow: 0 0 0 3px rgba(127,127,127,0.28); }
+
+  /* ---------- layout ---------- */
+  main {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 24px 20px calc(120px + env(safe-area-inset-bottom));
+  }
+  .cols { display: block; }
+
+  h2 {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--secondary);
+    margin: 0 0 12px;
+  }
+
+  /* ---------- reading order ---------- */
+  .order-card {
+    background: var(--card);
+    border: 1px solid var(--hair);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-soft);
+    padding: 18px 8px 8px;
+    margin-bottom: 28px;
+    transition: background-color 600ms ease, border-color 600ms ease;
+  }
+  .order-card h2 { padding: 0 12px; }
+  .order-list { list-style: none; margin: 0; padding: 0; }
+  .order-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 11px 12px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 180ms ease;
+  }
+  .order-row:hover { background: var(--coral-tint); }
+  .order-row[aria-current="true"] { background: var(--coral-tint-strong); }
+  .order-state {
+    flex: 0 0 auto;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    border: 1.5px solid var(--hair);
+    color: var(--secondary);
+    font-size: 10px;
+    transition: border-color 300ms ease;
+  }
+  .order-row.read .order-state {
+    background: var(--coral-tint-strong);
+    border-color: transparent;
+    color: var(--coral-ink);
+  }
+  .order-row[aria-current="true"] .order-state {
+    background: var(--coral);
+    border-color: var(--coral);
+    color: #fff;
+  }
+  .order-main { flex: 1 1 auto; min-width: 0; }
+  .order-ref { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
+  .order-sub { color: var(--secondary); font-size: 12.5px; margin-top: 1px; }
+  .order-num {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- chapter ---------- */
+  .chapter {
+    background: var(--card);
+    border: 1px solid var(--hair);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-soft);
+    padding: 28px 22px 30px;
+    transition: background-color 600ms ease, border-color 600ms ease;
+  }
+  .chapter-inner { transition: opacity 250ms ease; }
+  .chapter-inner.fading { opacity: 0; }
+  .chapter-eyebrow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--secondary);
+    margin-bottom: 8px;
+  }
+  .chapter-eyebrow .kjv {
+    font-weight: 600;
+    color: var(--coral-ink);
+    letter-spacing: 0.04em;
+  }
+  .chapter-title {
+    margin: 0 0 22px;
+    font-size: clamp(30px, 8vw, 38px);
+    line-height: 1.05;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+  .verses {
+    font-family: var(--serif);
+    font-size: var(--scripture-size);
+    line-height: 1.6;
+    max-width: 620px;
+  }
+  .verses p { margin: 0 0 0.9em; }
+  .vnum {
+    font-family: var(--ui);
+    font-size: 0.68em;
+    font-weight: 600;
+    color: var(--coral-ink);
+    vertical-align: 0.32em;
+    margin-right: 0.35em;
+    font-variant-numeric: tabular-nums;
+  }
+  .smallcaps { font-size: 0.84em; letter-spacing: 0.05em; }
+  .continues {
+    font-family: var(--serif);
+    font-style: italic;
+    color: var(--secondary);
+    font-size: calc(var(--scripture-size) * 0.9);
+    margin-top: 1.4em;
+  }
+  .placeholder {
+    font-family: var(--serif);
+    font-style: italic;
+    color: var(--secondary);
+    font-size: var(--scripture-size);
+  }
+
+  .pager {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 30px;
+    padding-top: 20px;
+    border-top: 1px solid var(--hair);
+  }
+  .pager button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: 999px;
+    padding: 10px 16px;
+    background: var(--coral-tint);
+    color: var(--coral-ink);
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color 180ms ease, opacity 180ms ease;
+  }
+  .pager button:hover:not(:disabled) { background: var(--coral-tint-strong); }
+  .pager button:disabled { opacity: 0.35; cursor: default; }
+
+  /* ---------- email card ---------- */
+  .keep-card {
+    margin-top: 28px;
+    background: var(--card);
+    border: 1px solid var(--hair);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-soft);
+    padding: 26px 22px;
+    transition: background-color 600ms ease, border-color 600ms ease;
+  }
+  .keep-card h3 {
+    margin: 0 0 6px;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+  .keep-card > p { margin: 0 0 18px; color: var(--secondary); font-size: 14.5px; }
+  .keep-form { display: flex; gap: 10px; flex-wrap: wrap; }
+  .keep-form input[type="email"] {
+    flex: 1 1 200px;
+    min-width: 0;
+    font: inherit;
+    font-size: 15px;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--hair);
+    border-radius: 999px;
+    padding: 11px 18px;
+    transition: border-color 180ms ease, background-color 600ms ease;
+  }
+  .keep-form input[type="email"]::placeholder { color: var(--secondary); }
+  .keep-form input[type="email"]:focus-visible { outline-offset: 0; border-color: var(--coral); }
+  .btn-primary {
+    border: 0;
+    border-radius: 999px;
+    padding: 11px 22px;
+    background: var(--coral);
+    color: #fff;
+    font-weight: 600;
+    font-size: 15px;
+    cursor: pointer;
+    transition: filter 180ms ease, transform 180ms ease;
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-primary:active { transform: scale(0.98); }
+  .keep-note { margin: 12px 0 0; font-size: 12.5px; color: var(--secondary); }
+  .keep-done { display: flex; align-items: flex-start; gap: 12px; }
+  .keep-done .tick {
+    flex: 0 0 auto;
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--coral-tint-strong);
+    color: var(--coral-ink);
+  }
+  .keep-done p { margin: 0; }
+  .keep-done .sub { color: var(--secondary); font-size: 13px; margin-top: 2px; }
+
+  /* ---------- thumb dock ---------- */
+  .dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 999px;
+    background: var(--dock-bg);
+    border: 1px solid var(--hair);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    transition: background-color 600ms ease, border-color 600ms ease;
+  }
+  .dock button {
+    border: 0;
+    background: none;
+    cursor: pointer;
+    border-radius: 999px;
+    transition: background-color 180ms ease, opacity 180ms ease;
+  }
+  .dock .dock-arrow {
+    width: 46px; height: 46px;
+    display: grid; place-items: center;
+    color: var(--coral-ink);
+  }
+  .dock .dock-arrow:hover:not(:disabled) { background: var(--coral-tint); }
+  .dock .dock-arrow:disabled { opacity: 0.3; cursor: default; }
+  .dock .dock-pos {
+    min-width: 88px;
+    height: 46px;
+    padding: 0 18px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    background: var(--coral-tint);
+    color: var(--coral-ink);
+  }
+  .dock .dock-pos:hover { background: var(--coral-tint-strong); }
+
+  /* ---------- sheets ---------- */
+  .scrim {
+    position: fixed; inset: 0;
+    z-index: 50;
+    background: var(--scrim);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 300ms ease, visibility 0s linear 300ms;
+  }
+  .scrim.open { opacity: 1; visibility: visible; transition-delay: 0s; }
+  .sheet {
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    z-index: 60;
+    width: min(560px, 100%);
+    max-height: 82vh;
+    overflow-y: auto;
+    background: var(--card);
+    border: 1px solid var(--hair);
+    border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+    box-shadow: var(--shadow);
+    padding: 10px 20px calc(26px + env(safe-area-inset-bottom));
+    transform: translate(-50%, 105%);
+    visibility: hidden;
+    transition: transform 460ms cubic-bezier(0.26, 1.16, 0.32, 1), visibility 0s linear 460ms, background-color 600ms ease;
+  }
+  .sheet.open {
+    transform: translate(-50%, 0);
+    visibility: visible;
+    transition-delay: 0s;
+  }
+  .sheet-grip {
+    width: 36px; height: 4px;
+    border-radius: 999px;
+    background: var(--hair);
+    margin: 4px auto 14px;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .sheet-head h2 { margin: 0; }
+  .sheet-close {
+    border: 0;
+    background: var(--coral-tint);
+    color: var(--coral-ink);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .sheet-close:hover { background: var(--coral-tint-strong); }
+
+  /* ---------- preferences ---------- */
+  .pref-group { padding: 16px 0; border-top: 1px solid var(--hair); }
+  .pref-group:first-of-type { border-top: 0; }
+  .pref-label {
+    font-weight: 600;
+    font-size: 14px;
+    margin: 0 0 10px;
+  }
+  .seg {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .seg button {
+    border: 1px solid var(--hair);
+    background: none;
+    border-radius: 999px;
+    padding: 8px 16px;
+    font-weight: 500;
+    font-size: 13.5px;
+    cursor: pointer;
+    color: var(--ink);
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+  }
+  .seg button:hover { border-color: var(--coral); }
+  .seg button[aria-pressed="true"] {
+    background: var(--coral-tint-strong);
+    border-color: transparent;
+    color: var(--coral-ink);
+    font-weight: 600;
+  }
+  .pref-hint { margin: 8px 0 0; font-size: 12.5px; color: var(--secondary); }
+  .seg-demo button { padding: 6px 12px; font-size: 12.5px; }
+
+  /* ---------- desktop ---------- */
+  @media (min-width: 1100px) {
+    .sky { height: 340px; }
+    .sky-content { padding: 22px 32px 34px; }
+    main { padding: 36px 32px calc(130px + env(safe-area-inset-bottom)); }
+    .cols {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 40px;
+      align-items: start;
+    }
+    .order-card {
+      position: sticky;
+      top: 24px;
+      margin-bottom: 0;
+    }
+    .chapter { padding: 40px 44px 42px; }
+    .keep-card { grid-column: 2; margin-top: 32px; padding: 30px 44px; }
+    .after-cols {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 40px;
+    }
+    .after-cols > .keep-card { grid-column: 2; margin-top: 32px; }
+  }
+
+  /* ---------- reduced motion ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px; height: 1px;
+    margin: -1px; padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+</style>
+</head>
+<body>
+
+  <!-- ======== signature: the horizon header ======== -->
+  <header class="sky" id="sky">
+    <div class="sky-layer" id="skyA" aria-hidden="true"></div>
+    <div class="sky-layer" id="skyB" aria-hidden="true" style="opacity:0"></div>
+    <div class="sun" id="sun" aria-hidden="true"></div>
+    <div class="sky-content">
+      <div class="masthead">
+        <a class="wordmark" href="#" onclick="return false">Read the Bible</a>
+        <nav aria-label="Main">
+          <a href="#" aria-current="page" onclick="return false">Today</a>
+          <a href="#" onclick="return false">Lists</a>
+          <a href="#" onclick="return false">Profile</a>
+        </nav>
+        <button class="btn-settings" id="btnPrefs" aria-haspopup="dialog" aria-label="Preferences">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <line x1="2" y1="4.5" x2="14" y2="4.5"/><circle cx="6" cy="4.5" r="1.8" fill="var(--card)"/>
+            <line x1="2" y1="11.5" x2="14" y2="11.5"/><circle cx="10.5" cy="11.5" r="1.8" fill="var(--card)"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sky-hero">
+        <p class="sky-date">Tuesday, August 4, 2026</p>
+        <h1 class="sky-day">Day 213</h1>
+        <p class="sky-read">6 of 10 read</p>
+        <div class="sky-dots" id="skyDots" role="img" aria-label="6 of 10 chapters read"></div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="cols">
+      <!-- ======== reading order ======== -->
+      <aside class="order-card" aria-labelledby="orderHeading">
+        <h2 id="orderHeading">Today's reading order</h2>
+        <ol class="order-list" id="orderList"></ol>
+      </aside>
+
+      <!-- ======== open chapter ======== -->
+      <section class="chapter" aria-labelledby="chapterTitle">
+        <div class="chapter-inner" id="chapterInner"></div>
+        <div class="pager">
+          <button type="button" id="pagerPrev">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 2 3.5 6l4 4"/></svg>
+            <span id="pagerPrevLabel"></span>
+          </button>
+          <button type="button" id="pagerNext">
+            <span id="pagerNextLabel"></span>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2l4 4-4 4"/></svg>
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <div class="after-cols">
+      <div></div>
+      <!-- ======== email capture ======== -->
+      <section class="keep-card" aria-labelledby="keepHeading">
+        <div id="keepBody">
+          <h3 id="keepHeading">Keep your place</h3>
+          <p>Get tomorrow's reading at first light. Email only — no password.</p>
+          <form class="keep-form" id="keepForm" novalidate>
+            <label class="visually-hidden" for="keepEmail">Email address</label>
+            <input type="email" id="keepEmail" name="email" placeholder="you@example.com" autocomplete="email" required>
+            <button type="submit" class="btn-primary">Save my place</button>
+          </form>
+          <p class="keep-note">Email me the reading every day — one message, sent before sunrise. Unsubscribe any time.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ======== thumb dock ======== -->
+  <div class="dock" role="group" aria-label="Chapter pager">
+    <button type="button" class="dock-arrow" id="dockPrev" aria-label="Previous chapter">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3.5 5.5 9l5.5 5.5"/></svg>
+    </button>
+    <button type="button" class="dock-pos" id="dockPos" aria-haspopup="dialog" aria-label="Open reading order">6 / 10</button>
+    <button type="button" class="dock-arrow" id="dockNext" aria-label="Next chapter">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5 12.5 9 7 14.5"/></svg>
+    </button>
+  </div>
+
+  <!-- ======== reading-order sheet ======== -->
+  <div class="scrim" id="scrim"></div>
+  <div class="sheet" id="orderSheet" role="dialog" aria-modal="true" aria-labelledby="orderSheetHeading">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="orderSheetHeading">Today's reading order</h2>
+      <button type="button" class="sheet-close" data-close>Done</button>
+    </div>
+    <ol class="order-list" id="orderListSheet"></ol>
+  </div>
+
+  <!-- ======== preferences sheet ======== -->
+  <div class="sheet" id="prefsSheet" role="dialog" aria-modal="true" aria-labelledby="prefsHeading">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="prefsHeading">Preferences</h2>
+      <button type="button" class="sheet-close" data-close>Done</button>
+    </div>
+
+    <div class="pref-group">
+      <p class="pref-label" id="lblTheme">Appearance</p>
+      <div class="seg" role="group" aria-labelledby="lblTheme" id="segTheme">
+        <button type="button" data-theme-opt="auto" aria-pressed="false">Match the sky</button>
+        <button type="button" data-theme-opt="light" aria-pressed="true">Light</button>
+        <button type="button" data-theme-opt="dark" aria-pressed="false">Night</button>
+      </div>
+    </div>
+
+    <div class="pref-group">
+      <p class="pref-label" id="lblSize">Text size</p>
+      <div class="seg" role="group" aria-labelledby="lblSize" id="segSize">
+        <button type="button" data-size="17" aria-pressed="false">Smaller</button>
+        <button type="button" data-size="18.5" aria-pressed="true">Regular</button>
+        <button type="button" data-size="20.5" aria-pressed="false">Larger</button>
+      </div>
+    </div>
+
+    <div class="pref-group">
+      <p class="pref-label" id="lblTrans">Translation</p>
+      <div class="seg" role="group" aria-labelledby="lblTrans" id="segTrans">
+        <button type="button" data-trans="ASV" aria-pressed="false">ASV</button>
+        <button type="button" data-trans="ESV" aria-pressed="false">ESV</button>
+        <button type="button" data-trans="KJV" aria-pressed="true">KJV</button>
+        <button type="button" data-trans="WEB" aria-pressed="false">WEB</button>
+      </div>
+      <p class="pref-hint">Mockup — verse text stays KJV.</p>
+    </div>
+
+    <div class="pref-group">
+      <p class="pref-label" id="lblSkyDemo">Preview the sky</p>
+      <div class="seg seg-demo" role="group" aria-labelledby="lblSkyDemo" id="segSky">
+        <button type="button" data-hour="5" aria-pressed="false">5am</button>
+        <button type="button" data-hour="9" aria-pressed="false">9am</button>
+        <button type="button" data-hour="18" aria-pressed="false">6pm</button>
+        <button type="button" data-hour="23" aria-pressed="false">11pm</button>
+        <button type="button" data-hour="now" aria-pressed="true">Now</button>
+      </div>
+      <p class="pref-hint">The header follows your clock. These preview each time of day.</p>
+    </div>
+  </div>
+
+  <div class="visually-hidden" role="status" aria-live="polite" id="announce"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ================= data ================= */
+  var JOB = [
+    "Then the LORD answered Job out of the whirlwind, and said,",
+    "Who is this that darkeneth counsel by words without knowledge?",
+    "Gird up now thy loins like a man; for I will demand of thee, and answer thou me.",
+    "Where wast thou when I laid the foundations of the earth? declare, if thou hast understanding.",
+    "Who hath laid the measures thereof, if thou knowest? or who hath stretched the line upon it?",
+    "Whereupon are the foundations thereof fastened? or who laid the corner stone thereof;",
+    "When the morning stars sang together, and all the sons of God shouted for joy?"
+  ];
+  var PSALM = [
+    "The LORD is my shepherd; I shall not want.",
+    "He maketh me to lie down in green pastures: he leadeth me beside the still waters.",
+    "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake.",
+    "Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me.",
+    "Thou preparest a table before me in the presence of mine enemies: thou anointest my head with oil; my cup runneth over.",
+    "Surely goodness and mercy shall follow me all the days of my life: and I will dwell in the house of the LORD for ever."
+  ];
+  var PROV = [
+    "Hear, ye children, the instruction of a father, and attend to know understanding.",
+    "For I give you good doctrine, forsake ye not my law.",
+    "For I was my father's son, tender and only beloved in the sight of my mother.",
+    "He taught me also, and said unto me, Let thine heart retain my words: keep my commandments, and live.",
+    "Get wisdom, get understanding: forget it not; neither decline from the words of my mouth.",
+    "Forsake her not, and she shall preserve thee: she will keep thee and love thee.",
+    "Wisdom is the principal thing; therefore get wisdom: and with all thy getting get understanding."
+  ];
+
+  var CHAPTERS = [
+    { n: 1,  list: "Gospels",     ref: "Mark 4",       cycle: 89 },
+    { n: 2,  list: "Pentateuch",  ref: "Exodus 26",    cycle: 187 },
+    { n: 3,  list: "Epistles I",  ref: "Romans 8",     cycle: 78 },
+    { n: 4,  list: "Epistles II", ref: "Revelation 3", cycle: 65 },
+    { n: 5,  list: "Wisdom",      ref: "Job 38",       cycle: 62,  verses: JOB,   partial: true },
+    { n: 6,  list: "Psalms",      ref: "Psalm 23",     cycle: 150, verses: PSALM },
+    { n: 7,  list: "Proverbs",    ref: "Proverbs 4",   cycle: 31,  verses: PROV,  partial: true },
+    { n: 8,  list: "History",     ref: "2 Samuel 7",   cycle: 249 },
+    { n: 9,  list: "Prophets",    ref: "Isaiah 55",    cycle: 250 },
+    { n: 10, list: "Acts",        ref: "Acts 9",       cycle: 28 }
+  ];
+  var READ_COUNT = 6;      /* chapters 1–6 read */
+  var current = 5;         /* Psalm 23, index 5 → position 6 of 10 */
+  var translation = "KJV";
+  var themePref = "light"; /* 'auto' | 'light' | 'dark' */
+  var simHour = null;      /* null → real clock */
+
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  /* ================= sky ================= */
+  /* stops: h, top rgb, bottom rgb, sun top %, sun left %, sun rgb, sun opacity */
+  /* hz = % of the sky the top color holds before blending to the horizon color */
+  var NIGHT = { top: [16,20,38],  bot: [35,41,74],   sy: 118, sx: 60, sc: [242,209,172], so: 0, hz: 35 };
+  var STOPS = [
+    { h: 0,    v: NIGHT },
+    { h: 4.1,  v: NIGHT },
+    { h: 5,    v: { top: [35,42,77],   bot: [232,161,119], sy: 84, sx: 74, sc: [240,201,160], so: 1,    hz: 58 } },
+    { h: 8,    v: { top: [154,183,214], bot: [243,240,236], sy: 54, sx: 64, sc: [252,240,220], so: 0.95, hz: 34 } },
+    { h: 12,   v: { top: [201,220,239], bot: [244,247,250], sy: 26, sx: 52, sc: [255,250,240], so: 0.9,  hz: 12 } },
+    { h: 16.5, v: { top: [186,201,226], bot: [245,240,233], sy: 48, sx: 62, sc: [250,236,214], so: 0.95, hz: 30 } },
+    { h: 18.5, v: { top: [55,53,107],  bot: [217,139,106], sy: 82, sx: 76, sc: [239,176,140], so: 1,    hz: 52 } },
+    { h: 20.4, v: NIGHT },
+    { h: 24,   v: NIGHT }
+  ];
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function lerpArr(a, b, t) { return a.map(function (v, i) { return Math.round(lerp(v, b[i], t)); }); }
+  function rgb(c) { return "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")"; }
+
+  function skyForHour(h) {
+    var i = 0;
+    while (i < STOPS.length - 1 && STOPS[i + 1].h < h) i++;
+    var a = STOPS[i], b = STOPS[Math.min(i + 1, STOPS.length - 1)];
+    var t = b.h === a.h ? 0 : (h - a.h) / (b.h - a.h);
+    t = Math.max(0, Math.min(1, t));
+    return {
+      top: lerpArr(a.v.top, b.v.top, t),
+      bot: lerpArr(a.v.bot, b.v.bot, t),
+      sy: lerp(a.v.sy, b.v.sy, t),
+      sx: lerp(a.v.sx, b.v.sx, t),
+      sc: lerpArr(a.v.sc, b.v.sc, t),
+      so: lerp(a.v.so, b.v.so, t),
+      hz: lerp(a.v.hz, b.v.hz, t)
+    };
+  }
+  function luminance(c) { return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255; }
+
+  var skyEl = document.getElementById("sky");
+  var layerA = document.getElementById("skyA");
+  var layerB = document.getElementById("skyB");
+  var sun = document.getElementById("sun");
+  var frontIsA = true;
+
+  function currentHour() {
+    if (simHour !== null) return simHour;
+    var d = new Date();
+    return d.getHours() + d.getMinutes() / 60;
+  }
+
+  function paintSky() {
+    var h = currentHour();
+    var s = skyForHour(h);
+    var grad = "linear-gradient(to bottom, " + rgb(s.top) + " 0%, " + rgb(s.top) + " " +
+      Math.round(s.hz) + "%, " + rgb(s.bot) + " 100%)";
+    var back = frontIsA ? layerB : layerA;
+    var front = frontIsA ? layerA : layerB;
+    back.style.background = grad;
+    /* force style flush, then cross-fade 600ms (CSS transition) */
+    void back.offsetWidth;
+    back.style.opacity = "1";
+    front.style.opacity = "0";
+    frontIsA = !frontIsA;
+
+    sun.style.top = s.sy + "%";
+    sun.style.left = s.sx + "%";
+    sun.style.opacity = s.so;
+    sun.style.backgroundColor = rgb(s.sc);
+
+    /* text over the sky: dark ink only on a bright day sky */
+    var avg = (luminance(s.top) + luminance(s.bot)) / 2;
+    var dark = avg > 0.62;
+    skyEl.style.setProperty("color", dark ? "#2A3040" : "#F5F1EA");
+    document.documentElement.style.setProperty("--sky-ink", dark ? "#2A3040" : "#F5F1EA");
+    document.documentElement.style.setProperty("--sky-ink-dim",
+      dark ? "rgba(42,48,64,0.8)" : "rgba(245,241,234,0.78)");
+
+    applyTheme();
+  }
+
+  /* ================= theme ================= */
+  function applyTheme() {
+    var mode = themePref;
+    if (mode === "auto") {
+      var h = currentHour();
+      mode = (h < 6 || h >= 20) ? "dark" : "light";
+    }
+    document.documentElement.setAttribute("data-theme", mode);
+  }
+
+  /* ================= sky dots ================= */
+  var dotsEl = document.getElementById("skyDots");
+  function renderDots() {
+    dotsEl.innerHTML = "";
+    for (var i = 0; i < 10; i++) {
+      var d = document.createElement("i");
+      if (i < READ_COUNT) d.className = "read";
+      if (i === current) d.className += " current";
+      dotsEl.appendChild(d);
+    }
+  }
+
+  /* ================= reading order ================= */
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+  function renderOrder(listEl, fromSheet) {
+    listEl.innerHTML = "";
+    CHAPTERS.forEach(function (ch, i) {
+      var li = document.createElement("li");
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "order-row" + (i < READ_COUNT ? " read" : "");
+      if (i === current) btn.setAttribute("aria-current", "true");
+      var stateIcon = i < READ_COUNT
+        ? '<svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 5.8 4.2 8.2 9.2 2.8"/></svg>'
+        : "";
+      btn.innerHTML =
+        '<span class="order-state" aria-hidden="true">' + stateIcon + "</span>" +
+        '<span class="order-main"><span class="order-ref">' + esc(ch.ref) + "</span>" +
+        '<span class="order-sub" style="display:block">' + esc(ch.list) + " · " + ch.cycle + "-chapter cycle</span></span>" +
+        '<span class="order-num">' + String(ch.n).padStart(2, "0") + "</span>";
+      btn.setAttribute("aria-label", ch.ref + ", list " + ch.n + " " + ch.list +
+        ", " + ch.cycle + "-chapter cycle" + (i < READ_COUNT ? ", read" : ""));
+      btn.addEventListener("click", function () {
+        goTo(i);
+        if (fromSheet) closeSheets();
+        if (!fromSheet) {
+          document.querySelector(".chapter").scrollIntoView({
+            behavior: reduced.matches ? "auto" : "smooth", block: "start"
+          });
+        }
+      });
+      li.appendChild(btn);
+      listEl.appendChild(li);
+    });
+  }
+
+  /* ================= chapter ================= */
+  var inner = document.getElementById("chapterInner");
+  var announce = document.getElementById("announce");
+
+  function verseHTML(text, num) {
+    var body = esc(text).replace(/\bLORD\b/g, '<span class="smallcaps">LORD</span>');
+    return '<p><span class="vnum" aria-hidden="true">' + num + "</span>" + body + "</p>";
+  }
+
+  function chapterHTML(i) {
+    var ch = CHAPTERS[i];
+    var html =
+      '<div class="chapter-eyebrow"><span>List ' + String(ch.n).padStart(2, "0") + " · " +
+      esc(ch.list) + " · " + (i + 1) + ' of 10</span><span class="kjv">' + translation + "</span></div>" +
+      '<h1 class="chapter-title" id="chapterTitle">' + esc(ch.ref) + "</h1>";
+    if (ch.verses) {
+      html += '<div class="verses">';
+      ch.verses.forEach(function (v, k) { html += verseHTML(v, k + 1); });
+      html += "</div>";
+      if (ch.partial) html += '<p class="continues">Chapter continues — mockup shows the opening.</p>';
+    } else {
+      html += '<p class="placeholder">Mockup — full text omitted.</p>';
+    }
+    return html;
+  }
+
+  function renderChapter() {
+    inner.innerHTML = chapterHTML(current);
+    var prev = CHAPTERS[current - 1], next = CHAPTERS[current + 1];
+    var bPrev = document.getElementById("pagerPrev");
+    var bNext = document.getElementById("pagerNext");
+    bPrev.disabled = !prev;
+    bNext.disabled = !next;
+    document.getElementById("pagerPrevLabel").textContent = prev ? prev.ref : "Start of the day";
+    document.getElementById("pagerNextLabel").textContent = next ? next.ref : "End of the day";
+    document.getElementById("dockPrev").disabled = !prev;
+    document.getElementById("dockNext").disabled = !next;
+    document.getElementById("dockPos").textContent = (current + 1) + " / 10";
+    renderDots();
+    renderOrder(document.getElementById("orderList"), false);
+    renderOrder(document.getElementById("orderListSheet"), true);
+  }
+
+  function goTo(i) {
+    if (i < 0 || i > 9 || i === current) return;
+    current = i;
+    var ch = CHAPTERS[i];
+    announce.textContent = ch.ref + ", " + (i + 1) + " of 10";
+    if (reduced.matches) {
+      renderChapter();
+      return;
+    }
+    inner.classList.add("fading");
+    setTimeout(function () {
+      renderChapter();
+      inner.classList.remove("fading");
+    }, 125);
+  }
+
+  document.getElementById("pagerPrev").addEventListener("click", function () { goTo(current - 1); });
+  document.getElementById("pagerNext").addEventListener("click", function () { goTo(current + 1); });
+  document.getElementById("dockPrev").addEventListener("click", function () { goTo(current - 1); });
+  document.getElementById("dockNext").addEventListener("click", function () { goTo(current + 1); });
+
+  document.addEventListener("keydown", function (e) {
+    var tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    if (openSheet) return;
+    if (e.key === "ArrowLeft") { goTo(current - 1); }
+    if (e.key === "ArrowRight") { goTo(current + 1); }
+  });
+
+  /* ================= sheets ================= */
+  var scrim = document.getElementById("scrim");
+  var openSheet = null;
+  var lastFocus = null;
+
+  function showSheet(id, opener) {
+    lastFocus = opener || document.activeElement;
+    openSheet = document.getElementById(id);
+    scrim.classList.add("open");
+    openSheet.classList.add("open");
+    document.body.classList.add("locked");
+    var first = openSheet.querySelector("button, [href], input");
+    if (first) first.focus();
+  }
+  function closeSheets() {
+    if (!openSheet) return;
+    openSheet.classList.remove("open");
+    scrim.classList.remove("open");
+    document.body.classList.remove("locked");
+    openSheet = null;
+    if (lastFocus) lastFocus.focus();
+  }
+  scrim.addEventListener("click", closeSheets);
+  document.querySelectorAll("[data-close]").forEach(function (b) {
+    b.addEventListener("click", closeSheets);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeSheets();
+  });
+  document.getElementById("dockPos").addEventListener("click", function (e) {
+    showSheet("orderSheet", e.currentTarget);
+  });
+  document.getElementById("btnPrefs").addEventListener("click", function (e) {
+    showSheet("prefsSheet", e.currentTarget);
+  });
+
+  /* ================= preferences ================= */
+  function segBind(segId, attr, fn) {
+    var seg = document.getElementById(segId);
+    seg.addEventListener("click", function (e) {
+      var btn = e.target.closest("button");
+      if (!btn) return;
+      seg.querySelectorAll("button").forEach(function (b) {
+        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+      });
+      fn(btn.getAttribute(attr));
+    });
+  }
+  segBind("segTheme", "data-theme-opt", function (v) {
+    themePref = v;
+    applyTheme();
+  });
+  segBind("segSize", "data-size", function (v) {
+    document.documentElement.style.setProperty("--scripture-size", v + "px");
+  });
+  segBind("segTrans", "data-trans", function (v) {
+    translation = v;
+    renderChapter();
+  });
+  segBind("segSky", "data-hour", function (v) {
+    simHour = v === "now" ? null : parseFloat(v);
+    paintSky();
+  });
+
+  /* ================= email capture ================= */
+  document.getElementById("keepForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var input = document.getElementById("keepEmail");
+    var v = input.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+      input.focus();
+      input.setAttribute("aria-invalid", "true");
+      return;
+    }
+    document.getElementById("keepBody").innerHTML =
+      '<div class="keep-done">' +
+      '<span class="tick" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 7.4 5.4 10.6 11.8 3.4"/></svg></span>' +
+      "<div><p><strong>Your place is saved.</strong></p>" +
+      '<p class="sub">Tomorrow’s reading arrives at first light — sent to ' + esc(v) + ".</p></div></div>";
+    announce.textContent = "Place saved. Tomorrow's reading will be emailed to " + v + ".";
+  });
+
+  /* ================= init ================= */
+  layerA.style.background = "linear-gradient(to bottom, #232A4D 0%, #232A4D 58%, #E8A177 100%)";
+  renderChapter();
+  paintSky();
+  setInterval(function () { if (simHour === null) paintSky(); }, 60000);
+})();
+</script>
+</body>
+</html>
