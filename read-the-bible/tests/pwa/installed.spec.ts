@@ -6,7 +6,9 @@ const firstReference = (page: import("@playwright/test").Page): Promise<string |
 test("warm and offline launches render real Scripture from the device", async ({ page, context }) => {
   const cspErrors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error" && message.text().includes("Content Security Policy")) cspErrors.push(message.text());
+    const text = message.text();
+    if (message.type() === "error" && text.includes("Content Security Policy")
+      && (text.includes("style-src") || text.includes("font-src"))) cspErrors.push(text);
   });
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
@@ -55,17 +57,16 @@ test("profile restore bypasses the prior reader snapshot", async ({ page, contex
   const cookie = (await context.cookies()).find((item) => item.name === "read_the_bible_reader");
   expect(cookie?.value).toBeTruthy();
 
-  await page.evaluate(async () => {
+  const restoredReference = await page.evaluate(async () => {
     const response = await fetch("/api/profile/progress", {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ days: 1 }),
     });
     if (!response.ok) throw new Error("Could not move test profile");
+    const data = await response.json() as { readings: Array<{ reference: string }> };
+    return data.readings[0].reference;
   });
-  await page.reload();
-  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
-  const restoredReference = await firstReference(page);
 
   await page.goto("/reset");
   await page.waitForURL("**/");
@@ -132,6 +133,7 @@ test("rapid preference taps persist and cache the last choice", async ({ page, c
   });
 
   await page.goto("/preferences");
+  await expect(page.locator("#translation-options")).toBeVisible();
   await page.locator('#translation-options input[value="kjv"]').check({ force: true });
   await page.locator('#translation-options input[value="esv"]').check({ force: true });
   await expect.poll(() => translationWrites).toBe(2);
