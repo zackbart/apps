@@ -403,7 +403,10 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   display:flex; align-items:center; height:52px; padding:0 6px;
   border:1px solid var(--rule); border-radius:26px;
   background:var(--paper); box-shadow:var(--lift);
-  transition:transform .3s cubic-bezier(.3,.9,.3,1),opacity .2s linear;
+  /* bottom is retargetable mid-flight, so the two or three discrete values a
+     browser reports while its toolbar animates render as one glide. */
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),opacity .2s linear,
+    bottom .25s cubic-bezier(.3,.9,.3,1);
 }
 .dock[data-hidden] { transform:translateY(88px); opacity:0; pointer-events:none; }
 .dock button {
