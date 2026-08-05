@@ -161,5 +161,17 @@ Genuine differences between editions are listed as expected outliers in
 `scripts/verify-seed.mjs`, each with the reason it is not a defect. Anything
 not on that list is treated as one.
 
+`verify:seed` proves the files are right; `verify:seed:remote` proves a
+database actually got them. It fingerprints every book in every edition —
+verse count, text length, and how often a dozen common characters occur — and
+compares that against the same figures read from `seed/`, which catches an
+interrupted seed run, a stale edition, or a single recased word:
+
+```sh
+npm run verify:seed:remote     # production
+npm run verify:seed:preview    # staging
+npm run verify:seed:local      # local D1
+```
+
 The visual system is defined in `DESIGN.md` and adapted specifically for Ten
 Lists.
