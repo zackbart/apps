@@ -42,5 +42,45 @@
   ],
   "observability": {
     "enabled": true
+  },
+  // Staging: deployed as `readthebible-preview` from the `preview` branch at
+  // preview.readthebible.nyc. Bindings do not inherit, which is the point —
+  // no cron, no EMAIL binding (the Worker logs and skips deliveries), and its
+  // own D1 so migrations rehearse here before a merge to main applies them to
+  // production.
+  "env": {
+    "preview": {
+      // Explicit rather than derived from `<name>-preview`, so the Workers
+      // Builds dashboard can match the config to the Worker it deploys.
+      "name": "readthebible-preview",
+      // Routes DO inherit — naming only the preview host here is what keeps
+      // a preview deploy from reassigning the production domains to this
+      // Worker.
+      "routes": [
+        { "pattern": "preview.readthebible.nyc", "custom_domain": true }
+      ],
+      "workers_dev": false,
+      "triggers": { "crons": [] },
+      "vars": {
+        "APP_URL": "https://preview.readthebible.nyc",
+        // Preview has its own VAPID pair (the private half is a secret on the
+        // readthebible-preview Worker), so staging push subscriptions can
+        // never be signed for — or broken by — the production keys.
+        "VAPID_PUBLIC_KEY": "BBfNKpjI7ugZH7jEBr58sgL48PcVJwGeo8F1arAn1q0zjs37LO1aqe2mn08H5ULyUTq5HHu3KoYMwH-zeUfWO5E",
+        // Turns on /api/debug and the debug menu. Never set on production.
+        "DEBUG_TOOLS": "1"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "readthebible-db-preview",
+          "database_id": "240dfe01-86ee-4d26-b99e-8ec803602102",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "observability": {
+        "enabled": true
+      }
+    }
   }
 }
