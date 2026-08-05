@@ -216,9 +216,13 @@ export const startOnboarding = (profile: Profile): boolean => {
     current = next;
     // A step that scrolled starts the next one part-way down otherwise.
     if (body) body.scrollTop = 0;
-    layout(next);
     syncProgress();
+    // Arriving is what fills a step in — the delivery step builds its four
+    // hundred zones here, the install step picks its instructions — so the
+    // well is measured after that, not before. Measuring first animated the
+    // sheet to the height of an empty step and then corrected itself.
     enter(next);
+    layout(next);
   };
 
   const advance = (): void => {

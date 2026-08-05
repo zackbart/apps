@@ -282,13 +282,24 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .row input:focus { outline:none; }
 .row input::placeholder { color:var(--faint); }
 
-/* A bare select that reads as a value rather than a box. */
-.pick { position:relative; display:flex; align-items:center; margin-left:auto; }
+/* A bare select that reads as a value rather than a box.
+   The select is present and full-size — it is still what a tap opens and what
+   a screen reader announces — but invisible, because iOS ignores text-align
+   inside one: a picker wider than its current value left-aligns the text and
+   leaves it stranded away from the chevron, so the values in a column stop
+   lining up with each other. The visible value is a span (written by
+   preferences.astro) which we can align ourselves, on every platform. */
+.pick { position:relative; display:flex; align-items:center; min-width:0; margin-left:auto; }
 .pick select {
-  max-width:13em; padding:0 16px 0 0; appearance:none; border:0; background:none;
-  color:var(--muted); font-size:14px; text-align:right; cursor:pointer;
+  position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0;
+  appearance:none; border:0; background:none; opacity:0; cursor:pointer;
 }
-.pick select:focus { color:var(--ink); outline:none; }
+.pick-value {
+  max-width:13em; padding-right:16px; color:var(--muted); font-size:14px; text-align:right;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.pick:has(select:focus-visible) { outline:2px solid var(--ink); outline-offset:3px; }
+.pick:has(select:focus-visible) .pick-value { color:var(--ink); }
 .pick::after {
   content:""; position:absolute; right:2px; top:50%; width:6px; height:6px;
   border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
@@ -395,7 +406,9 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 
 .sheet {
   position:relative; z-index:1; display:flex; flex-direction:column;
-  width:min(100%,32em); max-height:min(86dvh,46em);
+  /* 46em was the binding limit rather than the viewport, which is what forced
+     the walkthrough to scroll on a phone with room to spare. */
+  width:min(100%,32em); max-height:min(88dvh,52em);
   background:var(--paper);
   border-radius:18px 18px 0 0;
   box-shadow:0 -14px 44px rgb(0 0 0 / .26);
@@ -430,7 +443,7 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
   padding:0 20px calc(22px + env(safe-area-inset-bottom));
 }
-.sheet:has(.sheet-foot) .sheet-body { padding-bottom:12px; }
+.sheet:has(.sheet-foot) .sheet-body { padding-bottom:8px; }
 .sheet-foot {
   flex:none; padding:12px 20px calc(12px + env(safe-area-inset-bottom));
   border-top:1px solid var(--rule); text-align:center;
@@ -453,6 +466,11 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
 }
 .sheet-subhead { margin:24px 0 10px; font-size:inherit; font-weight:600; }
+/* A row of ways out: the quiet one first, the committing one hard right. Used
+   by the reminder sheet and by each saveable block on Preferences — where the
+   pair can be wide enough to need the second line, hence the wrap. */
+.sheet-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin-top:20px; }
+.sheet-actions .action { margin-left:auto; }
 .sheet-step strong { font-weight:600; }
 .sheet-step > .field-label { margin-top:20px; }
 /* The sheet is a narrow column whatever the viewport is, so its forms take the
@@ -477,15 +495,38 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 }
 .step-note { margin-top:-6px; color:var(--faint) !important; font-size:13px !important; line-height:20px !important; }
 .step-note strong { color:var(--ink); }
-.step-block { margin-top:24px; }
+.step-block { margin-top:20px; }
 .sheet-step .email-form { margin-bottom:14px; }
 /* Fixed, so choosing an option never changes the height of the step and the
    sheet never shifts under the finger that just tapped it. */
 .sheet-step .chip-note { min-height:34px; margin-top:9px; line-height:17px; }
 
-/* Eight translations as a block rather than a ragged wrap. */
-.pick-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
-.pick-grid .chip-face { min-height:40px; padding:0 4px; font-size:14px; }
+/* The walkthrough's two choices. Tiles in a hairline card: the card gives the
+   options a margin to sit inside instead of running to the sheet's edge, and
+   the tiles are quiet fills rather than outlines, so a card of them does not
+   read as a box full of boxes. */
+.option-card { padding:8px; border:1px solid var(--rule); border-radius:16px; }
+.tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+/* Five faces: two columns, and the odd one out takes the last row entire. */
+.tiles--faces { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.tiles--faces .chip:last-child { grid-column:1 / -1; }
+.tiles .chip-face {
+  min-height:40px; padding:0 6px; border-color:transparent; background:var(--hair);
+  font-size:14px;
+}
+.tiles .chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.tiles--faces .chip-face { min-height:42px; font-size:16px; }
+
+/* A short phone has room for the choices or for the sentence introducing
+   them, not both — and the choices are the step. The tiles say what they are,
+   and the line under the translations still names the one that is chosen. */
+@media (max-height:720px) {
+  .sheet-step[data-step="scripture"] > p { display:none; }
+  .sheet-step[data-step="scripture"] .step-title { margin-bottom:10px; }
+  .sheet-step[data-step="scripture"] .step-block { margin-top:18px; }
+  .tiles .chip-face { min-height:36px; }
+  .tiles--faces .chip-face { min-height:38px; }
+}
 
 .sheet-block + .sheet-block { margin-top:24px; }
 .sheet-block-label {
@@ -552,7 +593,11 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .sheet-row {
   position:relative;
   display:grid; grid-template-columns:30px minmax(0,1fr) 20px; align-items:center; gap:12px;
-  width:100%; min-height:56px; padding:8px 10px; margin:0 -10px;
+  /* The width has to pay for both negative margins itself. A button sizes
+     shrink-to-fit even as a flex container, so width:100% (or auto) measured
+     the container and was then pulled left — leaving the row hanging 10px past
+     one edge of the sheet and stopping 10px short of the other. */
+  width:calc(100% + 20px); min-height:56px; padding:8px 10px; margin:0 -10px;
   border:0; border-radius:12px; background:none; text-align:left; cursor:pointer;
 }
 .sheet-row:hover { background:var(--hair); }
@@ -573,7 +618,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 
 .face-row {
   position:relative;
-  display:flex; align-items:center; gap:12px; width:100%; min-height:56px;
+  display:flex; align-items:center; gap:12px; width:calc(100% + 20px); min-height:56px;
   padding:8px 10px; margin:0 -10px; border:0; border-radius:12px;
   background:none; text-align:left; cursor:pointer;
 }
@@ -587,14 +632,6 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .face-row[data-value="eb-garamond"] { --specimen:"EB Garamond Variable",Garamond,serif; }
 .face-row[data-value="cardo"] { --specimen:"Cardo",Georgia,serif; }
 .face-row[data-value="lexend"] .specimen, .face-row[data-value="lora"] .specimen { font-size:17px; }
-/* Preferences drives its face rows as buttons with aria-checked; the
-   walkthrough drives the same row as a label over a radio, so the browser
-   keeps the group's arrow-key behaviour for free. */
-.face-row input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
-.face-row:has(input:checked) .row-tick { color:var(--ink); }
-.face-row:has(input:focus-visible) { outline:2px solid var(--ink); outline-offset:-2px; }
-.sheet-step .face-row { min-height:50px; }
-
 /* The iOS way onto the Home Screen, spelled out: no web API can open the right
    menu, so the steps wear the icons iOS itself shows, at a size that reads as
    an icon and not as an illustration. */
