@@ -283,7 +283,13 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
+  // The walkthrough shows a translation the moment it is tapped, so the reading
+  // can be asked for by name rather than waiting for the choice to finish
+  // saving. Only a name we ship counts; anything else falls back to the row.
+  const asked = new URL(request.url).searchParams.get("translation");
+  const translation = (TRANSLATION_IDS as string[]).includes(asked ?? "")
+    ? asked as TranslationPreference
+    : profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const readings = await readingsForReader(env.DB, reader.id, today, translation);
   return json({ date: today, dateLabel: dateLabel(today), translation: TRANSLATIONS[translation], readings }, {
     headers: { "set-cookie": cookieHeader(reader.id, request) },

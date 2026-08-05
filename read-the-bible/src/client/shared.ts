@@ -186,9 +186,17 @@ export const onboardingPending = (): boolean =>
 // Cross-script events
 // ---------------------------------------------------------------------------
 
-// The preferences menu lives in the masthead but the reading page owns
-// rendering, so a translation change is announced rather than acted on.
+// Preferences and the walkthrough own the choice; the reading page owns the
+// rendering, so a translation change is announced rather than acted on. Naming
+// the translation in the announcement lets the reading be fetched by name,
+// which is what makes the walkthrough's preview answer on the tap instead of
+// after the choice has finished saving.
 export const TRANSLATION_CHANGED_EVENT = "read-the-bible:translation-changed";
+
+export const announceTranslation = (translation?: TranslationPreference): void => {
+  dispatchEvent(new CustomEvent(TRANSLATION_CHANGED_EVENT, { detail: { translation } }));
+};
+
 // Pages that already hold a profile hand it to the menu so it does not have
 // to fetch one, and announce their own edits so the menu stays in step.
 export const PREFERENCES_EVENT = "read-the-bible:preferences";

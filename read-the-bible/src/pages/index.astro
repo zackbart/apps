@@ -19,12 +19,9 @@ import TypeSheet from "../components/TypeSheet.astro";
     <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
     <p class="chapter-text" id="chapter-text"></p>
 
+    <!-- What is left when the chapter runs out. Turning the page is the dock's
+         job and the dock is always there, so nothing here repeats it. -->
     <div class="reading-end" id="reading-end" hidden>
-      <div class="up-next">
-        <button class="action action--hollow" id="up-next" type="button">Next chapter</button>
-        <span class="up-next-note" id="up-next-note"></span>
-      </div>
-
       <!-- The offer a new reader gets in the flow of the page; the walkthrough
            makes the same one, so only one of them is ever up. -->
       <section class="welcome" id="welcome" hidden>
@@ -34,10 +31,6 @@ import TypeSheet from "../components/TypeSheet.astro";
           <button class="action" type="submit">Save my place</button>
         </form>
         <p class="profile-message" id="welcome-message" aria-live="polite"></p>
-      </section>
-
-      <section class="welcome" id="saved" hidden>
-        <p id="saved-copy"></p>
       </section>
 
       <div class="colophon">
@@ -83,8 +76,6 @@ import TypeSheet from "../components/TypeSheet.astro";
   const readingEnd = byId<HTMLElement>("reading-end");
   const todayDate = byId<HTMLElement>("today-date");
   const welcome = byId<HTMLElement>("welcome");
-  const saved = byId<HTMLElement>("saved");
-  const savedCopy = byId<HTMLElement>("saved-copy");
   const emailForm = byId<HTMLFormElement>("email-form");
   const profileEmail = byId<HTMLInputElement>("profile-email");
   const welcomeMessage = byId<HTMLElement>("welcome-message");
@@ -96,8 +87,6 @@ import TypeSheet from "../components/TypeSheet.astro";
   const dockWhere = byId<HTMLButtonElement>("dock-where");
   const dockReference = byId<HTMLElement>("dock-reference");
   const dockCount = byId<HTMLElement>("dock-count");
-  const upNext = byId<HTMLButtonElement>("up-next");
-  const upNextNote = byId<HTMLElement>("up-next-note");
   const dayList = byId<HTMLElement>("day-list");
   const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
 
@@ -147,7 +136,6 @@ import TypeSheet from "../components/TypeSheet.astro";
     if (readings.length === 0) return;
     current = Math.min(Math.max(index, 0), readings.length - 1);
     const reading = readings[current];
-    const next = readings[current + 1];
 
     chapterList.textContent = `List ${pad(reading.listId)} · ${reading.listName}`;
     chapterReference.textContent = reading.reference;
@@ -160,12 +148,6 @@ import TypeSheet from "../components/TypeSheet.astro";
     dockPrev.disabled = current === 0;
     dockNext.disabled = current === readings.length - 1;
 
-    upNext.hidden = !next;
-    upNextNote.textContent = next
-      ? `${next.listName} · ${next.reference}`
-      : "That’s the tenth. Tomorrow’s ten begin at midnight where you are.";
-    if (next) upNext.textContent = `Next: ${next.reference}`;
-
     renderDayList();
     // A turned page starts at its top, instantly — an animated scroll would
     // only replay the distance the dock exists to remove.
@@ -177,7 +159,6 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   dockPrev.addEventListener("click", () => showChapter(current - 1));
   dockNext.addEventListener("click", () => showChapter(current + 1));
-  upNext.addEventListener("click", () => showChapter(current + 1));
 
   addEventListener("keydown", (event) => {
     if (event.target instanceof HTMLElement && event.target.closest("input,select,textarea")) return;
@@ -211,13 +192,28 @@ import TypeSheet from "../components/TypeSheet.astro";
     dock.hidden = true;
   }
 
-  async function loadReadings(): Promise<void> {
+  // Tapping down a list of translations starts a request per tap, and the
+  // walkthrough invites exactly that. Each new one cancels the one before it,
+  // so the reading always ends up showing the translation last chosen however
+  // the earlier requests happen to land.
+  let inflight: AbortController | null = null;
+
+  async function loadReadings(translation?: string): Promise<void> {
+    inflight?.abort();
+    const controller = new AbortController();
+    inflight = controller;
+    const url = translation
+      ? `/api/readings?translation=${encodeURIComponent(translation)}`
+      : "/api/readings";
     try {
-      const response = await fetch("/api/readings");
+      const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error("Unable to load readings");
       renderReadings(await response.json() as ReadingsPayload);
-    } catch {
+    } catch (error) {
+      if ((error as Error).name === "AbortError") return;
       renderReadingsError();
+    } finally {
+      if (inflight === controller) inflight = null;
     }
   }
 
@@ -244,6 +240,15 @@ import TypeSheet from "../components/TypeSheet.astro";
     welcome.hidden = false;
   }
 
+  // An address that has been taken is worth one quiet line, in the place the
+  // form was standing — not a panel of its own.
+  const confirmSaved = (copy: string): void => {
+    emailForm.hidden = true;
+    welcome.hidden = false;
+    welcome.querySelector("p")?.remove();
+    welcomeMessage.textContent = copy;
+  };
+
   addEventListener(ONBOARDING_CLOSED_EVENT, (event) => {
     const email = (event as CustomEvent<{ email: string | null }>).detail?.email ?? null;
     if (!email) {
@@ -252,9 +257,7 @@ import TypeSheet from "../components/TypeSheet.astro";
       welcome.hidden = false;
       return;
     }
-    welcome.hidden = true;
-    saved.hidden = false;
-    savedCopy.innerHTML = `Saved to ${escapeHtml(email)}. Tomorrow’s reading will be emailed to you. <a href="/preferences">Open Preferences</a> to change delivery or translation.`;
+    confirmSaved(`Saved to ${email}. Tomorrow’s ten arrive in your inbox.`);
   });
 
   emailForm.addEventListener("submit", async (event) => {
@@ -276,11 +279,9 @@ import TypeSheet from "../components/TypeSheet.astro";
         welcomeMessage.textContent = data.error || "Your place could not be saved.";
         return;
       }
-      welcome.hidden = true;
-      saved.hidden = false;
-      savedCopy.innerHTML = data.existing
-        ? `Welcome back. Your reading picks up where you left off. <a href="/preferences">Open Preferences</a> to change delivery or translation.`
-        : `Saved to ${escapeHtml(profileEmail.value)}. Tomorrow’s reading will be emailed to you. <a href="/preferences">Open Preferences</a> to set the time and translation.`;
+      confirmSaved(data.existing
+        ? "Welcome back. Your reading picks up where you left off."
+        : `Saved to ${profileEmail.value}. Tomorrow’s ten arrive in your inbox.`);
       dispatchEvent(new Event("read-the-bible:install-invite"));
       await loadReadings();
     } catch {
@@ -291,9 +292,13 @@ import TypeSheet from "../components/TypeSheet.astro";
     }
   });
 
-  // Preferences owns the translation; this page owns the reading, so it fetches
-  // the new text itself when it hears the choice changed.
-  addEventListener(TRANSLATION_CHANGED_EVENT, () => { void loadReadings(); });
+  // Preferences and the walkthrough own the translation; this page owns the
+  // reading, so it fetches the new text itself when it hears the choice
+  // changed — by name when it was told one, so it need not wait for the save.
+  addEventListener(TRANSLATION_CHANGED_EVENT, (event) => {
+    const detail = (event as CustomEvent<{ translation?: string } | undefined>).detail;
+    void loadReadings(detail?.translation);
+  });
 
   async function bootstrap(): Promise<void> {
     try {

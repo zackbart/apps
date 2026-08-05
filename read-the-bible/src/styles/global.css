@@ -77,7 +77,11 @@ a:hover { text-decoration-color:transparent; }
 ::selection { color:var(--paper); background:var(--ink); }
 
 .col { width:100%; max-width:var(--col); margin:0 auto; padding:0 22px; }
-.page { padding-bottom:150px; }
+/* Enough room under the last line for the dock, and for the install bar when
+   that is up too — otherwise the colophon ends up underneath them both, which
+   is exactly where it went on a phone. Long-hand, because the narrow override
+   below sets .col's padding as a shorthand and would reset this to nothing. */
+.page { padding-bottom:calc(140px + var(--install-bar,0px)); }
 
 /* ---------------------------------------------------------------------------
    Header
@@ -145,10 +149,10 @@ a:hover { text-decoration-color:transparent; }
 }
 .verse:first-child .verse-number { margin-left:0; }
 
+/* What is left when the chapter runs out. Turning the page belongs to the
+   dock, which is always there, so nothing down here repeats it. */
 .reading-end { margin-top:44px; padding-top:22px; border-top:1px solid var(--rule); }
 .reading-end p { margin:0 0 12px; color:var(--muted); font-size:14px; }
-.up-next { display:flex; align-items:center; gap:12px; }
-.up-next-note { color:var(--faint); font-size:13px; }
 .colophon { margin:32px 0 0; color:var(--faint); font-size:12px; line-height:19px; }
 .colophon p { margin:0 0 8px; }
 .colophon p:last-child { margin-bottom:0; }
@@ -432,6 +436,16 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   border-top:1px solid var(--rule); text-align:center;
 }
 .sheet-foot .text-button { color:var(--muted); font-size:13px; }
+/* A foot that answers the sheet rather than annotating it: the way on across
+   the full width, the way past under it, both dead centre and both in the same
+   place on every step — so what moves between steps is the question, never the
+   button beneath the thumb. */
+.sheet-foot--stack {
+  display:flex; flex-direction:column; align-items:stretch; gap:2px;
+  padding-top:14px;
+}
+.sheet-foot--stack .action { width:100%; }
+.sheet-foot--stack .text-button { align-self:center; padding:0 12px; }
 .sheet-body p { margin:0 0 20px; }
 .sheet-body p:last-child { margin-bottom:0; }
 .sheet-eyebrow {
@@ -439,14 +453,39 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
 }
 .sheet-subhead { margin:24px 0 10px; font-size:inherit; font-weight:600; }
-.sheet-actions { display:flex; align-items:center; gap:16px; margin-top:24px; }
-.sheet-actions .action { margin-left:auto; }
-.sheet-step strong { font-weight:500; }
+.sheet-step strong { font-weight:600; }
 .sheet-step > .field-label { margin-top:20px; }
 /* The sheet is a narrow column whatever the viewport is, so its forms take the
    narrow layout regardless of the page's breakpoint. */
 .sheet .schedule { grid-template-columns:1fr; }
 .sheet .email-form .action { width:100%; }
+
+/* ---------------------------------------------------------------------------
+   The walkthrough's steps
+   Ordinary prose, set to be read rather than scanned: a heading, a short
+   measure, and `text-wrap:pretty` so no line is left carrying one word.
+   --------------------------------------------------------------------------- */
+
+.step-title {
+  margin:2px 0 14px; max-width:20em;
+  font-size:21px; font-weight:600; line-height:27px; letter-spacing:-.02em;
+  text-wrap:balance;
+}
+.sheet-step p {
+  max-width:32em; color:var(--muted); font-size:15px; line-height:24px;
+  text-wrap:pretty;
+}
+.step-note { margin-top:-6px; color:var(--faint) !important; font-size:13px !important; line-height:20px !important; }
+.step-note strong { color:var(--ink); }
+.step-block { margin-top:24px; }
+.sheet-step .email-form { margin-bottom:14px; }
+/* Fixed, so choosing an option never changes the height of the step and the
+   sheet never shifts under the finger that just tapped it. */
+.sheet-step .chip-note { min-height:34px; margin-top:9px; line-height:17px; }
+
+/* Eight translations as a block rather than a ragged wrap. */
+.pick-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.pick-grid .chip-face { min-height:40px; padding:0 4px; font-size:14px; }
 
 .sheet-block + .sheet-block { margin-top:24px; }
 .sheet-block-label {
@@ -491,10 +530,22 @@ html:has(.sheet-root[data-state="open"]) .dock { transform:translateY(88px); opa
 html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-events:none; }
 
 /* Every step is placed in the same well and only the well has a height, so
-   what animates between steps is the sheet growing and shrinking. */
-.sheet-steps { position:relative; margin:0 -8px; padding:4px 8px; overflow:hidden; transition:height .44s cubic-bezier(.22,.9,.3,1); }
-.sheet-step { position:absolute; top:4px; left:8px; right:8px; opacity:0; transform:translateX(var(--enter,16px)); transition:opacity .18s ease,transform .28s cubic-bezier(.4,0,.2,1); }
-.sheet-step[data-active] { opacity:1; transform:none; transition:opacity .3s ease .1s,transform .44s cubic-bezier(.19,1.04,.3,1) .06s; }
+   what animates between steps is the sheet growing and shrinking.
+
+   The two steps hand over rather than dissolve through each other: the one
+   leaving is gone inside 130ms, the one arriving starts just after, and the
+   well resizes over the whole exchange on the same curve the sheet rises on.
+   Overlapping the fades for longer is what made this read as mush. */
+.sheet-steps { position:relative; margin:0 -8px; padding:4px 8px; overflow:hidden; transition:height .38s cubic-bezier(.22,.9,.3,1); }
+.sheet-step {
+  position:absolute; top:4px; left:8px; right:8px;
+  opacity:0; pointer-events:none; transform:translateX(var(--enter,14px));
+  transition:opacity .13s ease,transform .2s cubic-bezier(.4,0,1,1);
+}
+.sheet-step[data-active] {
+  opacity:1; pointer-events:auto; transform:none;
+  transition:opacity .24s ease .07s,transform .4s cubic-bezier(.2,.92,.3,1) .04s;
+}
 
 /* The day's ten, and the typeface list: rows inside a sheet, where a full
    hairline container would box a box. */
@@ -536,6 +587,29 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .face-row[data-value="eb-garamond"] { --specimen:"EB Garamond Variable",Garamond,serif; }
 .face-row[data-value="cardo"] { --specimen:"Cardo",Georgia,serif; }
 .face-row[data-value="lexend"] .specimen, .face-row[data-value="lora"] .specimen { font-size:17px; }
+/* Preferences drives its face rows as buttons with aria-checked; the
+   walkthrough drives the same row as a label over a radio, so the browser
+   keeps the group's arrow-key behaviour for free. */
+.face-row input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.face-row:has(input:checked) .row-tick { color:var(--ink); }
+.face-row:has(input:focus-visible) { outline:2px solid var(--ink); outline-offset:-2px; }
+.sheet-step .face-row { min-height:50px; }
+
+/* The iOS way onto the Home Screen, spelled out: no web API can open the right
+   menu, so the steps wear the icons iOS itself shows, at a size that reads as
+   an icon and not as an illustration. */
+.install-steps {
+  margin:0; padding:0; list-style:none;
+  border:1px solid var(--rule); border-radius:16px; overflow:hidden;
+}
+.install-steps li {
+  display:grid; grid-template-columns:20px minmax(0,1fr); gap:14px; align-items:start;
+  padding:14px 16px; color:var(--muted); font-size:14px; line-height:21px; text-wrap:pretty;
+}
+.install-steps li + li { border-top:1px solid var(--rule); }
+.install-steps strong { color:var(--ink); font-weight:600; }
+.install-step-icon { display:flex; align-items:center; justify-content:center; height:21px; color:var(--faint); }
+.install-step-icon svg { display:block; width:20px; height:20px; }
 
 /* ---------------------------------------------------------------------------
    Install bar — the one piece of fixed furniture that is not the dock. It sits
@@ -563,7 +637,7 @@ body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) 
    --------------------------------------------------------------------------- */
 
 @media (max-width:400px) {
-  .col { padding:0 16px; }
+  .col { padding-left:16px; padding-right:16px; }
   .wordmark { font-size:14px; }
   .tabs a { padding:0 7px; font-size:13px; }
   .tabs a[aria-current="page"]::after { left:7px; right:7px; }

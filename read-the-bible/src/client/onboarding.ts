@@ -9,10 +9,13 @@
 // answers, and both are remembered here and on the reader's row; a sheet
 // swiped away mid-flow, or a tab closed on step two, is not — the walkthrough
 // simply offers itself again on the next visit.
+//
+// Every step is answered from the same two buttons in the sheet's foot. The
+// question above them changes; the buttons stay where the thumb left them.
 import { createSheet } from "./sheet";
 import { isIos, standalone } from "./push";
 import {
-  ONBOARDING_CLOSED_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont,
+  ONBOARDING_CLOSED_EVENT, announcePreferences, announceTranslation, applyFont,
   detectedTimeZone, escapeHtml, hourLabel, jsonBody, markOnboarded, syncChipNote,
   timeInZone, timeZones, zoneCity, zoneRegion,
   type FontPreference, type Profile, type TranslationPreference,
@@ -27,11 +30,11 @@ type InstallPrompt = Event & { prompt: () => void; userChoice: Promise<{ outcome
 const installPrompt = (): InstallPrompt | null =>
   (window as Window & { __rtbInstall?: { deferred: InstallPrompt | null } }).__rtbInstall?.deferred ?? null;
 
-const SHARE_GLYPH = '<svg class="install-share-icon" viewBox="0 0 16 20" aria-label="Share" role="img"><g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V2M4.5 5 8 1.5 11.5 5"/><path d="M5 8H2v10.5h12V8h-3"/></g></svg>';
-// The rounded square with a plus — the exact icon "Add to Home Screen" wears
-// in the share menu, so the reader is matching a picture, not parsing words.
+// The icons iOS itself shows, at the size the instructions set them: the reader
+// is matching a picture, not parsing words.
+const SHARE_GLYPH = '<svg viewBox="0 0 16 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V2M4.5 5 8 1.5 11.5 5"/><path d="M5 8H2v10.5h12V8h-3"/></g></svg>';
 const ADD_GLYPH = '<svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="1.75" width="16.5" height="16.5" rx="4"/><path d="M10 6.5v7M6.5 10h7"/></g></svg>';
-const HOME_GLYPH = '<svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="6.6" height="6.6"/><rect x="11.4" y="2" width="6.6" height="6.6"/><rect x="2" y="11.4" width="6.6" height="6.6"/><rect x="11.4" y="11.4" width="6.6" height="6.6"/></g></svg>';
+const HOME_GLYPH = '<svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="6.6" height="6.6" rx="1.6"/><rect x="11.4" y="2" width="6.6" height="6.6" rx="1.6"/><rect x="2" y="11.4" width="6.6" height="6.6" rx="1.6"/><rect x="11.4" y="11.4" width="6.6" height="6.6" rx="1.6"/></g></svg>';
 
 const reduced = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -60,20 +63,31 @@ const reportOnboarding = (answer: "seen" | "completed" | "skipped"): void => {
   }).catch(() => { /* the row stays 'seen'; next visit reports again */ });
 };
 
+/** What the foot offers on a given step. The primary is always the way on. */
+type Plan = {
+  primary: string;
+  onPrimary: () => void;
+  /** null hides the quiet button entirely, for a step with only one way out. */
+  secondary: string | null;
+  onSecondary?: () => void;
+};
+
 /** Answers whether the walkthrough was actually started, so a page that hides
     its own welcome for it can put the welcome back if it was not. */
 export const startOnboarding = (profile: Profile): boolean => {
   const root = document.getElementById("onboarding");
   const stepsEl = root?.querySelector<HTMLElement>("[data-steps]");
-  if (!root || !stepsEl) return false;
+  const primary = root?.querySelector<HTMLButtonElement>("[data-primary]");
+  const secondary = root?.querySelector<HTMLButtonElement>("[data-secondary]");
+  if (!root || !stepsEl || !primary || !secondary) return false;
 
   const steps = Array.from(stepsEl.querySelectorAll<HTMLElement>(".sheet-step"));
-  const foot = root.querySelector<HTMLElement>(".sheet-foot");
+  const body = root.querySelector<HTMLElement>("[data-sheet-body]");
   const byStep = (key: string): HTMLElement | undefined => steps.find((step) => step.dataset.step === key);
   const find = <T extends HTMLElement>(key: string, selector: string): T | null =>
     byStep(key)?.querySelector<T>(selector) ?? null;
   // HTMLSelectElement does not overlap HTMLElement enough for a direct cast,
-  // the same way it does not on the profile page.
+  // the same way it does not on the Preferences page.
   const findSelect = (key: string, selector: string): HTMLSelectElement | null =>
     (byStep(key)?.querySelector(selector) ?? null) as unknown as HTMLSelectElement | null;
 
@@ -117,6 +131,46 @@ export const startOnboarding = (profile: Profile): boolean => {
   if (!sheet) return false;
 
   // ---------------------------------------------------------------------------
+  // The foot
+  // ---------------------------------------------------------------------------
+
+  let onPrimary = (): void => { /* replaced on every step */ };
+  let onSecondary = (): void => { /* replaced on every step */ };
+  // Bumped every time the foot is re-labelled, so a save that finishes by
+  // moving to the next step cannot put the previous step's label back.
+  let footVersion = 0;
+
+  const setFoot = (plan: Plan): void => {
+    footVersion += 1;
+    primary.textContent = plan.primary;
+    primary.disabled = false;
+    onPrimary = plan.onPrimary;
+    secondary.hidden = plan.secondary === null;
+    if (plan.secondary !== null) secondary.textContent = plan.secondary;
+    onSecondary = plan.onSecondary ?? (() => { /* hidden */ });
+  };
+
+  primary.addEventListener("click", () => onPrimary());
+  secondary.addEventListener("click", () => onSecondary());
+
+  // A button that is saving says so, and cannot be pressed twice. If the save
+  // carried the reader onward, the step it landed on owns the label now.
+  const busy = async (label: string, work: () => Promise<void>): Promise<void> => {
+    const was = primary.textContent;
+    const version = footVersion;
+    primary.disabled = true;
+    primary.textContent = label;
+    try {
+      await work();
+    } finally {
+      if (footVersion === version) {
+        primary.disabled = false;
+        primary.textContent = was;
+      }
+    }
+  };
+
+  // ---------------------------------------------------------------------------
   // Moving between steps
   // ---------------------------------------------------------------------------
 
@@ -152,14 +206,16 @@ export const startOnboarding = (profile: Profile): boolean => {
   const go = (next: HTMLElement | undefined, direction: 1 | -1 = 1): void => {
     if (!next || next === current) return;
     // The step that leaves goes the way the reader came from, and the one that
-    // arrives comes from the other side: 12px is enough to read as direction.
-    current.style.setProperty("--enter", `${-12 * direction}px`);
-    next.style.setProperty("--enter", `${12 * direction}px`);
+    // arrives comes from the other side: 14px is enough to read as direction.
+    current.style.setProperty("--enter", `${-14 * direction}px`);
+    next.style.setProperty("--enter", `${14 * direction}px`);
     current.removeAttribute("data-active");
     current.setAttribute("inert", "");
     next.removeAttribute("inert");
     next.setAttribute("data-active", "");
     current = next;
+    // A step that scrolled starts the next one part-way down otherwise.
+    if (body) body.scrollTop = 0;
     layout(next);
     syncProgress();
     enter(next);
@@ -172,6 +228,11 @@ export const startOnboarding = (profile: Profile): boolean => {
     else sheet.close();
   };
 
+  const skip = (): void => {
+    answered = "skipped";
+    sheet.close();
+  };
+
   // ---------------------------------------------------------------------------
   // What each step does when it arrives
   // ---------------------------------------------------------------------------
@@ -180,12 +241,12 @@ export const startOnboarding = (profile: Profile): boolean => {
   // Scripture itself that is put there — the title and the first verses, where
   // a change of translation or face can actually be seen.
   const revealReading = (): void => {
-    const body = document.querySelector<HTMLElement>(".chapter-title");
-    if (!body) return;
+    const title = document.querySelector<HTMLElement>(".chapter-title");
+    if (!title) return;
     // Summed offsetTops rather than a client rect: the page is scaled while
     // it recedes behind the sheet, and a rect would measure the scaled page.
     let top = -12;
-    for (let node: HTMLElement | null = body; node; node = node.offsetParent as HTMLElement | null) {
+    for (let node: HTMLElement | null = title; node; node = node.offsetParent as HTMLElement | null) {
       top += node.offsetTop;
     }
     scrollTo({ top, behavior: reduced() ? "auto" : "smooth" });
@@ -202,10 +263,9 @@ export const startOnboarding = (profile: Profile): boolean => {
     if (key === "install") {
       reachedInstall = true;
       configureInstall();
+      return; // configureInstall sets its own foot
     }
-    // The install step carries its own "Not now", so the foot's skip would be
-    // the same button twice.
-    if (foot) foot.hidden = key === "install";
+    setFoot(PLANS[key ?? "intro"]);
   };
 
   // ---------------------------------------------------------------------------
@@ -216,42 +276,44 @@ export const startOnboarding = (profile: Profile): boolean => {
   const emailInput = find<HTMLInputElement>("email", "[data-email-input]");
   const emailMessage = find<HTMLElement>("email", "[data-email-message]");
 
-  emailForm?.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  const saveEmail = async (): Promise<void> => {
     if (!emailInput || !emailMessage) return;
-    const button = emailForm.querySelector<HTMLButtonElement>("button")!;
     const address = emailInput.value.trim();
     if (!address) {
       emailMessage.textContent = "Add an email address, or carry on without one.";
       layout(current);
       return;
     }
-    button.disabled = true;
-    button.textContent = "Saving…";
     emailMessage.textContent = "";
-    try {
-      const response = await fetch("/api/profile", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: address, timeZone: detectedTimeZone() }),
-      });
-      const data = await jsonBody(response);
-      if (!response.ok) {
-        emailMessage.textContent = data.error || "Your place could not be saved.";
+    await busy("Saving…", async () => {
+      try {
+        const response = await fetch("/api/profile", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: address, timeZone: detectedTimeZone() }),
+        });
+        const data = await jsonBody(response);
+        if (!response.ok) {
+          emailMessage.textContent = data.error || "Your place could not be saved.";
+          layout(current);
+          return;
+        }
+        savedEmail = address;
+        // Now that there is somewhere to send it, when it arrives is worth asking.
+        skipped.delete("delivery");
+        advance();
+      } catch {
+        emailMessage.textContent = "Your place could not be saved. Check your connection and try again.";
         layout(current);
-        return;
       }
-      savedEmail = address;
-      // Now that there is somewhere to send it, when it arrives is worth asking.
-      skipped.delete("delivery");
-      advance();
-    } catch {
-      emailMessage.textContent = "Your place could not be saved. Check your connection and try again.";
-      layout(current);
-    } finally {
-      button.disabled = false;
-      button.textContent = "Save my place";
-    }
+    });
+  };
+
+  // The form carries no button of its own — the foot is the button — but a
+  // reader who presses Enter in the field still means "save this".
+  emailForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void saveEmail();
   });
 
   // ---------------------------------------------------------------------------
@@ -273,23 +335,23 @@ export const startOnboarding = (profile: Profile): boolean => {
   syncChipNote(translationGroup, translationNote);
   syncChipNote(fontGroup, fontNote);
 
+  // Neither of these re-measures the well: the notes under the two groups keep
+  // a fixed height, so nothing here changes the step's size and the sheet does
+  // not shift under the finger that just tapped it.
   translationGroup?.addEventListener("change", (event) => {
     const value = (event.target as HTMLInputElement).value as TranslationPreference;
     syncChipNote(translationGroup, translationNote);
-    layout(current);
     announcePreferences({ translationPreference: value });
-    void (async () => {
-      // Stored first, or the server answers with the translation just left.
-      await savePreference({ translationPreference: value });
-      dispatchEvent(new Event(TRANSLATION_CHANGED_EVENT));
-    })();
+    // The reading answers on the tap: it is asked for by name, so it does not
+    // wait on the save, and the page cancels whichever request it has open.
+    announceTranslation(value);
+    void savePreference({ translationPreference: value });
   });
 
   fontGroup?.addEventListener("change", (event) => {
     const value = (event.target as HTMLInputElement).value as FontPreference;
     applyFont(value);
     syncChipNote(fontGroup, fontNote);
-    layout(current);
     announcePreferences({ fontPreference: value });
     void savePreference({ fontPreference: value });
   });
@@ -303,7 +365,6 @@ export const startOnboarding = (profile: Profile): boolean => {
   const contentSelect = findSelect("delivery", "[data-content]");
   const scheduleNote = find<HTMLElement>("delivery", "[data-schedule-note]");
   const deliveryMessage = find<HTMLElement>("delivery", "[data-delivery-message]");
-  const deliverySave = find<HTMLButtonElement>("delivery", "[data-delivery-save]");
 
   const syncScheduleNote = (): void => {
     if (!scheduleNote || !zoneSelect || !hourSelect) return;
@@ -341,52 +402,52 @@ export const startOnboarding = (profile: Profile): boolean => {
   hourSelect?.addEventListener("change", syncScheduleNote);
   zoneSelect?.addEventListener("change", syncScheduleNote);
 
-  deliverySave?.addEventListener("click", async () => {
+  const saveDelivery = async (): Promise<void> => {
     if (!hourSelect || !zoneSelect || !contentSelect || !deliveryMessage) return;
-    deliverySave.disabled = true;
-    deliverySave.textContent = "Saving…";
     deliveryMessage.textContent = "";
-    try {
-      const response = await fetch("/api/profile/email", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          enabled: true,
-          contentPreference: contentSelect.value,
-          timeZone: zoneSelect.value,
-          deliveryHour: Number(hourSelect.value),
-        }),
-      });
-      const data = await jsonBody(response);
-      if (!response.ok) {
-        deliveryMessage.textContent = data.error || "Your delivery settings could not be saved.";
+    await busy("Saving…", async () => {
+      try {
+        const response = await fetch("/api/profile/email", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            enabled: true,
+            contentPreference: contentSelect.value,
+            timeZone: zoneSelect.value,
+            deliveryHour: Number(hourSelect.value),
+          }),
+        });
+        const data = await jsonBody(response);
+        if (!response.ok) {
+          deliveryMessage.textContent = data.error || "Your delivery settings could not be saved.";
+          layout(current);
+          return;
+        }
+        advance();
+      } catch {
+        deliveryMessage.textContent = "That could not be saved. Check your connection and try again.";
         layout(current);
-        return;
       }
-      advance();
-    } catch {
-      deliveryMessage.textContent = "That could not be saved. Check your connection and try again.";
-      layout(current);
-    } finally {
-      deliverySave.disabled = false;
-      deliverySave.textContent = "Save";
-    }
-  });
+    });
+  };
 
   // ---------------------------------------------------------------------------
   // Step 5 — install
   // ---------------------------------------------------------------------------
 
   const installCopy = find<HTMLElement>("install", "[data-install-copy]");
-  const installAction = find<HTMLButtonElement>("install", "[data-install-action]");
-  const finishButton = find<HTMLButtonElement>("install", "[data-finish]");
 
   const configureInstall = (): void => {
-    if (!installCopy || !installAction || !finishButton) return;
+    if (!installCopy) return;
     const prompt = installPrompt();
-    installAction.hidden = !prompt;
     if (prompt) {
-      installCopy.textContent = "From the Home Screen it opens full screen, keeps your place, and can remind you each morning.";
+      installCopy.innerHTML = "<p>From the Home Screen it opens full screen, keeps your place, and can remind you each morning.</p>";
+      setFoot({
+        primary: "Add to Home Screen",
+        onPrimary: () => void addToHomeScreen(),
+        secondary: "Not now",
+        onSecondary: () => sheet.close(),
+      });
     } else {
       // iOS has no install API, and the sheet navigator.share() opens does
       // not carry "Add to Home Screen" — only Safari's own toolbar share
@@ -395,15 +456,26 @@ export const startOnboarding = (profile: Profile): boolean => {
       // itself will show them.
       installCopy.innerHTML = isIos()
         ? `<ol class="install-steps">
-            <li><span class="install-step-icon">${SHARE_GLYPH}</span><span>Tap <strong>Share</strong> in Safari’s toolbar — the bottom of the screen on iPhone.</span></li>
-            <li><span class="install-step-icon">${ADD_GLYPH}</span><span>Choose <strong>Add to Home Screen</strong>. It’s a little way down the list — scroll if you don’t see it.</span></li>
-            <li><span class="install-step-icon">${HOME_GLYPH}</span><span>Open <strong>Read the Bible</strong> from your Home Screen. It opens full screen and can remind you each morning.</span></li>
+            <li><span class="install-step-icon">${SHARE_GLYPH}</span><span>Tap <strong>Share</strong> in Safari’s toolbar, at the bottom of the screen.</span></li>
+            <li><span class="install-step-icon">${ADD_GLYPH}</span><span>Choose <strong>Add to Home Screen</strong> — a little way down the list.</span></li>
+            <li><span class="install-step-icon">${HOME_GLYPH}</span><span>Open it from your Home Screen. It runs full screen and can remind you each morning.</span></li>
           </ol>`
-        : "You can add Read the Bible to your Home Screen from your browser’s menu whenever you like. It opens full screen and keeps your place.";
-      finishButton.textContent = "Start reading";
-      finishButton.className = "action";
+        : "<p>You can add Read the Bible to your Home Screen from your browser’s menu whenever you like. It opens full screen and keeps your place.</p>";
+      // Nothing here to decline: the instruction is the whole step, and the
+      // only thing left to do is go and read.
+      setFoot({ primary: "Start reading", onPrimary: () => sheet.close(), secondary: null });
     }
     layout(current);
+  };
+
+  const addToHomeScreen = async (): Promise<void> => {
+    const prompt = installPrompt();
+    if (!prompt) return;
+    primary.disabled = true;
+    prompt.prompt();
+    try { await prompt.userChoice; } catch { /* the browser closed it */ }
+    primary.disabled = false;
+    sheet.close();
   };
 
   // The prompt can arrive after the step is already showing.
@@ -411,29 +483,18 @@ export const startOnboarding = (profile: Profile): boolean => {
     if (current.dataset.step === "install") configureInstall();
   });
 
-  installAction?.addEventListener("click", async () => {
-    const prompt = installPrompt();
-    if (!prompt) return;
-    installAction.disabled = true;
-    prompt.prompt();
-    try { await prompt.userChoice; } catch { /* the browser closed it */ }
-    installAction.disabled = false;
-    sheet.close();
-  });
-
-  finishButton?.addEventListener("click", () => sheet.close());
-
   // ---------------------------------------------------------------------------
-  // Common controls
+  // What the foot says on each step
   // ---------------------------------------------------------------------------
 
-  for (const button of Array.from(root.querySelectorAll<HTMLButtonElement>("[data-next]"))) {
-    button.addEventListener("click", advance);
-  }
-  root.querySelector<HTMLButtonElement>("[data-skip]")?.addEventListener("click", () => {
-    answered = "skipped";
-    sheet.close();
-  });
+  const PLANS: Record<string, Plan> = {
+    intro: { primary: "Begin", onPrimary: advance, secondary: "Skip — just read", onSecondary: skip },
+    email: { primary: "Save my place", onPrimary: () => void saveEmail(), secondary: "I’ll just read", onSecondary: advance },
+    scripture: { primary: "Continue", onPrimary: advance, secondary: "Skip — just read", onSecondary: skip },
+    delivery: { primary: "Save", onPrimary: () => void saveDelivery(), secondary: "Not now", onSecondary: advance },
+  };
+
+  setFoot(PLANS.intro);
 
   // The reading is already behind the sheet by the time it rises; the pause is
   // long enough for the page to have settled and read as a place.
