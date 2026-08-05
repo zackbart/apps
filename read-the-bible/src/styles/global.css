@@ -167,11 +167,10 @@ a:hover { text-decoration-color:transparent; }
 /* Verse numbers are apparatus, not text, so they keep the interface face and
    weight however the reader has set the Scripture. */
 .verse-number {
-  display:inline-block; margin:0 .32em 0 .58em; vertical-align:.1em;
-  font-family:var(--font-ui); font-size:11px; font-weight:400; color:var(--faint);
+  vertical-align:.35em;
+  font-family:var(--font-ui); font-size:.62em; line-height:0; font-weight:400; color:var(--faint);
   font-variant-numeric:tabular-nums;
 }
-.verse:first-child .verse-number { margin-left:0; }
 
 /* What is left when the chapter runs out. Turning the page belongs to the
    dock, which is always there, so nothing down here repeats it. */
