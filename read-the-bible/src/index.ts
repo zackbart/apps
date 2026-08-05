@@ -902,7 +902,12 @@ async function restoreProfile(request: Request, env: Env, id: string): Promise<R
     "SELECT id FROM readers WHERE id = ? AND email IS NOT NULL",
   ).bind(id).first<{ id: string }>();
   if (!profile) return new Response("Profile link not found.", { status: 404 });
-  const location = new URL("/", request.url).toString();
+  // The daily email links here to restore the cookie, and sometimes it means
+  // a particular page — "change this in Preferences". Only the app's own
+  // routes are honoured, so the link can't be turned into an open redirect.
+  const wanted = new URL(request.url).searchParams.get("to");
+  const to = wanted && ["/", "/about", "/preferences"].includes(wanted) ? wanted : "/";
+  const location = new URL(to, request.url).toString();
   return new Response(null, {
     status: 302,
     headers: { location, "set-cookie": cookieHeader(id, request), "cache-control": "no-store" },

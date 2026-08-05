@@ -307,14 +307,28 @@ implementation.
 
 ## Delivery surfaces
 
-The email is the app's ledger in a table: ruled rows, the same two voices, and
-the profile's translation and reading face. Mail clients load no webfonts, so
-every stack survives on fallbacks — expected, not a defect. The device-local
-text settings don't travel; they're about this screen.
+**The email is the app's pages in a table.** Same masthead, same caption, same
+26px title, and then the same two shapes the app uses: the *link* version is
+the day's ten as a grouped row list with a filled pill under it; the *full*
+version is the chapters set the way the reading page sets them — caption,
+reference, `Chapter n of 10`, then the text. Both inherit the profile's
+translation and reading face; `EMAIL_READING` mirrors the per-family base
+sizes, so **when `--reading-base` changes, that table changes with it.**
 
-Kindle documents deliberately carry none of this. Reflow, margins, and
-typeface belong to the device, and overriding them on an e-reader is worse
-than plain.
+Mail clients load no webfonts, so every stack survives on fallbacks —
+expected, not a defect. Radius is honoured almost everywhere and squared by
+Outlook, which is fine: the rows and their hairlines carry the shape. The
+device-local text settings don't travel; they're about this screen.
+
+The colophon links to `/r/<id>?to=/preferences` — the restore route takes a
+`to` parameter, allowlisted to the app's own three routes so the link cannot
+become an open redirect.
+
+Kindle documents deliberately carry none of this. Reflow, margins, line
+spacing, and typeface belong to the device and to the reader's settings there;
+overriding them on an e-reader is worse than plain. The stylesheet sets
+structure only — what is a heading, what is apparatus, where pages break —
+and the words match the app: *Today's ten*, `List 01 · Gospels`.
 
 ## When you're unsure
 
