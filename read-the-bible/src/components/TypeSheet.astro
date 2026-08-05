@@ -6,9 +6,11 @@
 // Preferences page: what you read and when it arrives is a different question,
 // and a different storage.
 //
-// The sheet is one screen: the same tile grid as onboarding and Preferences
-// (each tile set in the face it names, so the tile is the specimen), and the
-// two steppers share a row. Nothing here should need scrolling to reach.
+// The sheet is one screen and must never scroll: the tile idiom is shared
+// with onboarding and Preferences (each tile set in the face it names, so the
+// tile is the specimen), the two steppers share a row, and there is no sample
+// line — the scrim is lifted so the reading behind the sheet is the sample,
+// changing live under every tap.
 //
 // Logic lives in src/client/prefs.ts.
 import Sheet from "./Sheet.astro";
@@ -78,10 +80,6 @@ const SPACING = [
         ))}
       </div>
     </div>
-
-    {/* Set with the reading column's own custom properties, so every tap
-        lands on it in the same frame. */}
-    <p class="sheet-sample" aria-hidden="true"><span class="verse-number">105</span>Your word is a lamp to my feet and a light to my path.</p>
   </div>
 
   <div class="sheet-foot" slot="foot">

@@ -231,7 +231,7 @@ a:hover { text-decoration-color:transparent; }
   display:flex; align-items:center; gap:4px; padding:4px;
   border:1px solid var(--rule); border-radius:13px;
 }
-.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; }
+.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; touch-action:manipulation; }
 .stepper-button:hover:not(:disabled) { background:var(--hair); }
 .stepper-button:disabled { color:var(--hair); cursor:not-allowed; }
 .stepper-value { flex:1 1 auto; text-align:center; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
@@ -412,6 +412,9 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .dock button {
   display:inline-flex; align-items:center; justify-content:center;
   height:40px; border:0; border-radius:20px; background:none; cursor:pointer;
+  /* No double-tap-zoom arbitration: a second tap on the same control —
+     paging twice, toggling Aa — must land as a tap, immediately. */
+  touch-action:manipulation;
 }
 .dock-arrow { width:44px; font-size:17px; }
 .dock-arrow:disabled { color:var(--hair); cursor:not-allowed; }
@@ -431,7 +434,12 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 /* Bottom inset rather than 0: a sheet's foot is the whole point of a sheet,
    and a browser toolbar drawn over the bottom of the viewport would take the
    buttons with it. */
-.sheet-root { position:fixed; inset:0 0 var(--viewport-bottom) 0; z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+.sheet-root { position:fixed; inset:0 0 var(--viewport-bottom) 0; z-index:50; display:flex; align-items:flex-end; justify-content:center; pointer-events:none; }
+/* Only an open sheet is touchable. The root spans the screen for 380ms after a
+   close while the exit animation plays, and without this the invisible scrim
+   eats the first tap of whatever the reader does next — the "Aa needs two
+   taps" bug. A dismissing sheet lets taps through, the way a native one does. */
+.sheet-root[data-state="open"] { pointer-events:auto; }
 .sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s ease; touch-action:none; }
 .sheet-root[data-state="open"] .sheet-scrim { opacity:1; }
 /* Lifted while a step is about changing the reading, so the reading can be
@@ -570,20 +578,22 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 /* Two short controls that were each given a whole row: side by side, the
    sheet stays one screen. */
 .sheet-duo { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
-/* A short screen gets the controls without the caption: the reading visible
-   above the sheet is its own live sample, and the sheet should not scroll. */
+/* The Aa sheet never scrolls, whatever the phone: a tighter block rhythm than
+   the walkthrough's, three type tiles to a row instead of two, a gap where the
+   spacing block follows the steppers — and no sample line at all, because the
+   scrim is lifted (prefs.ts) and the reading itself is the sample. */
+#type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:16px; }
+#type-sheet .tiles--faces { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#type-sheet .tiles--faces .chip-face { min-height:40px; font-size:15px; }
+/* Five faces over three columns: the odd one out widens to close the row. */
+#type-sheet .tiles--faces .chip:last-child { grid-column:2 / -1; }
 @media (max-height:700px) {
-  #type-sheet .sheet-block + .sheet-block { margin-top:12px; }
-  #type-sheet .sheet-sample { display:none; }
+  #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:12px; }
+  #type-sheet .tiles--faces .chip-face { min-height:36px; }
 }
 .sheet-block-label {
   margin-bottom:9px; color:var(--faint); font-size:11px;
   letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
-}
-.sheet-sample {
-  margin-top:12px; padding:14px 16px; border:1px solid var(--rule); border-radius:14px;
-  font-family:var(--font-reading); font-size:var(--reading-size);
-  line-height:var(--reading-leading); font-weight:var(--reading-weight);
 }
 
 /* While a sheet is up at full strength, the page recedes the way an iOS
@@ -727,7 +737,9 @@ body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) 
    forbids a script-injected stylesheet. It sits opposite the dock, which is
    centred, and above the install bar when that is up. */
 .debug-fab {
-  position:fixed; right:12px; z-index:31;
+  /* Below the dock's 30: at phone widths the pill reaches under the dock's
+     right end, and above it, the pill silently steals taps from Aa. */
+  position:fixed; right:12px; z-index:29;
   bottom:calc(var(--install-bar,0px) + 14px + env(safe-area-inset-bottom) + var(--viewport-bottom));
   display:flex; flex-direction:column; align-items:flex-end; gap:8px;
   font-family:var(--font-ui);

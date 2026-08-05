@@ -29,6 +29,10 @@ const toggle = document.getElementById("dock-type") as HTMLButtonElement | null;
 const sheet = createSheet("type-sheet", {
   onClose: () => toggle?.setAttribute("aria-expanded", "false"),
 });
+// The scrim stays lifted for this sheet's whole life: every control on it
+// changes the reading, so the reading above it is the sample — live, in the
+// reader's own place, which no canned verse in the sheet could be.
+sheet?.setDim("light");
 
 toggle?.addEventListener("click", () => {
   if (!sheet) return;
