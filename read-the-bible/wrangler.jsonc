@@ -17,7 +17,11 @@
   },
   "vars": {
     "APP_URL": "https://readthebible.nyc",
-    "EMAIL_FROM": "from@readthebible.nyc"
+    "EMAIL_FROM": "from@readthebible.nyc",
+    // The VAPID public key is handed to every browser that subscribes, so it
+    // belongs in the source. Its private half is a secret; without it the
+    // Worker simply does not offer notifications.
+    "VAPID_PUBLIC_KEY": "BFRJUzvl4CMd6hARwOSNDROeMBblLe2gb8jPTAzztz8HxyMSDDdz7jPi2pVK_8KgeK5uDnTyxD3biPxLCU0F_0g"
   },
   // Daily reading + Kindle email. The sender domain is onboarded in
   // Cloudflare Email Service; keep the binding locked to this sender.

@@ -1,0 +1,105 @@
+---
+// The masthead is identical on every page, and it carries the preferences
+// menu, so all three pages get the same control from one place.
+import { FONT_OPTIONS, SURFACE_OPTIONS, TRANSLATION_OPTIONS } from "../options";
+
+interface Props {
+  current: "today" | "lists" | "profile";
+}
+
+const { current } = Astro.props;
+const page = (key: Props["current"]) => (current === key ? "page" : undefined);
+---
+<header class="grid masthead" id="masthead">
+  <a class="wordmark" href="/">Read the Bible</a>
+  <nav class="nav" aria-label="Primary">
+    <a href="/" aria-current={page("today")}>Today</a>
+    <a href="/lists" aria-current={page("lists")}>The lists</a>
+    <a href="/profile" aria-current={page("profile")}>Profile</a>
+    <button class="prefs-toggle" id="prefs-toggle" type="button" aria-expanded="false" aria-controls="prefs">Preferences</button>
+  </nav>
+
+  <div class="prefs" id="prefs" role="group" aria-label="Reading preferences">
+    <div class="prefs-clip">
+      <div class="prefs-content">
+        <div class="prefs-column">
+          <section class="prefs-section" style="--stagger:1">
+            <h2 class="prefs-heading">Surface</h2>
+            <div class="prefs-options" id="surface-options" role="radiogroup" aria-label="Surface">
+              {SURFACE_OPTIONS.map((option) => (
+                <label class="preference-option">
+                  <input type="radio" name="prefs-surface" value={option.value} />
+                  <span><span class="option-name">{option.name}</span><span class="option-note">{option.note}</span></span>
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section class="prefs-section" style="--stagger:2">
+            <h2 class="prefs-heading">Text</h2>
+            <p class="setting-note">Applies to the Scripture on this device only.</p>
+            <div class="steppers" id="text-controls">
+              <div class="stepper" data-pref="size">
+                <span class="stepper-label" id="stepper-size-label">Size</span>
+                <span class="stepper-controls" role="group" aria-labelledby="stepper-size-label">
+                  <button class="stepper-button" type="button" data-step="-1" aria-label="Smaller text">−</button>
+                  <output class="stepper-value" data-value="size" aria-live="polite">18px</output>
+                  <button class="stepper-button" type="button" data-step="1" aria-label="Larger text">+</button>
+                </span>
+              </div>
+              <div class="stepper" data-pref="leading">
+                <span class="stepper-label" id="stepper-leading-label">Spacing</span>
+                <span class="stepper-controls" role="group" aria-labelledby="stepper-leading-label">
+                  <button class="stepper-button" type="button" data-step="-1" aria-label="Tighter line spacing">−</button>
+                  <output class="stepper-value" data-value="leading" aria-live="polite">24px</output>
+                  <button class="stepper-button" type="button" data-step="1" aria-label="Looser line spacing">+</button>
+                </span>
+              </div>
+              <div class="stepper" data-pref="weight">
+                <span class="stepper-label" id="stepper-weight-label">Weight</span>
+                <span class="stepper-controls" role="group" aria-labelledby="stepper-weight-label">
+                  <button class="stepper-button" type="button" data-step="-1" aria-label="Lighter text">−</button>
+                  <output class="stepper-value" data-value="weight" aria-live="polite">400</output>
+                  <button class="stepper-button" type="button" data-step="1" aria-label="Heavier text">+</button>
+                </span>
+              </div>
+            </div>
+            <button class="text-button prefs-reset" id="prefs-reset" type="button">Reset text</button>
+          </section>
+        </div>
+
+        <div class="prefs-column">
+          <section class="prefs-section" style="--stagger:3">
+            <h2 class="prefs-heading">Type</h2>
+            <div class="prefs-options" id="prefs-font-options" role="radiogroup" aria-label="Reading type">
+              {FONT_OPTIONS.map((option) => (
+                <label class="font-option" data-value={option.value}>
+                  <input type="radio" name="prefs-font" value={option.value} />
+                  <span><span class="font-name">{option.name}</span><span class="font-note">{option.note}</span></span>
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section class="prefs-section" style="--stagger:4">
+            <h2 class="prefs-heading">Translation</h2>
+            <div class="prefs-options" id="prefs-translation-options" role="radiogroup" aria-label="Bible translation">
+              {TRANSLATION_OPTIONS.map((option) => (
+                <label class="preference-option">
+                  <input type="radio" name="prefs-translation" value={option.value} />
+                  <span><span class="option-name">{option.name}</span><span class="option-note">{option.note}</span></span>
+                </label>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <p class="prefs-message" id="prefs-message" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<script>
+  import "../client/prefs";
+</script>

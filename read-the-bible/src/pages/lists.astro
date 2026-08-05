@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+import Masthead from "../components/Masthead.astro";
 import { LISTS } from "../plan";
 
 const lists = LISTS.map((list) => ({
@@ -11,15 +12,7 @@ const lists = LISTS.map((list) => ({
 ---
 <BaseLayout title="The Lists — Read the Bible" description="The ten lists in Professor Grant Horner's Bible reading method.">
   <main class="shell">
-    <header class="grid">
-      <a class="wordmark" href="/">Read the Bible</a>
-      <nav class="nav" aria-label="Primary">
-        <a href="/">Today</a>
-        <a href="/lists" aria-current="page">The lists</a>
-        <a href="/profile">Profile</a>
-        <button id="theme-toggle" type="button">Night</button>
-      </nav>
-    </header>
+    <Masthead current="lists" />
     <section class="intro grid">
       <div class="caption">The system</div>
       <p class="intro-copy">Read one chapter from each list every day. When a list reaches its final chapter, that list returns to its beginning while the other nine continue on their own cycles.</p>

@@ -21,6 +21,17 @@ npm run db:seed:local      # seed all five translations locally
 npm run deploy             # build + remote migrations + deploy
 ```
 
+## Design
+
+- `DESIGN.md` is a launching point, not a rulebook. Keep the token ladders,
+  the type/leading system, and the ink-on-paper typographic voice as the base
+  vocabulary — then use taste. The design is allowed to evolve past the doc.
+- Nice, considered animation is welcome (the preferences panel and onboarding
+  sheet are the reference points). Always respect `prefers-reduced-motion`.
+- Native-feeling patterns (sheets, springs, rounded corners where a sheet
+  needs them) are fine when they serve the reader; don't water a feature down
+  to satisfy an old prohibition in the doc.
+
 ## Facts and gotchas
 
 - Production: https://readthebible.nyc (One&Many Cloudflare account).

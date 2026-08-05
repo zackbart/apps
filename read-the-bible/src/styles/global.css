@@ -1,5 +1,6 @@
-/* Two surfaces. `color-scheme: light dark` lets light-dark() follow the system;
-   the data-theme attribute pins it when a reader has chosen. */
+/* Three surfaces. `color-scheme: light dark` lets light-dark() follow the
+   system for paper and night; the data-theme attribute pins it when a reader
+   has chosen. */
 :root {
   color-scheme:light dark;
   --ink:light-dark(#000,#e9e5dd);
@@ -8,21 +9,42 @@
   --faint:light-dark(#6b6b6b,#837d72);
   --field:light-dark(#949494,#5f5a50);
   --rule:light-dark(#ccc,#322f29);
+  /* Not a colour so much as a shade: what the page goes to while a sheet is
+     over it. It darkens on every surface — a scrim made of --ink would turn
+     into a veil of light at night, which is the opposite of standing back. */
+  --scrim:light-dark(rgb(0 0 0 / .34),rgb(0 0 0 / .62));
   --font-ui:"Lexend Variable",sans-serif;
   --font-reading:"Crimson Pro Variable",Georgia,serif;
-  --reading-size:18px;
+  /* The reading column: a per-family base size, plus the reader's own offset,
+     leading, and weight. All three default to what the app shipped with. */
+  --reading-base:18px;
+  --reading-offset:0px;
+  --reading-leading:24px;
+  --reading-weight:400;
+  --reading-size:calc(var(--reading-base) + var(--reading-offset));
 }
 html[data-theme="paper"] { color-scheme:light; }
 html[data-theme="night"] { color-scheme:dark; }
+/* Sepia is a third surface, not a variant of the other two, so light-dark()
+   cannot express it: the six tokens are set outright against a light scheme. */
+html[data-theme="sepia"] {
+  color-scheme:light;
+  --ink:#241a10;
+  --paper:#f6ecd9;
+  --muted:#5c4630;
+  --faint:#755d40;
+  --field:#97795a;
+  --rule:#d9c8a8;
+  --scrim:rgb(36 26 16 / .34);
+}
 
 /* The reading face is the reader's; the interface stays Lexend. Each family
-   sets its own size so the five land on one optical size, and every one of
-   them leads at 24px so the baseline never moves. */
-html[data-font="lexend"] { --font-reading:"Lexend Variable",sans-serif; --reading-size:16px; }
-html[data-font="crimson-pro"] { --font-reading:"Crimson Pro Variable",Georgia,serif; --reading-size:18px; }
-html[data-font="lora"] { --font-reading:"Lora Variable",Georgia,serif; --reading-size:16px; }
-html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,Georgia,serif; --reading-size:18px; }
-html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-size:18px; }
+   sets its own base size so the five land on one optical size. */
+html[data-font="lexend"] { --font-reading:"Lexend Variable",sans-serif; --reading-base:16px; }
+html[data-font="crimson-pro"] { --font-reading:"Crimson Pro Variable",Georgia,serif; --reading-base:18px; }
+html[data-font="lora"] { --font-reading:"Lora Variable",Georgia,serif; --reading-base:16px; }
+html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,Georgia,serif; --reading-base:18px; }
+html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:18px; }
 
 * { box-sizing:border-box; border-radius:0 !important; }
 html { scroll-behavior:auto; background:var(--paper); color:var(--ink); font-family:var(--font-ui); font-size:16px; line-height:1.5; }
@@ -55,11 +77,13 @@ a:hover { text-decoration-color:transparent; }
 .chapter-section:first-child { margin-top:0; }
 .chapter-meta { position:sticky; top:24px; grid-column:1; align-self:start; display:grid; grid-template-columns:2.5em 1fr; gap:12px; }
 .chapter-list,.rotation-name { color:var(--muted); }
-.chapter-body { grid-column:2 / -1; max-width:34em; font-family:var(--font-reading); font-size:var(--reading-size); line-height:24px; }
-.chapter-title { margin:0 0 24px; font:inherit; font-family:var(--font-ui); font-size:16px; font-weight:600; }
+.chapter-body { grid-column:2 / -1; max-width:34em; font-family:var(--font-reading); font-size:var(--reading-size); line-height:var(--reading-leading); font-weight:var(--reading-weight); }
+.chapter-title { margin:0 0 24px; font:inherit; font-family:var(--font-ui); font-size:16px; font-weight:600; line-height:24px; }
 .translation-mark { margin-left:.35em; color:var(--faint); font-size:.72em; font-weight:400; letter-spacing:.04em; }
 .chapter-text { margin:0; }
-.verse-number { display:inline-block; margin:0 .28em 0 .62em; font-family:var(--font-ui); color:var(--faint); font-size:.72em; font-variant-numeric:tabular-nums; vertical-align:.12em; }
+/* Verse numbers are apparatus, not text, so they keep the interface weight
+   however the reader has set the Scripture. */
+.verse-number { display:inline-block; margin:0 .28em 0 .62em; font-family:var(--font-ui); color:var(--faint); font-size:.72em; font-weight:400; font-variant-numeric:tabular-nums; vertical-align:.12em; }
 .verse:first-child .verse-number { margin-left:0; }
 .status { grid-column:2 / -1; padding:48px 0; }
 .profile { margin-top:96px; }
@@ -128,7 +152,12 @@ a:hover { text-decoration-color:transparent; }
 .rotation select:focus { border-color:var(--ink); outline:none; }
 .rotation-actions { display:flex; align-items:center; justify-content:flex-end; gap:24px; margin-top:24px; }
 .email-preview { white-space:nowrap; }
+/* The colophon closes the page the way a book's does: the same quiet note
+   voice used for setting notes, set tight so three credits read as one block
+   rather than three paragraphs. */
 .about { margin-top:96px; }
+.about-copy .setting-note { margin:0 0 12px; }
+.about-copy .setting-note:last-child { margin-bottom:0; }
 [hidden] { display:none !important; }
 ::selection { color:var(--paper); background:var(--ink); }
 
@@ -138,6 +167,116 @@ a:hover { text-decoration-color:transparent; }
 .install-actions .action { min-height:40px; padding:8px 16px; font-size:.85em; }
 .install-share-icon { width:.9em; height:1.1em; vertical-align:-.18em; }
 @media(min-width:37em) { .install-bar { display:none !important; } }
+
+/* ---------------------------------------------------------------------------
+   Sheets
+   The one place in the app that layers, floats, and rounds. Two things use it:
+   the first visit, and the first morning in the installed app — both are
+   interruptions, and a sheet is how a phone says an interruption will be over
+   in a moment. It rises from the bottom edge, it is pushed back down, and it
+   takes the page with it when it goes.
+   --------------------------------------------------------------------------- */
+
+.sheet-root { position:fixed; inset:0; z-index:40; display:flex; align-items:flex-end; justify-content:center; }
+.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .34s ease; touch-action:none; }
+.sheet-root[data-state="open"] .sheet-scrim { opacity:1; }
+/* Lifted while a step is about changing the reading, so the reading can be
+   seen changing. */
+.sheet-root[data-state="open"][data-dim="light"] .sheet-scrim { opacity:.42; }
+
+.sheet {
+  position:relative; z-index:1; display:flex; flex-direction:column;
+  width:min(100%,28em); max-height:min(86dvh,46em);
+  background:var(--paper); border-top:1px solid var(--ink);
+  /* Zero radius is right everywhere else and wrong here: a panel that meets
+     the screen edge with square corners is a page, not a sheet. */
+  border-radius:14px 14px 0 0 !important;
+  transform:translateY(101%);
+  transition:transform .3s cubic-bezier(.4,0,.9,.4);
+  will-change:transform;
+}
+/* The rise overshoots by a hair and settles back — the difference between a
+   panel appearing and something being pushed up into place. */
+.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition:transform .56s cubic-bezier(.19,1.1,.28,1); }
+.sheet-root[data-dragging] .sheet,.sheet-root[data-dragging] .sheet-scrim { transition:none; }
+/* Paper trailing below the sheet, so neither the overshoot nor the safe area
+   ever shows a seam at the bottom edge. */
+.sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:50vh; background:var(--paper); }
+
+.sheet-head { flex:none; padding:8px 0 0; cursor:grab; touch-action:none; }
+.sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
+.sheet-handle { display:block; width:36px; height:4px; margin:0 auto; background:var(--rule); border-radius:2px !important; }
+.sheet-progress { position:relative; height:2px; margin-top:10px; background:var(--rule); overflow:hidden; }
+.sheet-progress-fill { position:absolute; inset:0; background:var(--ink); transform:scaleX(var(--sheet-progress,0)); transform-origin:left center; transition:transform .5s cubic-bezier(.22,.9,.3,1); }
+
+.sheet-body { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:24px 24px calc(24px + env(safe-area-inset-bottom)); }
+.sheet:has(.sheet-foot) .sheet-body { padding-bottom:12px; }
+.sheet-foot { flex:none; padding:12px 24px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--rule); text-align:center; }
+.sheet-foot .text-button { color:var(--muted); font-size:.85em; }
+.sheet-body p { margin:0 0 24px; }
+.sheet-body p:last-child { margin-bottom:0; }
+.sheet-eyebrow { margin:0 0 24px; font-size:inherit; font-weight:400; text-transform:uppercase; letter-spacing:.04em; font-feature-settings:"case" 1; color:var(--muted); }
+.sheet-subhead { margin:24px 0 12px; font-size:inherit; font-weight:600; }
+.sheet-step strong { font-weight:600; }
+.sheet-step > .field-label { margin:24px 0 12px; }
+.sheet-actions { display:flex; align-items:center; gap:24px; margin-top:24px; }
+.sheet-actions .action { margin-left:auto; }
+/* The sheet is a narrow column whatever the viewport is, so its forms take the
+   narrow layout regardless of the page's breakpoint. */
+.sheet .schedule { grid-template-columns:1fr; }
+.sheet .schedule-field + .schedule-field { margin-top:24px; }
+.sheet .email-form { grid-template-columns:1fr; }
+.sheet .email-form .action { margin-top:12px; }
+
+/* Every step is placed in the same well and only the well has a height, so
+   what animates between steps is the sheet growing and shrinking. */
+.sheet-steps { position:relative; margin:0 -8px; padding:4px 8px; overflow:hidden; transition:height .44s cubic-bezier(.22,.9,.3,1); }
+.sheet-step { position:absolute; top:4px; left:8px; right:8px; opacity:0; transform:translateX(var(--enter,16px)); transition:opacity .18s ease,transform .28s cubic-bezier(.4,0,.2,1); }
+.sheet-step[data-active] { opacity:1; transform:none; transition:opacity .3s ease .1s,transform .44s cubic-bezier(.19,1.04,.3,1) .06s; }
+
+@media(prefers-reduced-motion:reduce) {
+  .sheet,.sheet-root[data-state="open"] .sheet,.sheet-scrim,.sheet-root[data-state="open"] .sheet-scrim,
+  .sheet-steps,.sheet-step,.sheet-step[data-active],.sheet-progress-fill { transition:none !important; }
+}
+
+/* Preferences menu. State snaps everywhere else in the app; this is the one
+   place it moves. The panel unfolds in the flow of the page directly under
+   the nav — nothing floats, nothing is layered — and the surface swap
+   cross-fades the tokens for a beat. */
+.masthead { position:relative; }
+.prefs-toggle::after { content:""; display:inline-block; width:6px; height:6px; margin-left:.5em; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateY(-2px) rotate(45deg); transition:transform .34s cubic-bezier(.22,.61,.24,1); }
+.masthead[data-prefs-open] .prefs-toggle::after { transform:translateY(1px) rotate(-135deg); }
+.masthead[data-prefs-open] .prefs-toggle { text-decoration-color:currentColor; }
+
+/* 0fr → 1fr is the height reveal; the clip child carries the overflow. */
+.prefs { grid-column:2 / -1; display:grid; grid-template-rows:0fr; visibility:hidden; transition:grid-template-rows .32s cubic-bezier(.4,0,.2,1),visibility 0s linear .32s; }
+.masthead[data-prefs-open] .prefs { grid-template-rows:1fr; visibility:visible; transition:grid-template-rows .42s cubic-bezier(.16,.84,.28,1),visibility 0s; }
+.prefs-clip { min-height:0; overflow:hidden; }
+.prefs-content { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; align-items:start; margin-top:24px; padding:12px 0 24px; border-top:1px solid var(--ink); border-bottom:1px solid var(--ink); }
+.prefs-section { opacity:0; transform:translateY(-6px); transition:opacity .1s linear,transform .1s linear; }
+.masthead[data-prefs-open] .prefs-section { opacity:1; transform:none; transition:opacity .3s ease calc(60ms + var(--stagger,0)*45ms),transform .34s cubic-bezier(.16,.84,.28,1) calc(60ms + var(--stagger,0)*45ms); }
+.prefs-heading { margin:24px 0 12px; font-size:inherit; font-weight:600; }
+.prefs-section .setting-note { display:block; margin:0 0 12px; }
+.prefs-options,.steppers { border-top:1px solid var(--rule); }
+.prefs-message { grid-column:1 / -1; min-height:24px; margin:24px 0 0; color:var(--muted); font-size:.85em; }
+
+.stepper { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; border-bottom:1px solid var(--rule); }
+.stepper-controls { display:flex; align-items:center; }
+.stepper-button { width:48px; height:48px; padding:0; border:0; background:none; line-height:1; cursor:pointer; }
+.stepper-button:disabled { color:var(--faint); cursor:not-allowed; }
+.stepper-value { min-width:3.5em; text-align:center; color:var(--muted); font-variant-numeric:tabular-nums; }
+.prefs-reset { margin-top:24px; }
+
+/* Applied for the length of the swap only, so ordinary state still snaps. */
+html.theme-shifting *,html.theme-shifting *::before,html.theme-shifting *::after { transition:background-color .3s ease,color .3s ease,border-color .3s ease,text-decoration-color .3s ease,outline-color .3s ease; }
+html.theme-shifting .prefs { transition:grid-template-rows .42s cubic-bezier(.16,.84,.28,1); }
+html.theme-shifting .prefs-toggle::after { transition:transform .34s cubic-bezier(.22,.61,.24,1),border-color .3s ease; }
+
+@media(prefers-reduced-motion:reduce) {
+  .prefs,.masthead[data-prefs-open] .prefs,.prefs-section,.masthead[data-prefs-open] .prefs-section,
+  .prefs-toggle::after,.masthead[data-prefs-open] .prefs-toggle::after,
+  html.theme-shifting *,html.theme-shifting *::before,html.theme-shifting *::after { transition:none !important; }
+}
 
 .intro { margin-top:96px; }
 .intro-copy { grid-column:2 / -1; max-width:34em; margin:0; }
@@ -168,4 +307,6 @@ a:hover { text-decoration-color:transparent; }
   .kindle-actions .action { width:100%; margin-left:0; }
   .setting-actions { align-items:flex-start; flex-direction:column; }
   .setting-actions .action { width:100%; }
+  .prefs { grid-column:1 / -1; }
+  .prefs-content { grid-template-columns:1fr; }
 }

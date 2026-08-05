@@ -1,17 +1,10 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+import Masthead from "../components/Masthead.astro";
 ---
-<BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method.">
+<BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method." onboarding>
   <main class="shell">
-    <header class="grid">
-      <a class="wordmark" href="/">Read the Bible</a>
-      <nav class="nav" aria-label="Primary">
-        <a href="/" aria-current="page">Today</a>
-        <a href="/lists">The lists</a>
-        <a href="/profile">Profile</a>
-        <button id="theme-toggle" type="button">Night</button>
-      </nav>
-    </header>
+    <Masthead current="today" />
 
     <section class="welcome grid" id="welcome" aria-labelledby="welcome-label" hidden>
       <div class="caption" id="welcome-label">Welcome</div>
@@ -46,10 +39,11 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     </section>
 
     <section class="about grid">
-      <div class="caption">Text</div>
+      <div class="caption">Colophon</div>
       <div class="about-copy">
-        <p id="translation-note">Scripture quotations are from the Berean Standard Bible, a modern, literal English translation dedicated to the public domain.</p>
-        <p>ASV, ESV, KJV, and WEB text is sourced from <a href="https://github.com/javascripture/javascripture" rel="external">JavaScripture</a>. Your daily email uses whichever translation you have chosen.</p>
+        <p class="setting-note" id="translation-note">Scripture quotations are from the <a href="https://github.com/javascripture/javascripture" rel="external">English Standard Version</a>. The 2011 ESV text from JavaScripture; © Crossway.</p>
+        <p class="setting-note">ASV, ESV, KJV, and WEB text comes from <a href="https://github.com/javascripture/javascripture" rel="external">JavaScripture</a>. Your daily email uses whichever translation you have chosen.</p>
+        <p class="setting-note">The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf" rel="external">explained here in his own words</a>.</p>
       </div>
     </section>
   </main>
@@ -57,9 +51,11 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
 <script>
   import {
-    applyFont, byId, detectedTimeZone, escapeHtml, jsonBody,
+    ONBOARDING_CLOSED_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont, byId,
+    detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending,
     type Bootstrap, type Profile, type Reading, type ReadingsPayload, type Translation,
   } from "../client/shared";
+  import { startOnboarding } from "../client/onboarding";
 
   const scripture = byId<HTMLElement>("scripture");
   const readingIndex = byId<HTMLOListElement>("reading-index");
@@ -83,6 +79,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     todayDate.textContent = data.dateLabel;
     readingIndex.innerHTML = data.readings.map(indexMarkup).join("");
     scripture.innerHTML = data.readings.map((reading) => chapterMarkup(reading, data.translation)).join("");
+    // Only the sentence is replaced, never the paragraph, so the colophon's
+    // quieter treatment survives a translation change.
     translationNote.innerHTML = `Scripture quotations are from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
   }
 
@@ -105,13 +103,37 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   // everything else about the profile lives on /profile.
   function applyProfile(profile: Profile): void {
     applyFont(profile.fontPreference);
-    if (!profile.email) {
+    announcePreferences({
+      fontPreference: profile.fontPreference,
+      translationPreference: profile.translationPreference,
+    });
+    if (profile.email) {
+      welcome.hidden = true;
+      // Someone with a profile is not a new reader, whatever this browser has
+      // or has not seen before.
+      markOnboarded();
+      dispatchEvent(new Event("read-the-bible:install-invite"));
+      return;
+    }
+    // The walkthrough makes the same offer the welcome block does, so the
+    // block stays down until the sheet is finished with, and how it ended
+    // decides what is left behind it. If it cannot run, the welcome does.
+    if (onboardingPending() && startOnboarding(profile)) return;
+    welcome.hidden = false;
+  }
+
+  addEventListener(ONBOARDING_CLOSED_EVENT, (event) => {
+    const email = (event as CustomEvent<{ email: string | null }>).detail?.email ?? null;
+    if (!email) {
+      // Skipped before they left an address: the in-flow form is still the
+      // way to keep their place, so it comes back.
       welcome.hidden = false;
       return;
     }
     welcome.hidden = true;
-    dispatchEvent(new Event("read-the-bible:install-invite"));
-  }
+    saved.hidden = false;
+    savedCopy.innerHTML = `Saved to ${escapeHtml(email)}. Tomorrow’s reading will be emailed to you. <a href="/profile">Open your profile</a> to change delivery, translation, or type.`;
+  });
 
   emailForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -146,6 +168,10 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       button.textContent = "Save my place";
     }
   });
+
+  // The preferences menu saves the translation; this page owns the reading,
+  // so it fetches the new text itself when it hears the choice changed.
+  addEventListener(TRANSLATION_CHANGED_EVENT, () => { void loadReadings(); });
 
   async function bootstrap(): Promise<void> {
     try {

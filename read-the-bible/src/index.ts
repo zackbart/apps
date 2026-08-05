@@ -1,6 +1,7 @@
 import { readingEmail, type EmailContentPreference, type FontPreference } from "./email";
 import { base64Utf8, kindleDocument } from "./kindle";
 import { LISTS } from "./plan";
+import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
 import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./translations";
 
 interface Env {
@@ -24,6 +25,10 @@ interface Env {
   EMAIL_FROM?: string;
   KINDLE_EMAIL_FROM?: string;
   APP_URL?: string;
+  // The public half is a var (the browser has to be handed it to subscribe at
+  // all); the private half is a secret. Without both, push is simply off.
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
 }
 
 type ProgressRow = {
@@ -71,6 +76,17 @@ type KindleReader = {
   last_kindle_emailed_on: string | null;
 };
 
+// One row of push_subscriptions joined to the schedule of the reader who owns
+// it. `id` is the subscription's, not the reader's: two devices are two
+// deliveries, tracked apart.
+type PushTarget = PushSubscriptionRecord & {
+  id: string;
+  reader_id: string;
+  time_zone: string;
+  delivery_hour: number;
+  last_pushed_on: string | null;
+};
+
 type Reading = {
   listId: number;
   listName: string;
@@ -92,6 +108,12 @@ const FONT_PREFERENCES = new Set<FontPreference>(["lexend", "crimson-pro", "lora
 // because migration 0003 still carries 'lexend' as the column default and
 // SQLite cannot alter it in place.
 const DEFAULT_FONT: FontPreference = "crimson-pro";
+// The translation a reader gets before they have chosen one. Like the font,
+// this is set explicitly on insert rather than by the column default, which
+// migration 0004 froze at 'bsb' and SQLite cannot alter in place. Readers who
+// already have a row keep whatever it holds — a default is for people who have
+// not chosen, not a reason to change what anyone is reading.
+const DEFAULT_TRANSLATION: TranslationPreference = "esv";
 const TRANSLATION_PREFERENCES = new Set<TranslationPreference>(TRANSLATION_IDS);
 const EMAIL_CONTENT_PREFERENCES = new Set<EmailContentPreference>(["link", "full"]);
 
@@ -179,7 +201,9 @@ const daysBetween = (start: string, end: string): number => {
 
 async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<void> {
   await db.batch([
-    db.prepare("INSERT OR IGNORE INTO readers (id, font_preference) VALUES (?, ?)").bind(id, DEFAULT_FONT),
+    db.prepare(
+      "INSERT OR IGNORE INTO readers (id, font_preference, translation_preference) VALUES (?, ?, ?)",
+    ).bind(id, DEFAULT_FONT, DEFAULT_TRANSLATION),
     ...LISTS.map((list) => db.prepare(
       "INSERT OR IGNORE INTO progress (reader_id, list_id, anchor_date) VALUES (?, ?, ?)",
     ).bind(id, list.id, today)),
@@ -238,7 +262,7 @@ async function readingsForReader(
   db: D1Database,
   id: string,
   today = localDate(),
-  translation: TranslationPreference = "bsb",
+  translation: TranslationPreference = DEFAULT_TRANSLATION,
 ): Promise<Reading[]> {
   return attachVerses(db, await readingSelections(db, id, today), translation);
 }
@@ -256,7 +280,7 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const translation = profile?.translation_preference ?? "bsb";
+  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const readings = await readingsForReader(env.DB, reader.id, today, translation);
   return json({ date: today, dateLabel: dateLabel(today), translation: TRANSLATIONS[translation], readings }, {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
@@ -288,7 +312,7 @@ function profilePayload(
     emailsEnabled: profile?.emails_enabled === 1,
     emailContentPreference: profile?.email_content_preference ?? "link",
     fontPreference: profile?.font_preference ?? DEFAULT_FONT,
-    translationPreference: profile?.translation_preference ?? "bsb",
+    translationPreference: profile?.translation_preference ?? DEFAULT_TRANSLATION,
     kindleEmail: profile?.kindle_email ?? null,
     kindleEnabled: profile?.kindle_enabled === 1,
     kindleSenderConfirmed: profile?.kindle_sender_confirmed === 1,
@@ -324,7 +348,7 @@ async function getBootstrap(request: Request, env: Env): Promise<Response> {
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
   const selections = await readingSelections(env.DB, reader.id, today);
-  const translation = profile?.translation_preference ?? "bsb";
+  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const readings = await attachVerses(env.DB, selections, translation);
   return json({
     date: today,
@@ -493,7 +517,7 @@ async function emailPreview(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const translation = profile?.translation_preference ?? "bsb";
+  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const baseUrl = (env.APP_URL ?? new URL(request.url).origin).replace(/\/$/, "");
   const content = readingEmail({
     dateLabel: dateLabel(today),
@@ -510,7 +534,7 @@ async function kindleContent(request: Request, env: Env): Promise<ReturnType<typ
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const translation = profile?.translation_preference ?? "bsb";
+  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   return kindleDocument({
     date: today,
     dateLabel: dateLabel(today),
@@ -566,6 +590,79 @@ async function sendKindleTest(request: Request, env: Env): Promise<Response> {
     console.error(`Kindle test failed for reader ${reader.id}`, error);
     return json({ error: "The test document could not be sent." }, { status: 502 });
   }
+}
+
+// A browser hands back exactly what PushSubscription.toJSON() produced, so the
+// shape is known and can be held to it: an https endpoint, a 65-byte public
+// point, and a 16-byte auth secret. Anything else would only fail later, in the
+// cron, where nobody is watching.
+const normalizePushSubscription = (value: unknown): PushSubscriptionRecord | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const { endpoint, keys } = value as { endpoint?: unknown; keys?: unknown };
+  if (typeof endpoint !== "string" || endpoint.length === 0 || endpoint.length > 1024) return null;
+  try {
+    if (new URL(endpoint).protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
+  if (typeof keys !== "object" || keys === null) return null;
+  const { p256dh, auth } = keys as { p256dh?: unknown; auth?: unknown };
+  if (typeof p256dh !== "string" || typeof auth !== "string") return null;
+  try {
+    if (decodeBase64Url(p256dh).length !== 65 || decodeBase64Url(auth).length !== 16) return null;
+  } catch {
+    return null;
+  }
+  return { endpoint, p256dh, auth };
+};
+
+const vapidKeys = (env: Env): VapidKeys | null =>
+  env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+    ? { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY }
+    : null;
+
+// The browser cannot subscribe without this, and it is public by definition.
+const getPushKey = (env: Env): Response => json({ key: env.VAPID_PUBLIC_KEY ?? null });
+
+async function subscribePush(request: Request, env: Env): Promise<Response> {
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return json({ error: "That notification subscription could not be read." }, { status: 400 });
+  }
+  const subscription = normalizePushSubscription(payload);
+  if (!subscription) return json({ error: "That notification subscription could not be read." }, { status: 400 });
+  if (!vapidKeys(env)) return json({ error: "Notifications are not switched on for this site yet." }, { status: 503 });
+
+  const reader = readerId(request);
+  await ensureReader(env.DB, reader.id);
+  // A browser may hand back the same endpoint with rotated keys, and a device
+  // can change hands between cookies, so the endpoint is the identity and the
+  // rest is overwritten. last_pushed_on survives on purpose: resubscribing is
+  // not a reason to be notified twice in a day.
+  await env.DB.prepare(
+    `INSERT INTO push_subscriptions (id, reader_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(endpoint) DO UPDATE SET
+       reader_id = excluded.reader_id, p256dh = excluded.p256dh, auth = excluded.auth`,
+  ).bind(crypto.randomUUID(), reader.id, subscription.endpoint, subscription.p256dh, subscription.auth).run();
+  return json({ ok: true }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
+}
+
+async function unsubscribePush(request: Request, env: Env): Promise<Response> {
+  let payload: { endpoint?: unknown };
+  try {
+    payload = await request.json<{ endpoint?: unknown }>();
+  } catch {
+    return json({ error: "That notification subscription could not be read." }, { status: 400 });
+  }
+  if (typeof payload.endpoint !== "string" || payload.endpoint.length === 0) {
+    return json({ error: "That notification subscription could not be read." }, { status: 400 });
+  }
+  const reader = readerId(request);
+  await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND reader_id = ?")
+    .bind(payload.endpoint, reader.id).run();
+  return json({ ok: true });
 }
 
 const DELIVERY_BATCH = 100;
@@ -669,6 +766,58 @@ async function sendDailyReadings(env: Env, scheduledTime: number): Promise<void>
   });
 }
 
+// How many chapter references the notification names before it trails off.
+// A lock screen gives about one line, and the app is one tap away for the rest.
+const PUSH_PREVIEW = 3;
+
+const pushBody = (references: string[]): string =>
+  references.slice(0, PUSH_PREVIEW).join(", ") + (references.length > PUSH_PREVIEW ? "…" : "");
+
+// Push rides the same schedule as the email — the reader's own delivery hour in
+// their own zone, once per local day — but is tracked per subscription, so a
+// phone that has been thrown away cannot hold up a laptop. Nothing here needs
+// an email address: any reader with a cookie can have notifications.
+async function sendDailyPushes(env: Env, scheduledTime: number): Promise<void> {
+  const keys = vapidKeys(env);
+  if (!keys) {
+    console.log("Daily push skipped: VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is not configured.");
+    return;
+  }
+  const subject = `mailto:${env.EMAIL_FROM ?? "from@readthebible.nyc"}`;
+  const horizon = localDate(MAX_AHEAD_ZONE, scheduledTime);
+
+  await forEachDueReader<PushTarget>(env.DB, `
+    SELECT push_subscriptions.id, push_subscriptions.reader_id, push_subscriptions.endpoint,
+           push_subscriptions.p256dh, push_subscriptions.auth, push_subscriptions.last_pushed_on,
+           readers.time_zone, readers.delivery_hour
+    FROM push_subscriptions JOIN readers ON readers.id = push_subscriptions.reader_id
+    WHERE push_subscriptions.last_pushed_on IS NULL OR push_subscriptions.last_pushed_on < ?
+    ORDER BY push_subscriptions.last_pushed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (target) => {
+    const today = deliveryDate(target, target.last_pushed_on, scheduledTime);
+    if (!today) return;
+    // Only the references are needed, so the verse text is never fetched.
+    const selections = await readingSelections(env.DB, target.reader_id, today);
+    const result = await sendPush(target, {
+      title: "Today’s reading is ready",
+      body: pushBody(selections.map((selection) => selection.reference)),
+      url: "/",
+      tag: "daily-reading",
+    }, keys, subject);
+
+    if (!result.ok) {
+      // The push service is the authority on whether a subscription still
+      // exists; when it says no, stop carrying the row.
+      if (result.gone) {
+        await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(target.id).run();
+        return;
+      }
+      throw new Error(`Push refused with ${result.status}: ${result.detail}`);
+    }
+    await env.DB.prepare("UPDATE push_subscriptions SET last_pushed_on = ? WHERE id = ?")
+      .bind(today, target.id).run();
+  });
+}
+
 async function restoreProfile(request: Request, env: Env, id: string): Promise<Response> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Profile link not found.", { status: 404 });
   const profile = await env.DB.prepare(
@@ -690,6 +839,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
     if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
     if (request.method === "GET" && url.pathname === "/api/profile") return getProfile(request, env);
+    if (request.method === "GET" && url.pathname === "/api/push/key") return getPushKey(env);
     if (request.method === "GET" && url.pathname === "/email-preview") return emailPreview(request, env);
     if (request.method === "GET" && url.pathname === "/kindle-preview") return kindlePreview(request, env);
     if (request.method === "GET" && url.pathname.startsWith("/r/")) return restoreProfile(request, env, url.pathname.slice(3));
@@ -719,10 +869,29 @@ export default {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return sendKindleTest(request, env);
     }
+    if (request.method === "POST" && url.pathname === "/api/push/subscribe") {
+      if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
+      return subscribePush(request, env);
+    }
+    if (request.method === "POST" && url.pathname === "/api/push/unsubscribe") {
+      if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
+      return unsubscribePush(request, env);
+    }
 
     return env.ASSETS.fetch(request);
   },
   async scheduled(controller, env): Promise<void> {
-    await sendDailyReadings(env, controller.scheduledTime);
+    // Mail and push are separate surfaces reaching the same readers. Neither
+    // one failing outright is a reason for the other not to run.
+    for (const [surface, deliver] of [
+      ["email and Kindle", sendDailyReadings],
+      ["push", sendDailyPushes],
+    ] as const) {
+      try {
+        await deliver(env, controller.scheduledTime);
+      } catch (error) {
+        console.error(`Daily ${surface} delivery failed`, error);
+      }
+    }
   },
 } satisfies ExportedHandler<Env>;

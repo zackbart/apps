@@ -8,13 +8,18 @@ import "@fontsource/cardo/700.css";
 import "../styles/global.css";
 import lexendWoff2 from "@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2?url";
 import crimsonWoff2 from "@fontsource-variable/crimson-pro/files/crimson-pro-latin-wght-normal.woff2?url";
+import NotifySheet from "../components/NotifySheet.astro";
+import OnboardingSheet from "../components/OnboardingSheet.astro";
 
 interface Props {
   title: string;
   description: string;
+  /** The walkthrough is only ever offered on the reading page, so only the
+      reading page carries its markup. */
+  onboarding?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, onboarding = false } = Astro.props;
 ---
 <!doctype html>
 <html lang="en" data-font="crimson-pro">
@@ -30,17 +35,51 @@ const { title, description } = Astro.props;
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>{title}</title>
     <script is:inline>
-      // Both preferences are applied before first paint so the page never
-      // flashes the wrong surface or the wrong reading face.
+      // Every device-local preference is applied before first paint, so the
+      // page never flashes the wrong surface, face, size, spacing, or weight.
+      // Anything stored can be edited by hand, so nothing here is trusted:
+      // unknown values fall back and numbers are clamped onto their step.
       (() => {
         const root = document.documentElement;
-        const font = localStorage.getItem("read-the-bible-font");
+        const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+
+        const font = read("read-the-bible-font");
         if (["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"].includes(font)) {
           root.dataset.font = font;
         }
-        const theme = localStorage.getItem("read-the-bible-theme");
-        if (theme === "paper" || theme === "night") root.dataset.theme = theme;
+        const theme = read("read-the-bible-theme");
+        if (["paper", "sepia", "night"].includes(theme)) root.dataset.theme = theme;
+
+        const scale = (key, property, min, max, step, fallback, unit) => {
+          const stored = read(key);
+          const value = Number(stored);
+          if (stored === null || stored === "" || !Number.isFinite(value)) return;
+          const stepped = Math.round((value - fallback) / step) * step + fallback;
+          root.style.setProperty(property, Math.min(max, Math.max(min, stepped)) + unit);
+        };
+        scale("read-the-bible-text-size", "--reading-offset", -2, 6, 1, 0, "px");
+        scale("read-the-bible-text-leading", "--reading-leading", 24, 32, 4, 24, "px");
+        scale("read-the-bible-text-weight", "--reading-weight", 300, 600, 50, 400, "");
+
+        // Whether this browser had been here before is read once, here, and
+        // left on the window: the flag itself is written immediately, so by
+        // the time any module runs it can no longer answer the question. The
+        // walkthrough and the install bar both need the answer.
+        const VISITED = "read-the-bible-visited";
+        window.__rtbReturning = Boolean(read(VISITED));
+        try { localStorage.setItem(VISITED, "1"); } catch { /* private mode */ }
       })();
+    </script>
+    <script is:inline>
+      // The browser offers the install prompt once, and two places want it —
+      // the install bar and the walkthrough's last step — so it is caught here
+      // and shared. Captured early because the event fires before the modules.
+      window.__rtbInstall = { deferred: null };
+      addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        window.__rtbInstall.deferred = event;
+        dispatchEvent(new Event("read-the-bible:install-ready"));
+      });
     </script>
   </head>
   <body>
@@ -52,42 +91,21 @@ const { title, description } = Astro.props;
         <button class="text-button" id="install-dismiss" type="button">Not now</button>
       </div>
     </aside>
+    {onboarding && <OnboardingSheet />}
+    <NotifySheet />
     <script is:inline>
       if ("serviceWorker" in navigator) {
         addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));
       }
-      // Surface toggle. With no stored choice the system decides; one click
-      // pins it. The label names the surface you are going to, not the one
-      // you are on.
-      (() => {
-        const root = document.documentElement;
-        const button = document.getElementById("theme-toggle");
-        const meta = document.getElementById("theme-color");
-        const system = matchMedia("(prefers-color-scheme: dark)");
-        const resolved = () => root.dataset.theme || (system.matches ? "night" : "paper");
-        const sync = () => {
-          const night = resolved() === "night";
-          meta.setAttribute("content", night ? "#14120f" : "#ffffff");
-          if (!button) return;
-          button.textContent = night ? "Paper" : "Night";
-          button.setAttribute("aria-label", night ? "Switch to the paper surface" : "Switch to the night surface");
-        };
-        system.addEventListener("change", sync);
-        button?.addEventListener("click", () => {
-          root.dataset.theme = resolved() === "night" ? "paper" : "night";
-          localStorage.setItem("read-the-bible-theme", root.dataset.theme);
-          sync();
-        });
-        sync();
-      })();
+      // The surface, the reading face, and the text settings all live in the
+      // preferences menu in the masthead (src/client/prefs.ts), which also
+      // keeps the theme-color meta in step.
       (() => {
         const bar = document.getElementById("install-bar");
         const copy = document.getElementById("install-copy");
         const action = document.getElementById("install-action");
         const DISMISSED = "read-the-bible-install-dismissed";
-        const VISITED = "read-the-bible-visited";
-        const returning = Boolean(localStorage.getItem(VISITED));
-        localStorage.setItem(VISITED, "1");
+        const returning = window.__rtbReturning === true;
         const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
         if (installed || localStorage.getItem(DISMISSED) || !matchMedia("(max-width: 36.99em)").matches) return;
 
@@ -97,9 +115,9 @@ const { title, description } = Astro.props;
 
         const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent)
           || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-        let deferred = null;
-        // A first-time visitor sees only the welcome; the install invitation
-        // waits until they have a profile or come back.
+        // A first-time visitor sees only the walkthrough, which makes the
+        // invitation itself; the bar waits until they have a profile or come
+        // back, and stands down for good once either has asked.
         let invited = returning;
 
         const reveal = () => {
@@ -110,23 +128,20 @@ const { title, description } = Astro.props;
               + '<svg class="install-share-icon" viewBox="0 0 16 20" aria-label="Share" role="img"><g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V2M4.5 5 8 1.5 11.5 5"/><path d="M5 8H2v10.5h12V8h-3"/></g></svg>'
               + ' Share, then “Add to Home Screen.”';
             bar.hidden = false;
-          } else if (deferred) {
+          } else if (window.__rtbInstall.deferred) {
             action.hidden = false;
             bar.hidden = false;
           }
         };
 
         if (!isIos) {
-          addEventListener("beforeinstallprompt", (event) => {
-            event.preventDefault();
-            deferred = event;
-            if (invited) reveal();
-          });
+          addEventListener("read-the-bible:install-ready", () => { if (invited) reveal(); });
           action.addEventListener("click", async () => {
+            const deferred = window.__rtbInstall.deferred;
             if (!deferred) return;
             deferred.prompt();
             const { outcome } = await deferred.userChoice;
-            deferred = null;
+            window.__rtbInstall.deferred = null;
             if (outcome === "accepted") bar.hidden = true; else dismiss();
           });
         }

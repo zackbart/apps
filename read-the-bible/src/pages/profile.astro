@@ -1,17 +1,11 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+import Masthead from "../components/Masthead.astro";
+import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 ---
 <BaseLayout title="Profile — Read the Bible" description="Delivery time, translation, type, and Kindle settings for your daily reading.">
   <main class="shell">
-    <header class="grid">
-      <a class="wordmark" href="/">Read the Bible</a>
-      <nav class="nav" aria-label="Primary">
-        <a href="/">Today</a>
-        <a href="/lists">The lists</a>
-        <a href="/profile" aria-current="page">Profile</a>
-        <button id="theme-toggle" type="button">Night</button>
-      </nav>
-    </header>
+    <Masthead current="profile" />
 
     <section class="profile grid" id="profile" aria-labelledby="profile-label">
       <div class="caption" id="profile-label">Profile</div>
@@ -52,26 +46,42 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             </div>
             <p class="profile-message" id="delivery-message" aria-live="polite"></p>
           </form>
+        </div>
 
+        <!-- Notifications need no email address and no profile, only this
+             browser, so this block is not behind the email gate above. -->
+        <div id="notify-section" hidden>
+          <h2 class="preference-heading">Notifications</h2>
+          <p class="setting-note" id="notify-note"></p>
+          <label class="check-row check-row--first" id="notify-row" hidden>
+            <input id="notify-enabled" type="checkbox" />
+            <span>Send a notification when my reading is ready</span>
+          </label>
+          <p class="profile-message" id="notify-message" aria-live="polite"></p>
+        </div>
+
+        <div id="profile-rest" hidden>
           <h2 class="preference-heading">Translation</h2>
           <p class="setting-note">Changes today’s reading and every email from here on.</p>
           <div class="translation-options" id="translation-options" role="radiogroup" aria-label="Bible translation">
-            <label class="preference-option"><input type="radio" name="translation" value="bsb" /><span><span class="option-name">Berean Standard Bible</span><span class="option-note">BSB · modern and literal</span></span></label>
-            <label class="preference-option"><input type="radio" name="translation" value="esv" /><span><span class="option-name">English Standard Version</span><span class="option-note">ESV · modern and literal</span></span></label>
-            <label class="preference-option"><input type="radio" name="translation" value="kjv" /><span><span class="option-name">King James Version</span><span class="option-note">KJV · the 1611 Authorized Version</span></span></label>
-            <label class="preference-option"><input type="radio" name="translation" value="asv" /><span><span class="option-name">American Standard Version</span><span class="option-note">ASV · 1901</span></span></label>
-            <label class="preference-option"><input type="radio" name="translation" value="web" /><span><span class="option-name">World English Bible</span><span class="option-note">WEB · modern, public domain</span></span></label>
+            {TRANSLATION_OPTIONS.map((option) => (
+              <label class="preference-option">
+                <input type="radio" name="translation" value={option.value} />
+                <span><span class="option-name">{option.name}</span><span class="option-note">{option.note}</span></span>
+              </label>
+            ))}
           </div>
           <p class="profile-message" id="translation-message" aria-live="polite"></p>
 
           <h2 class="preference-heading">Type</h2>
           <p class="setting-note">Sets the Scripture text here and in your email. Everything else stays as it is.</p>
           <div class="font-options" id="font-options" role="radiogroup" aria-label="Reading type">
-            <label class="font-option" data-value="crimson-pro"><input type="radio" name="font" value="crimson-pro" /><span><span class="font-name">Crimson Pro</span><span class="font-note">A classic book serif. The default.</span></span></label>
-            <label class="font-option" data-value="eb-garamond"><input type="radio" name="font" value="eb-garamond" /><span><span class="font-name">EB Garamond</span><span class="font-note">Older and more formal.</span></span></label>
-            <label class="font-option" data-value="lora"><input type="radio" name="font" value="lora" /><span><span class="font-name">Lora</span><span class="font-note">Warm and rounded.</span></span></label>
-            <label class="font-option" data-value="cardo"><input type="radio" name="font" value="cardo" /><span><span class="font-name">Cardo</span><span class="font-note">Scholarly, with Hebrew and Greek.</span></span></label>
-            <label class="font-option" data-value="lexend"><input type="radio" name="font" value="lexend" /><span><span class="font-name">Lexend</span><span class="font-note">Sans serif, built for easy reading.</span></span></label>
+            {FONT_OPTIONS.map((option) => (
+              <label class="font-option" data-value={option.value}>
+                <input type="radio" name="font" value={option.value} />
+                <span><span class="font-name">{option.name}</span><span class="font-note">{option.note}</span></span>
+              </label>
+            ))}
           </div>
           <p class="profile-message" id="font-message" aria-live="polite"></p>
 
@@ -110,14 +120,23 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
 <script>
   import {
-    applyFont, byId, detectedTimeZone, escapeHtml, hourLabel, jsonBody,
-    selectById, timeInZone, timeZones, zoneCity, zoneRegion,
-    type FontPreference, type Profile,
+    PREFERENCES_EVENT, announcePreferences, applyFont, byId, detectedTimeZone, escapeHtml,
+    hourLabel, jsonBody, selectById, timeInZone, timeZones, zoneCity, zoneRegion,
+    type FontPreference, type PreferenceSync, type Profile, type TranslationPreference,
   } from "../client/shared";
+  import {
+    currentSubscription, disablePush, enablePush, markOffered, pushState, registerSubscription,
+  } from "../client/push";
 
   const profileCopy = byId<HTMLElement>("profile-copy");
   const signedOut = byId<HTMLElement>("signed-out");
   const profileSettings = byId<HTMLElement>("profile-settings");
+  const profileRest = byId<HTMLElement>("profile-rest");
+  const notifySection = byId<HTMLElement>("notify-section");
+  const notifyNote = byId<HTMLElement>("notify-note");
+  const notifyRow = byId<HTMLElement>("notify-row");
+  const notifyEnabled = byId<HTMLInputElement>("notify-enabled");
+  const notifyMessage = byId<HTMLElement>("notify-message");
   const deliveryForm = byId<HTMLFormElement>("delivery-form");
   const dailyEmailEnabled = byId<HTMLInputElement>("daily-email-enabled");
   const deliveryHour = selectById("delivery-hour");
@@ -177,10 +196,12 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       profileCopy.textContent = "You have not saved a profile yet.";
       signedOut.hidden = false;
       profileSettings.hidden = true;
+      profileRest.hidden = true;
       return;
     }
     signedOut.hidden = true;
     profileSettings.hidden = false;
+    profileRest.hidden = false;
     profileCopy.textContent = `${profile.email} · Your lists advance on their own every day.`;
 
     dailyEmailEnabled.checked = profile.emailsEnabled;
@@ -197,6 +218,12 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     if (fontInput) fontInput.checked = true;
     const translationInput = translationOptions.querySelector<HTMLInputElement>(`input[value="${profile.translationPreference}"]`);
     if (translationInput) translationInput.checked = true;
+    // The preferences menu shows the same two choices; hand it the profile
+    // rather than making it fetch one of its own.
+    announcePreferences({
+      fontPreference: profile.fontPreference,
+      translationPreference: profile.translationPreference,
+    });
 
     kindleEmail.value = profile.kindleEmail ?? "";
     kindleEnabled.checked = profile.kindleEnabled;
@@ -251,6 +278,20 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     }
   };
 
+  // The same two choices are offered by the preferences menu in the masthead,
+  // so a change made there is reflected here rather than left stale. Setting
+  // `checked` fires no change event, so this cannot loop back.
+  addEventListener(PREFERENCES_EVENT, (event) => {
+    const detail = (event as CustomEvent<PreferenceSync>).detail;
+    const sync = (group: HTMLElement, value: string | undefined): void => {
+      if (!value) return;
+      const input = group.querySelector<HTMLInputElement>(`input[value="${value}"]`);
+      if (input) input.checked = true;
+    };
+    sync(fontOptions, detail?.fontPreference);
+    sync(translationOptions, detail?.translationPreference);
+  });
+
   editRotation.addEventListener("click", () => {
     rotationForm.hidden = false;
     editRotation.hidden = true;
@@ -261,6 +302,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     if (input.name !== "font") return;
     const font = input.value as FontPreference;
     applyFont(font);
+    announcePreferences({ fontPreference: font });
     fontMessage.textContent = "Saving…";
     try {
       const response = await fetch("/api/profile/preferences", {
@@ -277,6 +319,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   translationOptions.addEventListener("change", async (event) => {
     const input = event.target as HTMLInputElement;
     if (input.name !== "translation") return;
+    announcePreferences({ translationPreference: input.value as TranslationPreference });
     translationMessage.textContent = "Saving…";
     try {
       const response = await fetch("/api/profile/preferences", {
@@ -366,5 +409,69 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     });
   });
 
+  // ---------------------------------------------------------------------------
+  // Notifications
+  // ---------------------------------------------------------------------------
+
+  const NOTIFY_RESULTS: Record<string, string> = {
+    enabled: "On. Your reading will find you each morning.",
+    disabled: "Off. This device will not be notified.",
+    denied: "Your browser is blocking notifications for this site.",
+    dismissed: "Nothing changed.",
+    failed: "That could not be saved. Check your connection and try again.",
+    unsupported: "This browser cannot send notifications.",
+  };
+
+  // The switch holds no preference of its own: it reports the browser's
+  // permission and whether a subscription actually exists. When the browser is
+  // refusing, it says so plainly rather than offering a switch that cannot work.
+  async function renderNotifications(): Promise<void> {
+    const state = pushState();
+    if (state === "unsupported") {
+      notifySection.hidden = true;
+      return;
+    }
+    notifySection.hidden = false;
+    if (state === "needs-install") {
+      notifyRow.hidden = true;
+      notifyNote.textContent = "On iPhone and iPad only a Home Screen app can be notified. Add Read the Bible to your Home Screen, then open it and turn this on there.";
+      return;
+    }
+    notifyRow.hidden = false;
+    if (state === "denied") {
+      notifyEnabled.checked = false;
+      notifyEnabled.disabled = true;
+      notifyNote.textContent = "Notifications are blocked for this site in your browser settings. Allow them there, then reload this page.";
+      return;
+    }
+    notifyEnabled.disabled = false;
+    notifyNote.textContent = "Arrives on this device at your delivery time, once a day. Every device is set separately.";
+    const subscription = state === "granted" ? await currentSubscription() : null;
+    notifyEnabled.checked = Boolean(subscription);
+    // A subscription this browser still holds but the server may have lost:
+    // handing it back is what makes the switch's "on" true again.
+    if (subscription) void registerSubscription(subscription);
+  }
+
+  notifyEnabled.addEventListener("change", () => {
+    const wanted = notifyEnabled.checked;
+    // Driven by the reader's own click, so the permission prompt still counts
+    // as gestured — nothing may be awaited before enablePush() is called.
+    const outcome: Promise<string> = wanted
+      ? enablePush()
+      : disablePush().then((ok) => (ok ? "disabled" : "failed"));
+    // Deciding here is an answer too, so the invitation never asks again.
+    markOffered();
+    notifyEnabled.disabled = true;
+    notifyMessage.textContent = wanted ? "Turning on…" : "Turning off…";
+    void outcome.catch(() => "failed").then(async (result) => {
+      notifyMessage.textContent = NOTIFY_RESULTS[result] ?? NOTIFY_RESULTS.failed;
+      await renderNotifications();
+    });
+  });
+
+  // Not awaited: navigator.serviceWorker.ready waits for the registration that
+  // happens on load, and the profile should not queue behind it.
+  void renderNotifications();
   await loadProfile(location.hash === "#rotation");
 </script>

@@ -31,6 +31,162 @@ export type Bootstrap = ReadingsPayload & { profile: Profile };
 export const FONTS: FontPreference[] = ["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"];
 export const FALLBACK_TIME_ZONE = "America/Los_Angeles";
 
+// ---------------------------------------------------------------------------
+// Surface
+// ---------------------------------------------------------------------------
+
+export type ThemePreference = "paper" | "sepia" | "night";
+export const THEMES: ThemePreference[] = ["paper", "sepia", "night"];
+
+// Mirrors the --paper token of each surface; drives the theme-color meta.
+export const THEME_COLORS: Record<ThemePreference, string> = {
+  paper: "#ffffff",
+  sepia: "#f6ecd9",
+  night: "#14120f",
+};
+
+export const THEME_KEY = "read-the-bible-theme";
+export const FONT_KEY = "read-the-bible-font";
+
+export const isTheme = (value: unknown): value is ThemePreference =>
+  THEMES.includes(value as ThemePreference);
+
+export const isFont = (value: unknown): value is FontPreference =>
+  FONTS.includes(value as FontPreference);
+
+// With no stored choice the system preference decides.
+export const resolvedTheme = (): ThemePreference => {
+  const pinned = document.documentElement.dataset.theme;
+  if (isTheme(pinned)) return pinned;
+  return matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper";
+};
+
+export const applyTheme = (theme: ThemePreference): void => {
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem(THEME_KEY, theme); } catch { /* private mode */ }
+};
+
+// ---------------------------------------------------------------------------
+// Reading text preferences — device-local, applied to .chapter-body only
+// ---------------------------------------------------------------------------
+
+export type TextPreference = "size" | "leading" | "weight";
+
+export type TextRange = { min: number; max: number; step: number; fallback: number };
+
+// Size is an offset in px layered on top of each family's own base size, so
+// the optical sizing of the five faces survives a reader turning it up.
+export const TEXT_RANGES: Record<TextPreference, TextRange> = {
+  size: { min: -2, max: 6, step: 1, fallback: 0 },
+  leading: { min: 24, max: 32, step: 4, fallback: 24 },
+  weight: { min: 300, max: 600, step: 50, fallback: 400 },
+};
+
+export const TEXT_KEYS: Record<TextPreference, string> = {
+  size: "read-the-bible-text-size",
+  leading: "read-the-bible-text-leading",
+  weight: "read-the-bible-text-weight",
+};
+
+const TEXT_VARS: Record<TextPreference, string> = {
+  size: "--reading-offset",
+  leading: "--reading-leading",
+  weight: "--reading-weight",
+};
+
+// Mirrors the per-family --reading-base sizes in global.css, so the size
+// readout can name the px a reader is actually getting.
+export const FONT_BASE_SIZE: Record<FontPreference, number> = {
+  "lexend": 16,
+  "crimson-pro": 18,
+  "lora": 16,
+  "eb-garamond": 18,
+  "cardo": 18,
+};
+
+// localStorage is reader-editable and survives across versions, so every read
+// is clamped and snapped back onto the step rather than trusted.
+export const clampText = (key: TextPreference, value: unknown): number => {
+  const range = TEXT_RANGES[key];
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(parsed)) return range.fallback;
+  const stepped = Math.round((parsed - range.fallback) / range.step) * range.step + range.fallback;
+  return Math.min(range.max, Math.max(range.min, stepped));
+};
+
+export const readText = (key: TextPreference): number => {
+  try {
+    const stored = localStorage.getItem(TEXT_KEYS[key]);
+    return stored === null ? TEXT_RANGES[key].fallback : clampText(key, stored);
+  } catch {
+    return TEXT_RANGES[key].fallback;
+  }
+};
+
+export const applyText = (key: TextPreference, value: number): number => {
+  const next = clampText(key, value);
+  const unit = key === "weight" ? "" : "px";
+  document.documentElement.style.setProperty(TEXT_VARS[key], `${next}${unit}`);
+  try { localStorage.setItem(TEXT_KEYS[key], String(next)); } catch { /* private mode */ }
+  return next;
+};
+
+// ---------------------------------------------------------------------------
+// First visit
+// ---------------------------------------------------------------------------
+
+export const ONBOARDED_KEY = "read-the-bible-onboarded";
+export const VISITED_KEY = "read-the-bible-visited";
+
+// Written when the walkthrough is finished or dismissed, at any step. Asking
+// twice would be worse than never asking.
+export const onboarded = (): boolean => {
+  try {
+    return localStorage.getItem(ONBOARDED_KEY) !== null;
+  } catch {
+    return true; // private mode: err towards leaving people alone
+  }
+};
+
+export const markOnboarded = (): void => {
+  try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch { /* private mode */ }
+};
+
+// The pre-paint script in BaseLayout reads the visited flag before it writes
+// it, and leaves the answer here — by the time any module runs, the flag alone
+// can no longer tell a first visit from a second.
+export const firstVisit = (): boolean =>
+  (window as Window & { __rtbReturning?: boolean }).__rtbReturning === false;
+
+// Whether the walkthrough may still appear this page load. Deliberately
+// synchronous: the reminder sheet uses it to stay out of the way before the
+// profile request has resolved, so the two can never stack.
+export const onboardingPending = (): boolean =>
+  location.pathname === "/" && !onboarded() && firstVisit();
+
+// ---------------------------------------------------------------------------
+// Cross-script events
+// ---------------------------------------------------------------------------
+
+// The preferences menu lives in the masthead but the reading page owns
+// rendering, so a translation change is announced rather than acted on.
+export const TRANSLATION_CHANGED_EVENT = "read-the-bible:translation-changed";
+// Pages that already hold a profile hand it to the menu so it does not have
+// to fetch one, and announce their own edits so the menu stays in step.
+export const PREFERENCES_EVENT = "read-the-bible:preferences";
+// The walkthrough closing, with whatever email it collected. The reading page
+// owns the welcome block, so it is told rather than reached into.
+export const ONBOARDING_CLOSED_EVENT = "read-the-bible:onboarding-closed";
+
+export type PreferenceSync = {
+  fontPreference?: FontPreference;
+  translationPreference?: TranslationPreference;
+};
+
+export const announcePreferences = (detail: PreferenceSync): void => {
+  dispatchEvent(new CustomEvent(PREFERENCES_EVENT, { detail }));
+};
+
 export const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 // HTMLSelectElement does not overlap HTMLElement enough for a direct cast.
@@ -43,7 +199,7 @@ export const escapeHtml = (value: unknown): string => String(value)
 
 export const applyFont = (font: FontPreference): void => {
   document.documentElement.dataset.font = font;
-  localStorage.setItem("read-the-bible-font", font);
+  try { localStorage.setItem(FONT_KEY, font); } catch { /* private mode */ }
 };
 
 // Error responses are not guaranteed to be JSON (e.g. a gateway error page).
