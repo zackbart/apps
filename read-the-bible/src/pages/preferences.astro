@@ -15,7 +15,7 @@ import { TRANSLATION_OPTIONS } from "../options";
     <section id="signed-out" hidden>
       <div class="group">
         <a class="row" href="/">
-          <span class="row-name">Go to today’s reading<small>Add your email there to keep your place and turn on delivery</small></span>
+          <span class="row-name">Go to today’s reading<small>Add your email there to save your place and reading choices</small></span>
           <span class="row-value">→</span>
         </a>
       </div>
@@ -253,7 +253,7 @@ import { TRANSLATION_OPTIONS } from "../options";
     signedOut.hidden = true;
     deliveryForm.hidden = false;
     profileRest.hidden = false;
-    profileCopy.textContent = `${profile.email} — these follow you to every device and set your daily email.`;
+    profileCopy.textContent = `${profile.email} — your place and reading choices follow you to every device.`;
 
     setOn(dailyEmailRow, profile.emailsEnabled);
     emailContent.value = profile.emailContentPreference;

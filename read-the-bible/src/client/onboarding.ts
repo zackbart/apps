@@ -2,7 +2,7 @@
 //
 // Someone who has never been here does not need a tour; they need to know what
 // the ten lists are, that today is their day one, and then to be left alone
-// with the reading. So this is five short questions in a sheet, every one of
+// with the reading. So this is six short questions in a sheet, every one of
 // them skippable, over a page that has already loaded the chapters behind it.
 //
 // It is offered until it is answered. Reaching the end and pressing skip are
@@ -34,7 +34,6 @@ const installPrompt = (): InstallPrompt | null =>
 // is matching a picture, not parsing words.
 const SHARE_GLYPH = '<svg viewBox="0 0 16 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V2M4.5 5 8 1.5 11.5 5"/><path d="M5 8H2v10.5h12V8h-3"/></g></svg>';
 const ADD_GLYPH = '<svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="1.75" width="16.5" height="16.5" rx="4"/><path d="M10 6.5v7M6.5 10h7"/></g></svg>';
-const HOME_GLYPH = '<svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="6.6" height="6.6" rx="1.6"/><rect x="11.4" y="2" width="6.6" height="6.6" rx="1.6"/><rect x="2" y="11.4" width="6.6" height="6.6" rx="1.6"/><rect x="11.4" y="11.4" width="6.6" height="6.6" rx="1.6"/></g></svg>';
 
 const reduced = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -91,15 +90,15 @@ export const startOnboarding = (profile: Profile): boolean => {
   const findSelect = (key: string, selector: string): HTMLSelectElement | null =>
     (byStep(key)?.querySelector(selector) ?? null) as unknown as HTMLSelectElement | null;
 
-  // The delivery step is only a question for someone who left an email; the
-  // install step is not a question at all inside an installed app.
-  const skipped = new Set<string>(["delivery"]);
+  // The schedule belongs to every delivery method. The install step is not a
+  // question at all inside an installed app.
+  const skipped = new Set<string>();
   if (standalone()) skipped.add("install");
 
   let current = steps[0];
   let savedEmail: string | null = null;
   let reachedInstall = false;
-  let deliveryBuilt = false;
+  let scheduleBuilt = false;
   // How this walkthrough ended. Only the skip button and reaching the last
   // step are answers; a sheet swiped away mid-flow, or a tab closed on step
   // two, leaves this null — and an unanswered walkthrough offers itself again
@@ -263,7 +262,7 @@ export const startOnboarding = (profile: Profile): boolean => {
     // is watching the reading change.
     sheet.setDim(key === "scripture" ? "light" : "full");
     if (key === "scripture") revealReading();
-    if (key === "delivery") buildDelivery();
+    if (key === "delivery") buildSchedule();
     if (key === "install") {
       reachedInstall = true;
       configureInstall();
@@ -273,7 +272,7 @@ export const startOnboarding = (profile: Profile): boolean => {
   };
 
   // ---------------------------------------------------------------------------
-  // Step 2 — email
+  // Step 4 — email
   // ---------------------------------------------------------------------------
 
   const emailForm = find<HTMLFormElement>("email", "[data-email-form]");
@@ -284,7 +283,7 @@ export const startOnboarding = (profile: Profile): boolean => {
     if (!emailInput || !emailMessage) return;
     const address = emailInput.value.trim();
     if (!address) {
-      emailMessage.textContent = "Add an email address, or carry on without one.";
+      emailMessage.textContent = "Enter your email, or choose Not now.";
       layout(current);
       return;
     }
@@ -298,16 +297,14 @@ export const startOnboarding = (profile: Profile): boolean => {
         });
         const data = await jsonBody(response);
         if (!response.ok) {
-          emailMessage.textContent = data.error || "Your place could not be saved.";
+          emailMessage.textContent = data.error || "We couldn’t save your choices. Try again.";
           layout(current);
           return;
         }
         savedEmail = address;
-        // Now that there is somewhere to send it, when it arrives is worth asking.
-        skipped.delete("delivery");
         advance();
       } catch {
-        emailMessage.textContent = "Your place could not be saved. Check your connection and try again.";
+        emailMessage.textContent = "We couldn’t save your choices. Check your connection and try again.";
         layout(current);
       }
     });
@@ -361,12 +358,11 @@ export const startOnboarding = (profile: Profile): boolean => {
   });
 
   // ---------------------------------------------------------------------------
-  // Step 4 — delivery
+  // Step 5 — preferred delivery time. No delivery method is enabled here.
   // ---------------------------------------------------------------------------
 
   const hourSelect = findSelect("delivery", "[data-hour]");
   const zoneSelect = findSelect("delivery", "[data-zone]");
-  const contentSelect = findSelect("delivery", "[data-content]");
   const scheduleNote = find<HTMLElement>("delivery", "[data-schedule-note]");
   const deliveryMessage = find<HTMLElement>("delivery", "[data-delivery-message]");
 
@@ -375,16 +371,15 @@ export const startOnboarding = (profile: Profile): boolean => {
     const now = timeInZone(zoneSelect.value);
     const when = hourLabel(Number(hourSelect.value));
     scheduleNote.textContent = now
-      ? `Arrives at ${when} in ${zoneCity(zoneSelect.value)}, where it is currently ${now}.`
-      : `Arrives at ${when} in ${zoneCity(zoneSelect.value)}.`;
+      ? `Set for ${when} in ${zoneCity(zoneSelect.value)}, where it is currently ${now}.`
+      : `Set for ${when} in ${zoneCity(zoneSelect.value)}.`;
     layout(current);
   };
 
-  // Four hundred zones are not built until the step is reached; nobody who
-  // skips the email should pay for them.
-  const buildDelivery = (): void => {
-    if (deliveryBuilt || !hourSelect || !zoneSelect || !contentSelect) return;
-    deliveryBuilt = true;
+  // Four hundred zones are not built until the step is reached.
+  const buildSchedule = (): void => {
+    if (scheduleBuilt || !hourSelect || !zoneSelect) return;
+    scheduleBuilt = true;
     hourSelect.innerHTML = Array.from({ length: 24 }, (_, hour) =>
       `<option value="${hour}">${hourLabel(hour)}</option>`).join("");
     zoneSelect.innerHTML = Object.entries(
@@ -399,44 +394,41 @@ export const startOnboarding = (profile: Profile): boolean => {
     hourSelect.value = String(profile.deliveryHour);
     zoneSelect.value = detectedTimeZone();
     if (!zoneSelect.value) zoneSelect.value = profile.timeZone;
-    contentSelect.value = profile.emailContentPreference;
     syncScheduleNote();
   };
 
   hourSelect?.addEventListener("change", syncScheduleNote);
   zoneSelect?.addEventListener("change", syncScheduleNote);
 
-  const saveDelivery = async (): Promise<void> => {
-    if (!hourSelect || !zoneSelect || !contentSelect || !deliveryMessage) return;
+  const saveSchedule = async (): Promise<void> => {
+    if (!hourSelect || !zoneSelect || !deliveryMessage) return;
     deliveryMessage.textContent = "";
     await busy("Saving…", async () => {
       try {
-        const response = await fetch("/api/profile/email", {
+        const response = await fetch("/api/profile/schedule", {
           method: "PUT",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            enabled: true,
-            contentPreference: contentSelect.value,
             timeZone: zoneSelect.value,
             deliveryHour: Number(hourSelect.value),
           }),
         });
         const data = await jsonBody(response);
         if (!response.ok) {
-          deliveryMessage.textContent = data.error || "Your delivery settings could not be saved.";
+          deliveryMessage.textContent = data.error || "We couldn’t save that time. Try again.";
           layout(current);
           return;
         }
         advance();
       } catch {
-        deliveryMessage.textContent = "That could not be saved. Check your connection and try again.";
+        deliveryMessage.textContent = "We couldn’t save that time. Check your connection and try again.";
         layout(current);
       }
     });
   };
 
   // ---------------------------------------------------------------------------
-  // Step 5 — install
+  // Step 6 — install
   // ---------------------------------------------------------------------------
 
   const installCopy = find<HTMLElement>("install", "[data-install-copy]");
@@ -445,7 +437,7 @@ export const startOnboarding = (profile: Profile): boolean => {
     if (!installCopy) return;
     const prompt = installPrompt();
     if (prompt) {
-      installCopy.innerHTML = "<p>From the Home Screen it opens full screen, keeps your place, and can remind you each morning.</p>";
+      installCopy.innerHTML = "";
       setFoot({
         primary: "Add to Home Screen",
         onPrimary: () => void addToHomeScreen(),
@@ -456,15 +448,14 @@ export const startOnboarding = (profile: Profile): boolean => {
       // iOS has no install API, and the sheet navigator.share() opens does
       // not carry "Add to Home Screen" — only Safari's own toolbar share
       // does. No button can do this for the reader, so the instruction
-      // carries the whole weight: three steps, wearing the same icons iOS
+      // carries the whole weight: two steps, wearing the same icons iOS
       // itself will show them.
       installCopy.innerHTML = isIos()
         ? `<ol class="install-steps">
-            <li><span class="install-step-icon">${SHARE_GLYPH}</span><span>Tap <strong>Share</strong> in Safari’s toolbar, at the bottom of the screen.</span></li>
-            <li><span class="install-step-icon">${ADD_GLYPH}</span><span>Choose <strong>Add to Home Screen</strong> — a little way down the list.</span></li>
-            <li><span class="install-step-icon">${HOME_GLYPH}</span><span>Open it from your Home Screen. It runs full screen and can remind you each morning.</span></li>
+            <li><span class="install-step-icon">${SHARE_GLYPH}</span><span>In Safari, tap <strong>Share</strong> in the toolbar.</span></li>
+            <li><span class="install-step-icon">${ADD_GLYPH}</span><span>Choose <strong>Add to Home Screen</strong>.</span></li>
           </ol>`
-        : "<p>You can add Read the Bible to your Home Screen from your browser’s menu whenever you like. It opens full screen and keeps your place.</p>";
+        : "<p>Open your browser’s menu and choose <strong>Add to Home Screen</strong>.</p>";
       // Nothing here to decline: the instruction is the whole step, and the
       // only thing left to do is go and read.
       setFoot({ primary: "Start reading", onPrimary: () => sheet.close(), secondary: null });
@@ -492,10 +483,11 @@ export const startOnboarding = (profile: Profile): boolean => {
   // ---------------------------------------------------------------------------
 
   const PLANS: Record<string, Plan> = {
-    intro: { primary: "Begin", onPrimary: advance, secondary: "Skip — just read", onSecondary: skip },
-    email: { primary: "Save my place", onPrimary: () => void saveEmail(), secondary: "I’ll just read", onSecondary: advance },
+    intro: { primary: "How it works", onPrimary: advance, secondary: "Start reading", onSecondary: skip },
+    method: { primary: "Set me up", onPrimary: advance, secondary: "Start reading", onSecondary: skip },
     scripture: { primary: "Continue", onPrimary: advance, secondary: "Skip — just read", onSecondary: skip },
-    delivery: { primary: "Save", onPrimary: () => void saveDelivery(), secondary: "Not now", onSecondary: advance },
+    email: { primary: "Save my choices", onPrimary: () => void saveEmail(), secondary: "Not now", onSecondary: advance },
+    delivery: { primary: "Save time", onPrimary: () => void saveSchedule(), secondary: "Not now", onSecondary: advance },
   };
 
   setFoot(PLANS.intro);

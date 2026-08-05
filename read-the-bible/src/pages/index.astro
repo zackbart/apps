@@ -25,7 +25,7 @@ import TypeSheet from "../components/TypeSheet.astro";
       <!-- The offer a new reader gets in the flow of the page; the walkthrough
            makes the same one, so only one of them is ever up. -->
       <section class="welcome" id="welcome" hidden>
-        <p>Keep your place across devices and get tomorrow’s ten in your inbox. No password to create.</p>
+        <p>Keep your place and reading choices across devices. No password to create.</p>
         <form class="email-form" id="email-form">
           <input id="profile-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" required />
           <button class="action" type="submit">Save my place</button>
@@ -257,7 +257,7 @@ import TypeSheet from "../components/TypeSheet.astro";
       welcome.hidden = false;
       return;
     }
-    confirmSaved(`Saved to ${email}. Tomorrow’s ten arrive in your inbox.`);
+    confirmSaved(`Saved to ${email}. Set up delivery in Preferences.`);
   });
 
   emailForm.addEventListener("submit", async (event) => {
@@ -281,7 +281,7 @@ import TypeSheet from "../components/TypeSheet.astro";
       }
       confirmSaved(data.existing
         ? "Welcome back. Your reading picks up where you left off."
-        : `Saved to ${profileEmail.value}. Tomorrow’s ten arrive in your inbox.`);
+        : `Saved to ${profileEmail.value}. Set up delivery in Preferences.`);
       dispatchEvent(new Event("read-the-bible:install-invite"));
       await loadReadings();
     } catch {

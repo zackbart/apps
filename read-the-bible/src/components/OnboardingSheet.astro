@@ -1,5 +1,5 @@
 ---
-// The first visit, in five short questions. Driven by src/client/onboarding.ts,
+// The first visit, in six short questions. Driven by src/client/onboarding.ts,
 // which is started by the reading page once today's chapters are behind it.
 //
 // The steps are written out here rather than built in script so the copy is
@@ -7,7 +7,7 @@
 // vocabulary Preferences and the Type sheet use.
 //
 // Only the question is in the well; every step's buttons live in the sheet's
-// own foot, which never moves. A reader tapping through five steps is tapping
+// own foot, which never moves. A reader tapping through six steps is tapping
 // the same two places each time, and the thing that animates is the answer
 // above them rather than the button under their thumb.
 import Sheet from "./Sheet.astro";
@@ -16,20 +16,17 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 <Sheet id="onboarding" label="Getting started" progress>
   <div class="sheet-steps" data-steps>
     <section class="sheet-step" data-step="intro" data-active>
-      <h2 class="step-title">Ten lists, every day</h2>
-      <p>Grant Horner’s method: ten lists — Gospels, Law, Psalms, Proverbs, letters and more. One chapter from each, every day.</p>
-      <p>The lists are different lengths and each restarts when it ends, so the ten never line up the same way twice.</p>
-      <p class="step-note"><strong>Today is your day one.</strong> It’s waiting behind this, and tomorrow moves on by itself.</p>
+      <h2 class="step-title">A daily way to read the Bible</h2>
+      <p>This is a daily Bible reading plan. Each day, you’ll get ten chapters from across Scripture.</p>
+      <p>Read them here. We’ll keep your place and have the next ten ready tomorrow.</p>
     </section>
 
-    <section class="sheet-step" data-step="email" inert>
-      <h2 class="step-title">Keep your place</h2>
-      <p>Your place lives on this device. Add your email to open it anywhere, and to get each morning’s reading in your inbox.</p>
-      <form class="email-form" data-email-form novalidate>
-        <input type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" data-email-input required />
-      </form>
-      <p class="step-note">No password — the link in the email is your way back in.</p>
-      <p class="profile-message" aria-live="polite" data-email-message></p>
+    <section class="sheet-step" data-step="method" inert>
+      <h2 class="step-title">Ten lists. One chapter from each.</h2>
+      <p>This reading plan is grouped into ten lists: Gospels, Law, Psalms, Proverbs, letters, and more. You’ll read one chapter from each list every day.</p>
+      <p>When you finish a list, you begin it again. Since every list is a different length, the mix changes from day to day.</p>
+      <p class="step-note"><strong>Today is day one. Your first ten chapters are ready.</strong></p>
+      <p class="step-source"><a href="https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf" target="_blank" rel="external noopener">Read Grant Horner’s original guide ↗</a></p>
     </section>
 
     {/* Both questions are tiles in a hairline card rather than rows running to
@@ -71,9 +68,20 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       </div>
     </section>
 
+    <section class="sheet-step" data-step="email" inert>
+      <h2 class="step-title">Save your choices</h2>
+      <p>Add your email to save your translation, typeface, and place.</p>
+      <p>You can open your reading on any device with everything just as you left it. No password needed.</p>
+      <form class="email-form" data-email-form novalidate>
+        <input type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" data-email-input required />
+      </form>
+      <p class="profile-message" aria-live="polite" data-email-message></p>
+    </section>
+
     <section class="sheet-step" data-step="delivery" inert>
-      <h2 class="step-title">Your morning email</h2>
-      <p>One email a day, with the day’s ten chapters. Choose when it should arrive.</p>
+      <h2 class="step-title">Choose a time</h2>
+      <p>You can receive each day’s reading by email, on your Kindle, or as a push notification.</p>
+      <p>Choose a time now. Nothing turns on yet.</p>
       <div class="schedule">
         <div class="schedule-field">
           <label class="field-label" for="onboard-hour">Time</label>
@@ -85,24 +93,20 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         </div>
       </div>
       <p class="step-note" data-schedule-note></p>
-      <div class="step-block">
-        <label class="field-label" for="onboard-content">What it contains</label>
-        <span class="select-wrap"><select id="onboard-content" data-content>
-          <option value="link">The ten chapters, with a link</option>
-          <option value="full">The full text, in the email</option>
-        </select></span>
-      </div>
+      <p class="step-note"><strong>When you’re done, go to <a href="/preferences">Preferences</a> to choose how you want to receive it.</strong></p>
       <p class="profile-message" aria-live="polite" data-delivery-message></p>
     </section>
 
     <section class="sheet-step" data-step="install" inert>
-      <h2 class="step-title">Add it to your Home Screen</h2>
+      <h2 class="step-title">Keep it one tap away</h2>
+      <p>Add Read the Bible to your Home Screen. It opens like an app, with today’s reading right there when you’re ready.</p>
+      <p class="step-note"><strong>For push notifications:</strong> add it to your Home Screen, then turn them on in Preferences.</p>
       <div data-install-copy></div>
     </section>
   </div>
 
   {/* The one place any of this is answered from. Its two buttons keep their
-      places across all five steps; only their labels change. */}
+      places across all six steps; only their labels change. */}
   <div class="sheet-foot sheet-foot--stack" slot="foot">
     <button class="action" type="button" data-primary>Begin</button>
     <button class="text-button" type="button" data-secondary>Skip — just read</button>
