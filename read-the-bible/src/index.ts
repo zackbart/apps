@@ -717,12 +717,20 @@ async function sendPushTest(request: Request, env: Env): Promise<Response> {
     return json({ error: "This device is not subscribed. Turn notifications off and on again." }, { status: 404 });
   }
 
-  const result = await sendPush(target, {
-    title: "Test notification",
-    body: "Notifications are working. Your reading will knock like this each morning.",
-    url: "/",
-    tag: "test-notification",
-  }, keys, `mailto:${env.EMAIL_FROM ?? "from@readthebible.nyc"}`);
+  let result;
+  try {
+    result = await sendPush(target, {
+      title: "Test notification",
+      body: "Notifications are working. Your reading will knock like this each morning.",
+      url: "/",
+      tag: "test-notification",
+    }, keys, `mailto:${env.EMAIL_FROM ?? "from@readthebible.nyc"}`);
+  } catch (error) {
+    // Encryption or the fetch itself blew up — a server problem, not the
+    // subscription's. Logged with the cause so the tail names the culprit.
+    console.error(`Push test threw for reader ${reader.id}`, error);
+    return json({ error: "The test could not be built on the server. This is our bug, not your device's." }, { status: 500 });
+  }
 
   if (!result.ok) {
     if (result.gone) {

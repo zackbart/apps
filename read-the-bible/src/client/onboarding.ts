@@ -375,26 +375,21 @@ export const startOnboarding = (profile: Profile): boolean => {
 
   const installCopy = find<HTMLElement>("install", "[data-install-copy]");
   const installAction = find<HTMLButtonElement>("install", "[data-install-action]");
-  const installShare = find<HTMLButtonElement>("install", "[data-install-share]");
   const finishButton = find<HTMLButtonElement>("install", "[data-finish]");
 
-  const canShare = (): boolean => typeof navigator.share === "function";
-
   const configureInstall = (): void => {
-    if (!installCopy || !installAction || !installShare || !finishButton) return;
+    if (!installCopy || !installAction || !finishButton) return;
     const prompt = installPrompt();
     installAction.hidden = !prompt;
-    installShare.hidden = Boolean(prompt) || !isIos() || !canShare();
     if (prompt) {
       installCopy.textContent = "From the Home Screen it opens full screen, keeps your place, and can remind you each morning.";
-    } else if (isIos() && canShare()) {
-      // iOS has no install API, but the share sheet holds the way in — so the
-      // button opens it, and the copy says which row to pick before it rises.
-      installCopy.innerHTML = `From the Home Screen it opens full screen and can remind you each morning. Tap the button, then choose <strong>${SHARE_GLYPH} Add to Home Screen</strong> from the menu.`;
-    } else if (isIos()) {
-      installCopy.innerHTML = `From the Home Screen it opens full screen and can remind you each morning. Tap ${SHARE_GLYPH} Share in Safari’s toolbar, then “Add to Home Screen.”`;
     } else {
-      installCopy.textContent = "You can add Read the Bible to your Home Screen from your browser’s menu whenever you like. It opens full screen and keeps your place.";
+      // iOS has no install API, and the sheet navigator.share() opens does
+      // not carry "Add to Home Screen" — only Safari's own toolbar share
+      // does. So the instruction is the button, and it has to point there.
+      installCopy.innerHTML = isIos()
+        ? `From the Home Screen it opens full screen and can remind you each morning. In Safari’s toolbar, tap ${SHARE_GLYPH} <strong>Share</strong>, then <strong>Add to Home Screen</strong>.`
+        : "You can add Read the Bible to your Home Screen from your browser’s menu whenever you like. It opens full screen and keeps your place.";
       finishButton.textContent = "Start reading";
       finishButton.className = "action";
     }
@@ -414,19 +409,6 @@ export const startOnboarding = (profile: Profile): boolean => {
     try { await prompt.userChoice; } catch { /* the browser closed it */ }
     installAction.disabled = false;
     sheet.close();
-  });
-
-  installShare?.addEventListener("click", async () => {
-    if (!installCopy || !installShare) return;
-    try {
-      await navigator.share({ title: "Read the Bible", url: `${location.origin}/` });
-      // The share sheet has come and gone; whether they added it or not, the
-      // only thing left to say is where the app now lives.
-      installCopy.textContent = "If you added it, Read the Bible is on your Home Screen now — open it from there tomorrow.";
-      installShare.hidden = true;
-      if (finishButton) { finishButton.textContent = "Start reading"; finishButton.className = "action"; }
-      layout(current);
-    } catch { /* cancelled, or the browser refused — the button still works */ }
   });
 
   finishButton?.addEventListener("click", () => sheet.close());
