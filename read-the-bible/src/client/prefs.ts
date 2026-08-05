@@ -11,8 +11,8 @@
 import { createSheet } from "./sheet";
 import {
   FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES, THEME_COLORS,
-  applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText, resolvedTheme,
-  surfaceChoice,
+  announceFontSaved, applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText, resolvedTheme,
+  saveProfilePreference, surfaceChoice,
   type FontPreference, type PreferenceSync, type TextPreference,
 } from "./shared";
 
@@ -111,11 +111,9 @@ fontOptions?.addEventListener("change", (event) => {
 
 const announceFont = (font: FontPreference): void => {
   dispatchEvent(new CustomEvent(PREFERENCES_EVENT, { detail: { fontPreference: font } satisfies PreferenceSync }));
-  void fetch("/api/profile/preferences", {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ fontPreference: font }),
-  }).catch(() => { /* changed here; the profile can catch up next time */ });
+  void saveProfilePreference({ fontPreference: font })
+    .then((response) => { if (response.ok) announceFontSaved(font); })
+    .catch(() => { /* changed here; the profile can catch up next time */ });
 };
 
 // ---------------------------------------------------------------------------

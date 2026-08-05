@@ -14,11 +14,13 @@
 // question above them changes; the buttons stay where the thumb left them.
 import { createSheet } from "./sheet";
 import { isIos, standalone } from "./push";
+import { invalidateReadingSnapshots } from "./reading-cache";
 import {
-  ONBOARDING_CLOSED_EVENT, announcePreferences, announceTranslation, applyFont,
-  detectedTimeZone, escapeHtml, hourLabel, jsonBody, markOnboarded, syncChipNote,
+  ONBOARDING_CLOSED_EVENT, READER_IDENTITY_CHANGED_EVENT,
+  announceFontSaved, announcePreferences, announceTranslation, announceTranslationSaved, applyFont,
+  detectedTimeZone, escapeHtml, hourLabel, jsonBody, markOnboarded, saveProfilePreference, syncChipNote,
   timeInZone, timeZones, zoneCity, zoneRegion,
-  type FontPreference, type Profile, type TranslationPreference,
+  type BootstrapProfile, type FontPreference, type TranslationPreference,
 } from "./shared";
 
 const INSTALL_DISMISSED_KEY = "read-the-bible-install-dismissed";
@@ -39,11 +41,13 @@ const reduced = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").ma
 
 const savePreference = async (body: Record<string, string>): Promise<void> => {
   try {
-    await fetch("/api/profile/preferences", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    const response = await saveProfilePreference(body);
+    if (response.ok && body.translationPreference) {
+      announceTranslationSaved(body.translationPreference as TranslationPreference);
+    }
+    if (response.ok && body.fontPreference) {
+      announceFontSaved(body.fontPreference as FontPreference);
+    }
   } catch {
     // The choice is already applied here; the profile catches up next time.
   }
@@ -73,7 +77,7 @@ type Plan = {
 
 /** Answers whether the walkthrough was actually started, so a page that hides
     its own welcome for it can put the welcome back if it was not. */
-export const startOnboarding = (profile: Profile): boolean => {
+export const startOnboarding = (profile: BootstrapProfile): boolean => {
   const root = document.getElementById("onboarding");
   const stepsEl = root?.querySelector<HTMLElement>("[data-steps]");
   const primary = root?.querySelector<HTMLButtonElement>("[data-primary]");
@@ -302,6 +306,7 @@ export const startOnboarding = (profile: Profile): boolean => {
           return;
         }
         savedEmail = address;
+        dispatchEvent(new Event(READER_IDENTITY_CHANGED_EVENT));
         advance();
       } catch {
         emailMessage.textContent = "We couldn’t save your choices. Check your connection and try again.";
@@ -419,6 +424,7 @@ export const startOnboarding = (profile: Profile): boolean => {
           layout(current);
           return;
         }
+        await invalidateReadingSnapshots();
         advance();
       } catch {
         deliveryMessage.textContent = "We couldn’t save that time. Check your connection and try again.";

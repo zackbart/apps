@@ -152,13 +152,14 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 <script>
   import {
     PREFERENCES_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont, byId,
-    detectedTimeZone, escapeHtml, hourLabel, jsonBody, selectById, syncChipNote, timeZones,
+    detectedTimeZone, escapeHtml, hourLabel, jsonBody, saveProfilePreference, selectById, syncChipNote, timeZones,
     zoneCity, zoneRegion,
     type FontPreference, type PreferenceSync, type Profile, type TranslationPreference,
   } from "../client/shared";
   import {
     currentSubscription, disablePush, enablePush, markOffered, pushState, registerSubscription, standalone,
   } from "../client/push";
+  import { invalidateReadingSnapshots } from "../client/reading-cache";
 
   const profileCopy = byId<HTMLElement>("profile-copy");
   const signedOut = byId<HTMLElement>("signed-out");
@@ -351,12 +352,11 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const saveReadingPreference = async (body: PreferenceSync, saved: string): Promise<void> => {
     readingMessage.textContent = "Saving…";
     try {
-      const response = await fetch("/api/profile/preferences", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const response = await saveProfilePreference(body);
       readingMessage.textContent = response.ok ? saved : "That could not be saved.";
+      if (response.ok && (body.translationPreference || body.fontPreference)) {
+        await invalidateReadingSnapshots(true);
+      }
       if (response.ok && body.translationPreference) {
         dispatchEvent(new Event(TRANSLATION_CHANGED_EVENT));
       }
@@ -405,6 +405,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       });
       const data = await jsonBody(response);
       if (!response.ok) return data.error || "Your delivery settings could not be saved.";
+      await invalidateReadingSnapshots();
       return isOn(dailyEmailRow)
         ? `Saved. Your reading arrives at ${hourLabel(Number(deliveryHour.value))} in ${zoneCity(timeZone.value)}.`
         : "Saved. Daily email is off.";
@@ -458,6 +459,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       });
       const data = await jsonBody(response);
       if (!response.ok) return data.error || "Your progress could not be saved.";
+      await invalidateReadingSnapshots(true);
       await loadProfile();
       return "Progress saved.";
     });

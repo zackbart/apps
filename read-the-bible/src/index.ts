@@ -202,6 +202,11 @@ const daysBetween = (start: string, end: string): number => {
   return Math.max(0, Math.round((parse(end) - parse(start)) / 86_400_000));
 };
 
+const addCalendarDays = (date: string, amount: number): string => {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + amount)).toISOString().slice(0, 10);
+};
+
 async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<void> {
   await db.batch([
     db.prepare(
@@ -279,19 +284,52 @@ async function readingsForReader(
   return attachVerses(db, await readingSelections(db, id, today), translation);
 }
 
+const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translation_preference,
+                           kindle_email, kindle_enabled, kindle_sender_confirmed, email_content_preference,
+                           time_zone, delivery_hour
+                    FROM readers WHERE id = ?`;
+const PROGRESS_SQL = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
+
 async function readerRow(db: D1Database, id: string): Promise<ReaderProfile | null> {
-  return db.prepare(
-    `SELECT id, email, emails_enabled, font_preference, translation_preference,
-            kindle_email, kindle_enabled, kindle_sender_confirmed, email_content_preference,
-            time_zone, delivery_hour
-     FROM readers WHERE id = ?`,
-  ).bind(id).first<ReaderProfile>();
+  return db.prepare(READER_SQL).bind(id).first<ReaderProfile>();
+}
+
+async function readerState(
+  db: D1Database,
+  id: string,
+): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[]; today: string }> {
+  const load = async (): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[] }> => {
+    // These independent reads share one D1 round trip on the latency-critical
+    // Home Screen path. The ten chapter lookups remain a second batched trip.
+    const [profileResult, progressResult] = await db.batch([
+      db.prepare(READER_SQL).bind(id),
+      db.prepare(PROGRESS_SQL).bind(id),
+    ]);
+    return {
+      profile: (profileResult.results[0] as ReaderProfile | undefined) ?? null,
+      progress: progressResult.results as ProgressRow[],
+    };
+  };
+
+  let state = await load();
+  const today = localDate(state.profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  if (!state.profile || state.progress.length < LISTS.length || state.progress.some((row) => row.anchor_date === null)) {
+    await ensureReader(db, id, today);
+    state = await load();
+  }
+  return { ...state, today };
 }
 
 async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
-  const profile = await readerRow(env.DB, reader.id);
-  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  const { profile, progress, today } = await readerState(env.DB, reader.id);
+  // Preparing the next day removes the network from tomorrow's Home Screen
+  // launch. Keep the window deliberately narrow so this cannot become an
+  // arbitrary historical-reading endpoint or create unbounded device caches.
+  const askedDate = new URL(request.url).searchParams.get("date");
+  const date = askedDate && [today, addCalendarDays(today, 1)].includes(askedDate)
+    ? askedDate
+    : today;
   // The walkthrough shows a translation the moment it is tapped, so the reading
   // can be asked for by name rather than waiting for the choice to finish
   // saving. Only a name we ship counts; anything else falls back to the row.
@@ -299,12 +337,13 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const translation = (TRANSLATION_IDS as string[]).includes(asked ?? "")
     ? asked as TranslationPreference
     : profile?.translation_preference ?? DEFAULT_TRANSLATION;
-  const progress = await loadProgress(env.DB, reader.id, today);
-  const readings = await attachVerses(env.DB, selectionsFromProgress(progress, today), translation);
+  // Repairs anchor the reader on the actual current day, never the future day
+  // merely being prefetched.
+  const readings = await attachVerses(env.DB, selectionsFromProgress(progress, date), translation);
   return json({
-    date: today,
-    dateLabel: dateLabel(today),
-    rewindAvailable: rewindAvailable(progress, today),
+    date,
+    dateLabel: dateLabel(date),
+    rewindAvailable: rewindAvailable(progress, date),
     translation: TRANSLATIONS[translation],
     readings,
   }, {
@@ -358,6 +397,14 @@ function profilePayload(
   };
 }
 
+const bootstrapProfile = (profile: ReaderProfile | null): Record<string, unknown> => ({
+  email: profile?.email ?? null,
+  fontPreference: profile?.font_preference ?? DEFAULT_FONT,
+  translationPreference: profile?.translation_preference ?? DEFAULT_TRANSLATION,
+  timeZone: profile?.time_zone ?? DEFAULT_TIME_ZONE,
+  deliveryHour: profile?.delivery_hour ?? DEFAULT_DELIVERY_HOUR,
+});
+
 async function getProfile(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
@@ -370,9 +417,7 @@ async function getProfile(request: Request, env: Env): Promise<Response> {
 
 async function getBootstrap(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
-  const profile = await readerRow(env.DB, reader.id);
-  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const progress = await loadProgress(env.DB, reader.id, today);
+  const { profile, progress, today } = await readerState(env.DB, reader.id);
   const selections = selectionsFromProgress(progress, today);
   const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const readings = await attachVerses(env.DB, selections, translation);
@@ -382,7 +427,7 @@ async function getBootstrap(request: Request, env: Env): Promise<Response> {
     rewindAvailable: rewindAvailable(progress, today),
     translation: TRANSLATIONS[translation],
     readings,
-    profile: profilePayload(env, profile, selections, today),
+    profile: bootstrapProfile(profile),
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
@@ -1002,10 +1047,33 @@ async function restoreProfile(request: Request, env: Env, id: string): Promise<R
   // routes are honoured, so the link can't be turned into an open redirect.
   const wanted = new URL(request.url).searchParams.get("to");
   const to = wanted && ["/", "/about", "/preferences"].includes(wanted) ? wanted : "/";
-  const location = new URL(to, request.url).toString();
-  return new Response(null, {
-    status: 302,
-    headers: { location, "set-cookie": cookieHeader(id, request), "cache-control": "no-store" },
+  // The UUID is HttpOnly, so use a tiny network-only bridge to rotate the
+  // non-secret device cache scope before any destination page can run. This
+  // also covers links whose destination is About or Preferences, not just /.
+  const page = `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Restoring your reading</title>
+<p style="font-family:sans-serif;margin:3em 1em">Restoring your reading…</p>
+<script>
+(async () => {
+  // Remove the old generation before announcing the new one. Another open
+  // tab reloads on that storage event and may immediately write fresh data;
+  // a later whole-cache delete would race with and erase that snapshot.
+  try { await caches.delete("reading-data-v1"); } catch {}
+  try {
+    localStorage.setItem("read-the-bible-cache-scope", crypto.randomUUID());
+    localStorage.removeItem("read-the-bible-time-zone");
+  } catch {}
+  location.replace(${JSON.stringify(to)});
+})();
+</script>`;
+  return new Response(page, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "set-cookie": cookieHeader(id, request),
+    },
   });
 }
 

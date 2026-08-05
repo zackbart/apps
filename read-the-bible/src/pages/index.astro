@@ -86,10 +86,15 @@ import TypeSheet from "../components/TypeSheet.astro";
 
 <script>
   import {
-    ONBOARDING_CLOSED_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont, byId,
+    FONT_SAVED_EVENT, ONBOARDING_CLOSED_EVENT, PREFERENCES_EVENT, READER_IDENTITY_CHANGED_EVENT,
+    TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
     detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending,
-    type Bootstrap, type Profile, type Reading, type ReadingsPayload, type Translation,
+    type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload, type Translation,
   } from "../client/shared";
+  import {
+    invalidateReadingSnapshots, markReadingReady, prefetchTomorrow, readCachedToday,
+    readingCacheScope, rotateReadingCacheScope, snapshotWithProfile, writeReadingSnapshot,
+  } from "../client/reading-cache";
   import { createSheet } from "../client/sheet";
   import { revealChrome } from "../client/chrome";
   import { startOnboarding } from "../client/onboarding";
@@ -128,6 +133,9 @@ import TypeSheet from "../components/TypeSheet.astro";
   let availableToRewind = 0;
   let placeDraft = 0;
   let placeSaving = false;
+  let activeProfile: BootstrapProfile | null = null;
+  let readingReady = false;
+  let visiblePayload: ReadingsPayload | null = null;
 
   const pad = (value: number): string => String(value).padStart(2, "0");
 
@@ -232,6 +240,10 @@ import TypeSheet from "../components/TypeSheet.astro";
         return;
       }
       renderReadings(data);
+      if (activeProfile) {
+        await invalidateReadingSnapshots(true);
+        await writeReadingSnapshot(snapshotWithProfile(data, activeProfile));
+      }
       placeSheet?.close();
       scrollTo({ top: 0, behavior: "auto" });
       revealChrome();
@@ -287,6 +299,7 @@ import TypeSheet from "../components/TypeSheet.astro";
   // ---------------------------------------------------------------------------
 
   function renderReadings(data: ReadingsPayload): void {
+    visiblePayload = data;
     todayDate.textContent = data.dateLabel;
     todayDate.disabled = false;
     availableToRewind = Number.isInteger(data.rewindAvailable) ? data.rewindAvailable : 0;
@@ -325,7 +338,14 @@ import TypeSheet from "../components/TypeSheet.astro";
     try {
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error("Unable to load readings");
-      renderReadings(await response.json() as ReadingsPayload);
+      const data = await response.json() as ReadingsPayload;
+      renderReadings(data);
+      // A named request is a live preview made before its preference save has
+      // succeeded. Never let a failed save poison the authoritative snapshot.
+      if (!translation && activeProfile) {
+        await invalidateReadingSnapshots(true);
+        await writeReadingSnapshot(snapshotWithProfile(data, activeProfile));
+      }
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       renderReadingsError();
@@ -336,7 +356,8 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   // The reading page only cares whether a profile exists and which face to set;
   // everything else about the profile lives on /preferences.
-  function applyProfile(profile: Profile): void {
+  function applyProfile(profile: BootstrapProfile): void {
+    activeProfile = profile;
     applyFont(profile.fontPreference);
     announcePreferences({
       fontPreference: profile.fontPreference,
@@ -400,7 +421,10 @@ import TypeSheet from "../components/TypeSheet.astro";
         ? "Welcome back. Your reading picks up where you left off."
         : `Saved to ${profileEmail.value}. Set up delivery in Preferences.`);
       dispatchEvent(new Event("read-the-bible:install-invite"));
-      await loadReadings();
+      // An existing address changes the HttpOnly reader identity. Rotating for
+      // both paths is cheap and makes any in-flight old-profile write harmless.
+      await rotateReadingCacheScope();
+      await bootstrap(false);
     } catch {
       welcomeMessage.textContent = "Your place could not be saved. Check your connection and try again.";
     } finally {
@@ -417,15 +441,81 @@ import TypeSheet from "../components/TypeSheet.astro";
     void loadReadings(detail?.translation);
   });
 
-  async function bootstrap(): Promise<void> {
-    try {
-      const response = await fetch("/api/bootstrap");
-      if (!response.ok) throw new Error("Unable to load readings");
-      const data = await response.json() as Bootstrap;
+  addEventListener(TRANSLATION_SAVED_EVENT, (event) => {
+    const value = (event as CustomEvent<{ translation?: BootstrapProfile["translationPreference"] }>).detail?.translation;
+    if (!value || !activeProfile || !visiblePayload || visiblePayload.translation.id !== value) return;
+    activeProfile = { ...activeProfile, translationPreference: value };
+    void (async () => {
+      await invalidateReadingSnapshots(true);
+      const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
+      await writeReadingSnapshot(snapshot);
+      prefetchTomorrow(snapshot);
+    })();
+  });
+
+  // The reading face is device-local as well as server-backed. Persist the
+  // visible snapshot optimistically so an offline relaunch cannot revert it.
+  addEventListener(PREFERENCES_EVENT, (event) => {
+    const font = (event as CustomEvent<PreferenceSync>).detail?.fontPreference;
+    if (!font || !activeProfile || !visiblePayload) return;
+    activeProfile = { ...activeProfile, fontPreference: font };
+    void writeReadingSnapshot(snapshotWithProfile(visiblePayload, activeProfile));
+  });
+
+  addEventListener(FONT_SAVED_EVENT, () => {
+    if (!activeProfile || !visiblePayload) return;
+    void (async () => {
+      await invalidateReadingSnapshots(true);
+      const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
+      await writeReadingSnapshot(snapshot);
+      prefetchTomorrow(snapshot);
+    })();
+  });
+
+  addEventListener(READER_IDENTITY_CHANGED_EVENT, () => {
+    void (async () => {
+      await rotateReadingCacheScope();
+      await bootstrap(false);
+    })();
+  });
+
+  // The full payload is intentional: a corrected verse, translation label,
+  // rewind state, or profile field must replace a device snapshot even when
+  // all ten references happen to be unchanged.
+  const bootstrapSignature = (data: Bootstrap): string => JSON.stringify(data);
+
+  let renderedSignature = "";
+
+  const renderBootstrap = (data: Bootstrap, source: "device" | "network"): void => {
+    const signature = bootstrapSignature(data);
+    if (signature !== renderedSignature) {
       renderReadings(data);
       applyProfile(data.profile);
+      renderedSignature = signature;
+    }
+    if (!readingReady) {
+      readingReady = true;
+      markReadingReady(source);
+    }
+  };
+
+  async function bootstrap(allowDevice = true): Promise<void> {
+    if (allowDevice) {
+      const cached = await readCachedToday();
+      if (cached) renderBootstrap(cached, "device");
+    }
+
+    const scope = readingCacheScope();
+    try {
+      const response = await fetch("/api/bootstrap", { cache: "no-store" });
+      if (!response.ok) throw new Error("Unable to load readings");
+      const data = await response.json() as Bootstrap;
+      if (readingCacheScope() !== scope) return;
+      renderBootstrap(data, "network");
+      await writeReadingSnapshot(data, scope);
+      prefetchTomorrow(data);
     } catch {
-      renderReadingsError();
+      if (!readingReady) renderReadingsError();
     }
   }
 

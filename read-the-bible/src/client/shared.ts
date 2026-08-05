@@ -25,13 +25,21 @@ export type Profile = {
   lists: ProfileList[];
 };
 
+// The reading page needs only enough profile state to render the right day,
+// face, and first-visit experience. The much larger lists/options model stays
+// on /preferences, where it is actually used.
+export type BootstrapProfile = Pick<Profile,
+  "email" | "fontPreference" | "translationPreference" | "timeZone" | "deliveryHour"
+>;
+
 export type ReadingsPayload = {
+  date: string;
   dateLabel: string;
   rewindAvailable: number;
   translation: Translation;
   readings: Reading[];
 };
-export type Bootstrap = ReadingsPayload & { profile: Profile };
+export type Bootstrap = ReadingsPayload & { profile: BootstrapProfile };
 
 export const FONTS: FontPreference[] = ["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"];
 export const FALLBACK_TIME_ZONE = "America/Los_Angeles";
@@ -197,9 +205,14 @@ export const onboardingPending = (): boolean =>
 // which is what makes the walkthrough's preview answer on the tap instead of
 // after the choice has finished saving.
 export const TRANSLATION_CHANGED_EVENT = "read-the-bible:translation-changed";
+export const TRANSLATION_SAVED_EVENT = "read-the-bible:translation-saved";
 
 export const announceTranslation = (translation?: TranslationPreference): void => {
   dispatchEvent(new CustomEvent(TRANSLATION_CHANGED_EVENT, { detail: { translation } }));
+};
+
+export const announceTranslationSaved = (translation: TranslationPreference): void => {
+  dispatchEvent(new CustomEvent(TRANSLATION_SAVED_EVENT, { detail: { translation } }));
 };
 
 // Pages that already hold a profile hand it to the menu so it does not have
@@ -208,10 +221,30 @@ export const PREFERENCES_EVENT = "read-the-bible:preferences";
 // The walkthrough closing, with whatever email it collected. The reading page
 // owns the welcome block, so it is told rather than reached into.
 export const ONBOARDING_CLOSED_EVENT = "read-the-bible:onboarding-closed";
+export const READER_IDENTITY_CHANGED_EVENT = "read-the-bible:reader-identity-changed";
 
 export type PreferenceSync = {
   fontPreference?: FontPreference;
   translationPreference?: TranslationPreference;
+};
+
+// Visual choices apply immediately, but the server writes must arrive in tap
+// order. A shared module queue covers onboarding, Preferences, and the Aa
+// sheet, preventing a slow older PUT from winning after a rapid second tap.
+let preferenceWriteQueue: Promise<void> = Promise.resolve();
+export const saveProfilePreference = (body: PreferenceSync): Promise<Response> => {
+  const write = preferenceWriteQueue.then(() => fetch("/api/profile/preferences", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  preferenceWriteQueue = write.then(() => undefined, () => undefined);
+  return write;
+};
+
+export const FONT_SAVED_EVENT = "read-the-bible:font-saved";
+export const announceFontSaved = (font: FontPreference): void => {
+  dispatchEvent(new CustomEvent(FONT_SAVED_EVENT, { detail: { font } }));
 };
 
 export const announcePreferences = (detail: PreferenceSync): void => {
