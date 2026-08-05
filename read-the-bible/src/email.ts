@@ -90,7 +90,7 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Read the Bible — ${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</title>
-  <style>@media(max-width:560px){.shell{padding:16px!important}.intro td,.chapter td{display:block!important;width:100%!important;padding-left:0!important}.chapter td:first-child{padding-bottom:12px!important}.ledger td:nth-child(2){display:none!important}}</style>
+  <style>@media(max-width:560px){.shell{padding:16px!important}.intro td,.chapter td{display:block!important;width:100%!important;padding-left:0!important}.chapter td:first-child{padding-bottom:12px!important}}</style>
 </head>
 <body style="margin:0;background:#ffffff;color:#000000;font-family:${UI_FONT};font-size:16px;line-height:1.5;">
   <div class="shell" style="max-width:680px;margin:0 auto;padding:24px 24px 96px;">

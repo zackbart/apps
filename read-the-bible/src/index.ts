@@ -844,12 +844,9 @@ async function sendDailyReadings(env: Env, scheduledTime: number): Promise<void>
   });
 }
 
-// How many chapter references the notification names before it trails off.
-// A lock screen gives about one line, and the app is one tap away for the rest.
-const PUSH_PREVIEW = 3;
-
-const pushBody = (references: string[]): string =>
-  references.slice(0, PUSH_PREVIEW).join(", ") + (references.length > PUSH_PREVIEW ? "…" : "");
+// The body names every chapter. A collapsed lock-screen line ellipsizes on its
+// own; the expanded notification shows the whole day's reading at a glance.
+const pushBody = (references: string[]): string => references.join(", ");
 
 // Push rides the same schedule as the email — the reader's own delivery hour in
 // their own zone, once per local day — but is tracked per subscription, so a
