@@ -1,7 +1,7 @@
 // Read the Bible service worker.
 // Strategy: hashed assets are cache-first (immutable), pages and API are
 // network-first with cache fallback so the last loaded reading works offline.
-const VERSION = "v9";
+const VERSION = "v10";
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGE_CACHE = `pages-${VERSION}`;
 const API_CACHE = `api-${VERSION}`;

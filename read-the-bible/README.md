@@ -61,8 +61,11 @@ npx wrangler d1 create readthebible-db
 npx wrangler d1 migrations apply readthebible-db --remote
 npx wrangler d1 execute readthebible-db --remote --file=seed/bsb.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/asv.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/csb.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/esv.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/kjv.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/nasb.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/nlt.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/web.sql
 npm run deploy
 ```
@@ -109,6 +112,12 @@ ASV, ESV, KJV, and WEB are generated from the JSON editions in
 [JavaScripture](https://github.com/javascripture/javascripture), pinned in each
 seed file to source commit `7513c92038ac80da6e78850c50fcb0396a8b1898`.
 
+CSB, NASB, and NLT are licensed translations generated for personal use with
+[BibleTranslations](https://github.com/jadenzaleski/bible-translations), pinned
+in each seed file to source commit `e175c8f32d8faaf1c8b760966eff1fcf5db2ea5a`.
+Their text is sourced from BibleGateway and remains subject to each publisher's
+license and BibleGateway's terms; do not redistribute it without permission.
+
 To rebuild the BSB seed from a fresh `engbsb_vpl.txt` download:
 
 ```sh
@@ -119,6 +128,12 @@ To rebuild a JavaScripture edition from a local clone:
 
 ```sh
 node scripts/build-javascripture-seed.mjs esv /path/to/javascripture/bibles/ESV.json seed/esv.sql
+```
+
+To rebuild a BibleTranslations edition after running its generator:
+
+```sh
+node scripts/build-bible-translations-seed.mjs csb /path/to/bible-translations/CSB/CSB_bible.json seed/csb.sql
 ```
 
 The visual system is defined in `DESIGN.md` and adapted specifically for Ten

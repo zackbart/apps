@@ -17,7 +17,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply readthebible-db --remote",
     "db:seed:local": "npm run db:seed:bsb:local && npm run db:seed:translations:local",
     "db:seed:bsb:local": "wrangler d1 execute readthebible-db --local --file=seed/bsb.sql",
-    "db:seed:translations:local": "wrangler d1 execute readthebible-db --local --file=seed/asv.sql && wrangler d1 execute readthebible-db --local --file=seed/esv.sql && wrangler d1 execute readthebible-db --local --file=seed/kjv.sql && wrangler d1 execute readthebible-db --local --file=seed/web.sql"
+    "db:seed:translations:local": "wrangler d1 execute readthebible-db --local --file=seed/asv.sql && wrangler d1 execute readthebible-db --local --file=seed/csb.sql && wrangler d1 execute readthebible-db --local --file=seed/esv.sql && wrangler d1 execute readthebible-db --local --file=seed/kjv.sql && wrangler d1 execute readthebible-db --local --file=seed/nasb.sql && wrangler d1 execute readthebible-db --local --file=seed/nlt.sql && wrangler d1 execute readthebible-db --local --file=seed/web.sql"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
