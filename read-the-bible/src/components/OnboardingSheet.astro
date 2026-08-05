@@ -1,71 +1,87 @@
 ---
-// The first visit, in five short questions. Driven by src/client/onboarding.ts,
+// The first visit, in six short questions. Driven by src/client/onboarding.ts,
 // which is started by the reading page once today's chapters are behind it.
 //
 // The steps are written out here rather than built in script so the copy is
 // readable as copy, and so the option lists come from the same build-time
-// vocabulary the preferences menu and the profile page use.
+// vocabulary Preferences and the Type sheet use.
+//
+// Only the question is in the well; every step's buttons live in the sheet's
+// own foot, which never moves. A reader tapping through six steps is tapping
+// the same two places each time, and the thing that animates is the answer
+// above them rather than the button under their thumb.
 import Sheet from "./Sheet.astro";
 import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 ---
 <Sheet id="onboarding" label="Getting started" progress>
   <div class="sheet-steps" data-steps>
     <section class="sheet-step" data-step="intro" data-active>
-      <h2 class="sheet-eyebrow">Ten lists, every day</h2>
-      <p>Grant Horner’s method: ten lists — Gospels, Law, Psalms, Proverbs, letters, and more. You read one chapter from each, every day.</p>
-      <p>The lists are different lengths and each restarts when it ends, so the ten never line up the same way twice. <strong>Today is your day one</strong> — it’s waiting behind this, and tomorrow moves on by itself.</p>
-      <div class="sheet-actions">
-        <button class="action" type="button" data-next>Begin</button>
+      <h2 class="step-title">A daily way to read the Bible</h2>
+      <p>This is a daily Bible reading plan. Each day, you’ll get ten chapters from across Scripture.</p>
+      <p>Read them here. We’ll keep your place and have the next ten ready tomorrow.</p>
+    </section>
+
+    <section class="sheet-step" data-step="method" inert>
+      <h2 class="step-title">Ten lists. One chapter from each.</h2>
+      <p>This reading plan is grouped into ten lists: Gospels, Law, Psalms, Proverbs, letters, and more. You’ll read one chapter from each list every day.</p>
+      <p>When you finish a list, you begin it again. Since every list is a different length, the mix changes from day to day.</p>
+      <p class="step-note"><strong>Today is day one. Your first ten chapters are ready.</strong></p>
+      <p class="step-source"><a href="https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf" target="_blank" rel="external noopener">Read Grant Horner’s original guide ↗</a></p>
+    </section>
+
+    {/* Both questions are tiles in a hairline card rather than rows running to
+        the sheet's edge: it gives the options a margin to sit inside, and it
+        keeps the whole step short enough that nothing here has to scroll. */}
+    <section class="sheet-step" data-step="scripture" inert>
+      <h2 class="step-title">Make it yours</h2>
+      <p>The reading behind this changes as you tap.</p>
+
+      <div class="step-block">
+        <div class="sheet-block-label">Translation</div>
+        <div class="option-card">
+          <div class="tiles" role="radiogroup" aria-label="Bible translation" data-translation>
+            {TRANSLATION_OPTIONS.map((option) => (
+              <label class="chip">
+                <input type="radio" name="onboard-translation" value={option.value} data-note={`${option.name} — ${option.note}.`} />
+                <span class="chip-face">{option.short}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        <p class="chip-note" data-translation-note></p>
+      </div>
+
+      <div class="step-block">
+        <div class="sheet-block-label">Typeface</div>
+        {/* Each tile is set in the face it names, so the tile is the specimen
+            and needs no caption under it. */}
+        <div class="option-card">
+          <div class="tiles tiles--faces" role="radiogroup" aria-label="Reading typeface" data-font>
+            {FONT_OPTIONS.map((option) => (
+              <label class="chip chip-font" data-value={option.value}>
+                <input type="radio" name="onboard-font" value={option.value} data-note={option.note} />
+                <span class="chip-face">{option.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
       </div>
     </section>
 
     <section class="sheet-step" data-step="email" inert>
-      <h2 class="sheet-eyebrow">Keep your place</h2>
-      <p>Your place lives on this device. Add your email to open it anywhere — and to get each morning’s reading in your inbox. No password; the link in the email is your way back in.</p>
+      <h2 class="step-title">Save your choices</h2>
+      <p>Add your email to save your translation, typeface, and place.</p>
+      <p>You can open your reading on any device with everything just as you left it. No password needed.</p>
       <form class="email-form" data-email-form novalidate>
         <input type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" data-email-input required />
-        <button class="action" type="submit">Save my place</button>
       </form>
       <p class="profile-message" aria-live="polite" data-email-message></p>
-      <div class="sheet-actions">
-        <button class="text-button" type="button" data-next>I’ll just read</button>
-      </div>
-    </section>
-
-    <section class="sheet-step" data-step="scripture" inert>
-      <h2 class="sheet-eyebrow">Make it yours</h2>
-      <p>The reading above changes as you tap. Both can be changed later in Preferences.</p>
-
-      <h3 class="sheet-subhead">Translation</h3>
-      <div class="chip-group" role="radiogroup" aria-label="Bible translation" data-translation>
-        {TRANSLATION_OPTIONS.map((option) => (
-          <label class="chip">
-            <input type="radio" name="onboard-translation" value={option.value} data-note={`${option.name} — ${option.note}.`} />
-            <span class="chip-face">{option.short}</span>
-          </label>
-        ))}
-      </div>
-      <p class="chip-note" data-translation-note></p>
-
-      <h3 class="sheet-subhead">Typeface</h3>
-      <div class="chip-group" role="radiogroup" aria-label="Reading typeface" data-font>
-        {FONT_OPTIONS.map((option) => (
-          <label class="chip chip-font" data-value={option.value}>
-            <input type="radio" name="onboard-font" value={option.value} data-note={option.note} />
-            <span class="chip-face">{option.name}</span>
-          </label>
-        ))}
-      </div>
-      <p class="chip-note" data-font-note></p>
-
-      <div class="sheet-actions">
-        <button class="action" type="button" data-next>Continue</button>
-      </div>
     </section>
 
     <section class="sheet-step" data-step="delivery" inert>
-      <h2 class="sheet-eyebrow">Your morning email</h2>
-      <p>One email a day, with the day’s ten chapters. Choose when it should arrive.</p>
+      <h2 class="step-title">Choose a time</h2>
+      <p>You can receive each day’s reading by email, on your Kindle, or as a push notification.</p>
+      <p>Choose a time now. Nothing turns on yet.</p>
       <div class="schedule">
         <div class="schedule-field">
           <label class="field-label" for="onboard-hour">Time</label>
@@ -76,30 +92,23 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
           <span class="select-wrap"><select id="onboard-zone" data-zone></select></span>
         </div>
       </div>
-      <p class="setting-note" data-schedule-note></p>
-      <label class="field-label" for="onboard-content">What it contains</label>
-      <span class="select-wrap"><select id="onboard-content" data-content>
-        <option value="link">The ten chapters, with a link to read here</option>
-        <option value="full">The full text, right in the email</option>
-      </select></span>
+      <p class="step-note" data-schedule-note></p>
+      <p class="step-note"><strong>When you’re done, go to <a href="/preferences">Preferences</a> to choose how you want to receive it.</strong></p>
       <p class="profile-message" aria-live="polite" data-delivery-message></p>
-      <div class="sheet-actions">
-        <button class="text-button" type="button" data-next>Not now</button>
-        <button class="action" type="button" data-delivery-save>Save</button>
-      </div>
     </section>
 
     <section class="sheet-step" data-step="install" inert>
-      <h2 class="sheet-eyebrow">Add it to your Home Screen</h2>
-      <div data-install-copy>From the Home Screen it opens full screen, keeps your place, and can remind you each morning.</div>
-      <div class="sheet-actions">
-        <button class="text-button" type="button" data-finish>Not now</button>
-        <button class="action" type="button" data-install-action hidden>Add to Home Screen</button>
-      </div>
+      <h2 class="step-title">Keep it one tap away</h2>
+      <p>Add Read the Bible to your Home Screen. It opens like an app, with today’s reading right there when you’re ready.</p>
+      <p class="step-note"><strong>For push notifications:</strong> add it to your Home Screen, then turn them on in Preferences.</p>
+      <div data-install-copy></div>
     </section>
   </div>
 
-  <div class="sheet-foot" slot="foot">
-    <button class="text-button" type="button" data-skip>Skip — just read</button>
+  {/* The one place any of this is answered from. Its two buttons keep their
+      places across all six steps; only their labels change. */}
+  <div class="sheet-foot sheet-foot--stack" slot="foot">
+    <button class="action" type="button" data-primary>Begin</button>
+    <button class="text-button" type="button" data-secondary>Skip — just read</button>
   </div>
 </Sheet>

@@ -1,24 +1,49 @@
-// The preferences menu in the masthead. One control for the surface, the
-// reading face, the translation, and the three device-local text settings.
+// Aa — the type & surface sheet, opened from the dock on the reading page.
 //
-// Split of storage: surface and the text settings are properties of where you
-// are sitting, so they stay in localStorage; the face and the translation are
-// what you read, so they go to the profile and follow you into the email.
+// Everything here answers "is this screen comfortable right now," which is why
+// it is a tap from the reading rather than a page: surface, size, spacing and
+// weight are properties of where you are sitting and stay in localStorage. The
+// reading face is the one exception — it also sets the daily email, so it goes
+// to the profile as well and follows you to another device.
+//
+// What you read and when it arrives — translation, delivery, Kindle — is a
+// different question, and lives on /preferences.
+import { createSheet } from "./sheet";
 import {
-  FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES, THEME_COLORS, TRANSLATION_CHANGED_EVENT,
-  announcePreferences, applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText,
-  resolvedTheme, surfaceChoice, syncChipNote,
-  type FontPreference, type PreferenceSync, type Profile, type TextPreference,
-  type TranslationPreference,
+  FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES, THEME_COLORS,
+  applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText, resolvedTheme,
+  surfaceChoice,
+  type FontPreference, type PreferenceSync, type TextPreference,
 } from "./shared";
 
-const masthead = document.getElementById("masthead");
-const toggle = document.getElementById("prefs-toggle") as HTMLButtonElement | null;
-const panel = document.getElementById("prefs");
 const themeMeta = document.getElementById("theme-color");
-
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
+
+// ---------------------------------------------------------------------------
+// The sheet
+// ---------------------------------------------------------------------------
+
+const toggle = document.getElementById("dock-type") as HTMLButtonElement | null;
+
+const sheet = createSheet("type-sheet", {
+  onClose: () => toggle?.setAttribute("aria-expanded", "false"),
+});
+// The scrim stays lifted for this sheet's whole life: every control on it
+// changes the reading, so the reading above it is the sample — live, in the
+// reader's own place, which no canned verse in the sheet could be.
+sheet?.setDim("light");
+
+toggle?.addEventListener("click", () => {
+  if (!sheet) return;
+  if (sheet.isOpen()) {
+    sheet.close();
+    return;
+  }
+  syncAll();
+  sheet.open();
+  toggle.setAttribute("aria-expanded", "true");
+});
 
 // ---------------------------------------------------------------------------
 // Surface
@@ -45,53 +70,61 @@ const crossfade = (run: () => void): void => {
 systemDark.addEventListener("change", syncThemeColor);
 syncThemeColor();
 
-// ---------------------------------------------------------------------------
-// Panel
-// ---------------------------------------------------------------------------
+const surfaceOptions = document.getElementById("surface-options");
 
-let open = false;
-
-const setOpen = (next: boolean): void => {
-  if (!masthead || !toggle || !panel || next === open) return;
-  open = next;
-  masthead.toggleAttribute("data-prefs-open", next);
-  toggle.setAttribute("aria-expanded", String(next));
-  // The panel follows the nav in the DOM, so tab order carries into it on its
-  // own; it only has to be taken back out of the order when it is closed.
-  panel.toggleAttribute("inert", !next);
-  if (next) syncFromProfile();
-};
-
-const close = (returnFocus = false): void => {
-  if (!open) return;
-  setOpen(false);
-  if (returnFocus) toggle?.focus();
-};
-
-toggle?.addEventListener("click", () => setOpen(!open));
-
-addEventListener("keydown", (event) => {
-  if (event.key === "Escape") close(true);
-});
-
-// Outside-click on pointerdown so a drag that started inside the panel and
-// ended outside it does not close the menu.
-addEventListener("pointerdown", (event) => {
-  if (!open || !masthead) return;
-  if (!masthead.contains(event.target as Node)) close();
+surfaceOptions?.addEventListener("change", (event) => {
+  const value = (event.target as HTMLInputElement).value;
+  if (!isSurfaceChoice(value)) return;
+  crossfade(() => {
+    applyTheme(value);
+    syncThemeColor();
+  });
 });
 
 // ---------------------------------------------------------------------------
-// Text settings
+// Typeface
 // ---------------------------------------------------------------------------
 
-const readouts = Array.from(document.querySelectorAll<HTMLOutputElement>(".stepper-value"));
-const textControls = document.getElementById("text-controls");
+const fontOptions = document.getElementById("prefs-font-options");
 
 const currentFont = (): FontPreference => {
   const font = document.documentElement.dataset.font;
   return isFont(font) ? font : "crimson-pro";
 };
+
+// The tiles are radios, so choosing marks itself; this is for arriving — the
+// sheet opening, or another surface announcing a change.
+const syncFont = (): void => {
+  const input = fontOptions?.querySelector<HTMLInputElement>(`input[value="${currentFont()}"]`);
+  if (input) input.checked = true;
+};
+
+fontOptions?.addEventListener("change", (event) => {
+  const value = (event.target as HTMLInputElement).value;
+  if (!isFont(value)) return;
+  applyFont(value);
+  // A different family has a different base size, so the readout has to be
+  // re-asked what the reader is now actually getting.
+  syncTextControls();
+  announceFont(value);
+});
+
+const announceFont = (font: FontPreference): void => {
+  dispatchEvent(new CustomEvent(PREFERENCES_EVENT, { detail: { fontPreference: font } satisfies PreferenceSync }));
+  void fetch("/api/profile/preferences", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fontPreference: font }),
+  }).catch(() => { /* changed here; the profile can catch up next time */ });
+};
+
+// ---------------------------------------------------------------------------
+// Size, spacing, weight
+// ---------------------------------------------------------------------------
+
+const textControls = document.getElementById("text-controls");
+const leadingOptions = document.getElementById("leading-options");
+const readouts = Array.from(document.querySelectorAll<HTMLOutputElement>(".stepper-value"));
 
 const readoutText = (key: TextPreference, value: number): string => {
   if (key === "weight") return String(value);
@@ -108,13 +141,13 @@ const syncTextControls = (): void => {
     const value = readText(key);
     readout.textContent = readoutText(key, value);
     const stepper = readout.closest<HTMLElement>(".stepper");
-    const buttons = stepper ? Array.from(stepper.querySelectorAll<HTMLButtonElement>(".stepper-button")) : [];
-    for (const button of buttons) {
+    for (const button of Array.from(stepper?.querySelectorAll<HTMLButtonElement>(".stepper-button") ?? [])) {
       const direction = Number(button.dataset.step);
-      const limit = direction < 0 ? TEXT_RANGES[key].min : TEXT_RANGES[key].max;
-      button.disabled = value === limit;
+      button.disabled = value === (direction < 0 ? TEXT_RANGES[key].min : TEXT_RANGES[key].max);
     }
   }
+  const leading = leadingOptions?.querySelector<HTMLInputElement>(`input[value="${readText("leading")}"]`);
+  if (leading) leading.checked = true;
 };
 
 textControls?.addEventListener("click", (event) => {
@@ -126,6 +159,11 @@ textControls?.addEventListener("click", (event) => {
   syncTextControls();
 });
 
+leadingOptions?.addEventListener("change", (event) => {
+  applyText("leading", Number((event.target as HTMLInputElement).value));
+  syncTextControls();
+});
+
 document.getElementById("prefs-reset")?.addEventListener("click", () => {
   for (const key of Object.keys(TEXT_RANGES) as TextPreference[]) {
     applyText(key, TEXT_RANGES[key].fallback);
@@ -134,130 +172,24 @@ document.getElementById("prefs-reset")?.addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Profile-backed choices
+// Keeping the sheet in step with the rest of the page
 // ---------------------------------------------------------------------------
 
-const message = document.getElementById("prefs-message");
-const surfaceOptions = document.getElementById("surface-options");
-const fontOptions = document.getElementById("prefs-font-options");
-const fontNote = document.getElementById("prefs-font-note");
-const translationOptions = document.getElementById("prefs-translation-options");
-const translationNote = document.getElementById("prefs-translation-note");
-
-const check = (group: HTMLElement | null, value: string): void => {
-  const input = group?.querySelector<HTMLInputElement>(`input[value="${value}"]`);
-  if (input) input.checked = true;
-};
-
-const syncNotes = (): void => {
-  syncChipNote(fontOptions, fontNote);
-  syncChipNote(translationOptions, translationNote);
-};
-
-const say = (text: string): void => {
-  if (message) message.textContent = text;
-};
-
-const savePreference = async (body: Record<string, string>, saved: string): Promise<void> => {
-  say("Saving…");
-  try {
-    const response = await fetch("/api/profile/preferences", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    say(response.ok ? saved : "Changed here, but not saved to your profile.");
-  } catch {
-    say("Changed here, but not saved to your profile.");
-  }
-};
-
-surfaceOptions?.addEventListener("change", (event) => {
-  const value = (event.target as HTMLInputElement).value;
-  if (!isSurfaceChoice(value)) return;
-  crossfade(() => {
-    applyTheme(value);
-    syncThemeColor();
-  });
-});
-
-fontOptions?.addEventListener("change", (event) => {
-  const value = (event.target as HTMLInputElement).value;
-  if (!isFont(value)) return;
-  applyFont(value);
+const syncAll = (): void => {
+  const theme = surfaceOptions?.querySelector<HTMLInputElement>(`input[value="${surfaceChoice()}"]`);
+  if (theme) theme.checked = true;
+  syncFont();
   syncTextControls();
-  syncNotes();
-  announcePreferences({ fontPreference: value });
-  void savePreference({ fontPreference: value }, "Saved.");
-});
-
-translationOptions?.addEventListener("change", (event) => {
-  const value = (event.target as HTMLInputElement).value;
-  knownTranslation = value as TranslationPreference;
-  syncNotes();
-  announcePreferences({ translationPreference: value as TranslationPreference });
-  void (async () => {
-    // The reading is refetched only after the choice is stored, or the server
-    // would answer with the translation the reader has just left.
-    await savePreference({ translationPreference: value }, "Saved.");
-    // The reading page owns its own rendering, so it is told rather than driven.
-    dispatchEvent(new Event(TRANSLATION_CHANGED_EVENT));
-  })();
-});
-
-// ---------------------------------------------------------------------------
-// Keeping the menu in step with the rest of the page
-// ---------------------------------------------------------------------------
-
-let knownTranslation: TranslationPreference | null = null;
-let fetched = false;
-
-const syncFromProfile = (): void => {
-  check(surfaceOptions, surfaceChoice());
-  check(fontOptions, currentFont());
-  syncTextControls();
-  syncNotes();
-  if (knownTranslation) {
-    check(translationOptions, knownTranslation);
-    syncNotes();
-    return;
-  }
-  // /lists never loads a profile of its own, so the menu asks for one the
-  // first time it is opened there.
-  if (fetched) return;
-  fetched = true;
-  void (async () => {
-    try {
-      const response = await fetch("/api/profile");
-      if (!response.ok) return;
-      const profile = await response.json() as Profile;
-      knownTranslation = profile.translationPreference;
-      check(translationOptions, profile.translationPreference);
-      syncNotes();
-    } catch {
-      fetched = false;
-    }
-  })();
 };
 
-// Pages that already hold a profile hand it over, and announce their own
-// edits, so the menu never shows a stale choice.
+// The reading page hands over the profile it already holds, and the
+// Preferences page announces its own edits, so the sheet is never stale.
 addEventListener(PREFERENCES_EVENT, (event) => {
   const detail = (event as CustomEvent<PreferenceSync>).detail;
-  if (detail?.translationPreference) {
-    knownTranslation = detail.translationPreference;
-    fetched = true;
-    check(translationOptions, detail.translationPreference);
-  }
   if (detail?.fontPreference) {
-    check(fontOptions, detail.fontPreference);
+    syncFont();
     syncTextControls();
   }
-  syncNotes();
 });
 
-panel?.setAttribute("inert", "");
-syncTextControls();
-check(surfaceOptions, surfaceChoice());
-check(fontOptions, currentFont());
-syncNotes();
+syncAll();

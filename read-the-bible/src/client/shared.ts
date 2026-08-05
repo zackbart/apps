@@ -45,7 +45,7 @@ export type SurfaceChoice = ThemePreference | "system";
 export const THEME_COLORS: Record<ThemePreference, string> = {
   paper: "#ffffff",
   sepia: "#f6ecd9",
-  night: "#14120f",
+  night: "#111111",
 };
 
 export const THEME_KEY = "read-the-bible-theme";
@@ -116,11 +116,11 @@ const TEXT_VARS: Record<TextPreference, string> = {
 // Mirrors the per-family --reading-base sizes in global.css, so the size
 // readout can name the px a reader is actually getting.
 export const FONT_BASE_SIZE: Record<FontPreference, number> = {
-  "lexend": 16,
-  "crimson-pro": 18,
-  "lora": 16,
-  "eb-garamond": 18,
-  "cardo": 18,
+  "lexend": 17,
+  "crimson-pro": 19,
+  "lora": 17,
+  "eb-garamond": 19,
+  "cardo": 19,
 };
 
 // localStorage is reader-editable and survives across versions, so every read
@@ -186,9 +186,17 @@ export const onboardingPending = (): boolean =>
 // Cross-script events
 // ---------------------------------------------------------------------------
 
-// The preferences menu lives in the masthead but the reading page owns
-// rendering, so a translation change is announced rather than acted on.
+// Preferences and the walkthrough own the choice; the reading page owns the
+// rendering, so a translation change is announced rather than acted on. Naming
+// the translation in the announcement lets the reading be fetched by name,
+// which is what makes the walkthrough's preview answer on the tap instead of
+// after the choice has finished saving.
 export const TRANSLATION_CHANGED_EVENT = "read-the-bible:translation-changed";
+
+export const announceTranslation = (translation?: TranslationPreference): void => {
+  dispatchEvent(new CustomEvent(TRANSLATION_CHANGED_EVENT, { detail: { translation } }));
+};
+
 // Pages that already hold a profile hand it to the menu so it does not have
 // to fetch one, and announce their own edits so the menu stays in step.
 export const PREFERENCES_EVENT = "read-the-bible:preferences";

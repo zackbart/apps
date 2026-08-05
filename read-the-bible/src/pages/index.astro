@@ -1,60 +1,62 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
+import Sheet from "../components/Sheet.astro";
+import TypeSheet from "../components/TypeSheet.astro";
 ---
 <BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method." onboarding>
-  <main class="shell">
-    <Masthead current="today" />
+  <div class="scrollbar" id="reading-progress" aria-hidden="true"></div>
+  <Masthead current="today" />
 
-    <section class="welcome grid" id="welcome" aria-labelledby="welcome-label" hidden>
-      <div class="caption" id="welcome-label">Welcome</div>
-      <div class="welcome-body">
-        <p>One chapter from each of ten lists, every day. Each list moves through Scripture at its own pace, so the ten never line up the same way twice.</p>
-        <p>Today’s reading is below. Add your email to keep your place and get tomorrow’s reading sent to you — no password to create.</p>
+  <main class="page col" id="today">
+    <div class="page-head">
+      <span id="chapter-list">Loading…</span>
+      <span class="spacer"></span>
+      <span id="today-date"></span>
+    </div>
+
+    <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
+    <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
+    <p class="chapter-text" id="chapter-text"></p>
+
+    <!-- What is left when the chapter runs out. Turning the page is the dock's
+         job and the dock is always there, so nothing here repeats it. -->
+    <div class="reading-end" id="reading-end" hidden>
+      <!-- The offer a new reader gets in the flow of the page; the walkthrough
+           makes the same one, so only one of them is ever up. -->
+      <section class="welcome" id="welcome" hidden>
+        <p>Keep your place and reading choices across devices. No password to create.</p>
         <form class="email-form" id="email-form">
           <input id="profile-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" required />
           <button class="action" type="submit">Save my place</button>
         </form>
         <p class="profile-message" id="welcome-message" aria-live="polite"></p>
+      </section>
+
+      <div class="colophon">
+        <p id="translation-note"></p>
+        <p>The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="/about">explained here</a>.</p>
       </div>
-    </section>
-
-    <section class="saved grid" id="saved" aria-labelledby="saved-label" hidden>
-      <div class="caption" id="saved-label">Saved</div>
-      <p class="day-copy" id="saved-copy"></p>
-    </section>
-
-    <section class="day grid">
-      <div class="caption">Today</div>
-      <p class="day-copy"><span class="date" id="today-date">Loading…</span>Ten chapters, one page at a time. Tomorrow’s set begins at midnight where you are.</p>
-    </section>
-
-    <section class="reading-index grid" aria-labelledby="reading-index-label">
-      <div class="caption" id="reading-index-label">Reading order</div>
-      <ol class="index-list" id="reading-index"><li>Loading today’s chapters…</li></ol>
-    </section>
-
-    <section class="scripture" id="scripture" aria-label="Today's reading">
-      <div class="grid"><p class="status">Loading today’s reading…</p></div>
-    </section>
-
-    <nav class="pager grid" id="pager" aria-label="Today's chapters" hidden>
-      <div class="pager-controls">
-        <button class="text-button pager-prev" id="pager-prev" type="button"></button>
-        <span class="pager-count" id="pager-count" aria-live="polite"></span>
-        <button class="text-button pager-next" id="pager-next" type="button"></button>
-      </div>
-    </nav>
-
-    <section class="about grid">
-      <div class="caption">Colophon</div>
-      <div class="about-copy">
-        <p class="setting-note" id="translation-note">Scripture quotations are from the <a href="https://github.com/javascripture/javascripture" rel="external">English Standard Version</a>. The 2011 ESV text from JavaScripture; © Crossway.</p>
-        <p class="setting-note">ASV, ESV, KJV, and WEB text comes from <a href="https://github.com/javascripture/javascripture" rel="external">JavaScripture</a>. CSB, NASB, and NLT text was generated for personal use with <a href="https://github.com/jadenzaleski/bible-translations" rel="external">BibleTranslations</a>. Your daily email uses whichever translation you have chosen.</p>
-        <p class="setting-note">The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf" rel="external">explained here in his own words</a>.</p>
-      </div>
-    </section>
+    </div>
   </main>
+
+  <!-- Where you are in the reading. Only this page has one. -->
+  <nav class="dock" id="dock" aria-label="Reading controls">
+    <button class="dock-arrow" id="dock-prev" type="button" aria-label="Previous chapter">←</button>
+    <button class="dock-where" id="dock-where" type="button" aria-haspopup="dialog">
+      <span id="dock-reference">Today</span>
+      <span class="dock-position" id="dock-count"></span>
+    </button>
+    <button class="dock-arrow" id="dock-next" type="button" aria-label="Next chapter">→</button>
+    <span class="dock-divider" aria-hidden="true"></span>
+    <button class="dock-type" id="dock-type" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Type and surface">Aa</button>
+  </nav>
+
+  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s ten" metaId="day-sheet-meta">
+    <div id="day-list"></div>
+  </Sheet>
+
+  <TypeSheet />
 </BaseLayout>
 
 <script>
@@ -63,100 +65,160 @@ import Masthead from "../components/Masthead.astro";
     detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending,
     type Bootstrap, type Profile, type Reading, type ReadingsPayload, type Translation,
   } from "../client/shared";
+  import { createSheet } from "../client/sheet";
+  import { revealChrome } from "../client/chrome";
   import { startOnboarding } from "../client/onboarding";
 
-  const scripture = byId<HTMLElement>("scripture");
-  const readingIndex = byId<HTMLOListElement>("reading-index");
+  const chapterList = byId<HTMLElement>("chapter-list");
+  const chapterReference = byId<HTMLElement>("chapter-reference");
+  const chapterSub = byId<HTMLElement>("chapter-sub");
+  const chapterText = byId<HTMLElement>("chapter-text");
+  const readingEnd = byId<HTMLElement>("reading-end");
   const todayDate = byId<HTMLElement>("today-date");
   const welcome = byId<HTMLElement>("welcome");
-  const saved = byId<HTMLElement>("saved");
-  const savedCopy = byId<HTMLElement>("saved-copy");
   const emailForm = byId<HTMLFormElement>("email-form");
   const profileEmail = byId<HTMLInputElement>("profile-email");
   const welcomeMessage = byId<HTMLElement>("welcome-message");
   const translationNote = byId<HTMLElement>("translation-note");
 
-  const indexMarkup = (reading: Reading): string => `<li><a href="#list-${reading.listId}"><span class="index-number">${String(reading.listId).padStart(2, "0")}</span><span>${escapeHtml(reading.reference)}</span></a></li>`;
-
-  const chapterMarkup = (reading: Reading, translation: Translation): string => {
-    const verses = reading.verses.map((verse) => `<span class="verse"><span class="verse-number">${verse.verse}</span>${escapeHtml(verse.text)}</span>`).join(" ");
-    return `<article class="chapter-section" id="list-${reading.listId}"><div class="chapter-meta"><span class="chapter-number">${String(reading.listId).padStart(2, "0")}</span><span class="chapter-list">${escapeHtml(reading.listName)}</span></div><div class="chapter-body"><h2 class="chapter-title">${escapeHtml(reading.reference)} <span class="translation-mark">${escapeHtml(translation.shortName)}</span></h2><p class="chapter-text">${verses}</p></div></article>`;
-  };
-
-  // ---------------------------------------------------------------------------
-  // The pager: one chapter on the page at a time, turned rather than scrolled.
-  // ---------------------------------------------------------------------------
-
-  const pager = byId<HTMLElement>("pager");
-  const pagerPrev = byId<HTMLButtonElement>("pager-prev");
-  const pagerNext = byId<HTMLButtonElement>("pager-next");
-  const pagerCount = byId<HTMLElement>("pager-count");
+  const dock = byId<HTMLElement>("dock");
+  const dockPrev = byId<HTMLButtonElement>("dock-prev");
+  const dockNext = byId<HTMLButtonElement>("dock-next");
+  const dockWhere = byId<HTMLButtonElement>("dock-where");
+  const dockReference = byId<HTMLElement>("dock-reference");
+  const dockCount = byId<HTMLElement>("dock-count");
+  const dayList = byId<HTMLElement>("day-list");
+  const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
 
   let readings: Reading[] = [];
-  let currentChapter = 0;
+  let translation: Translation | null = null;
+  let current = 0;
 
-  const showChapter = (index: number, scroll = true): void => {
-    currentChapter = Math.min(Math.max(index, 0), readings.length - 1);
-    const sections = Array.from(scripture.querySelectorAll<HTMLElement>(".chapter-section"));
-    sections.forEach((section, i) => { section.hidden = i !== currentChapter; });
-    pagerCount.textContent = `${currentChapter + 1} of ${readings.length}`;
-    const previous = readings[currentChapter - 1];
-    const next = readings[currentChapter + 1];
-    // Invisible rather than hidden at the ends, so the three slots of the
-    // pager keep their places and the count stays centered.
-    pagerPrev.style.visibility = previous ? "" : "hidden";
-    pagerNext.style.visibility = next ? "" : "hidden";
-    if (previous) pagerPrev.textContent = `← ${previous.reference}`;
-    if (next) pagerNext.textContent = `${next.reference} →`;
-    // A turned page starts at its top, instantly — a long animated scroll
-    // would only replay the distance the pager exists to remove.
-    if (scroll) scrollTo({ top: scripture.getBoundingClientRect().top + scrollY - 12, behavior: "auto" });
+  const pad = (value: number): string => String(value).padStart(2, "0");
+
+  // ---------------------------------------------------------------------------
+  // The day's ten, in a sheet. Tapping the middle of the dock asks "where am I
+  // in today?" and this is the answer — the whole day at once, on one screen.
+  // ---------------------------------------------------------------------------
+
+  const daySheet = createSheet("day-sheet");
+
+  const renderDayList = (): void => {
+    dayList.innerHTML = readings.map((reading, index) => `
+      <button class="sheet-row" type="button" data-index="${index}" aria-current="${index === current}">
+        <span class="number">${pad(reading.listId)}</span>
+        <span>
+          <span class="reference">${escapeHtml(reading.reference)}</span>
+          <span class="list-name">${escapeHtml(reading.listName)}</span>
+        </span>
+        <span class="mark" aria-hidden="true">${index === current ? "●" : ""}</span>
+      </button>`).join("");
+    daySheetMeta.textContent = readings.length ? `${current + 1} of ${readings.length}` : "";
   };
 
-  pagerPrev.addEventListener("click", () => showChapter(currentChapter - 1));
-  pagerNext.addEventListener("click", () => showChapter(currentChapter + 1));
-
-  // The reading-order list is the other way to turn: each entry opens its
-  // chapter instead of jumping down a long page.
-  readingIndex.addEventListener("click", (event) => {
-    const link = (event.target as HTMLElement).closest("a");
-    if (!link) return;
-    event.preventDefault();
-    const index = readings.findIndex((reading) => `#list-${reading.listId}` === link.hash);
-    if (index >= 0) showChapter(index);
+  dayList.addEventListener("click", (event) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>(".sheet-row");
+    if (!row) return;
+    showChapter(Number(row.dataset.index));
+    daySheet?.close();
   });
+
+  dockWhere.addEventListener("click", () => {
+    renderDayList();
+    daySheet?.open();
+  });
+
+  // ---------------------------------------------------------------------------
+  // One chapter on the page at a time, turned rather than scrolled.
+  // ---------------------------------------------------------------------------
+
+  const showChapter = (index: number, scroll = true): void => {
+    if (readings.length === 0) return;
+    current = Math.min(Math.max(index, 0), readings.length - 1);
+    const reading = readings[current];
+
+    chapterList.textContent = `List ${pad(reading.listId)} · ${reading.listName}`;
+    chapterReference.textContent = reading.reference;
+    chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${translation ? ` · ${translation.name}` : ""}`;
+    chapterText.innerHTML = reading.verses.map((verse) =>
+      `<span class="verse"><span class="verse-number">${verse.verse}</span>${escapeHtml(verse.text)}</span>`).join(" ");
+
+    dockReference.textContent = reading.reference;
+    dockCount.textContent = `${current + 1}/${readings.length}`;
+    dockPrev.disabled = current === 0;
+    dockNext.disabled = current === readings.length - 1;
+
+    renderDayList();
+    // A turned page starts at its top, instantly — an animated scroll would
+    // only replay the distance the dock exists to remove.
+    if (scroll) {
+      scrollTo({ top: 0, behavior: "auto" });
+      revealChrome();
+    }
+  };
+
+  dockPrev.addEventListener("click", () => showChapter(current - 1));
+  dockNext.addEventListener("click", () => showChapter(current + 1));
+
+  addEventListener("keydown", (event) => {
+    if (event.target instanceof HTMLElement && event.target.closest("input,select,textarea")) return;
+    if (document.querySelector('.sheet-root[data-state="open"]')) return;
+    if (event.key === "ArrowLeft") showChapter(current - 1);
+    if (event.key === "ArrowRight") showChapter(current + 1);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Loading
+  // ---------------------------------------------------------------------------
 
   function renderReadings(data: ReadingsPayload): void {
     todayDate.textContent = data.dateLabel;
     readings = data.readings;
-    readingIndex.innerHTML = data.readings.map(indexMarkup).join("");
-    scripture.innerHTML = data.readings.map((reading) => chapterMarkup(reading, data.translation)).join("");
-    pager.hidden = readings.length === 0;
+    translation = data.translation;
+    readingEnd.hidden = readings.length === 0;
+    dock.hidden = readings.length === 0;
     // A translation change re-renders in place; the open chapter stays open.
-    showChapter(currentChapter, false);
+    showChapter(current, false);
     // Only the sentence is replaced, never the paragraph, so the colophon's
     // quieter treatment survives a translation change.
-    translationNote.innerHTML = `Scripture quotations are from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
+    translationNote.innerHTML = `Scripture from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
   }
 
   function renderReadingsError(): void {
-    readingIndex.innerHTML = "";
-    pager.hidden = true;
-    scripture.innerHTML = '<div class="grid"><p class="status">Today’s reading could not be loaded. Check your connection and refresh.</p></div>';
+    chapterList.textContent = "";
+    chapterSub.textContent = "Today’s reading could not be loaded. Check your connection and refresh.";
+    chapterText.innerHTML = "";
+    readingEnd.hidden = true;
+    dock.hidden = true;
   }
 
-  async function loadReadings(): Promise<void> {
+  // Tapping down a list of translations starts a request per tap, and the
+  // walkthrough invites exactly that. Each new one cancels the one before it,
+  // so the reading always ends up showing the translation last chosen however
+  // the earlier requests happen to land.
+  let inflight: AbortController | null = null;
+
+  async function loadReadings(translation?: string): Promise<void> {
+    inflight?.abort();
+    const controller = new AbortController();
+    inflight = controller;
+    const url = translation
+      ? `/api/readings?translation=${encodeURIComponent(translation)}`
+      : "/api/readings";
     try {
-      const response = await fetch("/api/readings");
+      const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error("Unable to load readings");
       renderReadings(await response.json() as ReadingsPayload);
-    } catch {
+    } catch (error) {
+      if ((error as Error).name === "AbortError") return;
       renderReadingsError();
+    } finally {
+      if (inflight === controller) inflight = null;
     }
   }
 
   // The reading page only cares whether a profile exists and which face to set;
-  // everything else about the profile lives on /profile.
+  // everything else about the profile lives on /preferences.
   function applyProfile(profile: Profile): void {
     applyFont(profile.fontPreference);
     announcePreferences({
@@ -178,6 +240,15 @@ import Masthead from "../components/Masthead.astro";
     welcome.hidden = false;
   }
 
+  // An address that has been taken is worth one quiet line, in the place the
+  // form was standing — not a panel of its own.
+  const confirmSaved = (copy: string): void => {
+    emailForm.hidden = true;
+    welcome.hidden = false;
+    welcome.querySelector("p")?.remove();
+    welcomeMessage.textContent = copy;
+  };
+
   addEventListener(ONBOARDING_CLOSED_EVENT, (event) => {
     const email = (event as CustomEvent<{ email: string | null }>).detail?.email ?? null;
     if (!email) {
@@ -186,9 +257,7 @@ import Masthead from "../components/Masthead.astro";
       welcome.hidden = false;
       return;
     }
-    welcome.hidden = true;
-    saved.hidden = false;
-    savedCopy.innerHTML = `Saved to ${escapeHtml(email)}. Tomorrow’s reading will be emailed to you. <a href="/profile">Open your profile</a> to change delivery, translation, or type.`;
+    confirmSaved(`Saved to ${email}. Set up delivery in Preferences.`);
   });
 
   emailForm.addEventListener("submit", async (event) => {
@@ -210,11 +279,9 @@ import Masthead from "../components/Masthead.astro";
         welcomeMessage.textContent = data.error || "Your place could not be saved.";
         return;
       }
-      welcome.hidden = true;
-      saved.hidden = false;
-      savedCopy.innerHTML = data.existing
-        ? `Welcome back. Your reading below picks up where you left off. <a href="/profile">Open your profile</a> to change delivery, translation, or type.`
-        : `Saved to ${escapeHtml(profileEmail.value)}. Tomorrow’s reading will be emailed to you. <a href="/profile">Open your profile</a> to set the time, translation, and type.`;
+      confirmSaved(data.existing
+        ? "Welcome back. Your reading picks up where you left off."
+        : `Saved to ${profileEmail.value}. Set up delivery in Preferences.`);
       dispatchEvent(new Event("read-the-bible:install-invite"));
       await loadReadings();
     } catch {
@@ -225,9 +292,13 @@ import Masthead from "../components/Masthead.astro";
     }
   });
 
-  // The preferences menu saves the translation; this page owns the reading,
-  // so it fetches the new text itself when it hears the choice changed.
-  addEventListener(TRANSLATION_CHANGED_EVENT, () => { void loadReadings(); });
+  // Preferences and the walkthrough own the translation; this page owns the
+  // reading, so it fetches the new text itself when it hears the choice
+  // changed — by name when it was told one, so it need not wait for the save.
+  addEventListener(TRANSLATION_CHANGED_EVENT, (event) => {
+    const detail = (event as CustomEvent<{ translation?: string } | undefined>).detail;
+    void loadReadings(detail?.translation);
+  });
 
   async function bootstrap(): Promise<void> {
     try {

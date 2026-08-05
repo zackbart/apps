@@ -205,7 +205,7 @@ const daysBetween = (start: string, end: string): number => {
 async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<void> {
   await db.batch([
     db.prepare(
-      "INSERT OR IGNORE INTO readers (id, font_preference, translation_preference) VALUES (?, ?, ?)",
+      "INSERT OR IGNORE INTO readers (id, emails_enabled, font_preference, translation_preference) VALUES (?, 0, ?, ?)",
     ).bind(id, DEFAULT_FONT, DEFAULT_TRANSLATION),
     ...LISTS.map((list) => db.prepare(
       "INSERT OR IGNORE INTO progress (reader_id, list_id, anchor_date) VALUES (?, ?, ?)",
@@ -283,7 +283,13 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
+  // The walkthrough shows a translation the moment it is tapped, so the reading
+  // can be asked for by name rather than waiting for the choice to finish
+  // saving. Only a name we ship counts; anything else falls back to the row.
+  const asked = new URL(request.url).searchParams.get("translation");
+  const translation = (TRANSLATION_IDS as string[]).includes(asked ?? "")
+    ? asked as TranslationPreference
+    : profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const readings = await readingsForReader(env.DB, reader.id, today, translation);
   return json({ date: today, dateLabel: dateLabel(today), translation: TRANSLATIONS[translation], readings }, {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
@@ -377,11 +383,12 @@ async function saveProfile(request: Request, env: Env): Promise<Response> {
   const existing = await env.DB.prepare("SELECT id FROM readers WHERE email = ?").bind(email).first<{ id: string }>();
   const targetId = existing?.id ?? current.id;
   if (!existing) {
-    // The browser knows the reader's zone; adopting it here means the delivery
-    // time they pick later already means what they expect.
+    // The browser knows the reader's zone; adopting it here means the preferred
+    // delivery time they pick later already means what they expect. Adding an
+    // email saves the profile, but does not turn on delivery.
     const timeZone = normalizeTimeZone(payload.timeZone) ?? DEFAULT_TIME_ZONE;
     await env.DB.prepare(
-      "UPDATE readers SET email = ?, emails_enabled = 1, time_zone = ? WHERE id = ?",
+      "UPDATE readers SET email = ?, emails_enabled = 0, time_zone = ? WHERE id = ?",
     ).bind(email, timeZone, current.id).run();
   }
 
@@ -439,6 +446,28 @@ async function savePreferences(request: Request, env: Env): Promise<Response> {
   if (hasTranslation) statements.push(env.DB.prepare("UPDATE readers SET translation_preference = ? WHERE id = ?").bind(payload.translationPreference, reader.id));
   await env.DB.batch(statements);
   return json({ ok: true, fontPreference: payload.fontPreference, translationPreference: payload.translationPreference });
+}
+
+async function saveSchedule(request: Request, env: Env): Promise<Response> {
+  let payload: { timeZone?: unknown; deliveryHour?: unknown };
+  try {
+    payload = await request.json<{ timeZone?: unknown; deliveryHour?: unknown }>();
+  } catch {
+    return json({ error: "That time could not be read." }, { status: 400 });
+  }
+  const timeZone = normalizeTimeZone(payload.timeZone);
+  if (!timeZone) return json({ error: "Choose your time zone." }, { status: 400 });
+  const deliveryHour = Number(payload.deliveryHour);
+  if (!Number.isInteger(deliveryHour) || deliveryHour < 0 || deliveryHour > 23) {
+    return json({ error: "Choose a delivery time." }, { status: 400 });
+  }
+
+  const reader = readerId(request);
+  await ensureReader(env.DB, reader.id);
+  await env.DB.prepare(
+    "UPDATE readers SET time_zone = ?, delivery_hour = ? WHERE id = ?",
+  ).bind(timeZone, deliveryHour, reader.id).run();
+  return json({ ok: true, timeZone, deliveryHour });
 }
 
 const ONBOARDING_ANSWERS = new Set(["seen", "completed", "skipped"]);
@@ -902,7 +931,12 @@ async function restoreProfile(request: Request, env: Env, id: string): Promise<R
     "SELECT id FROM readers WHERE id = ? AND email IS NOT NULL",
   ).bind(id).first<{ id: string }>();
   if (!profile) return new Response("Profile link not found.", { status: 404 });
-  const location = new URL("/", request.url).toString();
+  // The daily email links here to restore the cookie, and sometimes it means
+  // a particular page — "change this in Preferences". Only the app's own
+  // routes are honoured, so the link can't be turned into an open redirect.
+  const wanted = new URL(request.url).searchParams.get("to");
+  const to = wanted && ["/", "/about", "/preferences"].includes(wanted) ? wanted : "/";
+  const location = new URL(to, request.url).toString();
   return new Response(null, {
     status: 302,
     headers: { location, "set-cookie": cookieHeader(id, request), "cache-control": "no-store" },
@@ -1055,6 +1089,10 @@ export default {
     if (request.method === "PUT" && url.pathname === "/api/profile/preferences") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return savePreferences(request, env);
+    }
+    if (request.method === "PUT" && url.pathname === "/api/profile/schedule") {
+      if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
+      return saveSchedule(request, env);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/email") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });

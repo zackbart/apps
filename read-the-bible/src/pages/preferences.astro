@@ -1,0 +1,568 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Masthead from "../components/Masthead.astro";
+import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
+---
+<BaseLayout title="Preferences — Read the Bible" description="Delivery time, translation, Kindle, and where each list starts.">
+  <Masthead current="preferences" />
+
+  <main class="page col">
+    <div class="page-head"><span>Preferences</span></div>
+    <h1 class="page-title">What you read, and when it arrives.</h1>
+    <p class="lede" id="profile-copy">Loading your profile…</p>
+
+    <section id="signed-out" hidden>
+      <div class="group">
+        <a class="row" href="/">
+          <span class="row-name">Go to today’s reading<small>Add your email there to save your place and reading choices</small></span>
+          <span class="row-value">→</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Delivery: three ways the daily reading can arrive. Email and Kindle
+         follow the saved profile; push belongs to this installed device. -->
+    <section class="preference-section" id="delivery-section">
+      <p class="group-label">Delivery</p>
+
+      <div id="delivery-profile" hidden>
+        <form class="preference-block" id="delivery-form">
+          <h2 class="preference-block-title">Email</h2>
+          <div class="group">
+            <button class="row" id="daily-email-row" type="button" role="switch" aria-checked="false">
+              <span class="row-name">Daily email</span>
+              <span class="switch" aria-hidden="true"><i></i></span>
+            </button>
+            <div class="row">
+              <span class="row-name"><label for="delivery-hour">Send at</label></span>
+              <span class="pick"><select id="delivery-hour"></select></span>
+            </div>
+            <div class="row">
+              <span class="row-name"><label for="time-zone">Time zone</label></span>
+              <span class="pick"><select id="time-zone"></select></span>
+            </div>
+            <div class="row">
+              <span class="row-name"><label for="email-content">Contents</label></span>
+              <span class="pick"><select id="email-content">
+                <option value="link">List and link</option>
+                <option value="full">Full text</option>
+              </select></span>
+            </div>
+          </div>
+          <div class="sheet-actions">
+            <a href="/email-preview" target="_blank" rel="noopener">Preview</a>
+            <button class="action" type="submit">Save email</button>
+          </div>
+          <p class="profile-message" id="delivery-message" aria-live="polite"></p>
+        </form>
+
+        <form class="preference-block" id="kindle-form">
+          <h2 class="preference-block-title">Kindle</h2>
+          <div class="group">
+            <label class="row">
+              <span class="row-name">Kindle address</span>
+              <input id="kindle-email" type="email" inputmode="email" autocomplete="off" placeholder="name_123@kindle.com" />
+            </label>
+            <button class="row" id="kindle-enabled-row" type="button" role="switch" aria-checked="false">
+              <span class="row-name">Daily Kindle delivery</span>
+              <span class="switch" aria-hidden="true"><i></i></span>
+            </button>
+            <button class="row" id="kindle-confirmed-row" type="button" role="switch" aria-checked="false">
+              <span class="row-name" id="kindle-confirmed-copy">Sending address approved</span>
+              <span class="switch" aria-hidden="true"><i></i></span>
+            </button>
+            <button class="row" id="kindle-test" type="button">
+              <span class="row-name">Send today’s reading</span>
+              <span class="row-value">→</span>
+            </button>
+          </div>
+          <p class="group-note" id="kindle-sender-note"></p>
+          <div class="sheet-actions">
+            <a href="/kindle-preview" target="_blank" rel="noopener">Preview</a>
+            <button class="action" type="submit">Save Kindle</button>
+          </div>
+          <p class="profile-message" id="kindle-message" aria-live="polite"></p>
+        </form>
+      </div>
+
+      <section class="preference-block" id="notify-section" hidden>
+        <h2 class="preference-block-title">Push notifications</h2>
+        <div class="group" id="notify-controls" hidden>
+          <button class="row" id="notify-row" type="button" role="switch" aria-checked="false" hidden>
+            <span class="row-name">Daily notification</span>
+            <span class="switch" aria-hidden="true"><i></i></span>
+          </button>
+          <button class="row" id="notify-test" type="button" hidden>
+            <span class="row-name">Send a test notification</span>
+            <span class="row-value">→</span>
+          </button>
+        </div>
+        <p class="group-note" id="notify-note"></p>
+        <p class="profile-message" id="notify-message" aria-live="polite"></p>
+      </section>
+    </section>
+
+    <div id="profile-rest" hidden>
+      <!-- The same compact choices used during onboarding. -->
+      <section class="preference-section">
+        <p class="group-label">Reading</p>
+        <div class="preference-choice">
+          <div class="sheet-block-label">Version</div>
+          <div class="option-card">
+            <div class="tiles" id="translation-options" role="radiogroup" aria-label="Bible version">
+              {TRANSLATION_OPTIONS.map((option) => (
+                <label class="chip">
+                  <input type="radio" name="preference-translation" value={option.value} data-note={`${option.name} — ${option.note}.`} />
+                  <span class="chip-face">{option.short}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <p class="chip-note" id="translation-note"></p>
+        </div>
+
+        <div class="preference-choice">
+          <div class="sheet-block-label">Typeface</div>
+          <div class="option-card">
+            <div class="tiles tiles--faces" id="font-options" role="radiogroup" aria-label="Reading typeface">
+              {FONT_OPTIONS.map((option) => (
+                <label class="chip chip-font" data-value={option.value}>
+                  <input type="radio" name="preference-font" value={option.value} />
+                  <span class="chip-face">{option.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+        <p class="profile-message" id="reading-message" aria-live="polite"></p>
+      </section>
+
+      <form class="preference-section" id="rotation-form">
+        <p class="group-label">Progress</p>
+        <div class="group" id="rotation-fields"></div>
+        <div class="sheet-actions">
+          <button class="action" type="submit">Save progress</button>
+        </div>
+        <p class="profile-message" id="rotation-message" aria-live="polite"></p>
+      </form>
+    </div>
+  </main>
+</BaseLayout>
+
+<script>
+  import {
+    PREFERENCES_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont, byId,
+    detectedTimeZone, escapeHtml, hourLabel, jsonBody, selectById, syncChipNote, timeZones,
+    zoneCity, zoneRegion,
+    type FontPreference, type PreferenceSync, type Profile, type TranslationPreference,
+  } from "../client/shared";
+  import {
+    currentSubscription, disablePush, enablePush, markOffered, pushState, registerSubscription, standalone,
+  } from "../client/push";
+
+  const profileCopy = byId<HTMLElement>("profile-copy");
+  const signedOut = byId<HTMLElement>("signed-out");
+  const deliveryProfile = byId<HTMLElement>("delivery-profile");
+  const profileRest = byId<HTMLElement>("profile-rest");
+  const notifySection = byId<HTMLElement>("notify-section");
+  const notifyControls = byId<HTMLElement>("notify-controls");
+  const notifyNote = byId<HTMLElement>("notify-note");
+  const notifyRow = byId<HTMLButtonElement>("notify-row");
+  const notifyTest = byId<HTMLButtonElement>("notify-test");
+  const notifyMessage = byId<HTMLElement>("notify-message");
+  const deliveryForm = byId<HTMLFormElement>("delivery-form");
+  const dailyEmailRow = byId<HTMLButtonElement>("daily-email-row");
+  const deliveryHour = selectById("delivery-hour");
+  const timeZone = selectById("time-zone");
+  const emailContent = selectById("email-content");
+  const deliveryMessage = byId<HTMLElement>("delivery-message");
+  const translationOptions = byId<HTMLElement>("translation-options");
+  const translationNote = byId<HTMLElement>("translation-note");
+  const fontOptions = byId<HTMLElement>("font-options");
+  const readingMessage = byId<HTMLElement>("reading-message");
+  const kindleForm = byId<HTMLFormElement>("kindle-form");
+  const kindleEmail = byId<HTMLInputElement>("kindle-email");
+  const kindleEnabledRow = byId<HTMLButtonElement>("kindle-enabled-row");
+  const kindleConfirmedRow = byId<HTMLButtonElement>("kindle-confirmed-row");
+  const kindleConfirmedCopy = byId<HTMLElement>("kindle-confirmed-copy");
+  const kindleSenderNote = byId<HTMLElement>("kindle-sender-note");
+  const kindleMessage = byId<HTMLElement>("kindle-message");
+  const kindleTest = byId<HTMLButtonElement>("kindle-test");
+  const rotationForm = byId<HTMLFormElement>("rotation-form");
+  const rotationFields = byId<HTMLElement>("rotation-fields");
+  const rotationMessage = byId<HTMLElement>("rotation-message");
+
+  // A switch is a button, not a checkbox: it reads its own state and says so.
+  const isOn = (row: HTMLElement): boolean => row.getAttribute("aria-checked") === "true";
+  const setOn = (row: HTMLElement, on: boolean): void => { row.setAttribute("aria-checked", String(on)); };
+  const bindSwitch = (row: HTMLElement, onChange?: (on: boolean) => void): void => {
+    row.addEventListener("click", () => {
+      if ((row as HTMLButtonElement).disabled) return;
+      setOn(row, !isOn(row));
+      onChange?.(isOn(row));
+    });
+  };
+
+  deliveryHour.innerHTML = Array.from({ length: 24 }, (_, hour) =>
+    `<option value="${hour}">${hourLabel(hour)}</option>`).join("");
+
+  // ~400 IANA zones, grouped by region so the list is scannable and the
+  // browser's type-ahead lands on a city rather than a continent.
+  timeZone.innerHTML = Object.entries(
+    timeZones().reduce<Record<string, string[]>>((groups, zone) => {
+      (groups[zoneRegion(zone)] ??= []).push(zone);
+      return groups;
+    }, {}),
+  ).map(([region, zones]) =>
+    `<optgroup label="${escapeHtml(region)}">${zones.map((zone) =>
+      `<option value="${escapeHtml(zone)}">${escapeHtml(zoneCity(zone))}</option>`).join("")}</optgroup>`,
+  ).join("");
+
+  // A <select> ignores text-align on iOS, so a picker capped at a width wider
+  // than its current value left-aligns inside its own box and drifts away from
+  // the chevron — which is how "New York" ended up adrift from "6:00 AM" one
+  // row above it. The select stays where it is, invisible and covering the
+  // whole picker so it is still what a tap opens; what is *drawn* is a span we
+  // align ourselves. Called again after any render, because the rotation rows
+  // are built from markup.
+  const syncPicks = (): void => {
+    for (const pick of Array.from(document.querySelectorAll<HTMLElement>(".pick"))) {
+      const select = pick.querySelector("select") as HTMLSelectElement | null;
+      if (!select) continue;
+      let value = pick.querySelector<HTMLElement>(".pick-value");
+      if (!value) {
+        value = document.createElement("span");
+        value.className = "pick-value";
+        value.setAttribute("aria-hidden", "true");
+        pick.appendChild(value);
+      }
+      value.textContent = select.options[select.selectedIndex]?.textContent ?? "";
+    }
+  };
+
+  // A dozen short reads on any change is cheaper than tracking which picker
+  // moved, and it keeps the rotation rows correct however they were rebuilt.
+  addEventListener("change", () => syncPicks());
+
+  bindSwitch(dailyEmailRow);
+  bindSwitch(kindleEnabledRow);
+  bindSwitch(kindleConfirmedRow);
+
+  let hasKindleSender = false;
+
+  function renderProfile(profile: Profile): void {
+    hasKindleSender = Boolean(profile.kindleSender);
+    if (!profile.email) {
+      profileCopy.textContent = "You have not saved a profile yet.";
+      signedOut.hidden = false;
+      deliveryProfile.hidden = true;
+      profileRest.hidden = true;
+      return;
+    }
+    signedOut.hidden = true;
+    deliveryProfile.hidden = false;
+    profileRest.hidden = false;
+    profileCopy.textContent = profile.email;
+
+    setOn(dailyEmailRow, profile.emailsEnabled);
+    emailContent.value = profile.emailContentPreference;
+    deliveryHour.value = String(profile.deliveryHour);
+    // A profile saved before zones existed keeps the old default; if the
+    // browser disagrees, the reader's own zone is a better starting guess.
+    timeZone.value = profile.timeZone;
+    if (!timeZone.value) timeZone.value = detectedTimeZone();
+
+    // These are the same two choices offered during onboarding. The face also
+    // applies immediately so the tiles answer the tap on this page.
+    applyFont(profile.fontPreference);
+    checkChoice(translationOptions, profile.translationPreference);
+    checkChoice(fontOptions, profile.fontPreference);
+    syncChipNote(translationOptions, translationNote);
+    announcePreferences({
+      fontPreference: profile.fontPreference,
+      translationPreference: profile.translationPreference,
+    });
+
+    kindleEmail.value = profile.kindleEmail ?? "";
+    setOn(kindleEnabledRow, profile.kindleEnabled);
+    setOn(kindleConfirmedRow, profile.kindleSenderConfirmed);
+    kindleEnabledRow.disabled = !profile.kindleSender;
+    kindleConfirmedRow.disabled = !profile.kindleSender;
+    kindleTest.disabled = !profile.kindleSender;
+    if (profile.kindleSender) {
+      kindleConfirmedCopy.textContent = `${profile.kindleSender} is approved`;
+      kindleSenderNote.textContent = "Approve this address in Amazon’s Personal Document Settings.";
+    } else {
+      kindleConfirmedCopy.textContent = "Sending address approved";
+      kindleSenderNote.textContent = "Kindle delivery is not available yet; you can still save the address.";
+    }
+
+    rotationFields.innerHTML = profile.lists.map((list) => {
+      const options = list.options.map((option) =>
+        `<option value="${option.position}"${option.position === list.position ? " selected" : ""}>${escapeHtml(option.reference)}</option>`).join("");
+      return `<div class="row">
+        <span class="row-number">${String(list.id).padStart(2, "0")}</span>
+        <span class="row-name">${escapeHtml(list.name)}</span>
+        <span class="pick"><select aria-label="Where ${escapeHtml(list.name)} starts" data-list-id="${list.id}">${options}</select></span>
+      </div>`;
+    }).join("");
+    syncPicks();
+  }
+
+  async function loadProfile(): Promise<void> {
+    try {
+      const response = await fetch("/api/profile");
+      if (!response.ok) throw new Error("Unable to load the profile");
+      renderProfile(await response.json() as Profile);
+    } catch {
+      profileCopy.textContent = "Your profile could not be loaded. Check your connection and refresh.";
+    }
+  }
+
+  const saving = async (
+    button: HTMLButtonElement,
+    message: HTMLElement,
+    label: string,
+    run: () => Promise<string>,
+  ): Promise<void> => {
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = label;
+    message.textContent = "";
+    try {
+      message.textContent = await run();
+    } catch {
+      message.textContent = "That could not be saved. Check your connection and try again.";
+    } finally {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // Reading — the same compact version and typeface choices as onboarding
+  // ---------------------------------------------------------------------------
+
+  const checkChoice = (group: HTMLElement, value: string): void => {
+    const input = group.querySelector<HTMLInputElement>(`input[value="${value}"]`);
+    if (input) input.checked = true;
+  };
+
+  const saveReadingPreference = async (body: PreferenceSync, saved: string): Promise<void> => {
+    readingMessage.textContent = "Saving…";
+    try {
+      const response = await fetch("/api/profile/preferences", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      readingMessage.textContent = response.ok ? saved : "That could not be saved.";
+      if (response.ok && body.translationPreference) {
+        dispatchEvent(new Event(TRANSLATION_CHANGED_EVENT));
+      }
+    } catch {
+      readingMessage.textContent = "That could not be saved.";
+    }
+  };
+
+  translationOptions.addEventListener("change", (event) => {
+    const value = (event.target as HTMLInputElement).value as TranslationPreference;
+    syncChipNote(translationOptions, translationNote);
+    announcePreferences({ translationPreference: value });
+    void saveReadingPreference({ translationPreference: value }, "Version saved.");
+  });
+
+  fontOptions.addEventListener("change", (event) => {
+    const value = (event.target as HTMLInputElement).value as FontPreference;
+    applyFont(value);
+    announcePreferences({ fontPreference: value });
+    void saveReadingPreference({ fontPreference: value }, "Typeface saved.");
+  });
+
+  // Keep these controls in step with changes made during onboarding or in Aa.
+  addEventListener(PREFERENCES_EVENT, (event) => {
+    const detail = (event as CustomEvent<PreferenceSync>).detail;
+    if (detail?.translationPreference) {
+      checkChoice(translationOptions, detail.translationPreference);
+      syncChipNote(translationOptions, translationNote);
+    }
+    if (detail?.fontPreference) checkChoice(fontOptions, detail.fontPreference);
+  });
+
+  deliveryForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const button = deliveryForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    void saving(button, deliveryMessage, "Saving…", async () => {
+      const response = await fetch("/api/profile/email", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          enabled: isOn(dailyEmailRow),
+          contentPreference: emailContent.value,
+          timeZone: timeZone.value,
+          deliveryHour: Number(deliveryHour.value),
+        }),
+      });
+      const data = await jsonBody(response);
+      if (!response.ok) return data.error || "Your delivery settings could not be saved.";
+      return isOn(dailyEmailRow)
+        ? `Saved. Your reading arrives at ${hourLabel(Number(deliveryHour.value))} in ${zoneCity(timeZone.value)}.`
+        : "Saved. Daily email is off.";
+    });
+  });
+
+  kindleForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const button = kindleForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    void saving(button, kindleMessage, "Saving…", async () => {
+      const response = await fetch("/api/profile/kindle", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          kindleEmail: kindleEmail.value,
+          enabled: isOn(kindleEnabledRow),
+          senderConfirmed: isOn(kindleConfirmedRow),
+        }),
+      });
+      const data = await jsonBody(response);
+      return response.ok ? "Saved." : (data.error || "Your Kindle settings could not be saved.");
+    });
+  });
+
+  kindleTest.addEventListener("click", async () => {
+    kindleTest.disabled = true;
+    kindleMessage.textContent = "Sending…";
+    try {
+      const response = await fetch("/api/profile/kindle/test", { method: "POST" });
+      const data = await jsonBody(response);
+      kindleMessage.textContent = response.ok
+        ? "Sent. Today’s reading should appear in your Kindle library shortly."
+        : (data.error || "Today’s reading could not be sent.");
+    } catch {
+      kindleMessage.textContent = "Today’s reading could not be sent. Check your connection and try again.";
+    } finally {
+      kindleTest.disabled = !hasKindleSender;
+    }
+  });
+
+  rotationForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const button = rotationForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const positions = Array.from(rotationFields.querySelectorAll("select"))
+      .map((select) => Number((select as HTMLSelectElement).value));
+    void saving(button, rotationMessage, "Saving…", async () => {
+      const response = await fetch("/api/profile/positions", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ positions }),
+      });
+      const data = await jsonBody(response);
+      if (!response.ok) return data.error || "Your progress could not be saved.";
+      await loadProfile();
+      return "Progress saved.";
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Notifications
+  // ---------------------------------------------------------------------------
+
+  const NOTIFY_RESULTS: Record<string, string> = {
+    enabled: "On. Your reading will find you each morning.",
+    disabled: "Off. This device will not be notified.",
+    denied: "Your browser is blocking notifications for this site.",
+    dismissed: "Nothing changed.",
+    failed: "That could not be saved. Check your connection and try again.",
+    unsupported: "This browser cannot send notifications.",
+  };
+
+  // The switch holds no preference of its own: it reports the browser's
+  // permission and whether a subscription actually exists. When the browser is
+  // refusing, it says so plainly rather than offering a switch that cannot work.
+  async function renderNotifications(): Promise<void> {
+    notifySection.hidden = false;
+    notifyControls.hidden = true;
+    notifyRow.hidden = true;
+    notifyTest.hidden = true;
+    if (!standalone()) {
+      notifyNote.textContent = "Add Read the Bible to your Home Screen, then open it there to turn on notifications.";
+      return;
+    }
+
+    const state = pushState();
+    if (state === "unsupported") {
+      notifyNote.textContent = "Notifications are not supported on this device.";
+      return;
+    }
+    if (state === "needs-install") {
+      notifyNote.textContent = "Open Read the Bible from your Home Screen to turn on notifications.";
+      return;
+    }
+    notifyControls.hidden = false;
+    notifyRow.hidden = false;
+    if (state === "denied") {
+      setOn(notifyRow, false);
+      notifyRow.disabled = true;
+      notifyNote.textContent = "Notifications are blocked for this site in your browser settings. Allow them there, then reload this page.";
+      return;
+    }
+    notifyRow.disabled = false;
+    notifyNote.textContent = "Every device is set separately.";
+    const subscription = state === "granted" ? await currentSubscription() : null;
+    setOn(notifyRow, Boolean(subscription));
+    // The test only means anything on a device that is actually subscribed.
+    notifyTest.hidden = !subscription;
+    // A subscription this browser still holds but the server may have lost:
+    // handing it back is what makes the switch's "on" true again.
+    if (subscription) void registerSubscription(subscription);
+  }
+
+  notifyRow.addEventListener("click", () => {
+    if (notifyRow.disabled) return;
+    const wanted = !isOn(notifyRow);
+    // Driven by the reader's own click, so the permission prompt still counts
+    // as gestured — nothing may be awaited before enablePush() is called.
+    const outcome: Promise<string> = wanted
+      ? enablePush()
+      : disablePush().then((ok) => (ok ? "disabled" : "failed"));
+    // Deciding here is an answer too, so the invitation never asks again.
+    markOffered();
+    setOn(notifyRow, wanted);
+    notifyRow.disabled = true;
+    notifyMessage.textContent = wanted ? "Turning on…" : "Turning off…";
+    void outcome.catch(() => "failed").then(async (result) => {
+      notifyMessage.textContent = NOTIFY_RESULTS[result] ?? NOTIFY_RESULTS.failed;
+      await renderNotifications();
+    });
+  });
+
+  notifyTest.addEventListener("click", async () => {
+    notifyTest.disabled = true;
+    notifyMessage.textContent = "Sending…";
+    try {
+      const subscription = await currentSubscription();
+      if (!subscription) {
+        notifyMessage.textContent = "This device is not subscribed. Turn notifications off and on again.";
+        return;
+      }
+      const response = await fetch("/api/push/test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ endpoint: subscription.endpoint }),
+      });
+      const data = await jsonBody(response);
+      notifyMessage.textContent = response.ok
+        ? "Sent. It should appear on this device in a moment."
+        : (data.error || "The test could not be sent.");
+    } catch {
+      notifyMessage.textContent = "The test could not be sent. Check your connection and try again.";
+    } finally {
+      notifyTest.disabled = false;
+    }
+  });
+
+  // Not awaited: navigator.serviceWorker.ready waits for the registration that
+  // happens on load, and the profile should not queue behind it.
+  void renderNotifications();
+  await loadProfile();
+</script>

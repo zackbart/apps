@@ -1,200 +1,446 @@
-/* Three surfaces. `color-scheme: light dark` lets light-dark() follow the
-   system for paper and night; the data-theme attribute pins it when a reader
-   has chosen. */
+/* ===========================================================================
+   Read the Bible — reading first, machinery on call.
+
+   Two tiers of chrome, answering different questions:
+     · the header says where you are in the app  — Today / About / Preferences
+     · the dock says where you are in the reading — ← Job 38 5/10 → and Aa
+   They hide together on the way down and return together on the way up, so the
+   reading is never fenced top and bottom at once. The dock only exists on the
+   reading page; the other two have nothing to page through.
+
+   Ink on a surface, still. What changed is that the page is now made of
+   components — grouped rows, sheets, segmented controls, a floating dock —
+   instead of one long ruled document. The only rounding is on things that
+   float (sheets, the dock) or group (settings cards, controls).
+   =========================================================================== */
+
 :root {
   color-scheme:light dark;
-  --ink:light-dark(#000,#e9e5dd);
-  --paper:light-dark(#fff,#14120f);
-  --muted:light-dark(#555,#a09a8e);
-  --faint:light-dark(#6b6b6b,#837d72);
-  --field:light-dark(#949494,#5f5a50);
-  --rule:light-dark(#ccc,#322f29);
-  /* Not a colour so much as a shade: what the page goes to while a sheet is
-     over it. It darkens on every surface — a scrim made of --ink would turn
-     into a veil of light at night, which is the opposite of standing back. */
-  --scrim:light-dark(rgb(0 0 0 / .34),rgb(0 0 0 / .62));
-  --font-ui:"Lexend Variable",sans-serif;
+  --ink:light-dark(#000,#ececec);
+  --paper:light-dark(#fff,#111);
+  --muted:light-dark(#575757,#9c9c9c);
+  --faint:light-dark(#8b8b8b,#757575);
+  --field:light-dark(#c9c9c9,#3a3a3a);
+  --rule:light-dark(#e3e3e3,#2a2a2a);
+  /* One step quieter than --rule: hover fills and the dividers inside a sheet,
+     where a full hairline would read as a box. */
+  --hair:light-dark(#f0f0f0,#1d1d1d);
+  --scrim:light-dark(rgb(0 0 0 / .36),rgb(0 0 0 / .62));
+  --lift:light-dark(0 6px 26px rgb(0 0 0 / .12),0 6px 26px rgb(0 0 0 / .5));
+
+  --font-ui:"Lexend Variable",system-ui,sans-serif;
   --font-reading:"Crimson Pro Variable",Georgia,serif;
   /* The reading column: a per-family base size, plus the reader's own offset,
-     leading, and weight. All three default to what the app shipped with. */
-  --reading-base:18px;
+     leading, and weight. Set before first paint in BaseLayout. */
+  --reading-base:19px;
   --reading-offset:0px;
-  --reading-leading:24px;
+  --reading-leading:31px;
   --reading-weight:400;
   --reading-size:calc(var(--reading-base) + var(--reading-offset));
+
+  --head:54px;
+  --col:36em;
+  /* How much of the bottom of the layout viewport is hidden under a browser's
+     own toolbar, beyond what env(safe-area-inset-bottom) already answers for —
+     every rule that adds this adds the env() too, and the toolbar covers the
+     safe area on its way in. Measured and kept up to date by client/chrome.ts;
+     0 wherever a fixed element already lands where it should. */
+  --viewport-bottom:0px;
 }
 html[data-theme="paper"] { color-scheme:light; }
 html[data-theme="night"] { color-scheme:dark; }
 /* Sepia is a third surface, not a variant of the other two, so light-dark()
-   cannot express it: the six tokens are set outright against a light scheme. */
+   cannot express it: the tokens are set outright against a light scheme. */
 html[data-theme="sepia"] {
   color-scheme:light;
-  --ink:#241a10;
-  --paper:#f6ecd9;
-  --muted:#5c4630;
-  --faint:#755d40;
-  --field:#97795a;
-  --rule:#d9c8a8;
-  --scrim:rgb(36 26 16 / .34);
+  --ink:#241a10; --paper:#f6ecd9; --muted:#5c4630; --faint:#8a7050;
+  --field:#c8ae86; --rule:#e0cfae; --hair:#eee2c8;
+  --scrim:rgb(36 26 16 / .38);
 }
 
 /* The reading face is the reader's; the interface stays Lexend. Each family
    sets its own base size so the five land on one optical size. */
-html[data-font="lexend"] { --font-reading:"Lexend Variable",sans-serif; --reading-base:16px; }
-html[data-font="crimson-pro"] { --font-reading:"Crimson Pro Variable",Georgia,serif; --reading-base:18px; }
-html[data-font="lora"] { --font-reading:"Lora Variable",Georgia,serif; --reading-base:16px; }
-html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,Georgia,serif; --reading-base:18px; }
-html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:18px; }
+html[data-font="lexend"] { --font-reading:"Lexend Variable",system-ui,sans-serif; --reading-base:17px; }
+html[data-font="crimson-pro"] { --font-reading:"Crimson Pro Variable",Georgia,serif; --reading-base:19px; }
+html[data-font="lora"] { --font-reading:"Lora Variable",Georgia,serif; --reading-base:17px; }
+html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,Georgia,serif; --reading-base:19px; }
+html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:19px; }
 
-* { box-sizing:border-box; border-radius:0 !important; }
-html { scroll-behavior:auto; background:var(--paper); color:var(--ink); font-family:var(--font-ui); font-size:16px; line-height:1.5; }
-body { margin:0; min-height:100vh; background:var(--paper); }
-button,input,select { color:inherit; font:inherit; }
-button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
-a { color:inherit; text-decoration-thickness:1.5px; text-underline-offset:.22em; }
+* { box-sizing:border-box; }
+html { font-size:16px; }
+/* Installed on a home screen, the native scroll indicator just doubles the
+   reading-progress bar — hide it. Safari 18.2+ honors this on iOS; older
+   versions ignore it and keep the indicator. */
+@media (display-mode: standalone) {
+  html { scrollbar-width:none; }
+}
+body {
+  margin:0; min-height:100dvh;
+  padding-top:calc(var(--head) + env(safe-area-inset-top));
+  background:var(--paper); color:var(--ink);
+  font-family:var(--font-ui); font-size:15px; line-height:24px;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea { font:inherit; color:inherit; }
+a { color:inherit; text-decoration-thickness:1.5px; text-underline-offset:.2em; }
 a:hover { text-decoration-color:transparent; }
-.shell { width:min(100%,70em); margin:0 auto; padding:1em 1em 96px; }
-.grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 24px; }
-.wordmark { grid-column:1; align-self:start; font-weight:600; text-decoration:none; }
-.nav { grid-column:2; display:flex; flex-direction:column; align-items:flex-start; }
-.nav a,.nav button { text-decoration-line:underline; text-decoration-color:transparent; text-decoration-thickness:1.5px; text-underline-offset:.22em; }
-.nav button { padding:0; border:0; background:none; text-align:left; cursor:pointer; }
-.nav a:hover,.nav a:focus-visible,.nav a[aria-current="page"],.nav button:hover,.nav button:focus-visible { text-decoration-color:currentColor; }
-.caption { grid-column:1; text-transform:uppercase; letter-spacing:.04em; font-feature-settings:"case" 1; }
-.welcome,.saved,.day { margin-top:96px; }
-.welcome:not([hidden]) ~ .day,.saved:not([hidden]) ~ .day { margin-top:48px; }
-.welcome-body { grid-column:2 / -1; max-width:34em; }
-.welcome-body p { margin:0 0 24px; }
-.day-copy { grid-column:2 / -1; max-width:34em; margin:0; }
-.date { display:block; margin-bottom:24px; }
-.reading-index { margin-top:48px; }
-.index-list { grid-column:2 / -1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 24px; margin:0; padding:0; list-style:none; }
-.index-list a { display:grid; grid-template-columns:2.5em 1fr; gap:12px; text-decoration-color:transparent; }
-.index-list a:hover,.index-list a:focus-visible { text-decoration-color:currentColor; }
-.index-number,.chapter-number,.rotation-number,.number { font-variant-numeric:tabular-nums; }
-.scripture { margin-top:96px; }
-/* One chapter is shown at a time, so no chapter carries its own rule on top;
-   the pager below is what closes the page and turns it. */
-.chapter-section { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 24px; scroll-margin-top:24px; }
-.pager { margin-top:48px; }
-.pager-controls { grid-column:2 / -1; max-width:34em; display:grid; grid-template-columns:1fr auto 1fr; align-items:baseline; gap:24px; padding-top:24px; border-top:1px solid var(--rule); }
-.pager-prev { justify-self:start; text-align:left; }
-.pager-next { justify-self:end; text-align:right; }
-.pager-count { color:var(--muted); font-size:.85em; font-variant-numeric:tabular-nums; text-align:center; }
-.chapter-meta { position:sticky; top:24px; grid-column:1; align-self:start; display:grid; grid-template-columns:2.5em 1fr; gap:12px; }
-.chapter-list,.rotation-name { color:var(--muted); }
-.chapter-body { grid-column:2 / -1; max-width:34em; font-family:var(--font-reading); font-size:var(--reading-size); line-height:var(--reading-leading); font-weight:var(--reading-weight); }
-.chapter-title { margin:0 0 24px; font:inherit; font-family:var(--font-ui); font-size:16px; font-weight:600; line-height:24px; }
-.translation-mark { margin-left:.35em; color:var(--faint); font-size:.72em; font-weight:400; letter-spacing:.04em; }
-.chapter-text { margin:0; }
-/* Verse numbers are apparatus, not text, so they keep the interface weight
-   however the reader has set the Scripture. */
-.verse-number { display:inline-block; margin:0 .28em 0 .62em; font-family:var(--font-ui); color:var(--faint); font-size:.72em; font-weight:400; font-variant-numeric:tabular-nums; vertical-align:.12em; }
-.verse:first-child .verse-number { margin-left:0; }
-.status { grid-column:2 / -1; padding:48px 0; }
-.profile { margin-top:96px; }
-.profile-body,.about-copy { grid-column:2 / -1; max-width:34em; }
-.profile-body p,.about-copy p { margin:0 0 24px; }
-.email-form { display:grid; grid-template-columns:minmax(0,1fr) auto; }
-.email-form input { min-width:0; height:48px; padding:11px 12px; border:1px solid var(--field); background:var(--paper); }
-.email-form input:focus { border-color:var(--ink); outline:none; }
-.email-form input::placeholder { color:var(--faint); }
-.action { min-height:48px; padding:12px 24px; border:1px solid var(--ink); background:var(--ink); color:var(--paper); text-transform:uppercase; letter-spacing:.04em; cursor:pointer; }
-.action:disabled { cursor:wait; }
-.profile-message { min-height:24px; margin:12px 0 0 !important; }
-.text-button { padding:0; border:0; background:none; text-decoration-line:underline; text-decoration-color:transparent; text-decoration-thickness:1.5px; text-underline-offset:.22em; cursor:pointer; }
-.text-button:hover,.text-button:focus-visible { text-decoration-color:currentColor; }
-.preference-heading { margin:48px 0 12px; font-size:inherit; font-weight:600; }
-.translation-options,.font-options { border-top:1px solid var(--rule); }
-.preference-option { display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; padding:15px 0; border-bottom:1px solid var(--rule); cursor:pointer; }
-.preference-option input { width:16px; height:16px; margin:4px 0 0; accent-color:var(--ink); }
-.option-name { display:block; font-weight:600; }
-.option-note { display:block; color:var(--muted); font-size:.85em; }
-.font-option { position:relative; display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; padding:15px 0; border-bottom:1px solid var(--rule); cursor:pointer; }
-.font-option input { width:16px; height:16px; margin:4px 0 0; accent-color:var(--ink); }
-.font-name { display:block; font-size:var(--reading-size); line-height:24px; }
-.font-option[data-value="lexend"] .font-name,
-.font-option[data-value="lora"] .font-name { font-size:16px; }
-.font-option[data-value="crimson-pro"] .font-name,
-.font-option[data-value="eb-garamond"] .font-name,
-.font-option[data-value="cardo"] .font-name { font-size:18px; }
-.font-note { display:block; color:var(--muted); font-size:.85em; }
-.font-option[data-value="lexend"] .font-name { font-family:"Lexend Variable",sans-serif; }
-.font-option[data-value="crimson-pro"] .font-name { font-family:"Crimson Pro Variable",Georgia,serif; }
-.font-option[data-value="lora"] .font-name { font-family:"Lora Variable",Georgia,serif; }
-.font-option[data-value="eb-garamond"] .font-name { font-family:"EB Garamond Variable",Garamond,serif; }
-.font-option[data-value="cardo"] .font-name { font-family:"Cardo",Georgia,serif; }
-.setting-note { color:var(--muted); font-size:.85em; }
-.profile-body .setting-note { margin:0 0 12px; }
-.delivery-form { margin-top:24px; }
-.delivery-form > .field-label { margin-top:24px; }
-/* Time and zone are one decision, so they sit on one row. */
-.schedule { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; margin-top:24px; }
-.schedule .field-label { margin-bottom:12px; }
-.profile-body #schedule-note { margin:12px 0 0; }
-.check-row--first { margin-top:24px; border-top:1px solid var(--rule); }
-.select-wrap { position:relative; display:block; }
-.select-wrap::after { content:""; position:absolute; top:18px; right:14px; width:7px; height:7px; border-right:1.5px solid var(--ink); border-bottom:1.5px solid var(--ink); transform:rotate(45deg); pointer-events:none; }
-.select-wrap select { width:100%; height:48px; padding:11px 36px 11px 12px; appearance:none; border:1px solid var(--field); background:var(--paper); }
-.select-wrap select:focus { border-color:var(--ink); outline:none; }
-.setting-actions { display:flex; align-items:center; justify-content:space-between; gap:24px; margin-top:24px; }
-.kindle-form { margin-top:24px; }
-.field-label { display:block; margin-bottom:12px; }
-.kindle-form > input[type="email"] { width:100%; height:48px; padding:11px 12px; border:1px solid var(--field); background:var(--paper); }
-.kindle-form > input[type="email"]:focus { border-color:var(--ink); outline:none; }
-.kindle-form > input[type="email"]::placeholder { color:var(--faint); }
-.check-row { display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; padding:15px 0; border-bottom:1px solid var(--rule); cursor:pointer; }
-.check-row input { width:16px; height:16px; margin:4px 0 0; accent-color:var(--ink); }
-.check-row:has(input:disabled) { color:var(--faint); cursor:not-allowed; }
-.kindle-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:24px; margin-top:24px; }
-.kindle-actions .action { margin-left:auto; }
-.kindle-actions .text-button:disabled { color:var(--faint); cursor:not-allowed; }
-.kindle-form + .text-button { margin-top:48px; }
-.notify-test { margin-top:12px; }
-.rotation { margin-top:48px; }
-.rotation-row { display:grid; grid-template-columns:2.5em minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid var(--rule); }
-.rotation-select-wrap { position:relative; }
-.rotation-select-wrap::after { content:""; position:absolute; top:18px; right:14px; width:7px; height:7px; border-right:1.5px solid var(--ink); border-bottom:1.5px solid var(--ink); transform:rotate(45deg); pointer-events:none; }
-.rotation select { width:100%; height:48px; padding:11px 36px 11px 12px; appearance:none; border:1px solid var(--field); background:var(--paper); }
-.rotation select:focus { border-color:var(--ink); outline:none; }
-.rotation-actions { display:flex; align-items:center; justify-content:flex-end; gap:24px; margin-top:24px; }
-.email-preview { white-space:nowrap; }
-/* The colophon closes the page the way a book's does: the same quiet note
-   voice used for setting notes, set tight so three credits read as one block
-   rather than three paragraphs. */
-.about { margin-top:96px; }
-.about-copy .setting-note { margin:0 0 12px; }
-.about-copy .setting-note:last-child { margin-bottom:0; }
+:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
 [hidden] { display:none !important; }
 ::selection { color:var(--paper); background:var(--ink); }
 
-.install-bar { position:fixed; inset:auto 0 0 0; z-index:10; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--paper); border-top:1px solid var(--ink); }
-.install-bar p { margin:0; font-size:.9em; max-width:34em; }
-.install-actions { display:flex; align-items:center; gap:24px; margin-left:auto; }
-.install-actions .action { min-height:40px; padding:8px 16px; font-size:.85em; }
-.install-share-icon { width:.9em; height:1.1em; vertical-align:-.18em; }
+.col { width:100%; max-width:var(--col); margin:0 auto; padding:0 22px; }
+/* Enough room under the last line for the dock, and for the install bar when
+   that is up too — otherwise the colophon ends up underneath them both, which
+   is exactly where it went on a phone. Long-hand, because the narrow override
+   below sets .col's padding as a shorthand and would reset this to nothing. */
+.page { padding-bottom:calc(140px + var(--install-bar,0px) + var(--viewport-bottom)); }
 
-/* The iOS way onto the Home Screen, spelled out: no web API can open the
-   right menu, so the steps wear the same icons iOS shows and stand alone. */
-.install-steps { margin:0; padding:0; list-style:none; }
-.install-steps li { display:grid; grid-template-columns:28px minmax(0,1fr); gap:12px; align-items:start; padding:12px 0; border-top:1px solid var(--rule); }
-.install-steps li:first-child { border-top:0; padding-top:0; }
-.install-steps li:last-child { padding-bottom:0; }
-.install-step-icon { display:flex; align-items:center; justify-content:center; margin-top:1px; color:var(--muted); }
-.install-step-icon svg { width:20px; height:22px; }
-@media(min-width:37em) { .install-bar { display:none !important; } }
+/* ---------------------------------------------------------------------------
+   Header
+   Fixed, hairline once the page has moved, gone on the way down and back on
+   the way up — in step with the dock (src/client/chrome.ts).
+   --------------------------------------------------------------------------- */
+
+.topbar {
+  position:fixed; inset:0 0 auto 0; z-index:35;
+  padding-top:env(safe-area-inset-top);
+  background:var(--paper); border-bottom:1px solid transparent;
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),border-color .2s linear;
+}
+.topbar[data-scrolled] { border-bottom-color:var(--rule); }
+.topbar[data-hidden] { transform:translateY(calc(-100% - 4px)); }
+.topbar .col { display:flex; align-items:center; gap:14px; height:var(--head); max-width:44em; }
+.wordmark { font-size:15px; font-weight:600; letter-spacing:-.015em; text-decoration:none; white-space:nowrap; }
+.tabs { display:flex; align-items:center; gap:4px; margin-left:auto; }
+.tabs a {
+  position:relative; display:flex; align-items:center; height:44px; padding:0 9px;
+  color:var(--faint); font-size:14px; text-decoration:none; white-space:nowrap;
+}
+.tabs a:hover { color:var(--muted); }
+.tabs a[aria-current="page"] { color:var(--ink); }
+.tabs a[aria-current="page"]::after {
+  content:""; position:absolute; left:9px; right:9px; bottom:11px; height:1.5px; background:var(--ink);
+}
+
+/* The reading's own progress, above the header so it survives the collapse. */
+.scrollbar {
+  position:fixed; inset:0 auto auto 0; z-index:40; height:2px; width:0;
+  background:var(--ink); transition:width .1s linear;
+}
+
+/* ---------------------------------------------------------------------------
+   Page furniture
+   --------------------------------------------------------------------------- */
+
+.page-head {
+  display:flex; align-items:center; gap:10px; padding-top:20px;
+  color:var(--faint); font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+  font-feature-settings:"case" 1;
+}
+.page-head .spacer { margin-left:auto; }
+.page-title { margin:22px 0 8px; font-size:26px; font-weight:600; line-height:1.2; letter-spacing:-.025em; }
+.lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
+.status { padding:60px 0; color:var(--muted); }
+
+/* ---------------------------------------------------------------------------
+   The reading
+   --------------------------------------------------------------------------- */
+
+.chapter-title { margin:26px 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+.chapter-sub { margin:0 0 28px; color:var(--faint); font-size:13px; }
+.chapter-text {
+  margin:0; font-family:var(--font-reading); font-size:var(--reading-size);
+  line-height:var(--reading-leading); font-weight:var(--reading-weight);
+}
+/* Verse numbers are apparatus, not text, so they keep the interface face and
+   weight however the reader has set the Scripture. */
+.verse-number {
+  display:inline-block; margin:0 .32em 0 .58em; vertical-align:.1em;
+  font-family:var(--font-ui); font-size:11px; font-weight:400; color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+.verse:first-child .verse-number { margin-left:0; }
+
+/* What is left when the chapter runs out. Turning the page belongs to the
+   dock, which is always there, so nothing down here repeats it. */
+.reading-end { margin-top:44px; padding-top:22px; border-top:1px solid var(--rule); }
+.reading-end p { margin:0 0 12px; color:var(--muted); font-size:14px; }
+.colophon { margin:32px 0 0; color:var(--faint); font-size:12px; line-height:19px; }
+.colophon p { margin:0 0 8px; }
+.colophon p:last-child { margin-bottom:0; }
+
+/* ---------------------------------------------------------------------------
+   Controls
+   --------------------------------------------------------------------------- */
+
+.action {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-height:44px; padding:0 18px; border:1px solid var(--ink); border-radius:22px;
+  background:var(--ink); color:var(--paper); font-size:14px; cursor:pointer;
+}
+.action:active { transform:scale(.985); }
+.action:disabled { cursor:wait; opacity:.6; }
+.action--hollow { background:none; color:var(--ink); }
+.text-button {
+  min-height:44px; padding:0 4px; border:0; background:none;
+  color:var(--muted); font-size:14px; cursor:pointer;
+}
+.text-button:hover:not(:disabled) { color:var(--ink); }
+.text-button:disabled { color:var(--faint); cursor:not-allowed; }
+
+.email-form { display:flex; gap:8px; flex-wrap:wrap; }
+.email-form input {
+  flex:1 1 220px; min-width:0; height:44px; padding:0 16px;
+  border:1px solid var(--field); border-radius:22px; background:var(--paper); font-size:15px;
+}
+.email-form input:focus { border-color:var(--ink); outline:none; }
+.email-form input::placeholder { color:var(--faint); }
+.profile-message { min-height:20px; margin:10px 0 0; color:var(--muted); font-size:13px; }
+.setting-note { color:var(--faint); font-size:12px; line-height:18px; }
+
+.field-label { display:block; margin-bottom:8px; color:var(--faint); font-size:12px; }
+.select-wrap { position:relative; display:block; }
+.select-wrap select {
+  width:100%; height:44px; padding:0 36px 0 14px; appearance:none;
+  border:1px solid var(--field); border-radius:14px; background:var(--paper); font-size:15px;
+}
+.select-wrap select:focus { border-color:var(--ink); outline:none; }
+.select-wrap::after {
+  content:""; position:absolute; top:18px; right:16px; width:7px; height:7px;
+  border-right:1.5px solid var(--muted); border-bottom:1.5px solid var(--muted);
+  transform:rotate(45deg); pointer-events:none;
+}
+.schedule { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.schedule-field { min-width:0; }
+
+/* Segmented control — one decision, all options visible. */
+.seg {
+  display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px;
+  padding:4px; border:1px solid var(--rule); border-radius:13px;
+}
+.seg label { position:relative; display:block; cursor:pointer; }
+.seg input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; }
+.seg .seg-face {
+  display:flex; align-items:center; justify-content:center; height:38px; border-radius:10px;
+  color:var(--muted); font-size:14px; text-align:center;
+}
+.seg input:checked + .seg-face { background:var(--ink); color:var(--paper); }
+.seg input:focus-visible + .seg-face { outline:2px solid var(--ink); outline-offset:2px; }
+
+.stepper {
+  display:flex; align-items:center; gap:4px; padding:4px;
+  border:1px solid var(--rule); border-radius:13px;
+}
+.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; touch-action:manipulation; }
+.stepper-button:hover:not(:disabled) { background:var(--hair); }
+.stepper-button:disabled { color:var(--hair); cursor:not-allowed; }
+.stepper-value { flex:1 1 auto; text-align:center; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+
+/* Chips — short labels, used by the walkthrough where a segmented row would
+   not fit five faces. */
+.chip-group { display:flex; flex-wrap:wrap; gap:8px; }
+.chip { position:relative; display:block; cursor:pointer; }
+.chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.chip-face {
+  display:flex; align-items:center; justify-content:center; min-height:42px; padding:0 15px;
+  border:1px solid var(--rule); border-radius:21px; line-height:1.2; text-align:center;
+}
+.chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.chip input:focus-visible + .chip-face { outline:2px solid var(--ink); outline-offset:2px; }
+.chip-note { min-height:20px; margin:10px 0 0; color:var(--faint); font-size:12px; }
+/* Each typeface chip is set in its own face, so the chip is the specimen. */
+.chip-font[data-value="lexend"] .chip-face { font-family:"Lexend Variable",sans-serif; }
+.chip-font[data-value="crimson-pro"] .chip-face { font-family:"Crimson Pro Variable",Georgia,serif; font-size:17px; }
+.chip-font[data-value="lora"] .chip-face { font-family:"Lora Variable",Georgia,serif; }
+.chip-font[data-value="eb-garamond"] .chip-face { font-family:"EB Garamond Variable",Garamond,serif; font-size:17px; }
+.chip-font[data-value="cardo"] .chip-face { font-family:"Cardo",Georgia,serif; font-size:17px; }
+
+/* ---------------------------------------------------------------------------
+   Grouped rows
+   The settings vocabulary: a rounded hairline container of 54px rows. The same
+   object the sheets are made of, laid out as a page.
+   --------------------------------------------------------------------------- */
+
+.group { border:1px solid var(--rule); border-radius:16px; overflow:hidden; }
+.group-label {
+  margin:30px 0 9px; padding:0 4px; color:var(--faint);
+  font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+  font-feature-settings:"case" 1;
+}
+.group-label:first-child { margin-top:0; }
+.group-note { margin:9px 0 0; padding:0 4px; color:var(--faint); font-size:12px; line-height:18px; }
+.group-note a { color:inherit; }
+
+/* Preferences has three jobs: delivery, reading choices, and progress. Each
+   section keeps the grouped-row vocabulary, while the small headings make the
+   three delivery channels legible without adding explanatory paragraphs. */
+.preference-section { margin-top:32px; }
+#delivery-section { margin-top:0; }
+.preference-block { margin-top:18px; }
+.preference-block + .preference-block { margin-top:26px; }
+.preference-block-title {
+  margin:0 0 9px; padding:0 4px; font-size:15px; font-weight:600;
+  line-height:20px; letter-spacing:-.01em;
+}
+.preference-choice + .preference-choice { margin-top:20px; }
+.preference-section .sheet-actions { margin-top:12px; }
+.preference-section .profile-message:empty { min-height:0; margin-top:0; }
+
+.row {
+  display:flex; align-items:center; gap:12px; width:100%; min-height:54px;
+  padding:9px 16px; border:0; background:none; text-align:left; font-size:15px;
+}
+.row + .row { border-top:1px solid var(--rule); }
+a.row { text-decoration:none; }
+button.row, label.row, a.row { cursor:pointer; }
+a.row:hover { background:var(--hair); }
+button.row:hover:not(:disabled), label.row:hover { background:var(--hair); }
+button.row:disabled { color:var(--faint); cursor:not-allowed; }
+.row-name { min-width:0; }
+.row-name small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
+.row-value { margin-left:auto; color:var(--muted); font-size:14px; text-align:right; white-space:nowrap; }
+.row-tick { margin-left:auto; color:transparent; font-size:14px; }
+.row[aria-pressed="true"] .row-tick, .row[aria-checked="true"] .row-tick { color:var(--ink); }
+.row-number { flex:0 0 26px; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.row input[type="email"], .row input[type="text"] {
+  flex:1 1 auto; min-width:0; height:36px; padding:0; border:0; background:none;
+  font-size:15px; text-align:right;
+}
+.row input:focus { outline:none; }
+.row input::placeholder { color:var(--faint); }
+
+/* A bare select that reads as a value rather than a box.
+   The select is present and full-size — it is still what a tap opens and what
+   a screen reader announces — but invisible, because iOS ignores text-align
+   inside one: a picker wider than its current value left-aligns the text and
+   leaves it stranded away from the chevron, so the values in a column stop
+   lining up with each other. The visible value is a span (written by
+   preferences.astro) which we can align ourselves, on every platform. */
+.pick { position:relative; display:flex; align-items:center; min-width:0; margin-left:auto; }
+.pick select {
+  position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0;
+  appearance:none; border:0; background:none; opacity:0; cursor:pointer;
+}
+.pick-value {
+  max-width:13em; padding-right:16px; color:var(--muted); font-size:14px; text-align:right;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.pick:has(select:focus-visible) { outline:2px solid var(--ink); outline-offset:3px; }
+.pick:has(select:focus-visible) .pick-value { color:var(--ink); }
+.pick::after {
+  content:""; position:absolute; right:2px; top:50%; width:6px; height:6px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:translateY(-70%) rotate(45deg); pointer-events:none;
+}
+
+.switch {
+  position:relative; flex:0 0 46px; width:46px; height:28px; margin-left:auto;
+  border:1px solid var(--field); border-radius:15px; background:var(--paper);
+  transition:background .18s ease,border-color .18s ease;
+}
+.switch i {
+  position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:10px;
+  background:var(--faint);
+  transition:transform .2s cubic-bezier(.3,.9,.3,1),background .18s ease;
+}
+[aria-checked="true"] > .switch { background:var(--ink); border-color:var(--ink); }
+[aria-checked="true"] > .switch i { transform:translateX(18px); background:var(--paper); }
+[disabled] > .switch { opacity:.45; }
+
+/* ---------------------------------------------------------------------------
+   About — the method, then the ten lists
+   --------------------------------------------------------------------------- */
+
+.steps { margin:0 0 30px; padding:0; list-style:none; counter-reset:step; }
+.steps li {
+  display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px;
+  padding:12px 0; border-top:1px solid var(--rule);
+}
+.steps li:last-child { border-bottom:1px solid var(--rule); }
+.steps li::before {
+  counter-increment:step; content:counter(step);
+  color:var(--faint); font-size:12px; line-height:24px; font-variant-numeric:tabular-nums;
+}
+.steps p { margin:0; color:var(--muted); font-size:14px; line-height:22px; }
+.steps strong { color:var(--ink); font-weight:500; }
+
+.list-item { border-top:1px solid var(--rule); }
+.list-item:last-of-type { border-bottom:1px solid var(--rule); }
+.list-item summary {
+  display:flex; align-items:center; gap:12px; min-height:62px; padding:8px 4px;
+  list-style:none; cursor:pointer;
+}
+.list-item summary::-webkit-details-marker { display:none; }
+.list-item summary:hover { color:var(--ink); }
+.list-name { flex:1 1 auto; min-width:0; font-size:16px; }
+.list-name small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
+.list-today { margin-left:auto; color:var(--muted); font-size:14px; text-align:right; }
+.list-today small {
+  display:block; color:var(--faint); font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+}
+.list-caret {
+  flex:0 0 7px; width:7px; height:7px; margin-left:12px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:translateY(-2px) rotate(45deg); transition:transform .2s ease;
+}
+.list-item[open] .list-caret { transform:translateY(1px) rotate(-135deg); }
+.book-list {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr));
+  gap:0 20px; margin:0 0 16px; padding:0 4px 0 38px; list-style:none;
+}
+.book-list li { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:13px; line-height:22px; }
+.book-list span { color:var(--faint); font-variant-numeric:tabular-nums; }
+
+/* ---------------------------------------------------------------------------
+   The dock
+   Where you are in the reading. Only on the reading page.
+   --------------------------------------------------------------------------- */
+
+.dock {
+  position:fixed; z-index:30; left:50%;
+  bottom:calc(18px + env(safe-area-inset-bottom) + var(--viewport-bottom));
+  translate:-50% 0;
+  display:flex; align-items:center; height:52px; padding:0 6px;
+  border:1px solid var(--rule); border-radius:26px;
+  background:var(--paper); box-shadow:var(--lift);
+  /* bottom is retargetable mid-flight, so the two or three discrete values a
+     browser reports while its toolbar animates render as one glide. */
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),opacity .2s linear,
+    bottom .25s cubic-bezier(.3,.9,.3,1);
+}
+.dock[data-hidden] { transform:translateY(88px); opacity:0; pointer-events:none; }
+.dock button {
+  display:inline-flex; align-items:center; justify-content:center;
+  height:40px; border:0; border-radius:20px; background:none; cursor:pointer;
+  /* No double-tap-zoom arbitration: a second tap on the same control —
+     paging twice, toggling Aa — must land as a tap, immediately. */
+  touch-action:manipulation;
+}
+.dock-arrow { width:44px; font-size:17px; }
+.dock-arrow:disabled { color:var(--hair); cursor:not-allowed; }
+.dock-where { gap:9px; padding:0 12px; font-size:14px; white-space:nowrap; }
+.dock-position { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.dock-where:hover, .dock-type:hover { background:var(--hair); }
+.dock-divider { width:1px; height:24px; margin:0 4px; background:var(--rule); }
+.dock-type { width:44px; font-size:14px; }
+.dock-type[aria-expanded="true"] { background:var(--ink); color:var(--paper); }
 
 /* ---------------------------------------------------------------------------
    Sheets
-   The one place in the app that layers, floats, and rounds. Two things use it:
-   the first visit, and the first morning in the installed app — both are
-   interruptions, and a sheet is how a phone says an interruption will be over
-   in a moment. It rises from the bottom edge, it is pushed back down, and it
-   takes the page with it when it goes.
+   The one place that layers, floats, and rounds. Four things use it now: the
+   day's ten, type & surface, the walkthrough, and the reminder invitation.
    --------------------------------------------------------------------------- */
 
-.sheet-root { position:fixed; inset:0; z-index:40; display:flex; align-items:flex-end; justify-content:center; }
-.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .34s ease; touch-action:none; }
+/* Bottom inset rather than 0: a sheet's foot is the whole point of a sheet,
+   and a browser toolbar drawn over the bottom of the viewport would take the
+   buttons with it. */
+.sheet-root { position:fixed; inset:0 0 var(--viewport-bottom) 0; z-index:50; display:flex; align-items:flex-end; justify-content:center; pointer-events:none; }
+/* Only an open sheet is touchable. The root spans the screen for 380ms after a
+   close while the exit animation plays, and without this the invisible scrim
+   eats the first tap of whatever the reader does next — the "Aa needs two
+   taps" bug. A dismissing sheet lets taps through, the way a native one does. */
+.sheet-root[data-state="open"] { pointer-events:auto; }
+.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s ease; touch-action:none; }
 .sheet-root[data-state="open"] .sheet-scrim { opacity:1; }
 /* Lifted while a step is about changing the reading, so the reading can be
    seen changing. */
@@ -202,185 +448,307 @@ a:hover { text-decoration-color:transparent; }
 
 .sheet {
   position:relative; z-index:1; display:flex; flex-direction:column;
-  width:min(100%,28em); max-height:min(86dvh,46em);
+  /* 46em was the binding limit rather than the viewport, which is what forced
+     the walkthrough to scroll on a phone with room to spare. */
+  width:min(100%,32em); max-height:min(88dvh,52em);
   background:var(--paper);
-  /* Zero radius is right everywhere else and wrong here: a panel that meets
-     the screen edge with square corners is a page, not a sheet. No border,
-     either — a native sheet is held up by depth, not drawn on. */
-  border-radius:16px 16px 0 0 !important;
-  box-shadow:0 -12px 40px rgb(0 0 0 / .28);
+  border-radius:18px 18px 0 0;
+  box-shadow:0 -14px 44px rgb(0 0 0 / .26);
   transform:translateY(101%);
   transition:transform .3s cubic-bezier(.4,0,.9,.4);
   will-change:transform;
 }
 /* The rise overshoots by a hair and settles back — the difference between a
    panel appearing and something being pushed up into place. */
-.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition:transform .56s cubic-bezier(.19,1.1,.28,1); }
-.sheet-root[data-dragging] .sheet,.sheet-root[data-dragging] .sheet-scrim { transition:none; }
+.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition:transform .5s cubic-bezier(.19,1.08,.28,1); }
+.sheet-root[data-dragging] .sheet, .sheet-root[data-dragging] .sheet-scrim { transition:none; }
 /* Paper trailing below the sheet, so neither the overshoot nor the safe area
    ever shows a seam at the bottom edge. */
 .sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:50vh; background:var(--paper); }
 
-.sheet-head { flex:none; padding:8px 0 0; cursor:grab; touch-action:none; }
+.sheet-head { flex:none; padding:9px 0 5px; cursor:grab; touch-action:none; }
 .sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
-.sheet-handle { display:block; width:36px; height:5px; margin:0 auto; background:var(--rule); border-radius:2.5px !important; }
+.sheet-handle { display:block; width:38px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
 .sheet-progress { position:relative; height:2px; margin-top:10px; background:var(--rule); overflow:hidden; }
-.sheet-progress-fill { position:absolute; inset:0; background:var(--ink); transform:scaleX(var(--sheet-progress,0)); transform-origin:left center; transition:transform .5s cubic-bezier(.22,.9,.3,1); }
-
-.sheet-body { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:24px 24px calc(24px + env(safe-area-inset-bottom)); }
-.sheet:has(.sheet-foot) .sheet-body { padding-bottom:12px; }
-.sheet-foot { flex:none; padding:12px 24px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--rule); text-align:center; }
-.sheet-foot .text-button { color:var(--muted); font-size:.85em; }
-.sheet-body p { margin:0 0 24px; }
+.sheet-progress-fill {
+  position:absolute; inset:0; background:var(--ink);
+  transform:scaleX(var(--sheet-progress,0)); transform-origin:left center;
+  transition:transform .5s cubic-bezier(.22,.9,.3,1);
+}
+.sheet-title {
+  flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:6px 20px 12px;
+}
+.sheet-title h2 { margin:0; font-size:16px; font-weight:600; }
+.sheet-meta { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.sheet-body {
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+  padding:0 20px calc(22px + env(safe-area-inset-bottom));
+}
+.sheet:has(.sheet-foot) .sheet-body { padding-bottom:8px; }
+.sheet-foot {
+  flex:none; padding:12px 20px calc(12px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--rule); text-align:center;
+}
+.sheet-foot .text-button { color:var(--muted); font-size:13px; }
+/* A foot that answers the sheet rather than annotating it: the way on across
+   the full width, the way past under it, both dead centre and both in the same
+   place on every step — so what moves between steps is the question, never the
+   button beneath the thumb. */
+.sheet-foot--stack {
+  display:flex; flex-direction:column; align-items:stretch; gap:2px;
+  padding-top:14px;
+}
+.sheet-foot--stack .action { width:100%; }
+.sheet-foot--stack .text-button { align-self:center; padding:0 12px; }
+.sheet-body p { margin:0 0 20px; }
 .sheet-body p:last-child { margin-bottom:0; }
-.sheet-eyebrow { margin:0 0 24px; font-size:inherit; font-weight:400; text-transform:uppercase; letter-spacing:.04em; font-feature-settings:"case" 1; color:var(--muted); }
-.sheet-subhead { margin:24px 0 12px; font-size:inherit; font-weight:600; }
-.sheet-step strong { font-weight:600; }
-.sheet-step > .field-label { margin:24px 0 12px; }
-.sheet-actions { display:flex; align-items:center; gap:24px; margin-top:24px; }
+.sheet-eyebrow {
+  margin:0 0 20px; color:var(--faint); font-size:11px; font-weight:400;
+  letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
+}
+.sheet-subhead { margin:24px 0 10px; font-size:inherit; font-weight:600; }
+/* A row of ways out: the quiet one first, the committing one hard right. Used
+   by the reminder sheet and by each saveable block on Preferences — where the
+   pair can be wide enough to need the second line, hence the wrap. */
+.sheet-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin-top:20px; }
 .sheet-actions .action { margin-left:auto; }
+.sheet-step strong { font-weight:600; }
+.sheet-step > .field-label { margin-top:20px; }
 /* The sheet is a narrow column whatever the viewport is, so its forms take the
    narrow layout regardless of the page's breakpoint. */
 .sheet .schedule { grid-template-columns:1fr; }
-.sheet .schedule-field + .schedule-field { margin-top:24px; }
-.sheet .email-form { grid-template-columns:1fr; }
-.sheet .email-form .action { margin-top:12px; }
+.sheet .email-form .action { width:100%; }
 
-/* Every step is placed in the same well and only the well has a height, so
-   what animates between steps is the sheet growing and shrinking. */
-.sheet-steps { position:relative; margin:0 -8px; padding:4px 8px; overflow:hidden; transition:height .44s cubic-bezier(.22,.9,.3,1); }
-.sheet-step { position:absolute; top:4px; left:8px; right:8px; opacity:0; transform:translateX(var(--enter,16px)); transition:opacity .18s ease,transform .28s cubic-bezier(.4,0,.2,1); }
-.sheet-step[data-active] { opacity:1; transform:none; transition:opacity .3s ease .1s,transform .44s cubic-bezier(.19,1.04,.3,1) .06s; }
+/* ---------------------------------------------------------------------------
+   The walkthrough's steps
+   Ordinary prose, set to be read rather than scanned: a heading, a short
+   measure, and `text-wrap:pretty` so no line is left carrying one word.
+   --------------------------------------------------------------------------- */
 
-@media(prefers-reduced-motion:reduce) {
-  .sheet,.sheet-root[data-state="open"] .sheet,.sheet-scrim,.sheet-root[data-state="open"] .sheet-scrim,
-  .sheet-steps,.sheet-step,.sheet-step[data-active],.sheet-progress-fill { transition:none !important; }
+.step-title {
+  margin:2px 0 14px; max-width:20em;
+  font-size:21px; font-weight:600; line-height:27px; letter-spacing:-.02em;
+  text-wrap:balance;
+}
+.sheet-step p {
+  max-width:32em; color:var(--muted); font-size:15px; line-height:24px;
+  text-wrap:pretty;
+}
+.step-note { margin-top:-6px; color:var(--faint) !important; font-size:13px !important; line-height:20px !important; }
+.step-note strong { color:var(--ink); }
+.step-note a { color:inherit; text-underline-offset:3px; }
+.step-source { margin-top:-8px !important; font-size:12px !important; line-height:18px !important; }
+.step-source a { color:var(--faint); text-underline-offset:3px; }
+.step-source a:hover { color:var(--ink); }
+.step-block { margin-top:20px; }
+.sheet-step .email-form { margin-bottom:14px; }
+/* Fixed, so choosing an option never changes the height of the step and the
+   sheet never shifts under the finger that just tapped it. */
+.sheet-step .chip-note { min-height:34px; margin-top:9px; line-height:17px; }
+
+/* The walkthrough's two choices. Tiles in a hairline card: the card gives the
+   options a margin to sit inside instead of running to the sheet's edge, and
+   the tiles are quiet fills rather than outlines, so a card of them does not
+   read as a box full of boxes. */
+.option-card { padding:8px; border:1px solid var(--rule); border-radius:16px; }
+.tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+/* Five faces: two columns, and the odd one out takes the last row entire. */
+.tiles--faces { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.tiles--faces .chip:last-child { grid-column:1 / -1; }
+.tiles .chip-face {
+  min-height:40px; padding:0 6px; border-color:transparent; background:var(--hair);
+  font-size:14px;
+}
+.tiles .chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.tiles--faces .chip-face { min-height:42px; font-size:16px; }
+
+/* A short phone has room for the choices or for the sentence introducing
+   them, not both — and the choices are the step. The tiles say what they are,
+   and the line under the translations still names the one that is chosen. */
+@media (max-height:720px) {
+  .sheet-step[data-step="scripture"] > p { display:none; }
+  .sheet-step[data-step="scripture"] .step-title { margin-bottom:10px; }
+  .sheet-step[data-step="scripture"] .step-block { margin-top:18px; }
+  .tiles .chip-face { min-height:36px; }
+  .tiles--faces .chip-face { min-height:38px; }
+}
+
+.sheet-block + .sheet-block { margin-top:24px; }
+/* Two short controls that were each given a whole row: side by side, the
+   sheet stays one screen. */
+.sheet-duo { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
+/* The Aa sheet never scrolls, whatever the phone: a tighter block rhythm than
+   the walkthrough's, three type tiles to a row instead of two, a gap where the
+   spacing block follows the steppers — and no sample line at all, because the
+   scrim is lifted (prefs.ts) and the reading itself is the sample. */
+#type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:16px; }
+#type-sheet .tiles--faces { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#type-sheet .tiles--faces .chip-face { min-height:40px; font-size:15px; }
+/* Five faces over three columns: the odd one out widens to close the row. */
+#type-sheet .tiles--faces .chip:last-child { grid-column:2 / -1; }
+@media (max-height:700px) {
+  #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:12px; }
+  #type-sheet .tiles--faces .chip-face { min-height:36px; }
+}
+.sheet-block-label {
+  margin-bottom:9px; color:var(--faint); font-size:11px;
+  letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
 }
 
 /* While a sheet is up at full strength, the page recedes the way an iOS
    presenting view does: pushed back, corners rounded, dark behind it. Phones
    only — on a desktop the sheet is a floating card and the page simply dims —
-   and only under a full scrim: the scripture step lifts the scrim to watch
-   the reading change, and the page comes forward again to be read, the way a
-   medium-detent sheet leaves its presenter alone. --sheet-pull is the drag
-   fraction (set in sheet.ts), so a sheet pulled down brings the page back up
-   under the reader's finger. */
+   and only under a full scrim: the scripture step lifts the scrim to watch the
+   reading change, and the page comes forward again to be read. --sheet-pull is
+   the drag fraction (set in sheet.ts), so a sheet pulled down brings the page
+   back up under the reader's finger. */
 @media (max-width:36.99em) and (prefers-reduced-motion:no-preference) {
-  body::before { content:""; position:fixed; inset:0; z-index:0; background:#000; opacity:0; pointer-events:none; transition:opacity .56s cubic-bezier(.19,1.1,.28,1); }
-  main.shell { position:relative; z-index:1; background:var(--paper); transform-origin:50% 0; transition:transform .56s cubic-bezier(.19,1.1,.28,1),border-radius .56s cubic-bezier(.19,1.1,.28,1); }
-  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
-  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) main.shell {
-    transform:scale(calc(.94 + .06 * var(--sheet-pull,0)));
-    border-radius:16px 16px 0 0 !important;
+  body::before {
+    content:""; position:fixed; inset:0; z-index:0; background:#000;
+    opacity:0; pointer-events:none; transition:opacity .5s cubic-bezier(.19,1.08,.28,1);
   }
-  html:has(.sheet-root[data-dragging]) main.shell,
+  body > main.page {
+    position:relative; z-index:1; background:var(--paper); transform-origin:50% 0;
+    transition:transform .5s cubic-bezier(.19,1.08,.28,1),border-radius .5s cubic-bezier(.19,1.08,.28,1);
+  }
+  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
+  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body > main.page {
+    transform:scale(calc(.94 + .06 * var(--sheet-pull,0)));
+    border-radius:16px 16px 0 0;
+  }
+  html:has(.sheet-root[data-dragging]) body > main.page,
   html:has(.sheet-root[data-dragging]) body::before { transition:none; }
 }
 
-/* Preferences menu. State snaps everywhere else in the app; this is the one
-   place it moves. The panel unfolds in the flow of the page directly under
-   the nav — nothing floats, nothing is layered — and the surface swap
-   cross-fades the tokens for a beat. */
-.masthead { position:relative; }
-.prefs-toggle::after { content:""; display:inline-block; width:6px; height:6px; margin-left:.5em; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateY(-2px) rotate(45deg); transition:transform .34s cubic-bezier(.22,.61,.24,1); }
-.masthead[data-prefs-open] .prefs-toggle::after { transform:translateY(1px) rotate(-135deg); }
-.masthead[data-prefs-open] .prefs-toggle { text-decoration-color:currentColor; }
+/* Fixed chrome cannot recede with the page, so while a sheet is up it stands
+   down entirely — the sheet is the whole conversation until it goes. */
+html:has(.sheet-root[data-state="open"]) .topbar { transform:translateY(calc(-100% - 4px)); }
+html:has(.sheet-root[data-state="open"]) .dock { transform:translateY(88px); opacity:0; pointer-events:none; }
+html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-events:none; }
 
-/* 0fr → 1fr is the height reveal; the clip child carries the overflow. */
-.prefs { grid-column:2 / -1; display:grid; grid-template-rows:0fr; visibility:hidden; transition:grid-template-rows .32s cubic-bezier(.4,0,.2,1),visibility 0s linear .32s; }
-.masthead[data-prefs-open] .prefs { grid-template-rows:1fr; visibility:visible; transition:grid-template-rows .42s cubic-bezier(.16,.84,.28,1),visibility 0s; }
-.prefs-clip { min-height:0; overflow:hidden; }
-.prefs-content { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; align-items:start; margin-top:24px; padding:12px 0 24px; border-top:1px solid var(--ink); border-bottom:1px solid var(--ink); }
-.prefs-section { opacity:0; transform:translateY(-6px); transition:opacity .1s linear,transform .1s linear; }
-.masthead[data-prefs-open] .prefs-section { opacity:1; transform:none; transition:opacity .3s ease calc(60ms + var(--stagger,0)*45ms),transform .34s cubic-bezier(.16,.84,.28,1) calc(60ms + var(--stagger,0)*45ms); }
-.prefs-heading { margin:24px 0 12px; font-size:inherit; font-weight:600; }
-.prefs-section .setting-note { display:block; margin:0 0 12px; }
-.prefs-options,.steppers { border-top:1px solid var(--rule); }
-.prefs-message { grid-column:1 / -1; min-height:24px; margin:24px 0 0; color:var(--muted); font-size:.85em; }
+/* Every step is placed in the same well and only the well has a height, so
+   what animates between steps is the sheet growing and shrinking.
 
-.stepper { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; border-bottom:1px solid var(--rule); }
-.stepper-controls { display:flex; align-items:center; }
-.stepper-button { width:48px; height:48px; padding:0; border:0; background:none; line-height:1; cursor:pointer; }
-.stepper-button:disabled { color:var(--faint); cursor:not-allowed; }
-.stepper-value { min-width:3.5em; text-align:center; color:var(--muted); font-variant-numeric:tabular-nums; }
+   The two steps hand over rather than dissolve through each other: the one
+   leaving is gone inside 130ms, the one arriving starts just after, and the
+   well resizes over the whole exchange on the same curve the sheet rises on.
+   Overlapping the fades for longer is what made this read as mush. */
+.sheet-steps { position:relative; margin:0 -8px; padding:4px 8px; overflow:hidden; transition:height .38s cubic-bezier(.22,.9,.3,1); }
+.sheet-step {
+  position:absolute; top:4px; left:8px; right:8px;
+  opacity:0; pointer-events:none; transform:translateX(var(--enter,14px));
+  transition:opacity .13s ease,transform .2s cubic-bezier(.4,0,1,1);
+}
+.sheet-step[data-active] {
+  opacity:1; pointer-events:auto; transform:none;
+  transition:opacity .24s ease .07s,transform .4s cubic-bezier(.2,.92,.3,1) .04s;
+}
+
+/* The day's ten, and the typeface list: rows inside a sheet, where a full
+   hairline container would box a box. */
+.sheet-row {
+  position:relative;
+  display:grid; grid-template-columns:30px minmax(0,1fr) 20px; align-items:center; gap:12px;
+  /* The width has to pay for both negative margins itself. A button sizes
+     shrink-to-fit even as a flex container, so width:100% (or auto) measured
+     the container and was then pulled left — leaving the row hanging 10px past
+     one edge of the sheet and stopping 10px short of the other. */
+  width:calc(100% + 20px); min-height:56px; padding:8px 10px; margin:0 -10px;
+  border:0; border-radius:12px; background:none; text-align:left; cursor:pointer;
+}
+.sheet-row:hover { background:var(--hair); }
+/* An inset hairline rather than a border: the rows are rounded for their hover
+   fill, and a border would curve with them. */
+.sheet-row + .sheet-row::before {
+  content:""; position:absolute; top:0; left:10px; right:10px; height:1px; background:var(--hair);
+}
+.sheet-row .number { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.sheet-row .reference { display:block; font-size:16px; }
+.sheet-row .list-name { display:block; color:var(--faint); font-size:12px; line-height:16px; }
+.sheet-row .mark { justify-self:end; color:transparent; font-size:13px; }
+.sheet-row[aria-current="true"] { background:var(--ink); }
+.sheet-row[aria-current="true"] .reference { color:var(--paper); }
+.sheet-row[aria-current="true"] .number,
+.sheet-row[aria-current="true"] .list-name { color:var(--paper); opacity:.66; }
+.sheet-row[aria-current="true"] .mark { color:var(--paper); }
+
+/* The iOS way onto the Home Screen, spelled out: no web API can open the right
+   menu, so the steps wear the icons iOS itself shows, at a size that reads as
+   an icon and not as an illustration. */
+.install-steps {
+  margin:0; padding:0; list-style:none;
+  border:1px solid var(--rule); border-radius:16px; overflow:hidden;
+}
+.install-steps li {
+  display:grid; grid-template-columns:20px minmax(0,1fr); gap:14px; align-items:start;
+  padding:14px 16px; color:var(--muted); font-size:14px; line-height:21px; text-wrap:pretty;
+}
+.install-steps li + li { border-top:1px solid var(--rule); }
+.install-steps strong { color:var(--ink); font-weight:600; }
+.install-step-icon { display:flex; align-items:center; justify-content:center; height:21px; color:var(--faint); }
+.install-step-icon svg { display:block; width:20px; height:20px; }
+
+/* ---------------------------------------------------------------------------
+   Install bar — the one piece of fixed furniture that is not the dock. It sits
+   above it, and only on a phone.
+   --------------------------------------------------------------------------- */
+
+.install-bar {
+  position:fixed; inset:auto 0 0 0; bottom:var(--viewport-bottom); z-index:31;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 16px;
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+  background:var(--paper); border-top:1px solid var(--rule);
+}
+.install-bar p { margin:0; max-width:34em; font-size:13px; line-height:20px; }
+.install-actions { display:flex; align-items:center; gap:12px; margin-left:auto; }
+.install-actions .action { min-height:38px; padding:0 14px; font-size:13px; }
+.install-share-icon { width:.9em; height:1.1em; vertical-align:-.18em; }
+/* With the bar up, the dock stands off the bottom edge rather than over it.
+   Its height is measured and published by BaseLayout, because the copy is two
+   lines on some phones and one on others. */
+body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) + 14px + var(--viewport-bottom)); }
+@media (min-width:37em) { .install-bar { display:none !important; } }
+
+/* ---------------------------------------------------------------------------
+   Narrow
+   --------------------------------------------------------------------------- */
+
+@media (max-width:400px) {
+  .col { padding-left:16px; padding-right:16px; }
+  .wordmark { font-size:14px; }
+  .tabs a { padding:0 7px; font-size:13px; }
+  .tabs a[aria-current="page"]::after { left:7px; right:7px; }
+  .schedule { grid-template-columns:1fr; }
+  .book-list { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); padding-left:26px; }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  *, .sheet, .sheet-root[data-state="open"] .sheet { transition:none !important; }
+}
 
 /* The surface swap cross-fades the whole page as one snapshot (a view
    transition, started in prefs.ts) rather than transitioning every element's
    colors separately — which left controls flashing out of step. */
 ::view-transition-old(root),::view-transition-new(root) { animation-duration:.3s; }
 
-/* Compact choice chips: short labels in bordered boxes, the checked one set in
-   ink. The full name of the checked chip goes to the .chip-note line below. */
-.chip-group { display:flex; flex-wrap:wrap; gap:8px; }
-.chip-group--row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
-.chip { position:relative; display:block; cursor:pointer; }
-.chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
-.chip-face { display:flex; align-items:center; justify-content:center; min-height:40px; padding:7px 13px; border:1px solid var(--field); line-height:1.2; text-align:center; }
-.chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
-.chip input:focus-visible + .chip-face { outline:2px solid var(--ink); outline-offset:3px; }
-.chip-note { min-height:20px; margin:10px 0 0; color:var(--muted); font-size:.85em; }
-/* Each typeface chip is set in its own face at that face's reading size, so
-   the chip is the specimen. */
-.chip-font[data-value="lexend"] .chip-face { font-family:"Lexend Variable",sans-serif; font-size:16px; }
-.chip-font[data-value="crimson-pro"] .chip-face { font-family:"Crimson Pro Variable",Georgia,serif; font-size:18px; }
-.chip-font[data-value="lora"] .chip-face { font-family:"Lora Variable",Georgia,serif; font-size:16px; }
-.chip-font[data-value="eb-garamond"] .chip-face { font-family:"EB Garamond Variable",Garamond,serif; font-size:18px; }
-.chip-font[data-value="cardo"] .chip-face { font-family:"Cardo",Georgia,serif; font-size:18px; }
-
-/* The sample verse under the text steppers: set with the reading column's own
-   custom properties, so it answers every adjustment in the same frame. */
-.prefs-preview { margin:16px 0 0; padding:14px 16px; border:1px solid var(--rule); font-family:var(--font-reading); font-size:var(--reading-size); line-height:var(--reading-leading); font-weight:var(--reading-weight); }
-.prefs-preview-row { display:flex; align-items:baseline; justify-content:space-between; gap:24px; margin-top:12px; }
-.prefs-preview-row .setting-note { margin:0; }
-
-@media(prefers-reduced-motion:reduce) {
-  .prefs,.masthead[data-prefs-open] .prefs,.prefs-section,.masthead[data-prefs-open] .prefs-section,
-  .prefs-toggle::after,.masthead[data-prefs-open] .prefs-toggle::after { transition:none !important; }
-}
-
-.intro { margin-top:96px; }
-.intro-copy { grid-column:2 / -1; max-width:34em; margin:0; }
-.lists { margin-top:48px; }
-.list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 24px; padding:24px 0 48px; border-top:1px solid var(--rule); }
-.list-meta { grid-column:1; display:grid; grid-template-columns:2.5em 1fr; gap:12px; }
-.list-content { grid-column:2 / -1; }
-.cycle { margin-bottom:24px; color:var(--muted); font-size:.9em; font-variant-numeric:tabular-nums; }
-.book-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; margin:0; padding:0; list-style:none; }
-.book-list li { margin-bottom:12px; }
-
-@media(max-width:36.99em) {
-  .grid,.chapter-section,.list { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .nav { grid-column:2; }
-  .day-copy,.index-list,.chapter-body,.profile-body,.welcome-body,.about-copy,.status,.intro-copy,.list-content { grid-column:1 / -1; }
-  .schedule { grid-template-columns:1fr; }
-  .schedule-field + .schedule-field { margin-top:24px; }
-  .day-copy,.index-list,.chapter-body,.profile-body,.welcome-body,.about-copy,.intro-copy,.list-content { margin-top:24px; }
-  .index-list { grid-template-columns:1fr; }
-  .chapter-body { max-width:none; }
-  .chapter-meta { position:static; }
-  .email-form { grid-template-columns:1fr; }
-  .email-form .action { margin-top:12px; }
-  .pager-controls { grid-column:1 / -1; max-width:none; }
-  .rotation-row { grid-template-columns:2.5em minmax(0,1fr); }
-  .rotation-select-wrap { grid-column:1 / -1; }
-  .rotation-actions { align-items:flex-start; flex-direction:column-reverse; }
-  .kindle-actions { align-items:flex-start; flex-direction:column; }
-  .kindle-actions .action { width:100%; margin-left:0; }
-  .setting-actions { align-items:flex-start; flex-direction:column; }
-  .setting-actions .action { width:100%; }
-  .prefs { grid-column:1 / -1; }
-  .prefs-content { grid-template-columns:1fr; }
-}
-
 /* The debug menu (src/client/debug.ts) — only ever in the DOM on preview and
    local dev, but its rules live here because the CSP's style-src 'self'
-   forbids a script-injected stylesheet. */
-.debug-fab { position:fixed; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:50; display:flex; flex-direction:column; align-items:flex-end; gap:8px; font-family:var(--font-ui); }
-.debug-fab-toggle { min-height:0; padding:6px 12px; font-size:12px; }
-.debug-panel { width:min(280px,calc(100vw - 24px)); padding:16px; background:var(--paper); border:1px solid var(--ink); box-shadow:0 2px 0 var(--ink); }
+   forbids a script-injected stylesheet. It sits opposite the dock, which is
+   centred, and above the install bar when that is up. */
+.debug-fab {
+  /* Below the dock's 30: at phone widths the pill reaches under the dock's
+     right end, and above it, the pill silently steals taps from Aa. */
+  position:fixed; right:12px; z-index:29;
+  bottom:calc(var(--install-bar,0px) + 14px + env(safe-area-inset-bottom) + var(--viewport-bottom));
+  display:flex; flex-direction:column; align-items:flex-end; gap:8px;
+  font-family:var(--font-ui);
+}
+.debug-fab-toggle { min-height:34px; padding:0 12px; border:1px solid var(--rule); border-radius:17px; background:var(--paper); box-shadow:var(--lift); font-size:12px; }
+.debug-panel { width:min(280px,calc(100vw - 24px)); padding:16px; border:1px solid var(--rule); border-radius:16px; background:var(--paper); box-shadow:var(--lift); }
 .debug-panel[hidden] { display:none; }
-.debug-stats { margin:0 0 12px; font-size:12px; color:var(--muted); line-height:1.6; }
-.debug-actions { display:flex; flex-direction:column; align-items:flex-start; gap:10px; }
-.debug-actions .text-button { font-size:14px; }
+.debug-stats { margin:0 0 12px; color:var(--muted); font-size:12px; line-height:1.6; }
+.debug-actions { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+.debug-actions .text-button { min-height:32px; font-size:14px; }
 .debug-danger { color:light-dark(#8a1f11,#e08573); }
-.debug-status { margin:12px 0 0; font-size:12px; color:var(--muted); min-height:1em; }
+.debug-status { margin:12px 0 0; min-height:1em; color:var(--muted); font-size:12px; }

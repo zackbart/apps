@@ -29,13 +29,24 @@ export type EmailContentPreference = "link" | "full";
 // so each stack has to survive on its fallbacks alone.
 const UI_FONT = "'Lexend','Helvetica Neue',Arial,sans-serif";
 
+// Mirrors --reading-base in global.css: each family sets its own size so the
+// five land on one optical size.
 const EMAIL_READING: Record<FontPreference, { family: string; size: number }> = {
-  lexend: { family: UI_FONT, size: 16 },
-  "crimson-pro": { family: "'Crimson Pro',Georgia,serif", size: 18 },
-  lora: { family: "'Lora',Georgia,serif", size: 16 },
-  "eb-garamond": { family: "'EB Garamond',Garamond,Georgia,serif", size: 18 },
-  cardo: { family: "'Cardo',Georgia,serif", size: 18 },
+  lexend: { family: UI_FONT, size: 17 },
+  "crimson-pro": { family: "'Crimson Pro',Georgia,serif", size: 19 },
+  lora: { family: "'Lora',Georgia,serif", size: 17 },
+  "eb-garamond": { family: "'EB Garamond',Garamond,Georgia,serif", size: 19 },
+  cardo: { family: "'Cardo',Georgia,serif", size: 19 },
 };
+
+// The surface tokens, flattened. An email cannot carry custom properties or
+// follow a system preference, so it is always paper.
+const INK = "#000000";
+const MUTED = "#575757";
+const FAINT = "#8b8b8b";
+const RULE = "#e3e3e3";
+
+const CAPTION = `font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:${FAINT};`;
 
 const escapeHtml = (value: string): string => value
   .replaceAll("&", "&amp;")
@@ -43,71 +54,86 @@ const escapeHtml = (value: string): string => value
   .replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;");
 
+const pad = (value: number): string => String(value).padStart(2, "0");
+
 export function readingEmail({ dateLabel, readings, appUrl, fontPreference, translation, contentPreference }: EmailContent): { subject: string; text: string; html: string } {
+  const full = contentPreference === "full";
   const readingFace = EMAIL_READING[fontPreference];
-  const readingStyle = `font-family:${readingFace.family};font-size:${readingFace.size}px;line-height:24px;`;
-  const references = readings.map((reading) =>
-    `${String(reading.listId).padStart(2, "0")}  ${reading.reference}`,
-  ).join("\n");
+  const readingStyle = `font-family:${readingFace.family};font-size:${readingFace.size}px;line-height:31px;`;
+
+  const references = readings.map((reading) => `${pad(reading.listId)}  ${reading.reference}`).join("\n");
   const fullText = readings.map((reading) => {
     const verses = reading.verses.map((verse) => `${verse.verse} ${verse.text}`).join(" ");
-    return `${String(reading.listId).padStart(2, "0")}  ${reading.listName}\n${reading.reference} · ${translation.shortName}\n\n${verses}`;
+    return `${pad(reading.listId)}  ${reading.listName}\n${reading.reference} · ${translation.shortName}\n\n${verses}`;
   }).join("\n\n---\n\n");
 
-  const linkedRows = readings.map((reading) => `<tr>
-    <td style="width:44px;padding:18px 0;border-bottom:1px solid #cccccc;vertical-align:top;font-variant-numeric:tabular-nums;">${String(reading.listId).padStart(2, "0")}</td>
-    <td style="padding:18px 0;border-bottom:1px solid #cccccc;vertical-align:top;">${escapeHtml(reading.reference)}</td>
-  </tr>`).join("");
-
-  const chapters = readings.map((reading) => {
-    const verses = reading.verses.map((verse) =>
-      `<span><span style="font-family:${UI_FONT};color:#6b6b6b;font-size:12px;vertical-align:.18em;margin-right:4px;">${verse.verse}</span>${escapeHtml(verse.text)}</span>`,
-    ).join(" ");
-    return `<table class="chapter" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:48px;border-collapse:collapse;border-top:1px solid #cccccc;">
-      <tr>
-        <td style="width:33%;padding-top:18px;vertical-align:top;color:#555555;">${String(reading.listId).padStart(2, "0")} · ${escapeHtml(reading.listName)}</td>
-        <td style="padding-top:18px;vertical-align:top;">
-          <div style="margin-bottom:24px;font-weight:600;">${escapeHtml(reading.reference)} <span style="color:#6b6b6b;font-size:12px;font-weight:400;">${escapeHtml(translation.shortName)}</span></div>
-          <div style="${readingStyle}">${verses}</div>
-        </td>
-      </tr>
-    </table>`;
+  // The day's ten, as the grouped rows the app is made of. Radius needs
+  // border-collapse:separate, and Outlook will square the corners — the rows
+  // and their hairlines are what carry the shape, so that degrades quietly.
+  const rows = readings.map((reading, index) => {
+    const divider = index === 0 ? "" : `border-top:1px solid ${RULE};`;
+    return `<tr>
+      <td class="cell" style="${divider}width:44px;padding:14px 0 14px 16px;vertical-align:top;color:${FAINT};font-size:12px;font-variant-numeric:tabular-nums;">${pad(reading.listId)}</td>
+      <td class="cell" style="${divider}padding:14px 16px 14px 0;vertical-align:top;font-size:15px;">${escapeHtml(reading.reference)}<div style="color:${FAINT};font-size:12px;line-height:17px;">${escapeHtml(reading.listName)}</div></td>
+    </tr>`;
   }).join("");
 
-  const body = contentPreference === "full"
-    ? `${chapters}<p style="margin:48px 0 0;"><a href="${escapeHtml(appUrl)}" style="color:#000000;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.22em;">Continue on the site</a></p>`
-    : `<table class="ledger" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:48px;border-collapse:collapse;">${linkedRows}</table>
-      <p style="margin:48px 0 0;"><a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;background:#000000;color:#ffffff;text-decoration:none;text-transform:uppercase;letter-spacing:.04em;">Open today’s reading</a></p>`;
+  const chapters = readings.map((reading, index) => {
+    const verses = reading.verses.map((verse) =>
+      `<span><span style="font-family:${UI_FONT};color:${FAINT};font-size:11px;vertical-align:.16em;margin-right:4px;">${verse.verse}</span>${escapeHtml(verse.text)}</span>`,
+    ).join(" ");
+    return `<div style="margin-top:${index === 0 ? 34 : 44}px;${index === 0 ? "" : `padding-top:34px;border-top:1px solid ${RULE};`}">
+      <div style="${CAPTION}">List ${pad(reading.listId)} · ${escapeHtml(reading.listName)}</div>
+      <div style="margin:8px 0 4px;font-size:22px;font-weight:600;letter-spacing:-.02em;">${escapeHtml(reading.reference)}</div>
+      <div style="margin-bottom:22px;color:${FAINT};font-size:13px;">Chapter ${index + 1} of ${readings.length} · ${escapeHtml(translation.name)}</div>
+      <div style="${readingStyle}">${verses}</div>
+    </div>`;
+  }).join("");
+
+  // A pill, filled ink, 44px — the app's action. Outlook squares it.
+  const action = (label: string): string =>
+    `<a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:13px 22px;border-radius:22px;background:${INK};color:#ffffff;font-size:14px;text-decoration:none;">${label}</a>`;
+
+  const body = full
+    ? `${chapters}
+      <div style="margin-top:44px;padding-top:26px;border-top:1px solid ${RULE};">${action("Open it on the site")}</div>`
+    : `<table class="group" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:30px;border:1px solid ${RULE};border-radius:16px;border-collapse:separate;border-spacing:0;">${rows}</table>
+      <div style="margin-top:26px;">${action("Open today’s reading")}</div>`;
 
   return {
     subject: `Read the Bible — ${dateLabel} · ${translation.shortName}`,
-    text: contentPreference === "full"
-      ? `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\n${fullText}\n\nContinue on the site: ${appUrl}`
-      : `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\nYour readings\n\n${references}\n\nOpen today's complete reading: ${appUrl}`,
+    text: full
+      ? `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\n${fullText}\n\nOpen it on the site: ${appUrl}`
+      : `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\nToday's ten\n\n${references}\n\nOpen today's reading: ${appUrl}`,
     html: `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>Read the Bible — ${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</title>
-  <style>@media(max-width:560px){.shell{padding:16px!important}.intro td,.chapter td{display:block!important;width:100%!important;padding-left:0!important}.chapter td:first-child{padding-bottom:12px!important}}</style>
+  <style>@media(max-width:560px){.shell{padding:16px 16px 48px!important}.title{font-size:23px!important}.cell{padding-left:14px!important;padding-right:14px!important}}</style>
 </head>
-<body style="margin:0;background:#ffffff;color:#000000;font-family:${UI_FONT};font-size:16px;line-height:1.5;">
-  <div class="shell" style="max-width:680px;margin:0 auto;padding:24px 24px 96px;">
+<body style="margin:0;background:#ffffff;color:${INK};font-family:${UI_FONT};font-size:15px;line-height:24px;">
+  <div class="shell" style="max-width:600px;margin:0 auto;padding:22px 24px 56px;">
+
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
       <tr>
-        <td style="font-weight:500;vertical-align:top;">Read the Bible</td>
-        <td style="padding-bottom:12px;border-bottom:1px solid #cccccc;text-align:right;text-transform:uppercase;letter-spacing:.04em;vertical-align:top;">${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</td>
+        <td style="padding-bottom:14px;border-bottom:1px solid ${RULE};font-size:15px;font-weight:600;letter-spacing:-.015em;vertical-align:bottom;">Read the Bible</td>
+        <td style="padding-bottom:14px;border-bottom:1px solid ${RULE};text-align:right;vertical-align:bottom;${CAPTION}">${escapeHtml(dateLabel)}</td>
       </tr>
     </table>
-    <table class="intro" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:72px;border-collapse:collapse;">
-      <tr>
-        <td style="width:33%;vertical-align:top;text-transform:uppercase;letter-spacing:.04em;">Today</td>
-        <td style="vertical-align:top;">${contentPreference === "full" ? "Your complete reading is below." : "One chapter from each list. Open today’s reading in your saved translation and font."}</td>
-      </tr>
-    </table>
+
+    <div style="margin-top:30px;${CAPTION}">Today</div>
+    <div class="title" style="margin:14px 0 8px;font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.025em;">${full ? "Today’s reading, in full." : "Ten chapters, ready when you are."}</div>
+    <div style="color:${MUTED};">One chapter from each of the ten lists${full ? ", all of it below" : ""}. Tomorrow’s ten begin at midnight where you are.</div>
+
     ${body}
-    <p style="margin:48px 0 0;color:#555555;font-size:13px;">${escapeHtml(translation.name)}. ${escapeHtml(translation.note)}</p>
+
+    <div style="margin-top:44px;padding-top:20px;border-top:1px solid ${RULE};color:${FAINT};font-size:12px;line-height:19px;">
+      ${escapeHtml(translation.name)}. ${escapeHtml(translation.note)}<br>
+      Change your translation, delivery time, or typeface in <a href="${escapeHtml(appUrl)}?to=/preferences" style="color:${MUTED};">Preferences</a>.
+    </div>
   </div>
 </body>
 </html>`,
