@@ -371,3 +371,16 @@ a:hover { text-decoration-color:transparent; }
   .prefs { grid-column:1 / -1; }
   .prefs-content { grid-template-columns:1fr; }
 }
+
+/* The debug menu (src/client/debug.ts) — only ever in the DOM on preview and
+   local dev, but its rules live here because the CSP's style-src 'self'
+   forbids a script-injected stylesheet. */
+.debug-fab { position:fixed; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:50; display:flex; flex-direction:column; align-items:flex-end; gap:8px; font-family:var(--font-ui); }
+.debug-fab-toggle { min-height:0; padding:6px 12px; font-size:12px; }
+.debug-panel { width:min(280px,calc(100vw - 24px)); padding:16px; background:var(--paper); border:1px solid var(--ink); box-shadow:0 2px 0 var(--ink); }
+.debug-panel[hidden] { display:none; }
+.debug-stats { margin:0 0 12px; font-size:12px; color:var(--muted); line-height:1.6; }
+.debug-actions { display:flex; flex-direction:column; align-items:flex-start; gap:10px; }
+.debug-actions .text-button { font-size:14px; }
+.debug-danger { color:light-dark(#8a1f11,#e08573); }
+.debug-status { margin:12px 0 0; font-size:12px; color:var(--muted); min-height:1em; }

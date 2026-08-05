@@ -93,6 +93,15 @@ const { title, description, onboarding = false } = Astro.props;
     </aside>
     {onboarding && <OnboardingSheet />}
     <NotifySheet />
+    <script>
+      // The debug menu is preview-and-local-only. The hostname test keeps the
+      // production domain from ever requesting the chunk; the module itself
+      // still renders nothing unless the Worker's DEBUG_TOOLS flag answers,
+      // so the flag stays the authority and this line stays an optimization.
+      if (/^(preview\.readthebible\.nyc|localhost|127\.0\.0\.1)$|\.workers\.dev$/.test(location.hostname)) {
+        void import("../client/debug");
+      }
+    </script>
     <script is:inline>
       if ("serviceWorker" in navigator) {
         addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));

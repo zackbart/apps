@@ -29,6 +29,9 @@ interface Env {
   // all); the private half is a secret. Without both, push is simply off.
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
+  // "1" turns on the /api/debug endpoints and, through them, the debug menu.
+  // Set only on env.preview and in .dev.vars — never on production.
+  DEBUG_TOOLS?: string;
 }
 
 type ProgressRow = {
@@ -939,11 +942,98 @@ function resetDevice(request: Request): Response {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Debug tools — preview and local dev only. Every handler answers 404 unless
+// DEBUG_TOOLS is "1", so on production these paths are indistinguishable from
+// any other unknown route. The menu that drives them is src/client/debug.ts.
+// ---------------------------------------------------------------------------
+
+async function debugInfo(env: Env): Promise<Response> {
+  const count = (query: string) => env.DB.prepare(query);
+  const [readers, subscriptions, emails, kindles] = await env.DB.batch([
+    count("SELECT COUNT(*) AS n FROM readers"),
+    count("SELECT COUNT(*) AS n FROM push_subscriptions"),
+    count("SELECT COUNT(*) AS n FROM readers WHERE emails_enabled = 1 AND email IS NOT NULL"),
+    count("SELECT COUNT(*) AS n FROM readers WHERE kindle_enabled = 1"),
+  ]);
+  const first = (result: D1Result) => (result.results[0] as { n: number }).n;
+  return json({
+    readers: first(readers),
+    subscriptions: first(subscriptions),
+    emails: first(emails),
+    kindles: first(kindles),
+    date: localDate(),
+    hour: localHour(DEFAULT_TIME_ZONE, Date.now()),
+  });
+}
+
+// Pulls every anchor of the current reader back one day, so the next load of
+// the reading page shows what tomorrow would have shown. Presses stack.
+async function debugAdvanceDay(request: Request, env: Env): Promise<Response> {
+  const reader = readerId(request);
+  await env.DB.prepare(
+    "UPDATE progress SET anchor_date = date(anchor_date, '-1 day') WHERE reader_id = ? AND anchor_date IS NOT NULL",
+  ).bind(reader.id).run();
+  return json({ ok: true });
+}
+
+// Clears the per-day idempotency markers so a delivery can be rehearsed again
+// without waiting for tomorrow.
+async function debugResetDeliveries(env: Env): Promise<Response> {
+  await env.DB.batch([
+    env.DB.prepare("UPDATE readers SET last_emailed_on = NULL, last_kindle_emailed_on = NULL"),
+    env.DB.prepare("UPDATE push_subscriptions SET last_pushed_on = NULL"),
+  ]);
+  return json({ ok: true });
+}
+
+// Preview has no cron, so the hourly routine runs from a button instead. Same
+// code path as scheduled(): email and Kindle skip without an EMAIL binding,
+// push goes out to whatever subscriptions are due.
+async function debugRunDelivery(env: Env): Promise<Response> {
+  const errors: string[] = [];
+  for (const [surface, deliver] of [
+    ["email and Kindle", sendDailyReadings],
+    ["push", sendDailyPushes],
+  ] as const) {
+    try {
+      await deliver(env, Date.now());
+    } catch (error) {
+      console.error(`Debug ${surface} delivery failed`, error);
+      errors.push(surface);
+    }
+  }
+  if (errors.length) return json({ ok: false, error: `Delivery failed for ${errors.join(" and ")}.` }, { status: 500 });
+  return json({ ok: true });
+}
+
+async function debugWipeReaders(env: Env): Promise<Response> {
+  const [subscriptions, , readers] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM push_subscriptions"),
+    env.DB.prepare("DELETE FROM progress"),
+    env.DB.prepare("DELETE FROM readers"),
+  ]);
+  return json({ ok: true, readers: readers.meta.changes, subscriptions: subscriptions.meta.changes });
+}
+
+async function handleDebug(request: Request, env: Env, pathname: string): Promise<Response> {
+  if (env.DEBUG_TOOLS !== "1") return json({ error: "Not found" }, { status: 404 });
+  if (request.method === "GET" && pathname === "/api/debug/info") return debugInfo(env);
+  if (request.method !== "POST") return json({ error: "Not found" }, { status: 404 });
+  if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
+  if (pathname === "/api/debug/advance-day") return debugAdvanceDay(request, env);
+  if (pathname === "/api/debug/reset-deliveries") return debugResetDeliveries(env);
+  if (pathname === "/api/debug/run-delivery") return debugRunDelivery(env);
+  if (pathname === "/api/debug/wipe-readers") return debugWipeReaders(env);
+  return json({ error: "Not found" }, { status: 404 });
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
+    if (url.pathname.startsWith("/api/debug/")) return handleDebug(request, env, url.pathname);
     if (request.method === "GET" && url.pathname === "/reset") return resetDevice(request);
     if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
     if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
