@@ -44,8 +44,14 @@ import TypeSheet from "../components/TypeSheet.astro";
   <nav class="dock" id="dock" aria-label="Reading controls">
     <button class="dock-arrow" id="dock-prev" type="button" aria-label="Previous chapter">←</button>
     <button class="dock-where" id="dock-where" type="button" aria-haspopup="dialog">
-      <span id="dock-reference">Today</span>
-      <span class="dock-position" id="dock-count"></span>
+      <span class="dock-line"><span class="dock-reference" id="dock-reference">Today</span><span class="dock-position" id="dock-count"></span></span>
+      <!-- The gauge: a hidden copy of the widest thing this button will ever
+           hold, which is what the middle is sized to. Nothing else in the dock
+           moves when the reference changes.
+           "Song of Solomon 4" is the widest of all 1,189 references the plan
+           can name — wider than the longer-by-a-character "1 Thessalonians 5",
+           because the numerals here are proportional. Measured, not guessed. -->
+      <span class="dock-line dock-gauge" aria-hidden="true"><span class="dock-reference">Song of Solomon 4</span><span class="dock-position">10/10</span></span>
     </button>
     <button class="dock-arrow" id="dock-next" type="button" aria-label="Next chapter">→</button>
     <span class="dock-divider" aria-hidden="true"></span>
