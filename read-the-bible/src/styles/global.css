@@ -567,6 +567,15 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 }
 
 .sheet-block + .sheet-block { margin-top:24px; }
+/* Two short controls that were each given a whole row: side by side, the
+   sheet stays one screen. */
+.sheet-duo { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
+/* A short screen gets the controls without the caption: the reading visible
+   above the sheet is its own live sample, and the sheet should not scroll. */
+@media (max-height:700px) {
+  #type-sheet .sheet-block + .sheet-block { margin-top:12px; }
+  #type-sheet .sheet-sample { display:none; }
+}
 .sheet-block-label {
   margin-bottom:9px; color:var(--faint); font-size:11px;
   letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
@@ -641,7 +650,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .sheet-row:hover { background:var(--hair); }
 /* An inset hairline rather than a border: the rows are rounded for their hover
    fill, and a border would curve with them. */
-.sheet-row + .sheet-row::before, .face-row + .face-row::before {
+.sheet-row + .sheet-row::before {
   content:""; position:absolute; top:0; left:10px; right:10px; height:1px; background:var(--hair);
 }
 .sheet-row .number { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
@@ -654,22 +663,6 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .sheet-row[aria-current="true"] .list-name { color:var(--paper); opacity:.66; }
 .sheet-row[aria-current="true"] .mark { color:var(--paper); }
 
-.face-row {
-  position:relative;
-  display:flex; align-items:center; gap:12px; width:calc(100% + 20px); min-height:56px;
-  padding:8px 10px; margin:0 -10px; border:0; border-radius:12px;
-  background:none; text-align:left; cursor:pointer;
-}
-.face-row:hover { background:var(--hair); }
-.face-row .specimen { font-family:var(--specimen); font-size:19px; }
-.face-row .row-tick { margin-left:auto; color:transparent; font-size:14px; }
-.face-row[aria-checked="true"] .row-tick { color:var(--ink); }
-.face-row[data-value="lexend"] { --specimen:"Lexend Variable",sans-serif; }
-.face-row[data-value="crimson-pro"] { --specimen:"Crimson Pro Variable",Georgia,serif; }
-.face-row[data-value="lora"] { --specimen:"Lora Variable",Georgia,serif; }
-.face-row[data-value="eb-garamond"] { --specimen:"EB Garamond Variable",Garamond,serif; }
-.face-row[data-value="cardo"] { --specimen:"Cardo",Georgia,serif; }
-.face-row[data-value="lexend"] .specimen, .face-row[data-value="lora"] .specimen { font-size:17px; }
 /* The iOS way onto the Home Screen, spelled out: no web API can open the right
    menu, so the steps wear the icons iOS itself shows, at a size that reads as
    an icon and not as an illustration. */
