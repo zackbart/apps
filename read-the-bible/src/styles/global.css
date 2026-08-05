@@ -401,7 +401,10 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   display:flex; align-items:center; height:52px; padding:0 6px;
   border:1px solid var(--rule); border-radius:26px;
   background:var(--paper); box-shadow:var(--lift);
-  transition:transform .3s cubic-bezier(.3,.9,.3,1),opacity .2s linear;
+  /* bottom moves when a browser toolbar claims the bottom edge (chrome.ts's
+     --viewport-bottom); eased so the dock glides with the bar rather than
+     stepping after it. */
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),opacity .2s linear,bottom .25s ease;
 }
 .dock[data-hidden] { transform:translateY(88px); opacity:0; pointer-events:none; }
 .dock button {

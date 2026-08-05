@@ -26,20 +26,36 @@ const progress = document.getElementById("reading-progress");
 // Where the bottom of the screen actually is
 // ---------------------------------------------------------------------------
 //
-// A fixed element is placed against the layout viewport, and on iOS that
-// viewport keeps the height it had while Safari's toolbar was collapsed. Let
-// the toolbar back — by scrolling up, or by tapping the address bar — and it
-// is drawn over the bottom of a page that still believes it is that tall, so
-// anything pinned near the bottom edge is left underneath it. That is the dock
-// half-swallowed by the tab bar.
+// A fixed element is placed against the layout viewport, and when a browser's
+// bottom bar comes back — by scrolling up, or by tapping the address bar — the
+// bar is drawn over a page that has not caught up, and anything pinned near
+// the bottom edge is left underneath it. That is the dock half-swallowed by
+// the tab bar.
 //
-// The visual viewport knows the truth, so it is asked how much of the bottom
-// is currently covered, and everything that hangs off the bottom edge — the
-// dock, the install bar, the sheets, the debug menu — stands off by that much.
-// It is 0px wherever the browser gets this right, so nothing moves where
-// nothing was wrong.
+// Asking the viewport APIs how tall things are is not enough. Safari on
+// iOS 26 resizes the reported viewport when its bar expands but goes on
+// rendering fixed elements against the height it used to have, so the numbers
+// agree with each other while the picture disagrees with both. So instead of
+// trusting the report, the rendering is measured directly: a probe is pinned
+// to bottom:0, and wherever the browser actually paints it is where fixed
+// bottoms actually are. The gap between that and the bottom of the visual
+// viewport is how much of the page's bottom edge is covered, whatever the
+// browser, whatever the bug.
+//
+// Everything that hangs off the bottom edge — the dock, the install bar, the
+// sheets, the debug menu — stands off by that much. It is 0px wherever the
+// browser renders fixed elements where it says it does, so nothing moves
+// where nothing was wrong.
 
 const viewport = window.visualViewport;
+
+// No size, no paint, no pointer: the probe exists only to be laid out. It
+// lives in <body> so it is subject to everything the dock is subject to.
+const probe = document.createElement("div");
+probe.setAttribute("aria-hidden", "true");
+probe.style.cssText =
+  "position:fixed;bottom:0;left:0;width:1px;height:1px;visibility:hidden;pointer-events:none;";
+document.body.appendChild(probe);
 
 const syncViewportBottom = (): void => {
   if (!viewport) return;
@@ -47,16 +63,38 @@ const syncViewportBottom = (): void => {
   // than a shortened screen, and the difference means something else entirely.
   const covered = viewport.scale > 1.01
     ? 0
-    : document.documentElement.clientHeight - viewport.height - viewport.offsetTop;
-  const inset = covered > 0 && covered < MAX_CHROME_INSET ? Math.round(covered) : 0;
+    : probe.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height);
+  // > 1, not > 0: sub-pixel disagreement between a client rect and the visual
+  // viewport is rounding, not a toolbar.
+  const inset = covered > 1 && covered < MAX_CHROME_INSET ? Math.round(covered) : 0;
   document.documentElement.style.setProperty("--viewport-bottom", `${inset}px`);
 };
 
+// The probe read forces a layout, so bursts of viewport events are coalesced
+// to one measurement a frame — and because the last event of a toolbar
+// animation arrives before the geometry stops moving, one more look is taken
+// after everything has settled.
+let syncFrame = 0;
+let settle: ReturnType<typeof setTimeout> | undefined;
+const requestSync = (): void => {
+  if (!syncFrame) {
+    syncFrame = requestAnimationFrame(() => {
+      syncFrame = 0;
+      syncViewportBottom();
+    });
+  }
+  clearTimeout(settle);
+  settle = setTimeout(syncViewportBottom, 350);
+};
+
 if (viewport) {
-  viewport.addEventListener("resize", syncViewportBottom);
-  viewport.addEventListener("scroll", syncViewportBottom);
+  viewport.addEventListener("resize", requestSync);
+  viewport.addEventListener("scroll", requestSync);
 }
-addEventListener("orientationchange", () => setTimeout(syncViewportBottom, 120));
+// The layout viewport moves without the visual viewport noticing on iOS 26,
+// where the bar resizes the window itself.
+addEventListener("resize", requestSync);
+addEventListener("orientationchange", requestSync);
 syncViewportBottom();
 
 let last = scrollY;
@@ -106,11 +144,11 @@ export const revealChrome = (): void => {
 // in another tab, is the other way to find the chrome parked somewhere the
 // reader cannot reach: whatever the last gesture was, it no longer applies.
 addEventListener("pageshow", () => {
-  syncViewportBottom();
+  requestSync();
   revealChrome();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") syncViewportBottom();
+  if (document.visibilityState === "visible") requestSync();
 });
 
 paint();
