@@ -1,129 +1,142 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
-import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
+import TypeSheet from "../components/TypeSheet.astro";
+import { TRANSLATION_OPTIONS } from "../options";
 ---
-<BaseLayout title="Profile — Read the Bible" description="Delivery time, translation, type, and Kindle settings for your daily reading.">
-  <main class="shell">
-    <Masthead current="profile" />
+<BaseLayout title="Preferences — Read the Bible" description="Delivery time, translation, Kindle, and where each list starts.">
+  <Masthead current="preferences" />
 
-    <section class="profile grid" id="profile" aria-labelledby="profile-label">
-      <div class="caption" id="profile-label">Profile</div>
-      <div class="profile-body">
-        <p id="profile-copy">Loading your profile…</p>
+  <main class="page col">
+    <div class="page-head"><span>Preferences</span></div>
+    <h1 class="page-title">What you read, and when it arrives.</h1>
+    <p class="lede" id="profile-copy">Loading your profile…</p>
 
-        <div id="signed-out" hidden>
-          <p>Add your email on the reading page to keep your place across devices and turn on delivery.</p>
-          <p><a href="/">Go to today’s reading</a></p>
-        </div>
-
-        <div id="profile-settings" hidden>
-          <h2 class="preference-heading">Delivery</h2>
-          <form class="delivery-form" id="delivery-form">
-            <label class="check-row check-row--first"><input id="daily-email-enabled" type="checkbox" /><span>Email me the reading every day</span></label>
-
-            <div class="schedule">
-              <div class="schedule-field">
-                <label class="field-label" for="delivery-hour">Time</label>
-                <span class="select-wrap"><select id="delivery-hour"></select></span>
-              </div>
-              <div class="schedule-field">
-                <label class="field-label" for="time-zone">Time zone</label>
-                <span class="select-wrap"><select id="time-zone"></select></span>
-              </div>
-            </div>
-            <p class="setting-note" id="schedule-note"></p>
-
-            <label class="field-label" for="email-content">What the email contains</label>
-            <span class="select-wrap"><select id="email-content">
-              <option value="link">The list of ten chapters, with a link to read them</option>
-              <option value="full">The full text of all ten chapters</option>
-            </select></span>
-
-            <div class="setting-actions">
-              <a href="/email-preview" target="_blank" rel="noopener">See a preview</a>
-              <button class="action" type="submit">Save delivery</button>
-            </div>
-            <p class="profile-message" id="delivery-message" aria-live="polite"></p>
-          </form>
-        </div>
-
-        <!-- Notifications need no email address and no profile, only this
-             browser, so this block is not behind the email gate above. -->
-        <div id="notify-section" hidden>
-          <h2 class="preference-heading">Notifications</h2>
-          <p class="setting-note" id="notify-note"></p>
-          <label class="check-row check-row--first" id="notify-row" hidden>
-            <input id="notify-enabled" type="checkbox" />
-            <span>Send a notification when my reading is ready</span>
-          </label>
-          <button class="text-button notify-test" id="notify-test" type="button" hidden>Send a test notification</button>
-          <p class="profile-message" id="notify-message" aria-live="polite"></p>
-        </div>
-
-        <div id="profile-rest" hidden>
-          <h2 class="preference-heading">Translation</h2>
-          <p class="setting-note">Changes today’s reading and every email from here on.</p>
-          <div class="translation-options" id="translation-options" role="radiogroup" aria-label="Bible translation">
-            {TRANSLATION_OPTIONS.map((option) => (
-              <label class="preference-option">
-                <input type="radio" name="translation" value={option.value} />
-                <span><span class="option-name">{option.name}</span><span class="option-note">{option.short} · {option.note}</span></span>
-              </label>
-            ))}
-          </div>
-          <p class="profile-message" id="translation-message" aria-live="polite"></p>
-
-          <h2 class="preference-heading">Type</h2>
-          <p class="setting-note">Sets the Scripture text here and in your email. Everything else stays as it is.</p>
-          <div class="font-options" id="font-options" role="radiogroup" aria-label="Reading type">
-            {FONT_OPTIONS.map((option) => (
-              <label class="font-option" data-value={option.value}>
-                <input type="radio" name="font" value={option.value} />
-                <span><span class="font-name">{option.name}</span><span class="font-note">{option.note}</span></span>
-              </label>
-            ))}
-          </div>
-          <p class="profile-message" id="font-message" aria-live="polite"></p>
-
-          <h2 class="preference-heading">Send to Kindle</h2>
-          <p class="setting-note">Delivers all ten chapters to your Kindle as a document, at the same time as your email.</p>
-          <form class="kindle-form" id="kindle-form">
-            <label class="field-label" for="kindle-email">Your Send-to-Kindle address</label>
-            <input id="kindle-email" type="email" inputmode="email" autocomplete="off" placeholder="name_123@kindle.com" />
-            <p class="setting-note">On Amazon, this is under Manage Your Content and Devices → Preferences → Personal Document Settings.</p>
-            <label class="check-row check-row--first"><input id="kindle-enabled" type="checkbox" /><span>Send to my Kindle every day</span></label>
-            <label class="check-row"><input id="kindle-confirmed" type="checkbox" /><span id="kindle-confirmed-copy">I’ve added our sending address to my approved senders</span></label>
-            <p class="setting-note" id="kindle-sender-note"></p>
-            <div class="kindle-actions">
-              <a href="/kindle-preview" target="_blank" rel="noopener">See a preview</a>
-              <button class="text-button" id="kindle-test" type="button">Send today’s reading now</button>
-              <button class="action" type="submit">Save Kindle</button>
-            </div>
-            <p class="profile-message" id="kindle-message" aria-live="polite"></p>
-          </form>
-
-          <h2 class="preference-heading">Where each list starts</h2>
-          <p class="setting-note">New readers start every list at chapter one. Change these only if you are already partway through.</p>
-          <button class="text-button" id="edit-rotation" type="button">Set my starting chapters</button>
-          <form class="rotation" id="rotation-form" hidden>
-            <div id="rotation-fields"></div>
-            <div class="rotation-actions">
-              <button class="action" type="submit">Save starting chapters</button>
-            </div>
-            <p class="profile-message" id="rotation-message" aria-live="polite"></p>
-          </form>
-        </div>
+    <section id="signed-out" hidden>
+      <div class="group">
+        <a class="row" href="/">
+          <span class="row-name">Go to today’s reading<small>Add your email there to keep your place and turn on delivery</small></span>
+          <span class="row-value">→</span>
+        </a>
       </div>
     </section>
+
+    <!-- Delivery ------------------------------------------------------- -->
+    <form id="delivery-form" hidden>
+      <p class="group-label">Delivery</p>
+      <div class="group">
+        <button class="row" id="daily-email-row" type="button" role="switch" aria-checked="false">
+          <span class="row-name">Email me the reading<small>One email a day, with the day’s ten chapters</small></span>
+          <span class="switch" aria-hidden="true"><i></i></span>
+        </button>
+        <div class="row">
+          <span class="row-name"><label for="delivery-hour">Send at</label></span>
+          <span class="pick"><select id="delivery-hour"></select></span>
+        </div>
+        <div class="row">
+          <span class="row-name"><label for="time-zone">Time zone</label></span>
+          <span class="pick"><select id="time-zone"></select></span>
+        </div>
+        <div class="row">
+          <span class="row-name"><label for="email-content">What it contains</label></span>
+          <span class="pick"><select id="email-content">
+            <option value="link">A list and a link</option>
+            <option value="full">The full text</option>
+          </select></span>
+        </div>
+      </div>
+      <p class="group-note" id="schedule-note"></p>
+      <div class="sheet-actions">
+        <a href="/email-preview" target="_blank" rel="noopener">See a preview</a>
+        <button class="action" type="submit">Save delivery</button>
+      </div>
+      <p class="profile-message" id="delivery-message" aria-live="polite"></p>
+    </form>
+
+    <!-- Notifications need no email and no profile, only this browser, so
+         they are not behind the gate above. -->
+    <section id="notify-section" hidden>
+      <p class="group-label">Notifications</p>
+      <div class="group">
+        <button class="row" id="notify-row" type="button" role="switch" aria-checked="false" hidden>
+          <span class="row-name">Notify me on this device<small>At your delivery time, once a day, and nothing else</small></span>
+          <span class="switch" aria-hidden="true"><i></i></span>
+        </button>
+        <button class="row" id="notify-test" type="button" hidden>
+          <span class="row-name">Send a test notification</span>
+          <span class="row-value">→</span>
+        </button>
+      </div>
+      <p class="group-note" id="notify-note"></p>
+      <p class="profile-message" id="notify-message" aria-live="polite"></p>
+    </section>
+
+    <div id="profile-rest" hidden>
+      <!-- Translation ------------------------------------------------- -->
+      <p class="group-label">Translation</p>
+      <div class="group" id="translation-options" role="radiogroup" aria-label="Bible translation">
+        {TRANSLATION_OPTIONS.map((option) => (
+          <button class="row" type="button" role="radio" aria-checked="false" data-value={option.value}>
+            <span class="row-name">{option.name}<small>{option.short} · {option.note}</small></span>
+            <span class="row-tick" aria-hidden="true">✓</span>
+          </button>
+        ))}
+      </div>
+      <p class="group-note">It changes today’s reading and every email from here on. Typeface and text size are under <strong>Aa</strong> on the reading page — those are about this screen, so they stay on this device.</p>
+      <p class="profile-message" id="translation-message" aria-live="polite"></p>
+
+      <!-- Kindle ------------------------------------------------------ -->
+      <form id="kindle-form">
+        <p class="group-label">Send to Kindle</p>
+        <div class="group">
+          <label class="row">
+            <span class="row-name">Kindle address</span>
+            <input id="kindle-email" type="email" inputmode="email" autocomplete="off" placeholder="name_123@kindle.com" />
+          </label>
+          <button class="row" id="kindle-enabled-row" type="button" role="switch" aria-checked="false">
+            <span class="row-name">Send every day<small>All ten chapters, at your delivery time</small></span>
+            <span class="switch" aria-hidden="true"><i></i></span>
+          </button>
+          <button class="row" id="kindle-confirmed-row" type="button" role="switch" aria-checked="false">
+            <span class="row-name" id="kindle-confirmed-copy">I’ve added our sending address to my approved senders</span>
+            <span class="switch" aria-hidden="true"><i></i></span>
+          </button>
+          <button class="row" id="kindle-test" type="button">
+            <span class="row-name">Send today’s reading now</span>
+            <span class="row-value">→</span>
+          </button>
+        </div>
+        <p class="group-note" id="kindle-sender-note"></p>
+        <p class="group-note">On Amazon this is under Manage Your Content and Devices → Preferences → Personal Document Settings.</p>
+        <div class="sheet-actions">
+          <a href="/kindle-preview" target="_blank" rel="noopener">See a preview</a>
+          <button class="action" type="submit">Save Kindle</button>
+        </div>
+        <p class="profile-message" id="kindle-message" aria-live="polite"></p>
+      </form>
+
+      <!-- Starting chapters ------------------------------------------- -->
+      <form id="rotation-form">
+        <p class="group-label">Where each list starts</p>
+        <div class="group" id="rotation-fields"></div>
+        <p class="group-note">New readers start every list at chapter one. Change these only if you are already partway through — the rotation follows from there.</p>
+        <div class="sheet-actions">
+          <button class="action" type="submit">Save starting chapters</button>
+        </div>
+        <p class="profile-message" id="rotation-message" aria-live="polite"></p>
+      </form>
+    </div>
   </main>
+
+  <TypeSheet />
 </BaseLayout>
 
 <script>
   import {
-    PREFERENCES_EVENT, announcePreferences, applyFont, byId, detectedTimeZone, escapeHtml,
-    hourLabel, jsonBody, selectById, timeInZone, timeZones, zoneCity, zoneRegion,
-    type FontPreference, type PreferenceSync, type Profile, type TranslationPreference,
+    PREFERENCES_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont, byId,
+    detectedTimeZone, escapeHtml, hourLabel, jsonBody, selectById, timeInZone, timeZones,
+    zoneCity, zoneRegion,
+    type PreferenceSync, type Profile, type TranslationPreference,
   } from "../client/shared";
   import {
     currentSubscription, disablePush, enablePush, markOffered, pushState, registerSubscription,
@@ -131,16 +144,14 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
   const profileCopy = byId<HTMLElement>("profile-copy");
   const signedOut = byId<HTMLElement>("signed-out");
-  const profileSettings = byId<HTMLElement>("profile-settings");
   const profileRest = byId<HTMLElement>("profile-rest");
   const notifySection = byId<HTMLElement>("notify-section");
   const notifyNote = byId<HTMLElement>("notify-note");
-  const notifyRow = byId<HTMLElement>("notify-row");
-  const notifyEnabled = byId<HTMLInputElement>("notify-enabled");
+  const notifyRow = byId<HTMLButtonElement>("notify-row");
   const notifyTest = byId<HTMLButtonElement>("notify-test");
   const notifyMessage = byId<HTMLElement>("notify-message");
   const deliveryForm = byId<HTMLFormElement>("delivery-form");
-  const dailyEmailEnabled = byId<HTMLInputElement>("daily-email-enabled");
+  const dailyEmailRow = byId<HTMLButtonElement>("daily-email-row");
   const deliveryHour = selectById("delivery-hour");
   const timeZone = selectById("time-zone");
   const scheduleNote = byId<HTMLElement>("schedule-note");
@@ -148,20 +159,28 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const deliveryMessage = byId<HTMLElement>("delivery-message");
   const translationOptions = byId<HTMLElement>("translation-options");
   const translationMessage = byId<HTMLElement>("translation-message");
-  const fontOptions = byId<HTMLElement>("font-options");
-  const fontMessage = byId<HTMLElement>("font-message");
   const kindleForm = byId<HTMLFormElement>("kindle-form");
   const kindleEmail = byId<HTMLInputElement>("kindle-email");
-  const kindleEnabled = byId<HTMLInputElement>("kindle-enabled");
-  const kindleConfirmed = byId<HTMLInputElement>("kindle-confirmed");
+  const kindleEnabledRow = byId<HTMLButtonElement>("kindle-enabled-row");
+  const kindleConfirmedRow = byId<HTMLButtonElement>("kindle-confirmed-row");
   const kindleConfirmedCopy = byId<HTMLElement>("kindle-confirmed-copy");
   const kindleSenderNote = byId<HTMLElement>("kindle-sender-note");
   const kindleMessage = byId<HTMLElement>("kindle-message");
   const kindleTest = byId<HTMLButtonElement>("kindle-test");
-  const editRotation = byId<HTMLButtonElement>("edit-rotation");
   const rotationForm = byId<HTMLFormElement>("rotation-form");
   const rotationFields = byId<HTMLElement>("rotation-fields");
   const rotationMessage = byId<HTMLElement>("rotation-message");
+
+  // A switch is a button, not a checkbox: it reads its own state and says so.
+  const isOn = (row: HTMLElement): boolean => row.getAttribute("aria-checked") === "true";
+  const setOn = (row: HTMLElement, on: boolean): void => { row.setAttribute("aria-checked", String(on)); };
+  const bindSwitch = (row: HTMLElement, onChange?: (on: boolean) => void): void => {
+    row.addEventListener("click", () => {
+      if ((row as HTMLButtonElement).disabled) return;
+      setOn(row, !isOn(row));
+      onChange?.(isOn(row));
+    });
+  };
 
   deliveryHour.innerHTML = Array.from({ length: 24 }, (_, hour) =>
     `<option value="${hour}">${hourLabel(hour)}</option>`).join("");
@@ -178,6 +197,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       `<option value="${escapeHtml(zone)}">${escapeHtml(zoneCity(zone))}</option>`).join("")}</optgroup>`,
   ).join("");
 
+  // A zone name cannot be checked for correctness; a clock can.
   const syncScheduleNote = (): void => {
     const zone = timeZone.value;
     const now = timeInZone(zone);
@@ -189,24 +209,27 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
   deliveryHour.addEventListener("change", syncScheduleNote);
   timeZone.addEventListener("change", syncScheduleNote);
+  bindSwitch(dailyEmailRow);
+  bindSwitch(kindleEnabledRow);
+  bindSwitch(kindleConfirmedRow);
 
   let hasKindleSender = false;
 
-  function renderProfile(profile: Profile, openRotation = false): void {
+  function renderProfile(profile: Profile): void {
     hasKindleSender = Boolean(profile.kindleSender);
     if (!profile.email) {
       profileCopy.textContent = "You have not saved a profile yet.";
       signedOut.hidden = false;
-      profileSettings.hidden = true;
+      deliveryForm.hidden = true;
       profileRest.hidden = true;
       return;
     }
     signedOut.hidden = true;
-    profileSettings.hidden = false;
+    deliveryForm.hidden = false;
     profileRest.hidden = false;
-    profileCopy.textContent = `${profile.email} · Your lists advance on their own every day.`;
+    profileCopy.textContent = `${profile.email} — these follow you to every device and set your daily email.`;
 
-    dailyEmailEnabled.checked = profile.emailsEnabled;
+    setOn(dailyEmailRow, profile.emailsEnabled);
     emailContent.value = profile.emailContentPreference;
     deliveryHour.value = String(profile.deliveryHour);
     // A profile saved before zones existed keeps the old default; if the
@@ -215,27 +238,24 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     if (!timeZone.value) timeZone.value = detectedTimeZone();
     syncScheduleNote();
 
+    // The face is chosen under Aa, but it is stored on the profile because it
+    // also sets the email — so this page applies whatever the profile holds.
     applyFont(profile.fontPreference);
-    const fontInput = fontOptions.querySelector<HTMLInputElement>(`input[value="${profile.fontPreference}"]`);
-    if (fontInput) fontInput.checked = true;
-    const translationInput = translationOptions.querySelector<HTMLInputElement>(`input[value="${profile.translationPreference}"]`);
-    if (translationInput) translationInput.checked = true;
-    // The preferences menu shows the same two choices; hand it the profile
-    // rather than making it fetch one of its own.
+    checkTranslation(profile.translationPreference);
     announcePreferences({
       fontPreference: profile.fontPreference,
       translationPreference: profile.translationPreference,
     });
 
     kindleEmail.value = profile.kindleEmail ?? "";
-    kindleEnabled.checked = profile.kindleEnabled;
-    kindleConfirmed.checked = profile.kindleSenderConfirmed;
-    kindleEnabled.disabled = !profile.kindleSender;
-    kindleConfirmed.disabled = !profile.kindleSender;
+    setOn(kindleEnabledRow, profile.kindleEnabled);
+    setOn(kindleConfirmedRow, profile.kindleSenderConfirmed);
+    kindleEnabledRow.disabled = !profile.kindleSender;
+    kindleConfirmedRow.disabled = !profile.kindleSender;
     kindleTest.disabled = !profile.kindleSender;
     if (profile.kindleSender) {
       kindleConfirmedCopy.textContent = `I’ve added ${profile.kindleSender} to my approved senders`;
-      kindleSenderNote.textContent = "Amazon only accepts documents from senders you have approved. Add that address in the same Personal Document Settings page.";
+      kindleSenderNote.textContent = "Amazon only accepts documents from senders you have approved.";
     } else {
       kindleConfirmedCopy.textContent = "I’ve added our sending address to my approved senders";
       kindleSenderNote.textContent = "Kindle delivery is not switched on for this site yet. You can still save your address and see a preview.";
@@ -244,17 +264,19 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     rotationFields.innerHTML = profile.lists.map((list) => {
       const options = list.options.map((option) =>
         `<option value="${option.position}"${option.position === list.position ? " selected" : ""}>${escapeHtml(option.reference)}</option>`).join("");
-      return `<label class="rotation-row"><span class="rotation-number">${String(list.id).padStart(2, "0")}</span><span class="rotation-name">${escapeHtml(list.name)}</span><span class="rotation-select-wrap"><select data-list-id="${list.id}">${options}</select></span></label>`;
+      return `<div class="row">
+        <span class="row-number">${String(list.id).padStart(2, "0")}</span>
+        <span class="row-name">${escapeHtml(list.name)}</span>
+        <span class="pick"><select aria-label="Where ${escapeHtml(list.name)} starts" data-list-id="${list.id}">${options}</select></span>
+      </div>`;
     }).join("");
-    rotationForm.hidden = !openRotation;
-    editRotation.hidden = openRotation;
   }
 
-  async function loadProfile(openRotation = false): Promise<void> {
+  async function loadProfile(): Promise<void> {
     try {
       const response = await fetch("/api/profile");
       if (!response.ok) throw new Error("Unable to load the profile");
-      renderProfile(await response.json() as Profile, openRotation);
+      renderProfile(await response.json() as Profile);
     } catch {
       profileCopy.textContent = "Your profile could not be loaded. Check your connection and refresh.";
     }
@@ -280,59 +302,42 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     }
   };
 
-  // The same two choices are offered by the preferences menu in the masthead,
-  // so a change made there is reflected here rather than left stale. Setting
-  // `checked` fires no change event, so this cannot loop back.
-  addEventListener(PREFERENCES_EVENT, (event) => {
-    const detail = (event as CustomEvent<PreferenceSync>).detail;
-    const sync = (group: HTMLElement, value: string | undefined): void => {
-      if (!value) return;
-      const input = group.querySelector<HTMLInputElement>(`input[value="${value}"]`);
-      if (input) input.checked = true;
-    };
-    sync(fontOptions, detail?.fontPreference);
-    sync(translationOptions, detail?.translationPreference);
-  });
+  // ---------------------------------------------------------------------------
+  // Translation — what you read, so it goes to the profile and the email
+  // ---------------------------------------------------------------------------
 
-  editRotation.addEventListener("click", () => {
-    rotationForm.hidden = false;
-    editRotation.hidden = true;
-  });
-
-  fontOptions.addEventListener("change", async (event) => {
-    const input = event.target as HTMLInputElement;
-    if (input.name !== "font") return;
-    const font = input.value as FontPreference;
-    applyFont(font);
-    announcePreferences({ fontPreference: font });
-    fontMessage.textContent = "Saving…";
-    try {
-      const response = await fetch("/api/profile/preferences", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ fontPreference: font }),
-      });
-      fontMessage.textContent = response.ok ? "Saved." : "Changed here, but not saved to your profile.";
-    } catch {
-      fontMessage.textContent = "Changed here, but not saved to your profile.";
+  const checkTranslation = (value: string): void => {
+    for (const row of Array.from(translationOptions.querySelectorAll<HTMLElement>(".row"))) {
+      row.setAttribute("aria-checked", String(row.dataset.value === value));
     }
-  });
+  };
 
-  translationOptions.addEventListener("change", async (event) => {
-    const input = event.target as HTMLInputElement;
-    if (input.name !== "translation") return;
-    announcePreferences({ translationPreference: input.value as TranslationPreference });
+  translationOptions.addEventListener("click", async (event) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>(".row");
+    const value = row?.dataset.value as TranslationPreference | undefined;
+    if (!value) return;
+    checkTranslation(value);
+    announcePreferences({ translationPreference: value });
     translationMessage.textContent = "Saving…";
     try {
       const response = await fetch("/api/profile/preferences", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ translationPreference: input.value }),
+        body: JSON.stringify({ translationPreference: value }),
       });
       translationMessage.textContent = response.ok ? "Saved. Today’s reading now uses it." : "That could not be saved.";
+      // The reading page owns its own rendering, so it is told rather than driven.
+      if (response.ok) dispatchEvent(new Event(TRANSLATION_CHANGED_EVENT));
     } catch {
       translationMessage.textContent = "That could not be saved.";
     }
+  });
+
+  // The face is offered under Aa on every page; a change there is reflected
+  // here rather than left stale.
+  addEventListener(PREFERENCES_EVENT, (event) => {
+    const detail = (event as CustomEvent<PreferenceSync>).detail;
+    if (detail?.translationPreference) checkTranslation(detail.translationPreference);
   });
 
   deliveryForm.addEventListener("submit", (event) => {
@@ -343,7 +348,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          enabled: dailyEmailEnabled.checked,
+          enabled: isOn(dailyEmailRow),
           contentPreference: emailContent.value,
           timeZone: timeZone.value,
           deliveryHour: Number(deliveryHour.value),
@@ -351,7 +356,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       });
       const data = await jsonBody(response);
       if (!response.ok) return data.error || "Your delivery settings could not be saved.";
-      return dailyEmailEnabled.checked
+      return isOn(dailyEmailRow)
         ? `Saved. Your reading arrives at ${hourLabel(Number(deliveryHour.value))} in ${zoneCity(timeZone.value)}.`
         : "Saved. Daily email is off.";
     });
@@ -366,8 +371,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           kindleEmail: kindleEmail.value,
-          enabled: kindleEnabled.checked,
-          senderConfirmed: kindleConfirmed.checked,
+          enabled: isOn(kindleEnabledRow),
+          senderConfirmed: isOn(kindleConfirmedRow),
         }),
       });
       const data = await jsonBody(response);
@@ -377,8 +382,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
   kindleTest.addEventListener("click", async () => {
     kindleTest.disabled = true;
-    kindleTest.textContent = "Sending…";
-    kindleMessage.textContent = "";
+    kindleMessage.textContent = "Sending…";
     try {
       const response = await fetch("/api/profile/kindle/test", { method: "POST" });
       const data = await jsonBody(response);
@@ -389,7 +393,6 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       kindleMessage.textContent = "Today’s reading could not be sent. Check your connection and try again.";
     } finally {
       kindleTest.disabled = !hasKindleSender;
-      kindleTest.textContent = "Send today’s reading now";
     }
   });
 
@@ -429,7 +432,6 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   // refusing, it says so plainly rather than offering a switch that cannot work.
   async function renderNotifications(): Promise<void> {
     const state = pushState();
-    // Hidden until the granted-and-subscribed path below proves otherwise.
     notifyTest.hidden = true;
     if (state === "unsupported") {
       notifySection.hidden = true;
@@ -443,15 +445,15 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     }
     notifyRow.hidden = false;
     if (state === "denied") {
-      notifyEnabled.checked = false;
-      notifyEnabled.disabled = true;
+      setOn(notifyRow, false);
+      notifyRow.disabled = true;
       notifyNote.textContent = "Notifications are blocked for this site in your browser settings. Allow them there, then reload this page.";
       return;
     }
-    notifyEnabled.disabled = false;
-    notifyNote.textContent = "Arrives on this device at your delivery time, once a day. Every device is set separately.";
+    notifyRow.disabled = false;
+    notifyNote.textContent = "Every device is set separately.";
     const subscription = state === "granted" ? await currentSubscription() : null;
-    notifyEnabled.checked = Boolean(subscription);
+    setOn(notifyRow, Boolean(subscription));
     // The test only means anything on a device that is actually subscribed.
     notifyTest.hidden = !subscription;
     // A subscription this browser still holds but the server may have lost:
@@ -459,8 +461,9 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     if (subscription) void registerSubscription(subscription);
   }
 
-  notifyEnabled.addEventListener("change", () => {
-    const wanted = notifyEnabled.checked;
+  notifyRow.addEventListener("click", () => {
+    if (notifyRow.disabled) return;
+    const wanted = !isOn(notifyRow);
     // Driven by the reader's own click, so the permission prompt still counts
     // as gestured — nothing may be awaited before enablePush() is called.
     const outcome: Promise<string> = wanted
@@ -468,7 +471,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       : disablePush().then((ok) => (ok ? "disabled" : "failed"));
     // Deciding here is an answer too, so the invitation never asks again.
     markOffered();
-    notifyEnabled.disabled = true;
+    setOn(notifyRow, wanted);
+    notifyRow.disabled = true;
     notifyMessage.textContent = wanted ? "Turning on…" : "Turning off…";
     void outcome.catch(() => "failed").then(async (result) => {
       notifyMessage.textContent = NOTIFY_RESULTS[result] ?? NOTIFY_RESULTS.failed;
@@ -504,5 +508,5 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   // Not awaited: navigator.serviceWorker.ready waits for the registration that
   // happens on load, and the profile should not queue behind it.
   void renderNotifications();
-  await loadProfile(location.hash === "#rotation");
+  await loadProfile();
 </script>

@@ -25,7 +25,7 @@ const { title, description, onboarding = false } = Astro.props;
 <html lang="en" data-font="crimson-pro">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="description" content={description} />
     <meta name="theme-color" content="#ffffff" id="theme-color" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -107,8 +107,8 @@ const { title, description, onboarding = false } = Astro.props;
         addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));
       }
       // The surface, the reading face, and the text settings all live in the
-      // preferences menu in the masthead (src/client/prefs.ts), which also
-      // keeps the theme-color meta in step.
+      // Aa sheet on the dock (src/client/prefs.ts), which also keeps the
+      // theme-color meta in step.
       (() => {
         const bar = document.getElementById("install-bar");
         const copy = document.getElementById("install-copy");
@@ -118,7 +118,15 @@ const { title, description, onboarding = false } = Astro.props;
         const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
         if (installed || localStorage.getItem(DISMISSED) || !matchMedia("(max-width: 36.99em)").matches) return;
 
-        const dismiss = () => { bar.hidden = true; localStorage.setItem(DISMISSED, "1"); };
+        // The dock sits above the bar rather than under it, and the bar is one
+        // line on some phones and two on others, so its height is measured
+        // rather than guessed.
+        const measure = () => {
+          document.documentElement.style.setProperty("--install-bar", `${bar.hidden ? 0 : bar.offsetHeight}px`);
+        };
+        addEventListener("resize", measure);
+
+        const dismiss = () => { bar.hidden = true; measure(); localStorage.setItem(DISMISSED, "1"); };
         document.getElementById("install-dismiss").addEventListener("click", dismiss);
         addEventListener("appinstalled", dismiss);
 
@@ -137,9 +145,11 @@ const { title, description, onboarding = false } = Astro.props;
               + '<svg class="install-share-icon" viewBox="0 0 16 20" aria-label="Share" role="img"><g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V2M4.5 5 8 1.5 11.5 5"/><path d="M5 8H2v10.5h12V8h-3"/></g></svg>'
               + ' Share, then “Add to Home Screen.”';
             bar.hidden = false;
+            measure();
           } else if (window.__rtbInstall.deferred) {
             action.hidden = false;
             bar.hidden = false;
+            measure();
           }
         };
 

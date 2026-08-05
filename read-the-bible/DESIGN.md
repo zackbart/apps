@@ -1,72 +1,87 @@
 ---
-version: 2
+version: 3
 name: Read the Bible
 description: >
   Bible reading companion for Professor Grant Horner's ten-list method.
-  A typographic reading ledger on a 24px baseline, set on three surfaces —
-  paper, sepia, and night — in two voices: an interface sans and a
-  reader-chosen Scripture face.
+  Reading first, machinery on call: a collapsing header for where you are in
+  the app, a floating dock for where you are in the reading, and sheets for
+  everything that is a conversation. Ink on three surfaces — paper, sepia, and
+  night — in two voices: an interface sans and a reader-chosen Scripture face.
 surfaces:
   paper:
     ink: "#000000"
     paper: "#ffffff"
-    muted: "#555555"
-    faint: "#6b6b6b"
-    field: "#949494"
-    rule: "#cccccc"
+    muted: "#575757"
+    faint: "#8b8b8b"
+    field: "#c9c9c9"
+    rule: "#e3e3e3"
+    hair: "#f0f0f0"
   sepia:
     ink: "#241a10"
     paper: "#f6ecd9"
     muted: "#5c4630"
-    faint: "#755d40"
-    field: "#97795a"
-    rule: "#d9c8a8"
+    faint: "#8a7050"
+    field: "#c8ae86"
+    rule: "#e0cfae"
+    hair: "#eee2c8"
   night:
-    ink: "#e9e5dd"
-    paper: "#14120f"
-    muted: "#a09a8e"
-    faint: "#837d72"
-    field: "#5f5a50"
-    rule: "#322f29"
+    ink: "#ececec"
+    paper: "#111111"
+    muted: "#9c9c9c"
+    faint: "#757575"
+    field: "#3a3a3a"
+    rule: "#2a2a2a"
+    hair: "#1d1d1d"
 typography:
   ui:
     fontFamily: Lexend
-    fontSize: 16px
+    fontSize: 15px
     fontWeight: 400
     lineHeight: 24px
   wordmark:
     fontFamily: Lexend
-    fontSize: 16px
+    fontSize: 15px
     fontWeight: 600
-    lineHeight: 24px
+    letterSpacing: -0.015em
+  title:
+    fontFamily: Lexend
+    fontSize: 26px
+    fontWeight: 600
+    letterSpacing: -0.025em
   label:
     fontFamily: Lexend
-    fontSize: 16px
+    fontSize: 11px
     fontWeight: 400
-    lineHeight: 24px
-    letterSpacing: 0.04em
+    letterSpacing: 0.12em
+    textTransform: uppercase
   reading:
     fontFamily: Crimson Pro
-    fontSize: 18px
+    fontSize: 19px
     fontWeight: 400
-    lineHeight: 24px
+    lineHeight: 31px
 rounded:
   none: 0px
-spacing:
-  base: 24px
-  half: 12px
-  double: 48px
-  section: 96px
+  control: 10px
+  group: 16px
+  sheet: 18px
+  pill: 22px
+heights:
+  header: 54px
+  row: 54px
+  control: 44px
+  dock: 52px
 components:
-  action-block:
+  action:
     backgroundColor: "{ink}"
     textColor: "{paper}"
-    height: 48px
-  field:
-    backgroundColor: "{paper}"
-    textColor: "{ink}"
-    borderColor: "{field}"
-    height: 48px
+    height: 44px
+    radius: 22px
+  row:
+    minHeight: 54px
+    borderColor: "{rule}"
+  group:
+    borderColor: "{rule}"
+    radius: 16px
 ---
 
 ## What this is
@@ -75,11 +90,11 @@ Read the Bible is where someone reads ten chapters of Scripture every morning.
 The design has one job: get out of the way of that, and make the return trip
 feel identical every day.
 
-The register is brutalist minimalism in the Swiss tradition — ink on a surface,
-a flat type scale, hierarchy from position and space rather than size, weight,
-or color. Nothing decorates. But this is an instrument, not a poster: it is
-opened daily, at 5am, in bed, on a phone, and it holds someone else's text.
-Where the tradition and the reading conflict, the reading wins.
+It is an app, not a document. The reading is a page of Scripture with nothing
+on it; everything else is a component that comes when it is called and leaves
+when it is done. Ink on a surface still — there is no palette, and no accent —
+but the page is now made of grouped rows, sheets, segmented controls and a
+floating dock rather than one long ruled column.
 
 This document is a guide, not a spec. It records what is here and why, so the
 next change can agree with it or knowingly depart from it. **Where something
@@ -87,242 +102,238 @@ below reads like a rule, treat it as the current default and use judgment.**
 If a page is better for breaking one, break it — and update this file so the
 next person knows it was a decision rather than a drift.
 
-It shares a vocabulary with the One&Many site (the 24px baseline, the column
-grid, zero radius, typographic buttons) but not its page patterns. That site is
-marketing; this is an app.
+## The two tiers of chrome
 
-## Surfaces and color
+This is the organizing idea, and most layout questions answer to it.
 
-There is no palette — there is ink on a surface and a four-step ladder between
-them. Values are tokens; prefer a token over a hex.
+| Tier       | Question it answers            | Where it lives                        |
+| ---------- | ------------------------------ | ------------------------------------- |
+| **Header** | Where am I in the app?         | Fixed top: wordmark, Today / About / Preferences |
+| **Dock**   | Where am I in the reading?     | Floating pill, bottom centre: ← reference n/10 → and Aa |
 
-| Token     | Paper     | Sepia     | Night     | Used for                                        |
-| --------- | --------- | --------- | --------- | ----------------------------------------------- |
-| `--ink`   | `#000000` | `#241a10` | `#e9e5dd` | All type, filled action blocks, focus ring       |
-| `--paper` | `#ffffff` | `#f6ecd9` | `#14120f` | The only background                              |
-| `--muted` | `#555555` | `#5c4630` | `#a09a8e` | List names, option notes, secondary copy         |
-| `--faint` | `#6b6b6b` | `#755d40` | `#837d72` | Verse numbers, translation mark, placeholders, disabled |
-| `--field` | `#949494` | `#97795a` | `#5f5a50` | Form-field borders                               |
-| `--rule`  | `#cccccc` | `#d9c8a8` | `#322f29` | Hairline dividers                                |
+They behave as one thing on scroll — both leave on the way down, both return
+on the way up (`src/client/chrome.ts`) — because chrome at the top and bottom
+at once fences a phone screen down to nothing. The header's hairline appears
+only once the page has moved. The reading's progress line sits above the
+header so it survives the collapse.
+
+**The dock only exists on the reading page.** About and Preferences have
+nothing to page through, and a control that does nothing is worse than an
+absent one.
+
+While a sheet is up, both stand down entirely: fixed chrome cannot recede with
+the page, and the sheet is the whole conversation until it goes.
+
+## Where a setting lives
+
+The split is by the question it answers, and it matches how the value is
+stored — which is not a coincidence, it is the test.
+
+| Question                             | Where            | Stored          |
+| ------------------------------------ | ---------------- | --------------- |
+| Is this screen comfortable right now? | **Aa** (a sheet) | `localStorage`  |
+| What do I read, and when does it arrive? | **Preferences** (a page) | Profile (D1) |
+
+So Aa holds surface, typeface, text size, line spacing, and weight.
+Preferences holds email, delivery time, time zone, translation, Kindle, and
+where each list starts.
+
+**Translation is not a display setting.** It is what you read; it follows you
+to another device and sets the daily email, so it is on the page, not in the
+sheet. The reading face is the one thing that sits across the line — it is
+chosen under Aa because that is where someone is when they want it, but it is
+stored on the profile because it also sets the email.
+
+## Surfaces and colour
+
+There is no palette — there is ink on a surface and a ladder between them.
+Values are tokens; prefer a token over a hex.
+
+| Token     | Used for                                                    |
+| --------- | ----------------------------------------------------------- |
+| `--ink`   | All type, filled actions, switches that are on, focus ring   |
+| `--paper` | The only background                                          |
+| `--muted` | Secondary copy, control labels, values in a row              |
+| `--faint` | Verse numbers, captions, notes, placeholders, disabled       |
+| `--field` | Form-field and switch borders                                |
+| `--rule`  | Hairlines: group borders, dividers between rows              |
+| `--hair`  | One step quieter: hover fills, dividers inside a sheet       |
 
 Paper and night are declared once with `light-dark()` against
 `color-scheme: light dark`, so the system preference is the default and no
 value is written twice. **Sepia is a third scheme, which `light-dark()` cannot
-express**, so `html[data-theme="sepia"]` sets the six tokens outright under
-`color-scheme: light`. A fourth surface would work the same way.
+express**, so `html[data-theme="sepia"]` sets the tokens outright.
 
-None of the three is the real one. Night is not an inversion of paper — pure
-white on pure black halates badly over ten chapters — so its ink is a warm
-off-white on a near-black with a trace of warmth. Sepia takes that further into
-aged paper and amber lamplight: a warm cream with a deep warm brown-black ink,
-for readers who find white too bright and night too dark.
-
+Night is not an inversion of paper — pure white on pure black halates badly
+over ten chapters — so its ink is a warm-neutral off-white on near-black.
 Aim for 4.5:1 on text and 3:1 on control borders, checked on every surface.
-Sepia's ladder measures 14.6 / 7.6 / 5.3 against its paper for ink, muted, and
-faint, with `--field` at 3.5 — roughly parallel to the other two. `--field` is
-darker than `--rule` on every surface on purpose: a hairline divides, but a box
-has to read as a container.
 
-An accent color would need a real reason, and there isn't one yet.
+An accent colour would need a real reason, and there isn't one yet.
 
 ## Typography
 
-**The interface is Lexend** — nav, wordmark, labels, fields, buttons, list
-names, chapter references, verse numbers, translation marks — fixed at 16/24.
-**The Scripture is the reader's**: `--font-reading` governs `.chapter-body`
-prose. Five families ship (Crimson Pro, EB Garamond, Lora, Cardo, Lexend), all
+**The interface is Lexend** at 15/24, with a small scale above it: 26px for a
+page title, 22px for a chapter reference, 11px uppercase `0.12em` for the
+caption labels above groups.
+
+**The Scripture is the reader's**: `--font-reading` governs `.chapter-text`.
+Five families ship (Crimson Pro, EB Garamond, Lora, Cardo, Lexend), all
 self-hosted through the Astro build. Please don't add a CDN font.
 
 The boundary is *apparatus vs. text*. A chapter reference, a verse number, a
-translation mark, a list name are citation and machinery, and they stay in the
-interface voice so they read identically whatever someone picks. Only the words
-of the chapter change face — which is why the chapter title inside
-`.chapter-body` resets to Lexend, and why verse numbers hold weight 400 however
-the reader sets the Scripture.
+list name are citation and machinery, and they stay in the interface voice so
+they read identically whatever someone picks — which is why verse numbers hold
+weight 400 however the reader sets the Scripture.
 
-The scale is flat: 16px/24px, and on the interface that is the only size.
-Headings are the same size and weight as body text, marked by position.
+Each family sets its own base size so the five land on one optical size, and
+the reader's own offset, leading, and weight layer on top:
 
-The reading column is the exception, and a disciplined one: each family sets
-its own base size so the five land on one optical size. A garalde at 16px reads
-two sizes smaller than Lexend at 16px.
+| Family      | Base | Ratio at default leading |
+| ----------- | ---- | ------------------------ |
+| Lexend      | 17px | 31/17                    |
+| Lora        | 17px | 31/17                    |
+| Crimson Pro | 19px | 31/19                    |
+| EB Garamond | 19px | 31/19                    |
+| Cardo       | 19px | 31/19                    |
 
-| Family      | Base | Default leading | Ratio |
-| ----------- | ---- | --------------- | ----- |
-| Lexend      | 16px | 24px            | 1.50  |
-| Lora        | 16px | 24px            | 1.50  |
-| Crimson Pro | 18px | 24px            | 1.33  |
-| EB Garamond | 18px | 24px            | 1.33  |
-| Cardo       | 18px | 24px            | 1.33  |
-
-Leading is set in pixels, not a ratio, so a size change can't move the grid.
-The reading column's size, leading, and weight are now reader-adjustable
-(below), layered on top of these as `--reading-base + --reading-offset`; the
-per-family optical sizing survives, which is the point of the offset.
-
-Beyond that the vocabulary is small, and small is worth keeping: caps label
-(uppercase, `0.04em`, `"case" 1`), 600 for the wordmark and preference names,
-0.9em/0.85em for notes, 0.72em for verse numbers and the translation mark.
-Numbers are `tabular-nums` throughout — they're a column, and columns align.
+`FONT_BASE_SIZE` in `src/client/shared.ts` mirrors these so the size readout
+under Aa can name the px a reader is actually getting. **Change one, change
+both.** Numbers are `tabular-nums` throughout — they're a column, and columns
+align.
 
 ## Layout
 
-Everything lives in a shell: `max-width: 70em`, centered, `1em` padding, 96px
-of bottom air. Inside it, one grid: 3 equal columns from 37em up, 2 below, 24px
-gap.
+One column: `max-width: 36em`, centered, 22px of side padding, dropping to
+16px under 400px. The header's row is wider (`44em`) so the wordmark and the
+three tabs sit near the screen edges rather than boxed in the measure.
 
-The organizing move: **column 1 is the register — caption, list number, list
-name; content runs from column 2 to the end.** Nav, prose, chapter text, forms,
-and index all start on that vertical line. Prose measure caps at 34em. Vertical
-rhythm is multiples of 24 — 12 / 24 / 48 between elements, 96 between sections.
+There is no grid and no register column any more. Hierarchy comes from the
+caption labels, the groups, and the space between them.
 
-| Route      | Holds                                                          |
-| ---------- | -------------------------------------------------------------- |
-| `/`        | Today — welcome, the date, the reading order, ten chapters, the colophon |
-| `/profile` | Delivery, translation, type, Kindle, starting chapters          |
-| `/lists`   | What the ten lists are and how long each cycle runs             |
+| Route          | Holds                                                        |
+| -------------- | ------------------------------------------------------------ |
+| `/`            | Today — one chapter at a time, the dock, the day's ten, Aa    |
+| `/about`       | The method, and the ten lists with today's chapter beside each |
+| `/preferences` | Delivery, notifications, translation, Kindle, starting chapters |
 
-The split is by job: someone arriving at 5am should reach Scripture without
-scrolling past a form, and someone changing their delivery time shouldn't
-scroll past ten chapters to find it. That's why the settings *page* stays a
-separate page — but the preferences a reader adjusts *while reading* now live
-in the masthead menu, on every page, because sending someone to /profile to
-turn the text up mid-chapter was the worse answer.
-
-The masthead is one variant everywhere: wordmark in column 1, nav as a vertical
-list in column 2, current page marked with `aria-current` and an underline. The
-register column is sticky (`.chapter-meta` at `top: 24px`) so *which list is
-this?* is always answerable; it goes static below 37em. On mobile there's no
-hamburger — the nav stays visible and content regions go full width.
-
-There is no footer.
-
-## Motion
-
-State mostly snaps: underlines appear and disappear on the same pixels, and
-async messages sit in `min-height` live regions so nothing shifts. Flat, too —
-no shadows, no blur, no layering.
-
-**The preferences menu is the deliberate exception.** It is the one expressive
-move in the app, and it is expressive because opening it is a choice a reader
-makes, not something that happens at them:
-
-- The panel unfolds in the flow of the page under the nav — a `0fr → 1fr`
-  `grid-template-rows` reveal with the overflow on an inner clip element.
-  Nothing floats, nothing is layered, nothing is trapped.
-- Its four sections stagger in on `--stagger`, ~45ms apart.
-- The toggle's chevron rotates.
-- Changing surface adds `.theme-shifting` to `<html>` for 320ms, which
-  cross-fades the token colors and is then taken away, so ordinary state still
-  snaps.
-- `prefers-reduced-motion: reduce` turns all of it off and the panel snaps.
-
-If something else earns motion this clearly, it can have it. The bar is that
-the reader asked for it and it clarifies what happened.
+`/lists` and `/profile` redirect to the two renamed routes (`astro.config.mjs`).
 
 ## Components
 
-- **Preferences menu** — a nav button that expands the panel described above.
-  Holds surface, reading type, translation, and the three text settings. Two
-  columns from 37em, one below; 48px touch targets; closes on Escape (focus
-  returns to the toggle) and on outside pointerdown; `inert` when closed so tab
-  order skips it. Bordered top and bottom with a 1px `--ink` rule.
-- **Ruled option lists** — the pattern for any set of choices: a 24px marker
-  column, a name, an optional `--muted` note, a `--rule` hairline under each
-  row. Cheap, scannable, and it's what the app already speaks.
-- **Steppers** — label, `−`, tabular readout, `+`, on a ruled row. Buttons
-  disable at their limits; the readout names the real value (the size readout
-  reports the chosen family's base plus the offset, so it changes when the face
-  does).
-- **Chapter section** — a hairline-topped grid row: sticky register in column 1
-  (`NN` + list name), body from column 2, title in 600 with the translation
-  mark trailing at 0.72em, then unbroken prose with inline verse numbers.
-- **Reading index** — a two-column ordered list of `NN · Reference`, one column
-  on mobile. The day's table of contents, not navigation.
-- **Buttons are typography** — inherit the font, no background, border, or
-  padding. **Action blocks** are the exception: filled `--ink`, `--paper`
-  uppercase text, 48px tall, for save and submit.
-- **Links** — body links underlined at rest, underline goes transparent on
-  hover. Nav links and buttons are the inverse. Geometry never changes.
-- **Forms** — label above field, 12px gap, `--field`-bordered boxes 48px tall,
-  focus darkens the border to `--ink`, placeholders `--faint`.
-- **Schedule row** — delivery time and zone are one decision, so they share a
-  row with one live note: what time it will arrive, and what time it is there
-  now. A zone name can't be checked for correctness; a clock can.
-- **Time zone select** — zones come from `Intl.supportedValuesOf("timeZone")`,
-  grouped by region and labelled by city. No zone list is bundled.
-- **Install bar** — fixed to the bottom on mobile only, `--paper` with a 1px
-  `--ink` top rule. Waits for a second visit or a saved profile, never returns
-  once dismissed.
-- **Markers are typed or drawn** — chevrons are two 1.5px borders rotated 45°,
-  list numbers are zero-padded digits. The iOS Share glyph in the install bar
-  is the one real icon, because it has to be the platform's own mark to mean
-  anything.
+- **Grouped rows** — the settings vocabulary, and the most-used object in the
+  app: a `--rule` hairline container at 16px radius holding 54px rows, divided
+  by hairlines that stop at the corners. A row is a label, an optional
+  `--faint` note under it, and one control on the right — a value, a bare
+  select, a switch, or a tick. Anything that is a list of settings is this.
+- **Sheets** — the one place that layers, floats, and rounds. Four use it: the
+  day's ten, Aa, the first-visit walkthrough, and the reminder invitation. It
+  rises from the bottom edge, is dismissed by pushing it back down, and takes
+  the page with it. Mechanics live in `src/client/sheet.ts`; contents are the
+  caller's business.
+- **Dock** — a 52px pill with a hairline border and a soft lift: previous,
+  the current reference with `n/10`, next, a divider, and Aa. The middle is a
+  button because *where am I in today?* deserves an answer, and that answer is
+  the day's ten in a sheet.
+- **Segmented control** — one decision with every option visible, in a
+  rounded hairline track; the chosen one is filled `--ink`. Three or four
+  options; beyond that use rows.
+- **Switch** — a real switch (46×28, `role="switch"`), not a checkbox. Used
+  for the things that are genuinely on or off: daily email, notifications,
+  Kindle.
+- **Stepper** — −, a tabular readout, +, in the same rounded track. Buttons
+  disable at their limits; the readout names the real value.
+- **Actions** — filled `--ink`, 44px, pill. `.action--hollow` is the same
+  shape in outline, for a secondary move like *next chapter*.
+- **Specimen rows** — the typeface list under Aa is set in the faces it names,
+  so the list is the specimen. Same for the reading sample under the steppers,
+  which is set with the reading column's own custom properties and so answers
+  every tap in the same frame.
+- **Accordion** — `<details>` for the ten lists on About: the cycle length and
+  today's chapter on the summary, the books inside.
+- **Install bar** — fixed to the bottom on phones only. The dock stands off
+  the bottom edge while it is up.
 
-Border radius is zero everywhere, enforced globally. That one is doing real
-work for the character of the thing; think before you turn it off.
+Radius is no longer zero. It is on the things that float or group — sheets
+(18), groups (16), pills (22), controls inside a track (10) — and nowhere
+else. A rounded rectangle drawn around a set of rows is doing work; a rounded
+paragraph is not.
+
+## Motion
+
+State mostly snaps. Four things move, and each because a reader asked:
+
+- **The chrome** leaves and returns on scroll, 300ms, together.
+- **Sheets** rise with a slight overshoot and settle, and follow a finger when
+  dragged down. Under 37em the page behind them recedes the way an iOS
+  presenting view does, tracking `--sheet-pull` so a sheet pulled down brings
+  the page back up under the same finger.
+- **The surface swap** cross-fades the whole page as one snapshot via a view
+  transition — transitioning each element's colours separately left controls
+  flashing out of step.
+- **Switches and carets** — 200ms, because a toggle that teleports doesn't
+  read as a toggle.
+
+`prefers-reduced-motion: reduce` turns all of it off. A turned page never
+animates its scroll: that would only replay the distance the dock exists to
+remove.
 
 ## Reader preferences
 
-Where each lives is the interesting part:
+| Preference                   | Stored         | Why                                              |
+| ---------------------------- | -------------- | ------------------------------------------------ |
+| Translation                  | Profile (D1)   | It's what you read; it follows you and the email |
+| Reading font                 | Profile (D1)   | Same — and it sets the daily email                |
+| Delivery time / zone         | Profile (D1)   | The server sends the mail; the zone also decides when the day turns over |
+| Surface                      | `localStorage` | Night on the phone, paper at the desk            |
+| Text size / spacing / weight | `localStorage` | Tuning for this screen, this light, these eyes   |
 
-| Preference             | Stored         | Why                                              |
-| ---------------------- | -------------- | ------------------------------------------------ |
-| Translation            | Profile (D1)   | It's what you read; it follows you and the email |
-| Reading font           | Profile (D1)   | Same — and it sets the daily email                |
-| Delivery time          | Profile (D1)   | The server sends the mail                         |
-| Time zone              | Profile (D1)   | Governs delivery *and* when the day turns over    |
-| Surface                | `localStorage` | Night on the phone, paper at the desk             |
-| Text size / spacing / weight | `localStorage` | Tuning for this screen, this light, these eyes |
-
-The three text settings are device-local because they answer "is this screen
-comfortable right now," not "what do I read." They apply to `.chapter-body`
-only — the interface never changes size under someone. Weight snaps for Cardo,
-which ships static 400/700 rather than a variable axis; that's acceptable.
-
-localStorage keys, all applied before first paint by the inline script in
-`BaseLayout.astro`:
-
-| Key                            | Values                          |
-| ------------------------------ | ------------------------------- |
-| `read-the-bible-theme`         | `paper` · `sepia` · `night`     |
-| `read-the-bible-font`          | the five family slugs           |
-| `read-the-bible-text-size`     | offset px, −2…+6                |
-| `read-the-bible-text-leading`  | 24 · 28 · 32                    |
-| `read-the-bible-text-weight`   | 300…600 in 50s                  |
-
-Stored values are reader-editable, so the pre-paint script validates and clamps
-rather than trusting them. The reading font also mirrors to `localStorage` so
-it can be applied before the profile request resolves. `theme-color` follows
-the resolved surface.
+The three text settings apply to `.chapter-text` only — the interface never
+changes size under someone. localStorage keys are unchanged from v2 and are
+applied before first paint by the inline script in `BaseLayout.astro`, which
+validates and clamps rather than trusting what it finds.
 
 ## Words
 
 Copy is part of the design, and the failure mode is jargon leaking out of the
 implementation.
 
-- Name the outcome, not the mechanism. "Email me the reading every day."
+- Name the outcome, not the mechanism. "Email me the reading."
 - Never show the reader an operator's problem. Missing env vars, unapplied
   migrations, and unseeded databases are console material.
-- A checkbox label is a sentence the reader can agree with, naming real values
+- A switch label is a sentence the reader can agree with, naming real values
   — "I've added `from@readthebible.nyc` to my approved senders."
 - One message, one line. Status lines say what happened; they don't apologise
   or explain twice.
 
 ## Delivery surfaces
 
-The email is the app's ledger in a table: same 24px rhythm, same caps masthead,
-same ruled rows, same two voices. Mail clients load no webfonts, so every stack
-survives on fallbacks — expected, not a defect. Both formats inherit the
-profile's translation and reading face. The device-local text settings don't
-travel; they're about this screen.
+**The email is the app's pages in a table.** Same masthead, same caption, same
+26px title, and then the same two shapes the app uses: the *link* version is
+the day's ten as a grouped row list with a filled pill under it; the *full*
+version is the chapters set the way the reading page sets them — caption,
+reference, `Chapter n of 10`, then the text. Both inherit the profile's
+translation and reading face; `EMAIL_READING` mirrors the per-family base
+sizes, so **when `--reading-base` changes, that table changes with it.**
 
-Kindle documents deliberately carry none of this. Reflow, margins, and typeface
-belong to the device, and overriding them on an e-reader is worse than plain.
+Mail clients load no webfonts, so every stack survives on fallbacks —
+expected, not a defect. Radius is honoured almost everywhere and squared by
+Outlook, which is fine: the rows and their hairlines carry the shape. The
+device-local text settings don't travel; they're about this screen.
+
+The colophon links to `/r/<id>?to=/preferences` — the restore route takes a
+`to` parameter, allowlisted to the app's own three routes so the link cannot
+become an open redirect.
+
+Kindle documents deliberately carry none of this. Reflow, margins, line
+spacing, and typeface belong to the device and to the reader's settings there;
+overriding them on an e-reader is worse than plain. The stylesheet sets
+structure only — what is a heading, what is apparatus, where pages break —
+and the words match the app: *Today's ten*, `List 01 · Gospels`.
 
 ## When you're unsure
 
 Prefer the plainer option: fewer sizes, fewer boxes, more whitespace, ink or
-paper. Use a token. Check the contrast on all three surfaces. Bump `VERSION` in
+paper. Use a token. Ask which of the two questions a control answers, and put
+it there. Check the contrast on all three surfaces. Bump `VERSION` in
 `public/sw.js` when cached behavior changes. Then trust your taste — this file
 is here to inform it, not to replace it.

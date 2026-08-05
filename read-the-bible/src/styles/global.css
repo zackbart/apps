@@ -1,200 +1,389 @@
-/* Three surfaces. `color-scheme: light dark` lets light-dark() follow the
-   system for paper and night; the data-theme attribute pins it when a reader
-   has chosen. */
+/* ===========================================================================
+   Read the Bible — reading first, machinery on call.
+
+   Two tiers of chrome, answering different questions:
+     · the header says where you are in the app  — Today / About / Preferences
+     · the dock says where you are in the reading — ← Job 38 5/10 → and Aa
+   They hide together on the way down and return together on the way up, so the
+   reading is never fenced top and bottom at once. The dock only exists on the
+   reading page; the other two have nothing to page through.
+
+   Ink on a surface, still. What changed is that the page is now made of
+   components — grouped rows, sheets, segmented controls, a floating dock —
+   instead of one long ruled document. The only rounding is on things that
+   float (sheets, the dock) or group (settings cards, controls).
+   =========================================================================== */
+
 :root {
   color-scheme:light dark;
-  --ink:light-dark(#000,#e9e5dd);
-  --paper:light-dark(#fff,#14120f);
-  --muted:light-dark(#555,#a09a8e);
-  --faint:light-dark(#6b6b6b,#837d72);
-  --field:light-dark(#949494,#5f5a50);
-  --rule:light-dark(#ccc,#322f29);
-  /* Not a colour so much as a shade: what the page goes to while a sheet is
-     over it. It darkens on every surface — a scrim made of --ink would turn
-     into a veil of light at night, which is the opposite of standing back. */
-  --scrim:light-dark(rgb(0 0 0 / .34),rgb(0 0 0 / .62));
-  --font-ui:"Lexend Variable",sans-serif;
+  --ink:light-dark(#000,#ececec);
+  --paper:light-dark(#fff,#111);
+  --muted:light-dark(#575757,#9c9c9c);
+  --faint:light-dark(#8b8b8b,#757575);
+  --field:light-dark(#c9c9c9,#3a3a3a);
+  --rule:light-dark(#e3e3e3,#2a2a2a);
+  /* One step quieter than --rule: hover fills and the dividers inside a sheet,
+     where a full hairline would read as a box. */
+  --hair:light-dark(#f0f0f0,#1d1d1d);
+  --scrim:light-dark(rgb(0 0 0 / .36),rgb(0 0 0 / .62));
+  --lift:light-dark(0 6px 26px rgb(0 0 0 / .12),0 6px 26px rgb(0 0 0 / .5));
+
+  --font-ui:"Lexend Variable",system-ui,sans-serif;
   --font-reading:"Crimson Pro Variable",Georgia,serif;
   /* The reading column: a per-family base size, plus the reader's own offset,
-     leading, and weight. All three default to what the app shipped with. */
-  --reading-base:18px;
+     leading, and weight. Set before first paint in BaseLayout. */
+  --reading-base:19px;
   --reading-offset:0px;
-  --reading-leading:24px;
+  --reading-leading:31px;
   --reading-weight:400;
   --reading-size:calc(var(--reading-base) + var(--reading-offset));
+
+  --head:54px;
+  --col:36em;
 }
 html[data-theme="paper"] { color-scheme:light; }
 html[data-theme="night"] { color-scheme:dark; }
 /* Sepia is a third surface, not a variant of the other two, so light-dark()
-   cannot express it: the six tokens are set outright against a light scheme. */
+   cannot express it: the tokens are set outright against a light scheme. */
 html[data-theme="sepia"] {
   color-scheme:light;
-  --ink:#241a10;
-  --paper:#f6ecd9;
-  --muted:#5c4630;
-  --faint:#755d40;
-  --field:#97795a;
-  --rule:#d9c8a8;
-  --scrim:rgb(36 26 16 / .34);
+  --ink:#241a10; --paper:#f6ecd9; --muted:#5c4630; --faint:#8a7050;
+  --field:#c8ae86; --rule:#e0cfae; --hair:#eee2c8;
+  --scrim:rgb(36 26 16 / .38);
 }
 
 /* The reading face is the reader's; the interface stays Lexend. Each family
    sets its own base size so the five land on one optical size. */
-html[data-font="lexend"] { --font-reading:"Lexend Variable",sans-serif; --reading-base:16px; }
-html[data-font="crimson-pro"] { --font-reading:"Crimson Pro Variable",Georgia,serif; --reading-base:18px; }
-html[data-font="lora"] { --font-reading:"Lora Variable",Georgia,serif; --reading-base:16px; }
-html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,Georgia,serif; --reading-base:18px; }
-html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:18px; }
+html[data-font="lexend"] { --font-reading:"Lexend Variable",system-ui,sans-serif; --reading-base:17px; }
+html[data-font="crimson-pro"] { --font-reading:"Crimson Pro Variable",Georgia,serif; --reading-base:19px; }
+html[data-font="lora"] { --font-reading:"Lora Variable",Georgia,serif; --reading-base:17px; }
+html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,Georgia,serif; --reading-base:19px; }
+html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:19px; }
 
-* { box-sizing:border-box; border-radius:0 !important; }
-html { scroll-behavior:auto; background:var(--paper); color:var(--ink); font-family:var(--font-ui); font-size:16px; line-height:1.5; }
-body { margin:0; min-height:100vh; background:var(--paper); }
-button,input,select { color:inherit; font:inherit; }
-button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
-a { color:inherit; text-decoration-thickness:1.5px; text-underline-offset:.22em; }
+* { box-sizing:border-box; }
+html { font-size:16px; }
+body {
+  margin:0; min-height:100dvh;
+  padding-top:calc(var(--head) + env(safe-area-inset-top));
+  background:var(--paper); color:var(--ink);
+  font-family:var(--font-ui); font-size:15px; line-height:24px;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea { font:inherit; color:inherit; }
+a { color:inherit; text-decoration-thickness:1.5px; text-underline-offset:.2em; }
 a:hover { text-decoration-color:transparent; }
-.shell { width:min(100%,70em); margin:0 auto; padding:1em 1em 96px; }
-.grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 24px; }
-.wordmark { grid-column:1; align-self:start; font-weight:600; text-decoration:none; }
-.nav { grid-column:2; display:flex; flex-direction:column; align-items:flex-start; }
-.nav a,.nav button { text-decoration-line:underline; text-decoration-color:transparent; text-decoration-thickness:1.5px; text-underline-offset:.22em; }
-.nav button { padding:0; border:0; background:none; text-align:left; cursor:pointer; }
-.nav a:hover,.nav a:focus-visible,.nav a[aria-current="page"],.nav button:hover,.nav button:focus-visible { text-decoration-color:currentColor; }
-.caption { grid-column:1; text-transform:uppercase; letter-spacing:.04em; font-feature-settings:"case" 1; }
-.welcome,.saved,.day { margin-top:96px; }
-.welcome:not([hidden]) ~ .day,.saved:not([hidden]) ~ .day { margin-top:48px; }
-.welcome-body { grid-column:2 / -1; max-width:34em; }
-.welcome-body p { margin:0 0 24px; }
-.day-copy { grid-column:2 / -1; max-width:34em; margin:0; }
-.date { display:block; margin-bottom:24px; }
-.reading-index { margin-top:48px; }
-.index-list { grid-column:2 / -1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 24px; margin:0; padding:0; list-style:none; }
-.index-list a { display:grid; grid-template-columns:2.5em 1fr; gap:12px; text-decoration-color:transparent; }
-.index-list a:hover,.index-list a:focus-visible { text-decoration-color:currentColor; }
-.index-number,.chapter-number,.rotation-number,.number { font-variant-numeric:tabular-nums; }
-.scripture { margin-top:96px; }
-/* One chapter is shown at a time, so no chapter carries its own rule on top;
-   the pager below is what closes the page and turns it. */
-.chapter-section { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 24px; scroll-margin-top:24px; }
-.pager { margin-top:48px; }
-.pager-controls { grid-column:2 / -1; max-width:34em; display:grid; grid-template-columns:1fr auto 1fr; align-items:baseline; gap:24px; padding-top:24px; border-top:1px solid var(--rule); }
-.pager-prev { justify-self:start; text-align:left; }
-.pager-next { justify-self:end; text-align:right; }
-.pager-count { color:var(--muted); font-size:.85em; font-variant-numeric:tabular-nums; text-align:center; }
-.chapter-meta { position:sticky; top:24px; grid-column:1; align-self:start; display:grid; grid-template-columns:2.5em 1fr; gap:12px; }
-.chapter-list,.rotation-name { color:var(--muted); }
-.chapter-body { grid-column:2 / -1; max-width:34em; font-family:var(--font-reading); font-size:var(--reading-size); line-height:var(--reading-leading); font-weight:var(--reading-weight); }
-.chapter-title { margin:0 0 24px; font:inherit; font-family:var(--font-ui); font-size:16px; font-weight:600; line-height:24px; }
-.translation-mark { margin-left:.35em; color:var(--faint); font-size:.72em; font-weight:400; letter-spacing:.04em; }
-.chapter-text { margin:0; }
-/* Verse numbers are apparatus, not text, so they keep the interface weight
-   however the reader has set the Scripture. */
-.verse-number { display:inline-block; margin:0 .28em 0 .62em; font-family:var(--font-ui); color:var(--faint); font-size:.72em; font-weight:400; font-variant-numeric:tabular-nums; vertical-align:.12em; }
-.verse:first-child .verse-number { margin-left:0; }
-.status { grid-column:2 / -1; padding:48px 0; }
-.profile { margin-top:96px; }
-.profile-body,.about-copy { grid-column:2 / -1; max-width:34em; }
-.profile-body p,.about-copy p { margin:0 0 24px; }
-.email-form { display:grid; grid-template-columns:minmax(0,1fr) auto; }
-.email-form input { min-width:0; height:48px; padding:11px 12px; border:1px solid var(--field); background:var(--paper); }
-.email-form input:focus { border-color:var(--ink); outline:none; }
-.email-form input::placeholder { color:var(--faint); }
-.action { min-height:48px; padding:12px 24px; border:1px solid var(--ink); background:var(--ink); color:var(--paper); text-transform:uppercase; letter-spacing:.04em; cursor:pointer; }
-.action:disabled { cursor:wait; }
-.profile-message { min-height:24px; margin:12px 0 0 !important; }
-.text-button { padding:0; border:0; background:none; text-decoration-line:underline; text-decoration-color:transparent; text-decoration-thickness:1.5px; text-underline-offset:.22em; cursor:pointer; }
-.text-button:hover,.text-button:focus-visible { text-decoration-color:currentColor; }
-.preference-heading { margin:48px 0 12px; font-size:inherit; font-weight:600; }
-.translation-options,.font-options { border-top:1px solid var(--rule); }
-.preference-option { display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; padding:15px 0; border-bottom:1px solid var(--rule); cursor:pointer; }
-.preference-option input { width:16px; height:16px; margin:4px 0 0; accent-color:var(--ink); }
-.option-name { display:block; font-weight:600; }
-.option-note { display:block; color:var(--muted); font-size:.85em; }
-.font-option { position:relative; display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; padding:15px 0; border-bottom:1px solid var(--rule); cursor:pointer; }
-.font-option input { width:16px; height:16px; margin:4px 0 0; accent-color:var(--ink); }
-.font-name { display:block; font-size:var(--reading-size); line-height:24px; }
-.font-option[data-value="lexend"] .font-name,
-.font-option[data-value="lora"] .font-name { font-size:16px; }
-.font-option[data-value="crimson-pro"] .font-name,
-.font-option[data-value="eb-garamond"] .font-name,
-.font-option[data-value="cardo"] .font-name { font-size:18px; }
-.font-note { display:block; color:var(--muted); font-size:.85em; }
-.font-option[data-value="lexend"] .font-name { font-family:"Lexend Variable",sans-serif; }
-.font-option[data-value="crimson-pro"] .font-name { font-family:"Crimson Pro Variable",Georgia,serif; }
-.font-option[data-value="lora"] .font-name { font-family:"Lora Variable",Georgia,serif; }
-.font-option[data-value="eb-garamond"] .font-name { font-family:"EB Garamond Variable",Garamond,serif; }
-.font-option[data-value="cardo"] .font-name { font-family:"Cardo",Georgia,serif; }
-.setting-note { color:var(--muted); font-size:.85em; }
-.profile-body .setting-note { margin:0 0 12px; }
-.delivery-form { margin-top:24px; }
-.delivery-form > .field-label { margin-top:24px; }
-/* Time and zone are one decision, so they sit on one row. */
-.schedule { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; margin-top:24px; }
-.schedule .field-label { margin-bottom:12px; }
-.profile-body #schedule-note { margin:12px 0 0; }
-.check-row--first { margin-top:24px; border-top:1px solid var(--rule); }
-.select-wrap { position:relative; display:block; }
-.select-wrap::after { content:""; position:absolute; top:18px; right:14px; width:7px; height:7px; border-right:1.5px solid var(--ink); border-bottom:1.5px solid var(--ink); transform:rotate(45deg); pointer-events:none; }
-.select-wrap select { width:100%; height:48px; padding:11px 36px 11px 12px; appearance:none; border:1px solid var(--field); background:var(--paper); }
-.select-wrap select:focus { border-color:var(--ink); outline:none; }
-.setting-actions { display:flex; align-items:center; justify-content:space-between; gap:24px; margin-top:24px; }
-.kindle-form { margin-top:24px; }
-.field-label { display:block; margin-bottom:12px; }
-.kindle-form > input[type="email"] { width:100%; height:48px; padding:11px 12px; border:1px solid var(--field); background:var(--paper); }
-.kindle-form > input[type="email"]:focus { border-color:var(--ink); outline:none; }
-.kindle-form > input[type="email"]::placeholder { color:var(--faint); }
-.check-row { display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; padding:15px 0; border-bottom:1px solid var(--rule); cursor:pointer; }
-.check-row input { width:16px; height:16px; margin:4px 0 0; accent-color:var(--ink); }
-.check-row:has(input:disabled) { color:var(--faint); cursor:not-allowed; }
-.kindle-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:24px; margin-top:24px; }
-.kindle-actions .action { margin-left:auto; }
-.kindle-actions .text-button:disabled { color:var(--faint); cursor:not-allowed; }
-.kindle-form + .text-button { margin-top:48px; }
-.notify-test { margin-top:12px; }
-.rotation { margin-top:48px; }
-.rotation-row { display:grid; grid-template-columns:2.5em minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid var(--rule); }
-.rotation-select-wrap { position:relative; }
-.rotation-select-wrap::after { content:""; position:absolute; top:18px; right:14px; width:7px; height:7px; border-right:1.5px solid var(--ink); border-bottom:1.5px solid var(--ink); transform:rotate(45deg); pointer-events:none; }
-.rotation select { width:100%; height:48px; padding:11px 36px 11px 12px; appearance:none; border:1px solid var(--field); background:var(--paper); }
-.rotation select:focus { border-color:var(--ink); outline:none; }
-.rotation-actions { display:flex; align-items:center; justify-content:flex-end; gap:24px; margin-top:24px; }
-.email-preview { white-space:nowrap; }
-/* The colophon closes the page the way a book's does: the same quiet note
-   voice used for setting notes, set tight so three credits read as one block
-   rather than three paragraphs. */
-.about { margin-top:96px; }
-.about-copy .setting-note { margin:0 0 12px; }
-.about-copy .setting-note:last-child { margin-bottom:0; }
+:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
 [hidden] { display:none !important; }
 ::selection { color:var(--paper); background:var(--ink); }
 
-.install-bar { position:fixed; inset:auto 0 0 0; z-index:10; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--paper); border-top:1px solid var(--ink); }
-.install-bar p { margin:0; font-size:.9em; max-width:34em; }
-.install-actions { display:flex; align-items:center; gap:24px; margin-left:auto; }
-.install-actions .action { min-height:40px; padding:8px 16px; font-size:.85em; }
-.install-share-icon { width:.9em; height:1.1em; vertical-align:-.18em; }
+.col { width:100%; max-width:var(--col); margin:0 auto; padding:0 22px; }
+.page { padding-bottom:150px; }
 
-/* The iOS way onto the Home Screen, spelled out: no web API can open the
-   right menu, so the steps wear the same icons iOS shows and stand alone. */
-.install-steps { margin:0; padding:0; list-style:none; }
-.install-steps li { display:grid; grid-template-columns:28px minmax(0,1fr); gap:12px; align-items:start; padding:12px 0; border-top:1px solid var(--rule); }
-.install-steps li:first-child { border-top:0; padding-top:0; }
-.install-steps li:last-child { padding-bottom:0; }
-.install-step-icon { display:flex; align-items:center; justify-content:center; margin-top:1px; color:var(--muted); }
-.install-step-icon svg { width:20px; height:22px; }
-@media(min-width:37em) { .install-bar { display:none !important; } }
+/* ---------------------------------------------------------------------------
+   Header
+   Fixed, hairline once the page has moved, gone on the way down and back on
+   the way up — in step with the dock (src/client/chrome.ts).
+   --------------------------------------------------------------------------- */
+
+.topbar {
+  position:fixed; inset:0 0 auto 0; z-index:35;
+  padding-top:env(safe-area-inset-top);
+  background:var(--paper); border-bottom:1px solid transparent;
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),border-color .2s linear;
+}
+.topbar[data-scrolled] { border-bottom-color:var(--rule); }
+.topbar[data-hidden] { transform:translateY(calc(-100% - 4px)); }
+.topbar .col { display:flex; align-items:center; gap:14px; height:var(--head); max-width:44em; }
+.wordmark { font-size:15px; font-weight:600; letter-spacing:-.015em; text-decoration:none; white-space:nowrap; }
+.tabs { display:flex; align-items:center; gap:4px; margin-left:auto; }
+.tabs a {
+  position:relative; display:flex; align-items:center; height:44px; padding:0 9px;
+  color:var(--faint); font-size:14px; text-decoration:none; white-space:nowrap;
+}
+.tabs a:hover { color:var(--muted); }
+.tabs a[aria-current="page"] { color:var(--ink); }
+.tabs a[aria-current="page"]::after {
+  content:""; position:absolute; left:9px; right:9px; bottom:11px; height:1.5px; background:var(--ink);
+}
+
+/* The reading's own progress, above the header so it survives the collapse. */
+.scrollbar {
+  position:fixed; inset:0 auto auto 0; z-index:40; height:2px; width:0;
+  background:var(--ink); transition:width .1s linear;
+}
+
+/* ---------------------------------------------------------------------------
+   Page furniture
+   --------------------------------------------------------------------------- */
+
+.page-head {
+  display:flex; align-items:center; gap:10px; padding-top:20px;
+  color:var(--faint); font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+  font-feature-settings:"case" 1;
+}
+.page-head .spacer { margin-left:auto; }
+.page-title { margin:22px 0 8px; font-size:26px; font-weight:600; line-height:1.2; letter-spacing:-.025em; }
+.lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
+.status { padding:60px 0; color:var(--muted); }
+
+/* ---------------------------------------------------------------------------
+   The reading
+   --------------------------------------------------------------------------- */
+
+.chapter-title { margin:26px 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+.chapter-sub { margin:0 0 28px; color:var(--faint); font-size:13px; }
+.chapter-text {
+  margin:0; font-family:var(--font-reading); font-size:var(--reading-size);
+  line-height:var(--reading-leading); font-weight:var(--reading-weight);
+}
+/* Verse numbers are apparatus, not text, so they keep the interface face and
+   weight however the reader has set the Scripture. */
+.verse-number {
+  display:inline-block; margin:0 .32em 0 .58em; vertical-align:.1em;
+  font-family:var(--font-ui); font-size:11px; font-weight:400; color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+.verse:first-child .verse-number { margin-left:0; }
+
+.reading-end { margin-top:44px; padding-top:22px; border-top:1px solid var(--rule); }
+.reading-end p { margin:0 0 12px; color:var(--muted); font-size:14px; }
+.up-next { display:flex; align-items:center; gap:12px; }
+.up-next-note { color:var(--faint); font-size:13px; }
+.colophon { margin:32px 0 0; color:var(--faint); font-size:12px; line-height:19px; }
+.colophon p { margin:0 0 8px; }
+.colophon p:last-child { margin-bottom:0; }
+
+/* ---------------------------------------------------------------------------
+   Controls
+   --------------------------------------------------------------------------- */
+
+.action {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-height:44px; padding:0 18px; border:1px solid var(--ink); border-radius:22px;
+  background:var(--ink); color:var(--paper); font-size:14px; cursor:pointer;
+}
+.action:active { transform:scale(.985); }
+.action:disabled { cursor:wait; opacity:.6; }
+.action--hollow { background:none; color:var(--ink); }
+.text-button {
+  min-height:44px; padding:0 4px; border:0; background:none;
+  color:var(--muted); font-size:14px; cursor:pointer;
+}
+.text-button:hover:not(:disabled) { color:var(--ink); }
+.text-button:disabled { color:var(--faint); cursor:not-allowed; }
+
+.email-form { display:flex; gap:8px; flex-wrap:wrap; }
+.email-form input {
+  flex:1 1 220px; min-width:0; height:44px; padding:0 16px;
+  border:1px solid var(--field); border-radius:22px; background:var(--paper); font-size:15px;
+}
+.email-form input:focus { border-color:var(--ink); outline:none; }
+.email-form input::placeholder { color:var(--faint); }
+.profile-message { min-height:20px; margin:10px 0 0; color:var(--muted); font-size:13px; }
+.setting-note { color:var(--faint); font-size:12px; line-height:18px; }
+
+.field-label { display:block; margin-bottom:8px; color:var(--faint); font-size:12px; }
+.select-wrap { position:relative; display:block; }
+.select-wrap select {
+  width:100%; height:44px; padding:0 36px 0 14px; appearance:none;
+  border:1px solid var(--field); border-radius:14px; background:var(--paper); font-size:15px;
+}
+.select-wrap select:focus { border-color:var(--ink); outline:none; }
+.select-wrap::after {
+  content:""; position:absolute; top:18px; right:16px; width:7px; height:7px;
+  border-right:1.5px solid var(--muted); border-bottom:1.5px solid var(--muted);
+  transform:rotate(45deg); pointer-events:none;
+}
+.schedule { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.schedule-field { min-width:0; }
+
+/* Segmented control — one decision, all options visible. */
+.seg {
+  display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px;
+  padding:4px; border:1px solid var(--rule); border-radius:13px;
+}
+.seg label { position:relative; display:block; cursor:pointer; }
+.seg input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; }
+.seg .seg-face {
+  display:flex; align-items:center; justify-content:center; height:38px; border-radius:10px;
+  color:var(--muted); font-size:14px; text-align:center;
+}
+.seg input:checked + .seg-face { background:var(--ink); color:var(--paper); }
+.seg input:focus-visible + .seg-face { outline:2px solid var(--ink); outline-offset:2px; }
+
+.stepper {
+  display:flex; align-items:center; gap:4px; padding:4px;
+  border:1px solid var(--rule); border-radius:13px;
+}
+.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; }
+.stepper-button:hover:not(:disabled) { background:var(--hair); }
+.stepper-button:disabled { color:var(--hair); cursor:not-allowed; }
+.stepper-value { flex:1 1 auto; text-align:center; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+
+/* Chips — short labels, used by the walkthrough where a segmented row would
+   not fit five faces. */
+.chip-group { display:flex; flex-wrap:wrap; gap:8px; }
+.chip { position:relative; display:block; cursor:pointer; }
+.chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.chip-face {
+  display:flex; align-items:center; justify-content:center; min-height:42px; padding:0 15px;
+  border:1px solid var(--rule); border-radius:21px; line-height:1.2; text-align:center;
+}
+.chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.chip input:focus-visible + .chip-face { outline:2px solid var(--ink); outline-offset:2px; }
+.chip-note { min-height:20px; margin:10px 0 0; color:var(--faint); font-size:12px; }
+/* Each typeface chip is set in its own face, so the chip is the specimen. */
+.chip-font[data-value="lexend"] .chip-face { font-family:"Lexend Variable",sans-serif; }
+.chip-font[data-value="crimson-pro"] .chip-face { font-family:"Crimson Pro Variable",Georgia,serif; font-size:17px; }
+.chip-font[data-value="lora"] .chip-face { font-family:"Lora Variable",Georgia,serif; }
+.chip-font[data-value="eb-garamond"] .chip-face { font-family:"EB Garamond Variable",Garamond,serif; font-size:17px; }
+.chip-font[data-value="cardo"] .chip-face { font-family:"Cardo",Georgia,serif; font-size:17px; }
+
+/* ---------------------------------------------------------------------------
+   Grouped rows
+   The settings vocabulary: a rounded hairline container of 54px rows. The same
+   object the sheets are made of, laid out as a page.
+   --------------------------------------------------------------------------- */
+
+.group { border:1px solid var(--rule); border-radius:16px; overflow:hidden; }
+.group-label {
+  margin:30px 0 9px; padding:0 4px; color:var(--faint);
+  font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+  font-feature-settings:"case" 1;
+}
+.group-label:first-child { margin-top:0; }
+.group-note { margin:9px 0 0; padding:0 4px; color:var(--faint); font-size:12px; line-height:18px; }
+.group-note a { color:inherit; }
+
+.row {
+  display:flex; align-items:center; gap:12px; width:100%; min-height:54px;
+  padding:9px 16px; border:0; background:none; text-align:left; font-size:15px;
+}
+.row + .row { border-top:1px solid var(--rule); }
+a.row { text-decoration:none; }
+button.row, label.row, a.row { cursor:pointer; }
+a.row:hover { background:var(--hair); }
+button.row:hover:not(:disabled), label.row:hover { background:var(--hair); }
+button.row:disabled { color:var(--faint); cursor:not-allowed; }
+.row-name { min-width:0; }
+.row-name small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
+.row-value { margin-left:auto; color:var(--muted); font-size:14px; text-align:right; white-space:nowrap; }
+.row-tick { margin-left:auto; color:transparent; font-size:14px; }
+.row[aria-pressed="true"] .row-tick, .row[aria-checked="true"] .row-tick { color:var(--ink); }
+.row-number { flex:0 0 26px; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.row input[type="email"], .row input[type="text"] {
+  flex:1 1 auto; min-width:0; height:36px; padding:0; border:0; background:none;
+  font-size:15px; text-align:right;
+}
+.row input:focus { outline:none; }
+.row input::placeholder { color:var(--faint); }
+
+/* A bare select that reads as a value rather than a box. */
+.pick { position:relative; display:flex; align-items:center; margin-left:auto; }
+.pick select {
+  max-width:13em; padding:0 16px 0 0; appearance:none; border:0; background:none;
+  color:var(--muted); font-size:14px; text-align:right; cursor:pointer;
+}
+.pick select:focus { color:var(--ink); outline:none; }
+.pick::after {
+  content:""; position:absolute; right:2px; top:50%; width:6px; height:6px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:translateY(-70%) rotate(45deg); pointer-events:none;
+}
+
+.switch {
+  position:relative; flex:0 0 46px; width:46px; height:28px; margin-left:auto;
+  border:1px solid var(--field); border-radius:15px; background:var(--paper);
+  transition:background .18s ease,border-color .18s ease;
+}
+.switch i {
+  position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:10px;
+  background:var(--faint);
+  transition:transform .2s cubic-bezier(.3,.9,.3,1),background .18s ease;
+}
+[aria-checked="true"] > .switch { background:var(--ink); border-color:var(--ink); }
+[aria-checked="true"] > .switch i { transform:translateX(18px); background:var(--paper); }
+[disabled] > .switch { opacity:.45; }
+
+/* ---------------------------------------------------------------------------
+   About — the method, then the ten lists
+   --------------------------------------------------------------------------- */
+
+.steps { margin:0 0 30px; padding:0; list-style:none; counter-reset:step; }
+.steps li {
+  display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px;
+  padding:12px 0; border-top:1px solid var(--rule);
+}
+.steps li:last-child { border-bottom:1px solid var(--rule); }
+.steps li::before {
+  counter-increment:step; content:counter(step);
+  color:var(--faint); font-size:12px; line-height:24px; font-variant-numeric:tabular-nums;
+}
+.steps p { margin:0; color:var(--muted); font-size:14px; line-height:22px; }
+.steps strong { color:var(--ink); font-weight:500; }
+
+.list-item { border-top:1px solid var(--rule); }
+.list-item:last-of-type { border-bottom:1px solid var(--rule); }
+.list-item summary {
+  display:flex; align-items:center; gap:12px; min-height:62px; padding:8px 4px;
+  list-style:none; cursor:pointer;
+}
+.list-item summary::-webkit-details-marker { display:none; }
+.list-item summary:hover { color:var(--ink); }
+.list-name { flex:1 1 auto; min-width:0; font-size:16px; }
+.list-name small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
+.list-today { margin-left:auto; color:var(--muted); font-size:14px; text-align:right; }
+.list-today small {
+  display:block; color:var(--faint); font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+}
+.list-caret {
+  flex:0 0 7px; width:7px; height:7px; margin-left:12px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:translateY(-2px) rotate(45deg); transition:transform .2s ease;
+}
+.list-item[open] .list-caret { transform:translateY(1px) rotate(-135deg); }
+.book-list {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr));
+  gap:0 20px; margin:0 0 16px; padding:0 4px 0 38px; list-style:none;
+}
+.book-list li { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:13px; line-height:22px; }
+.book-list span { color:var(--faint); font-variant-numeric:tabular-nums; }
+
+/* ---------------------------------------------------------------------------
+   The dock
+   Where you are in the reading. Only on the reading page.
+   --------------------------------------------------------------------------- */
+
+.dock {
+  position:fixed; z-index:30; left:50%; bottom:calc(18px + env(safe-area-inset-bottom));
+  translate:-50% 0;
+  display:flex; align-items:center; height:52px; padding:0 6px;
+  border:1px solid var(--rule); border-radius:26px;
+  background:var(--paper); box-shadow:var(--lift);
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),opacity .2s linear;
+}
+.dock[data-hidden] { transform:translateY(88px); opacity:0; pointer-events:none; }
+.dock button {
+  display:inline-flex; align-items:center; justify-content:center;
+  height:40px; border:0; border-radius:20px; background:none; cursor:pointer;
+}
+.dock-arrow { width:44px; font-size:17px; }
+.dock-arrow:disabled { color:var(--hair); cursor:not-allowed; }
+.dock-where { gap:9px; padding:0 12px; font-size:14px; white-space:nowrap; }
+.dock-position { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.dock-where:hover, .dock-type:hover { background:var(--hair); }
+.dock-divider { width:1px; height:24px; margin:0 4px; background:var(--rule); }
+.dock-type { width:44px; font-size:14px; }
+.dock-type[aria-expanded="true"] { background:var(--ink); color:var(--paper); }
 
 /* ---------------------------------------------------------------------------
    Sheets
-   The one place in the app that layers, floats, and rounds. Two things use it:
-   the first visit, and the first morning in the installed app — both are
-   interruptions, and a sheet is how a phone says an interruption will be over
-   in a moment. It rises from the bottom edge, it is pushed back down, and it
-   takes the page with it when it goes.
+   The one place that layers, floats, and rounds. Four things use it now: the
+   day's ten, type & surface, the walkthrough, and the reminder invitation.
    --------------------------------------------------------------------------- */
 
-.sheet-root { position:fixed; inset:0; z-index:40; display:flex; align-items:flex-end; justify-content:center; }
-.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .34s ease; touch-action:none; }
+.sheet-root { position:fixed; inset:0; z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s ease; touch-action:none; }
 .sheet-root[data-state="open"] .sheet-scrim { opacity:1; }
 /* Lifted while a step is about changing the reading, so the reading can be
    seen changing. */
@@ -202,49 +391,104 @@ a:hover { text-decoration-color:transparent; }
 
 .sheet {
   position:relative; z-index:1; display:flex; flex-direction:column;
-  width:min(100%,28em); max-height:min(86dvh,46em);
+  width:min(100%,32em); max-height:min(86dvh,46em);
   background:var(--paper);
-  /* Zero radius is right everywhere else and wrong here: a panel that meets
-     the screen edge with square corners is a page, not a sheet. No border,
-     either — a native sheet is held up by depth, not drawn on. */
-  border-radius:16px 16px 0 0 !important;
-  box-shadow:0 -12px 40px rgb(0 0 0 / .28);
+  border-radius:18px 18px 0 0;
+  box-shadow:0 -14px 44px rgb(0 0 0 / .26);
   transform:translateY(101%);
   transition:transform .3s cubic-bezier(.4,0,.9,.4);
   will-change:transform;
 }
 /* The rise overshoots by a hair and settles back — the difference between a
    panel appearing and something being pushed up into place. */
-.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition:transform .56s cubic-bezier(.19,1.1,.28,1); }
-.sheet-root[data-dragging] .sheet,.sheet-root[data-dragging] .sheet-scrim { transition:none; }
+.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition:transform .5s cubic-bezier(.19,1.08,.28,1); }
+.sheet-root[data-dragging] .sheet, .sheet-root[data-dragging] .sheet-scrim { transition:none; }
 /* Paper trailing below the sheet, so neither the overshoot nor the safe area
    ever shows a seam at the bottom edge. */
 .sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:50vh; background:var(--paper); }
 
-.sheet-head { flex:none; padding:8px 0 0; cursor:grab; touch-action:none; }
+.sheet-head { flex:none; padding:9px 0 5px; cursor:grab; touch-action:none; }
 .sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
-.sheet-handle { display:block; width:36px; height:5px; margin:0 auto; background:var(--rule); border-radius:2.5px !important; }
+.sheet-handle { display:block; width:38px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
 .sheet-progress { position:relative; height:2px; margin-top:10px; background:var(--rule); overflow:hidden; }
-.sheet-progress-fill { position:absolute; inset:0; background:var(--ink); transform:scaleX(var(--sheet-progress,0)); transform-origin:left center; transition:transform .5s cubic-bezier(.22,.9,.3,1); }
-
-.sheet-body { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:24px 24px calc(24px + env(safe-area-inset-bottom)); }
+.sheet-progress-fill {
+  position:absolute; inset:0; background:var(--ink);
+  transform:scaleX(var(--sheet-progress,0)); transform-origin:left center;
+  transition:transform .5s cubic-bezier(.22,.9,.3,1);
+}
+.sheet-title {
+  flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:6px 20px 12px;
+}
+.sheet-title h2 { margin:0; font-size:16px; font-weight:600; }
+.sheet-meta { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.sheet-body {
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+  padding:0 20px calc(22px + env(safe-area-inset-bottom));
+}
 .sheet:has(.sheet-foot) .sheet-body { padding-bottom:12px; }
-.sheet-foot { flex:none; padding:12px 24px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--rule); text-align:center; }
-.sheet-foot .text-button { color:var(--muted); font-size:.85em; }
-.sheet-body p { margin:0 0 24px; }
+.sheet-foot {
+  flex:none; padding:12px 20px calc(12px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--rule); text-align:center;
+}
+.sheet-foot .text-button { color:var(--muted); font-size:13px; }
+.sheet-body p { margin:0 0 20px; }
 .sheet-body p:last-child { margin-bottom:0; }
-.sheet-eyebrow { margin:0 0 24px; font-size:inherit; font-weight:400; text-transform:uppercase; letter-spacing:.04em; font-feature-settings:"case" 1; color:var(--muted); }
-.sheet-subhead { margin:24px 0 12px; font-size:inherit; font-weight:600; }
-.sheet-step strong { font-weight:600; }
-.sheet-step > .field-label { margin:24px 0 12px; }
-.sheet-actions { display:flex; align-items:center; gap:24px; margin-top:24px; }
+.sheet-eyebrow {
+  margin:0 0 20px; color:var(--faint); font-size:11px; font-weight:400;
+  letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
+}
+.sheet-subhead { margin:24px 0 10px; font-size:inherit; font-weight:600; }
+.sheet-actions { display:flex; align-items:center; gap:16px; margin-top:24px; }
 .sheet-actions .action { margin-left:auto; }
+.sheet-step strong { font-weight:500; }
+.sheet-step > .field-label { margin-top:20px; }
 /* The sheet is a narrow column whatever the viewport is, so its forms take the
    narrow layout regardless of the page's breakpoint. */
 .sheet .schedule { grid-template-columns:1fr; }
-.sheet .schedule-field + .schedule-field { margin-top:24px; }
-.sheet .email-form { grid-template-columns:1fr; }
-.sheet .email-form .action { margin-top:12px; }
+.sheet .email-form .action { width:100%; }
+
+.sheet-block + .sheet-block { margin-top:24px; }
+.sheet-block-label {
+  margin-bottom:9px; color:var(--faint); font-size:11px;
+  letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
+}
+.sheet-sample {
+  margin-top:12px; padding:14px 16px; border:1px solid var(--rule); border-radius:14px;
+  font-family:var(--font-reading); font-size:var(--reading-size);
+  line-height:var(--reading-leading); font-weight:var(--reading-weight);
+}
+
+/* While a sheet is up at full strength, the page recedes the way an iOS
+   presenting view does: pushed back, corners rounded, dark behind it. Phones
+   only — on a desktop the sheet is a floating card and the page simply dims —
+   and only under a full scrim: the scripture step lifts the scrim to watch the
+   reading change, and the page comes forward again to be read. --sheet-pull is
+   the drag fraction (set in sheet.ts), so a sheet pulled down brings the page
+   back up under the reader's finger. */
+@media (max-width:36.99em) and (prefers-reduced-motion:no-preference) {
+  body::before {
+    content:""; position:fixed; inset:0; z-index:0; background:#000;
+    opacity:0; pointer-events:none; transition:opacity .5s cubic-bezier(.19,1.08,.28,1);
+  }
+  body > main.page {
+    position:relative; z-index:1; background:var(--paper); transform-origin:50% 0;
+    transition:transform .5s cubic-bezier(.19,1.08,.28,1),border-radius .5s cubic-bezier(.19,1.08,.28,1);
+  }
+  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
+  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body > main.page {
+    transform:scale(calc(.94 + .06 * var(--sheet-pull,0)));
+    border-radius:16px 16px 0 0;
+  }
+  html:has(.sheet-root[data-dragging]) body > main.page,
+  html:has(.sheet-root[data-dragging]) body::before { transition:none; }
+}
+
+/* Fixed chrome cannot recede with the page, so while a sheet is up it stands
+   down entirely — the sheet is the whole conversation until it goes. */
+html:has(.sheet-root[data-state="open"]) .topbar { transform:translateY(calc(-100% - 4px)); }
+html:has(.sheet-root[data-state="open"]) .dock { transform:translateY(88px); opacity:0; pointer-events:none; }
+html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-events:none; }
 
 /* Every step is placed in the same well and only the well has a height, so
    what animates between steps is the sheet growing and shrinking. */
@@ -252,135 +496,105 @@ a:hover { text-decoration-color:transparent; }
 .sheet-step { position:absolute; top:4px; left:8px; right:8px; opacity:0; transform:translateX(var(--enter,16px)); transition:opacity .18s ease,transform .28s cubic-bezier(.4,0,.2,1); }
 .sheet-step[data-active] { opacity:1; transform:none; transition:opacity .3s ease .1s,transform .44s cubic-bezier(.19,1.04,.3,1) .06s; }
 
-@media(prefers-reduced-motion:reduce) {
-  .sheet,.sheet-root[data-state="open"] .sheet,.sheet-scrim,.sheet-root[data-state="open"] .sheet-scrim,
-  .sheet-steps,.sheet-step,.sheet-step[data-active],.sheet-progress-fill { transition:none !important; }
+/* The day's ten, and the typeface list: rows inside a sheet, where a full
+   hairline container would box a box. */
+.sheet-row {
+  position:relative;
+  display:grid; grid-template-columns:30px minmax(0,1fr) 20px; align-items:center; gap:12px;
+  width:100%; min-height:56px; padding:8px 10px; margin:0 -10px;
+  border:0; border-radius:12px; background:none; text-align:left; cursor:pointer;
+}
+.sheet-row:hover { background:var(--hair); }
+/* An inset hairline rather than a border: the rows are rounded for their hover
+   fill, and a border would curve with them. */
+.sheet-row + .sheet-row::before, .face-row + .face-row::before {
+  content:""; position:absolute; top:0; left:10px; right:10px; height:1px; background:var(--hair);
+}
+.sheet-row .number { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.sheet-row .reference { display:block; font-size:16px; }
+.sheet-row .list-name { display:block; color:var(--faint); font-size:12px; line-height:16px; }
+.sheet-row .mark { justify-self:end; color:transparent; font-size:13px; }
+.sheet-row[aria-current="true"] { background:var(--ink); }
+.sheet-row[aria-current="true"] .reference { color:var(--paper); }
+.sheet-row[aria-current="true"] .number,
+.sheet-row[aria-current="true"] .list-name { color:var(--paper); opacity:.66; }
+.sheet-row[aria-current="true"] .mark { color:var(--paper); }
+
+.face-row {
+  position:relative;
+  display:flex; align-items:center; gap:12px; width:100%; min-height:56px;
+  padding:8px 10px; margin:0 -10px; border:0; border-radius:12px;
+  background:none; text-align:left; cursor:pointer;
+}
+.face-row:hover { background:var(--hair); }
+.face-row .specimen { font-family:var(--specimen); font-size:19px; }
+.face-row .row-tick { margin-left:auto; color:transparent; font-size:14px; }
+.face-row[aria-checked="true"] .row-tick { color:var(--ink); }
+.face-row[data-value="lexend"] { --specimen:"Lexend Variable",sans-serif; }
+.face-row[data-value="crimson-pro"] { --specimen:"Crimson Pro Variable",Georgia,serif; }
+.face-row[data-value="lora"] { --specimen:"Lora Variable",Georgia,serif; }
+.face-row[data-value="eb-garamond"] { --specimen:"EB Garamond Variable",Garamond,serif; }
+.face-row[data-value="cardo"] { --specimen:"Cardo",Georgia,serif; }
+.face-row[data-value="lexend"] .specimen, .face-row[data-value="lora"] .specimen { font-size:17px; }
+
+/* ---------------------------------------------------------------------------
+   Install bar — the one piece of fixed furniture that is not the dock. It sits
+   above it, and only on a phone.
+   --------------------------------------------------------------------------- */
+
+.install-bar {
+  position:fixed; inset:auto 0 0 0; z-index:31;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 16px;
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+  background:var(--paper); border-top:1px solid var(--rule);
+}
+.install-bar p { margin:0; max-width:34em; font-size:13px; line-height:20px; }
+.install-actions { display:flex; align-items:center; gap:12px; margin-left:auto; }
+.install-actions .action { min-height:38px; padding:0 14px; font-size:13px; }
+.install-share-icon { width:.9em; height:1.1em; vertical-align:-.18em; }
+/* With the bar up, the dock stands off the bottom edge rather than over it.
+   Its height is measured and published by BaseLayout, because the copy is two
+   lines on some phones and one on others. */
+body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) + 14px); }
+@media (min-width:37em) { .install-bar { display:none !important; } }
+
+/* ---------------------------------------------------------------------------
+   Narrow
+   --------------------------------------------------------------------------- */
+
+@media (max-width:400px) {
+  .col { padding:0 16px; }
+  .wordmark { font-size:14px; }
+  .tabs a { padding:0 7px; font-size:13px; }
+  .tabs a[aria-current="page"]::after { left:7px; right:7px; }
+  .schedule { grid-template-columns:1fr; }
+  .book-list { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); padding-left:26px; }
 }
 
-/* While a sheet is up at full strength, the page recedes the way an iOS
-   presenting view does: pushed back, corners rounded, dark behind it. Phones
-   only — on a desktop the sheet is a floating card and the page simply dims —
-   and only under a full scrim: the scripture step lifts the scrim to watch
-   the reading change, and the page comes forward again to be read, the way a
-   medium-detent sheet leaves its presenter alone. --sheet-pull is the drag
-   fraction (set in sheet.ts), so a sheet pulled down brings the page back up
-   under the reader's finger. */
-@media (max-width:36.99em) and (prefers-reduced-motion:no-preference) {
-  body::before { content:""; position:fixed; inset:0; z-index:0; background:#000; opacity:0; pointer-events:none; transition:opacity .56s cubic-bezier(.19,1.1,.28,1); }
-  main.shell { position:relative; z-index:1; background:var(--paper); transform-origin:50% 0; transition:transform .56s cubic-bezier(.19,1.1,.28,1),border-radius .56s cubic-bezier(.19,1.1,.28,1); }
-  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
-  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) main.shell {
-    transform:scale(calc(.94 + .06 * var(--sheet-pull,0)));
-    border-radius:16px 16px 0 0 !important;
-  }
-  html:has(.sheet-root[data-dragging]) main.shell,
-  html:has(.sheet-root[data-dragging]) body::before { transition:none; }
+@media (prefers-reduced-motion:reduce) {
+  *, .sheet, .sheet-root[data-state="open"] .sheet { transition:none !important; }
 }
-
-/* Preferences menu. State snaps everywhere else in the app; this is the one
-   place it moves. The panel unfolds in the flow of the page directly under
-   the nav — nothing floats, nothing is layered — and the surface swap
-   cross-fades the tokens for a beat. */
-.masthead { position:relative; }
-.prefs-toggle::after { content:""; display:inline-block; width:6px; height:6px; margin-left:.5em; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateY(-2px) rotate(45deg); transition:transform .34s cubic-bezier(.22,.61,.24,1); }
-.masthead[data-prefs-open] .prefs-toggle::after { transform:translateY(1px) rotate(-135deg); }
-.masthead[data-prefs-open] .prefs-toggle { text-decoration-color:currentColor; }
-
-/* 0fr → 1fr is the height reveal; the clip child carries the overflow. */
-.prefs { grid-column:2 / -1; display:grid; grid-template-rows:0fr; visibility:hidden; transition:grid-template-rows .32s cubic-bezier(.4,0,.2,1),visibility 0s linear .32s; }
-.masthead[data-prefs-open] .prefs { grid-template-rows:1fr; visibility:visible; transition:grid-template-rows .42s cubic-bezier(.16,.84,.28,1),visibility 0s; }
-.prefs-clip { min-height:0; overflow:hidden; }
-.prefs-content { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; align-items:start; margin-top:24px; padding:12px 0 24px; border-top:1px solid var(--ink); border-bottom:1px solid var(--ink); }
-.prefs-section { opacity:0; transform:translateY(-6px); transition:opacity .1s linear,transform .1s linear; }
-.masthead[data-prefs-open] .prefs-section { opacity:1; transform:none; transition:opacity .3s ease calc(60ms + var(--stagger,0)*45ms),transform .34s cubic-bezier(.16,.84,.28,1) calc(60ms + var(--stagger,0)*45ms); }
-.prefs-heading { margin:24px 0 12px; font-size:inherit; font-weight:600; }
-.prefs-section .setting-note { display:block; margin:0 0 12px; }
-.prefs-options,.steppers { border-top:1px solid var(--rule); }
-.prefs-message { grid-column:1 / -1; min-height:24px; margin:24px 0 0; color:var(--muted); font-size:.85em; }
-
-.stepper { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; border-bottom:1px solid var(--rule); }
-.stepper-controls { display:flex; align-items:center; }
-.stepper-button { width:48px; height:48px; padding:0; border:0; background:none; line-height:1; cursor:pointer; }
-.stepper-button:disabled { color:var(--faint); cursor:not-allowed; }
-.stepper-value { min-width:3.5em; text-align:center; color:var(--muted); font-variant-numeric:tabular-nums; }
 
 /* The surface swap cross-fades the whole page as one snapshot (a view
    transition, started in prefs.ts) rather than transitioning every element's
    colors separately — which left controls flashing out of step. */
 ::view-transition-old(root),::view-transition-new(root) { animation-duration:.3s; }
 
-/* Compact choice chips: short labels in bordered boxes, the checked one set in
-   ink. The full name of the checked chip goes to the .chip-note line below. */
-.chip-group { display:flex; flex-wrap:wrap; gap:8px; }
-.chip-group--row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
-.chip { position:relative; display:block; cursor:pointer; }
-.chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
-.chip-face { display:flex; align-items:center; justify-content:center; min-height:40px; padding:7px 13px; border:1px solid var(--field); line-height:1.2; text-align:center; }
-.chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
-.chip input:focus-visible + .chip-face { outline:2px solid var(--ink); outline-offset:3px; }
-.chip-note { min-height:20px; margin:10px 0 0; color:var(--muted); font-size:.85em; }
-/* Each typeface chip is set in its own face at that face's reading size, so
-   the chip is the specimen. */
-.chip-font[data-value="lexend"] .chip-face { font-family:"Lexend Variable",sans-serif; font-size:16px; }
-.chip-font[data-value="crimson-pro"] .chip-face { font-family:"Crimson Pro Variable",Georgia,serif; font-size:18px; }
-.chip-font[data-value="lora"] .chip-face { font-family:"Lora Variable",Georgia,serif; font-size:16px; }
-.chip-font[data-value="eb-garamond"] .chip-face { font-family:"EB Garamond Variable",Garamond,serif; font-size:18px; }
-.chip-font[data-value="cardo"] .chip-face { font-family:"Cardo",Georgia,serif; font-size:18px; }
-
-/* The sample verse under the text steppers: set with the reading column's own
-   custom properties, so it answers every adjustment in the same frame. */
-.prefs-preview { margin:16px 0 0; padding:14px 16px; border:1px solid var(--rule); font-family:var(--font-reading); font-size:var(--reading-size); line-height:var(--reading-leading); font-weight:var(--reading-weight); }
-.prefs-preview-row { display:flex; align-items:baseline; justify-content:space-between; gap:24px; margin-top:12px; }
-.prefs-preview-row .setting-note { margin:0; }
-
-@media(prefers-reduced-motion:reduce) {
-  .prefs,.masthead[data-prefs-open] .prefs,.prefs-section,.masthead[data-prefs-open] .prefs-section,
-  .prefs-toggle::after,.masthead[data-prefs-open] .prefs-toggle::after { transition:none !important; }
-}
-
-.intro { margin-top:96px; }
-.intro-copy { grid-column:2 / -1; max-width:34em; margin:0; }
-.lists { margin-top:48px; }
-.list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 24px; padding:24px 0 48px; border-top:1px solid var(--rule); }
-.list-meta { grid-column:1; display:grid; grid-template-columns:2.5em 1fr; gap:12px; }
-.list-content { grid-column:2 / -1; }
-.cycle { margin-bottom:24px; color:var(--muted); font-size:.9em; font-variant-numeric:tabular-nums; }
-.book-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; margin:0; padding:0; list-style:none; }
-.book-list li { margin-bottom:12px; }
-
-@media(max-width:36.99em) {
-  .grid,.chapter-section,.list { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .nav { grid-column:2; }
-  .day-copy,.index-list,.chapter-body,.profile-body,.welcome-body,.about-copy,.status,.intro-copy,.list-content { grid-column:1 / -1; }
-  .schedule { grid-template-columns:1fr; }
-  .schedule-field + .schedule-field { margin-top:24px; }
-  .day-copy,.index-list,.chapter-body,.profile-body,.welcome-body,.about-copy,.intro-copy,.list-content { margin-top:24px; }
-  .index-list { grid-template-columns:1fr; }
-  .chapter-body { max-width:none; }
-  .chapter-meta { position:static; }
-  .email-form { grid-template-columns:1fr; }
-  .email-form .action { margin-top:12px; }
-  .pager-controls { grid-column:1 / -1; max-width:none; }
-  .rotation-row { grid-template-columns:2.5em minmax(0,1fr); }
-  .rotation-select-wrap { grid-column:1 / -1; }
-  .rotation-actions { align-items:flex-start; flex-direction:column-reverse; }
-  .kindle-actions { align-items:flex-start; flex-direction:column; }
-  .kindle-actions .action { width:100%; margin-left:0; }
-  .setting-actions { align-items:flex-start; flex-direction:column; }
-  .setting-actions .action { width:100%; }
-  .prefs { grid-column:1 / -1; }
-  .prefs-content { grid-template-columns:1fr; }
-}
-
 /* The debug menu (src/client/debug.ts) — only ever in the DOM on preview and
    local dev, but its rules live here because the CSP's style-src 'self'
-   forbids a script-injected stylesheet. */
-.debug-fab { position:fixed; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:50; display:flex; flex-direction:column; align-items:flex-end; gap:8px; font-family:var(--font-ui); }
-.debug-fab-toggle { min-height:0; padding:6px 12px; font-size:12px; }
-.debug-panel { width:min(280px,calc(100vw - 24px)); padding:16px; background:var(--paper); border:1px solid var(--ink); box-shadow:0 2px 0 var(--ink); }
+   forbids a script-injected stylesheet. It sits opposite the dock, which is
+   centred, and above the install bar when that is up. */
+.debug-fab {
+  position:fixed; right:12px; z-index:31;
+  bottom:calc(var(--install-bar,0px) + 14px + env(safe-area-inset-bottom));
+  display:flex; flex-direction:column; align-items:flex-end; gap:8px;
+  font-family:var(--font-ui);
+}
+.debug-fab-toggle { min-height:34px; padding:0 12px; border:1px solid var(--rule); border-radius:17px; background:var(--paper); box-shadow:var(--lift); font-size:12px; }
+.debug-panel { width:min(280px,calc(100vw - 24px)); padding:16px; border:1px solid var(--rule); border-radius:16px; background:var(--paper); box-shadow:var(--lift); }
 .debug-panel[hidden] { display:none; }
-.debug-stats { margin:0 0 12px; font-size:12px; color:var(--muted); line-height:1.6; }
-.debug-actions { display:flex; flex-direction:column; align-items:flex-start; gap:10px; }
-.debug-actions .text-button { font-size:14px; }
+.debug-stats { margin:0 0 12px; color:var(--muted); font-size:12px; line-height:1.6; }
+.debug-actions { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+.debug-actions .text-button { min-height:32px; font-size:14px; }
 .debug-danger { color:light-dark(#8a1f11,#e08573); }
-.debug-status { margin:12px 0 0; font-size:12px; color:var(--muted); min-height:1em; }
+.debug-status { margin:12px 0 0; min-height:1em; color:var(--muted); font-size:12px; }

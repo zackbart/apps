@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="en" data-theme="paper" data-font="crimson">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Sheet — Read the Bible</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300..600&family=Crimson+Pro:wght@300..600&family=EB+Garamond:wght@400..600&family=Lora:wght@400..600&family=Cardo:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+/* ===========================================================================
+   SHEET — reading first, machinery on call.
+
+   Two tiers of chrome, answering different questions:
+     · the header says where you are in the app  — Today / About / Preferences
+     · the dock says where you are in the reading — ← Job 38 5/10 → and Aa
+   They hide together on the way down and return together on the way up, so the
+   page is never fenced top and bottom at once. The dock only exists on Today;
+   the other two pages have nothing to page through.
+
+   Settings split the way the app already stores them: Aa holds what answers
+   "is this screen comfortable right now" (device-local — surface, typeface,
+   size, spacing, weight), Preferences holds what answers "what do I read and
+   when does it arrive" (the profile — email, time, zone, translation, Kindle).
+   Monochrome and flat; the only rounding is on things that float or group.
+   =========================================================================== */
+
+:root {
+  --ink:#000; --paper:#fff;
+  --muted:#575757; --faint:#8b8b8b; --line:#e3e3e3; --hair:#f0f0f0;
+  --ui:"Lexend",system-ui,sans-serif;
+  --read:"Crimson Pro",Georgia,serif;
+  --size:20px; --lead:32px; --weight:400;
+  --lift:0 6px 26px rgb(0 0 0 / .12), 0 1px 0 rgb(0 0 0 / .04);
+  --head:54px;
+}
+html[data-theme="night"] {
+  --ink:#ececec; --paper:#111;
+  --muted:#9c9c9c; --faint:#757575; --line:#2a2a2a; --hair:#1d1d1d;
+  --lift:0 6px 26px rgb(0 0 0 / .5);
+  color-scheme:dark;
+}
+/* The third surface the app ships. The chrome stays ink-on-paper either way. */
+html[data-theme="sepia"] {
+  --ink:#241a10; --paper:#f6ecd9;
+  --muted:#5c4630; --faint:#8a7050; --line:#e0cfae; --hair:#eee2c8;
+  color-scheme:light;
+}
+html[data-font="crimson"] { --read:"Crimson Pro",Georgia,serif; }
+html[data-font="garamond"] { --read:"EB Garamond",Garamond,serif; }
+html[data-font="lora"] { --read:"Lora",Georgia,serif; }
+html[data-font="cardo"] { --read:"Cardo",Georgia,serif; }
+html[data-font="lexend"] { --read:"Lexend",system-ui,sans-serif; }
+
+* { box-sizing:border-box; }
+body {
+  margin:0; min-height:100dvh; background:var(--paper); color:var(--ink);
+  font-family:var(--ui); font-size:15px; line-height:24px;
+  -webkit-font-smoothing:antialiased;
+  padding-top:calc(var(--head) + env(safe-area-inset-top));
+}
+button,input,select { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
+[hidden] { display:none !important; }
+::selection { background:var(--ink); color:var(--paper); }
+.col { max-width:36em; margin:0 auto; padding:0 22px; }
+
+/* --- header -------------------------------------------------------------- */
+.topbar {
+  position:fixed; inset:0 0 auto 0; z-index:35;
+  background:var(--paper); padding-top:env(safe-area-inset-top);
+  border-bottom:1px solid transparent;
+  transition:transform .3s cubic-bezier(.3,.9,.3,1), border-color .2s linear;
+}
+.topbar[data-scrolled] { border-bottom-color:var(--line); }
+.topbar[data-hidden] { transform:translateY(calc(-100% - 4px)); }
+.topbar .col { display:flex; align-items:center; gap:14px; height:var(--head); max-width:44em; }
+.brand {
+  padding:0; border:0; background:none; cursor:pointer;
+  font-size:15px; font-weight:600; letter-spacing:-.015em; white-space:nowrap;
+}
+.tabs { display:flex; align-items:center; gap:4px; margin-left:auto; }
+.tabs button {
+  position:relative; height:44px; padding:0 9px; border:0; background:none;
+  font-size:14px; color:var(--faint); cursor:pointer; white-space:nowrap;
+}
+.tabs button:hover { color:var(--muted); }
+.tabs button[aria-current="page"] { color:var(--ink); }
+.tabs button[aria-current="page"]::after {
+  content:""; position:absolute; left:9px; right:9px; bottom:11px; height:1.5px; background:var(--ink);
+}
+/* The reading's own progress, above the header so it survives the collapse. */
+.scrollbar {
+  position:fixed; inset:0 auto auto 0; z-index:40; height:2px; width:0;
+  background:var(--ink); transition:width .1s linear;
+}
+
+/* --- pages --------------------------------------------------------------- */
+.page { padding-bottom:150px; }
+.page-head {
+  display:flex; align-items:center; gap:10px; padding-top:20px;
+  font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--faint);
+}
+.page-head .spacer { margin-left:auto; }
+h1.big { margin:22px 0 8px; font-size:26px; font-weight:600; line-height:1.2; letter-spacing:-.025em; }
+.lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
+.lede em { font-style:italic; }
+
+/* --- today --------------------------------------------------------------- */
+#page-today h1 { margin:26px 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+.sub { margin:0 0 28px; color:var(--faint); font-size:13px; }
+.text { margin:0; font-family:var(--read); font-size:var(--size); line-height:var(--lead); font-weight:var(--weight); }
+.verse-n {
+  display:inline-block; margin:0 .32em 0 .58em; vertical-align:.1em;
+  font-family:var(--ui); font-size:11px; font-weight:400; color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+.v:first-child .verse-n { margin-left:0; }
+
+.end { margin-top:44px; padding-top:22px; border-top:1px solid var(--line); }
+.end-row { display:flex; align-items:center; gap:12px; }
+.solid {
+  height:44px; padding:0 18px; border:1px solid var(--ink); border-radius:22px;
+  background:var(--ink); color:var(--paper); font-size:14px; cursor:pointer;
+}
+.solid:active { transform:scale(.985); }
+.hollow { background:none; color:var(--ink); }
+.end-note { color:var(--faint); font-size:13px; }
+.save { margin-top:26px; }
+.save p { margin:0 0 12px; color:var(--muted); font-size:14px; }
+.colophon { margin:32px 0 0; color:var(--faint); font-size:12px; line-height:19px; }
+.colophon a { color:inherit; }
+
+/* --- form parts, shared -------------------------------------------------- */
+.field { display:flex; gap:8px; flex-wrap:wrap; }
+.field input {
+  flex:1 1 220px; min-width:0; height:44px; padding:0 16px;
+  border:1px solid var(--line); border-radius:22px; background:var(--paper); font-size:15px;
+}
+.field input:focus { border-color:var(--ink); outline:none; }
+.field input::placeholder { color:var(--faint); }
+.said { min-height:20px; margin:10px 0 0; color:var(--muted); font-size:13px; }
+
+/* Grouped rows: the settings vocabulary. A rounded hairline container with
+   54px rows — the same object the sheets are made of, laid out as a page. */
+.group { border:1px solid var(--line); border-radius:16px; overflow:hidden; }
+.group-label {
+  margin:30px 0 9px; padding:0 4px;
+  font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--faint);
+}
+.group-note { margin:9px 0 0; padding:0 4px; color:var(--faint); font-size:12px; line-height:18px; }
+.row {
+  display:flex; align-items:center; gap:12px; width:100%; min-height:54px;
+  padding:9px 16px; border:0; background:none; text-align:left; font-size:15px;
+}
+.row + .row { border-top:1px solid var(--line); }
+button.row, label.row { cursor:pointer; }
+button.row:hover, label.row:hover { background:var(--hair); }
+.row .name { min-width:0; }
+.row .name small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
+.row .value { margin-left:auto; color:var(--muted); font-size:14px; text-align:right; white-space:nowrap; }
+.row .tick { margin-left:auto; color:transparent; font-size:14px; }
+.row[aria-pressed="true"] .tick { color:var(--ink); }
+.row .n { flex:0 0 26px; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.row input[type="email"], .row input[type="text"] {
+  flex:1 1 auto; min-width:0; height:36px; padding:0; border:0; background:none;
+  font-size:15px; text-align:right;
+}
+.row input:focus { outline:none; }
+.row input::placeholder { color:var(--faint); }
+
+/* a bare select that reads as a value */
+.pick { position:relative; display:flex; align-items:center; margin-left:auto; }
+.pick select {
+  max-width:13em; padding:0 16px 0 0; border:0; background:none; appearance:none;
+  font-size:14px; color:var(--muted); text-align:right; cursor:pointer;
+}
+.pick select:focus { outline:none; color:var(--ink); }
+.pick::after {
+  content:""; position:absolute; right:2px; top:50%; width:6px; height:6px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:translateY(-70%) rotate(45deg); pointer-events:none;
+}
+
+.switch {
+  position:relative; flex:0 0 46px; width:46px; height:28px; margin-left:auto;
+  border:1px solid var(--line); border-radius:15px; background:var(--paper);
+  transition:background .18s ease, border-color .18s ease;
+}
+.switch i {
+  position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:10px;
+  background:var(--faint); transition:transform .2s cubic-bezier(.3,.9,.3,1), background .18s ease;
+}
+[aria-checked="true"] .switch { background:var(--ink); border-color:var(--ink); }
+[aria-checked="true"] .switch i { transform:translateX(18px); background:var(--paper); }
+
+.seg {
+  display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px;
+  padding:4px; border:1px solid var(--line); border-radius:13px;
+}
+.seg label { position:relative; display:block; cursor:pointer; }
+.seg input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; }
+.seg .face {
+  display:flex; align-items:center; justify-content:center; height:38px; border-radius:10px;
+  font-size:14px; color:var(--muted);
+}
+.seg input:checked + .face { background:var(--ink); color:var(--paper); }
+.seg input:focus-visible + .face { outline:2px solid var(--ink); outline-offset:2px; }
+
+.stepper {
+  display:flex; align-items:center; gap:4px; padding:4px;
+  border:1px solid var(--line); border-radius:13px;
+}
+.stepper button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; cursor:pointer; }
+.stepper button:hover:not(:disabled) { background:var(--hair); }
+.stepper button:disabled { color:var(--hair); cursor:not-allowed; }
+.stepper .val { flex:1 1 auto; text-align:center; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; }
+
+/* --- about --------------------------------------------------------------- */
+.steps { margin:0 0 30px; padding:0; list-style:none; counter-reset:step; }
+.steps li {
+  display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px;
+  padding:12px 0; border-top:1px solid var(--line);
+}
+.steps li:last-child { border-bottom:1px solid var(--line); }
+.steps li::before {
+  counter-increment:step; content:counter(step);
+  color:var(--faint); font-size:12px; line-height:24px; font-variant-numeric:tabular-nums;
+}
+.steps p { margin:0; color:var(--muted); font-size:14px; line-height:22px; }
+.steps b { color:var(--ink); font-weight:500; }
+
+.list-item { border-top:1px solid var(--line); }
+.list-item:last-of-type { border-bottom:1px solid var(--line); }
+.list-item summary {
+  display:flex; align-items:center; gap:12px; min-height:62px; padding:8px 4px;
+  list-style:none; cursor:pointer;
+}
+.list-item summary::-webkit-details-marker { display:none; }
+.list-item .n { flex:0 0 26px; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.list-item .nm { font-size:16px; }
+.list-item .nm small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
+.list-item .today { margin-left:auto; color:var(--muted); font-size:14px; text-align:right; }
+.list-item .today small { display:block; color:var(--faint); font-size:11px; letter-spacing:.1em; text-transform:uppercase; }
+.list-item .caret {
+  flex:0 0 7px; width:7px; height:7px; margin-left:12px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:translateY(-2px) rotate(45deg); transition:transform .2s ease;
+}
+.list-item[open] .caret { transform:translateY(1px) rotate(-135deg); }
+.books {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr));
+  gap:0 20px; margin:0 0 16px; padding:0 4px 0 38px; list-style:none;
+}
+.books li { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:13px; line-height:22px; }
+.books span { color:var(--faint); font-variant-numeric:tabular-nums; }
+
+/* --- the floating dock --------------------------------------------------- */
+.dock {
+  position:fixed; z-index:30; left:50%; bottom:calc(18px + env(safe-area-inset-bottom));
+  translate:-50% 0;
+  display:flex; align-items:center; height:52px; padding:0 6px;
+  border:1px solid var(--line); border-radius:26px;
+  background:var(--paper); box-shadow:var(--lift);
+  transition:transform .3s cubic-bezier(.3,.9,.3,1), opacity .2s linear;
+}
+.dock[data-hidden] { transform:translateY(84px); opacity:0; pointer-events:none; }
+.dock button {
+  display:inline-flex; align-items:center; justify-content:center;
+  height:40px; border:0; border-radius:20px; background:none; cursor:pointer;
+}
+.dock .arrow { width:44px; font-size:17px; }
+.dock .arrow:disabled { color:var(--hair); cursor:not-allowed; }
+.dock .where { gap:9px; padding:0 12px; font-size:14px; white-space:nowrap; }
+.dock .where .pos { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.dock .where:hover, .dock .aa:hover { background:var(--hair); }
+.dock .div { width:1px; height:24px; margin:0 4px; background:var(--line); }
+.dock .aa { width:44px; font-size:14px; }
+.dock .aa[aria-expanded="true"] { background:var(--ink); color:var(--paper); }
+
+/* --- sheets -------------------------------------------------------------- */
+.sheet-root { position:fixed; inset:0; z-index:50; pointer-events:none; }
+.sheet-root[data-open] { pointer-events:auto; }
+.scrim { position:absolute; inset:0; background:rgb(0 0 0 / .36); opacity:0; transition:opacity .3s ease; }
+.sheet-root[data-open] .scrim { opacity:1; }
+.sheet {
+  position:absolute; inset:auto 0 0 0; margin:0 auto; width:min(100%,32em);
+  max-height:min(86dvh,46em); display:flex; flex-direction:column;
+  background:var(--paper); border-radius:18px 18px 0 0;
+  box-shadow:0 -14px 44px rgb(0 0 0 / .26);
+  transform:translateY(101%);
+  transition:transform .42s cubic-bezier(.19,1.06,.28,1);
+  touch-action:none;
+}
+.sheet-root[data-open] .sheet { transform:translateY(var(--drag,0px)); }
+.sheet-root[data-dragging] .sheet, .sheet-root[data-dragging] .scrim { transition:none; }
+.sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:40vh; background:var(--paper); }
+.grab { flex:none; padding:9px 0 5px; cursor:grab; }
+.grab i { display:block; width:38px; height:5px; margin:0 auto; border-radius:3px; background:var(--line); }
+.sheet-title {
+  flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:6px 20px 12px;
+}
+.sheet-title h2 { margin:0; font-size:16px; font-weight:600; }
+.sheet-title .meta { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.sheet-body {
+  flex:1 1 auto; min-height:0; overflow:auto; touch-action:pan-y;
+  padding:0 20px calc(22px + env(safe-area-inset-bottom));
+}
+.block + .block { margin-top:24px; }
+.block-label { margin-bottom:9px; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--faint); }
+.sample {
+  margin-top:12px; padding:14px 16px; border:1px solid var(--line); border-radius:14px;
+  font-family:var(--read); font-size:var(--size); line-height:var(--lead); font-weight:var(--weight);
+}
+
+/* today's ten */
+.chapter {
+  display:grid; grid-template-columns:30px minmax(0,1fr) 20px; align-items:center; gap:12px;
+  width:100%; min-height:56px; padding:8px 10px; margin:0 -10px;
+  border:0; border-radius:12px; background:none; text-align:left; cursor:pointer;
+}
+.chapter:hover { background:var(--hair); }
+.chapter + .chapter { box-shadow:0 -1px 0 var(--hair); }
+.chapter .n { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.chapter .ref { display:block; font-size:16px; }
+.chapter .list { display:block; color:var(--faint); font-size:12px; line-height:16px; }
+.chapter .state { justify-self:end; width:16px; height:16px; border:1.5px solid var(--line); border-radius:9px; }
+.chapter.is-read .state {
+  border-color:var(--ink); background:var(--ink);
+  background-image:linear-gradient(45deg,transparent 46%,var(--paper) 46%,var(--paper) 54%,transparent 54%);
+}
+.chapter[aria-current="true"] { background:var(--ink); }
+.chapter[aria-current="true"] .ref { color:var(--paper); }
+.chapter[aria-current="true"] .n, .chapter[aria-current="true"] .list { color:var(--paper); opacity:.66; }
+.chapter[aria-current="true"] .state { border-color:var(--paper); }
+.chapter[aria-current="true"].is-read .state { background:var(--paper); }
+
+/* typeface rows double as specimens */
+.face-row {
+  display:flex; align-items:center; gap:12px; width:100%; min-height:56px;
+  padding:8px 10px; margin:0 -10px; border:0; border-radius:12px;
+  background:none; text-align:left; cursor:pointer;
+}
+.face-row:hover { background:var(--hair); }
+.face-row + .face-row { box-shadow:0 -1px 0 var(--hair); }
+.face-row .spec { font-size:19px; }
+.face-row .tick { margin-left:auto; color:transparent; font-size:14px; }
+.face-row[aria-pressed="true"] .tick { color:var(--ink); }
+.face-row[data-value="crimson"] .spec { font-family:"Crimson Pro",serif; }
+.face-row[data-value="garamond"] .spec { font-family:"EB Garamond",serif; }
+.face-row[data-value="lora"] .spec { font-family:"Lora",serif; font-size:17px; }
+.face-row[data-value="cardo"] .spec { font-family:"Cardo",serif; }
+.face-row[data-value="lexend"] .spec { font-family:"Lexend",sans-serif; font-size:16px; }
+
+@media (max-width:400px) {
+  .col { padding:0 16px; }
+  .brand { font-size:14px; }
+  .tabs button { padding:0 7px; font-size:13px; }
+  .tabs button[aria-current="page"]::after { left:7px; right:7px; }
+}
+@media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body data-page="today">
+
+<div class="scrollbar" id="scrollbar" aria-hidden="true"></div>
+
+<header class="topbar" id="topbar">
+  <div class="col">
+    <button class="brand" data-go="today">Read the Bible</button>
+    <nav class="tabs" aria-label="Pages">
+      <button data-go="today" aria-current="page">Today</button>
+      <button data-go="about">About</button>
+      <button data-go="prefs">Preferences</button>
+    </nav>
+  </div>
+</header>
+
+<!-- ============================ TODAY ============================ -->
+<main class="page col" id="page-today">
+  <div class="page-head">
+    <span id="headList">List 05 · Wisdom</span>
+    <span class="spacer"></span>
+    <span id="headDate">Wed, Aug 5</span>
+  </div>
+
+  <h1 id="title">Job 38</h1>
+  <p class="sub" id="subline">Chapter 5 of 10 · King James Version</p>
+  <p class="text" id="text"></p>
+
+  <div class="end">
+    <div class="end-row">
+      <button class="solid" id="markBtn">Mark as read</button>
+      <span class="end-note" id="endNote">Up next: Psalm 23</span>
+    </div>
+
+    <div class="save" id="save">
+      <p>Keep your place and get tomorrow's ten at 5am. No password to create.</p>
+      <form class="field" id="saveForm">
+        <input id="saveEmail" type="email" placeholder="you@example.com" aria-label="Email address" required />
+        <button class="solid" type="submit">Save my place</button>
+      </form>
+      <p class="said" id="said" aria-live="polite"></p>
+    </div>
+
+    <p class="colophon">Scripture from the Authorized King James Version. The ten lists are Professor Grant Horner's Bible-Reading System.</p>
+  </div>
+</main>
+
+<!-- ============================ ABOUT ============================ -->
+<main class="page col" id="page-about" hidden>
+  <div class="page-head"><span>The method</span></div>
+  <h1 class="big">Ten lists, ten chapters, every day.</h1>
+  <p class="lede">Professor Grant Horner's system doesn't march through the Bible front to back. It runs ten lists at once, each cycling at its own length — so the ten chapters you read together never line up the same way twice.</p>
+
+  <ol class="steps">
+    <li><p>Read <b>one chapter from each list</b> every day. Ten chapters, about thirty minutes.</p></li>
+    <li><p>Each list <b>starts over on its own</b> when it reaches the end. Proverbs comes round every 31 days; the Prophets take 250.</p></li>
+    <li><p>Miss a day and <b>nothing breaks</b>. Each list picks up where it stood — there is no backlog to clear.</p></li>
+  </ol>
+
+  <p class="group-label" style="margin-top:0">The ten lists</p>
+  <div id="listAccordion"></div>
+
+  <p class="colophon">The lists, and the case for reading this way, are set out in <a href="https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf" rel="external">Professor Horner's own words</a>. Scripture text comes from JavaScripture; ASV, ESV, KJV and WEB are included.</p>
+</main>
+
+<!-- ========================= PREFERENCES ========================= -->
+<main class="page col" id="page-prefs" hidden>
+  <div class="page-head"><span>Preferences</span></div>
+  <h1 class="big">What you read, and when it arrives.</h1>
+  <p class="lede">These follow you to every device and set your daily email. How the page <em>looks</em> — surface, typeface, size — lives under Aa on the reading screen, because that's about this screen, right now.</p>
+
+  <p class="group-label">Delivery</p>
+  <div class="group">
+    <label class="row">
+      <span class="name">Email</span>
+      <input type="email" id="prefEmail" value="zack@example.com" placeholder="you@example.com" />
+    </label>
+    <div class="row">
+      <span class="name">Send at</span>
+      <span class="pick"><select id="prefTime" aria-label="Delivery time"></select></span>
+    </div>
+    <div class="row">
+      <span class="name">Time zone</span>
+      <span class="pick"><select id="prefZone" aria-label="Time zone"></select></span>
+    </div>
+    <button class="row" role="switch" aria-checked="false">
+      <span class="name">Push notification<small>A nudge on this device when the day turns over</small></span>
+      <span class="switch" aria-hidden="true"><i></i></span>
+    </button>
+  </div>
+  <p class="group-note" id="deliveryNote">Tomorrow's reading arrives at 5:00am.</p>
+
+  <p class="group-label">Translation</p>
+  <div class="group" id="txGroup">
+    <button class="row" data-value="KJV" aria-pressed="true"><span class="name">King James<small>The 1769 Authorized text</small></span><span class="tick">✓</span></button>
+    <button class="row" data-value="ESV" aria-pressed="false"><span class="name">English Standard<small>2011 text, © Crossway</small></span><span class="tick">✓</span></button>
+    <button class="row" data-value="ASV" aria-pressed="false"><span class="name">American Standard<small>1901</small></span><span class="tick">✓</span></button>
+    <button class="row" data-value="WEB" aria-pressed="false"><span class="name">World English<small>Modern, public domain</small></span><span class="tick">✓</span></button>
+  </div>
+  <p class="group-note">Your translation follows you into the daily email and the Kindle document.</p>
+
+  <p class="group-label">Send to Kindle</p>
+  <div class="group">
+    <label class="row">
+      <span class="name">Kindle address</span>
+      <input type="email" id="kindleEmail" placeholder="you@kindle.com" />
+    </label>
+    <button class="row" role="switch" aria-checked="false">
+      <span class="name">Sender approved<small>I've added from@readthebible.nyc to my approved senders</small></span>
+      <span class="switch" aria-hidden="true"><i></i></span>
+    </button>
+    <button class="row" id="kindleSend"><span class="name">Send today's reading now</span><span class="value">→</span></button>
+  </div>
+
+  <p class="group-label">Where each list starts</p>
+  <div class="group" id="startGroup"></div>
+  <p class="group-note">Already partway through a list? Set where it stands and the rotation follows from there.</p>
+
+  <p class="group-label">This reader</p>
+  <div class="group">
+    <button class="row" id="copyLink"><span class="name">Profile link<small>Opens your place on another device</small></span><span class="value" id="copyValue">Copy</span></button>
+    <button class="row"><span class="name">Add to Home Screen</span><span class="value">→</span></button>
+  </div>
+  <p class="group-note">There is no password. The link is the key — anyone who has it has your place.</p>
+</main>
+
+<!-- ============================= DOCK ============================= -->
+<nav class="dock" id="dock" aria-label="Reading controls">
+  <button class="arrow" id="prev" aria-label="Previous chapter">←</button>
+  <button class="where" id="whereBtn" aria-haspopup="dialog">
+    <span id="whereRef">Job 38</span><span class="pos" id="wherePos">5/10</span>
+  </button>
+  <button class="arrow" id="next" aria-label="Next chapter">→</button>
+  <span class="div"></span>
+  <button class="aa" id="aaBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="Type and surface">Aa</button>
+</nav>
+
+<div class="sheet-root" id="daySheet" role="dialog" aria-modal="true" aria-label="Today's chapters">
+  <div class="scrim" data-close></div>
+  <div class="sheet">
+    <div class="grab" data-grab><i></i></div>
+    <div class="sheet-title"><h2>Today's ten</h2><span class="meta" id="dayMeta">4 of 10 read</span></div>
+    <div class="sheet-body" id="dayList"></div>
+  </div>
+</div>
+
+<div class="sheet-root" id="typeSheet" role="dialog" aria-modal="true" aria-label="Type and surface">
+  <div class="scrim" data-close></div>
+  <div class="sheet">
+    <div class="grab" data-grab><i></i></div>
+    <div class="sheet-title"><h2>Type &amp; surface</h2><span class="meta">This device</span></div>
+    <div class="sheet-body">
+      <div class="block">
+        <div class="block-label">Surface</div>
+        <div class="seg">
+          <label><input type="radio" name="theme" value="paper" checked /><span class="face">Paper</span></label>
+          <label><input type="radio" name="theme" value="sepia" /><span class="face">Sepia</span></label>
+          <label><input type="radio" name="theme" value="night" /><span class="face">Night</span></label>
+        </div>
+      </div>
+      <div class="block">
+        <div class="block-label">Typeface</div>
+        <div id="faceRows">
+          <button class="face-row" data-value="crimson" aria-pressed="true"><span class="spec">Crimson Pro</span><span class="tick">✓</span></button>
+          <button class="face-row" data-value="garamond" aria-pressed="false"><span class="spec">EB Garamond</span><span class="tick">✓</span></button>
+          <button class="face-row" data-value="lora" aria-pressed="false"><span class="spec">Lora</span><span class="tick">✓</span></button>
+          <button class="face-row" data-value="cardo" aria-pressed="false"><span class="spec">Cardo</span><span class="tick">✓</span></button>
+          <button class="face-row" data-value="lexend" aria-pressed="false"><span class="spec">Lexend</span><span class="tick">✓</span></button>
+        </div>
+      </div>
+      <div class="block">
+        <div class="block-label">Text size</div>
+        <div class="stepper">
+          <button type="button" id="down" aria-label="Smaller">−</button>
+          <span class="val" id="sizeVal">20 / 32</span>
+          <button type="button" id="up" aria-label="Larger">+</button>
+        </div>
+      </div>
+      <div class="block">
+        <div class="block-label">Line spacing</div>
+        <div class="seg">
+          <label><input type="radio" name="lead" value="1.45" /><span class="face">Snug</span></label>
+          <label><input type="radio" name="lead" value="1.6" checked /><span class="face">Normal</span></label>
+          <label><input type="radio" name="lead" value="1.8" /><span class="face">Loose</span></label>
+        </div>
+      </div>
+      <div class="block">
+        <div class="block-label">Weight</div>
+        <div class="seg">
+          <label><input type="radio" name="weight" value="300" /><span class="face">Light</span></label>
+          <label><input type="radio" name="weight" value="400" checked /><span class="face">Regular</span></label>
+          <label><input type="radio" name="weight" value="500" /><span class="face">Medium</span></label>
+        </div>
+        <div class="sample">He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var DAY = [{"n":1,"list":"Gospels","ref":"Mark 4","cycle":89,"pos":32,"v":[[1,"And he began again to teach by the sea side: and there was gathered unto him a great multitude, so that he entered into a ship, and sat in the sea; and the whole multitude was by the sea on the land."],[2,"And he taught them many things by parables, and said unto them in his doctrine,"],[3,"Hearken; Behold, there went out a sower to sow:"],[4,"And it came to pass, as he sowed, some fell by the way side, and the fowls of the air came and devoured it up."],[5,"And some fell on stony ground, where it had not much earth; and immediately it sprang up, because it had no depth of earth:"],[6,"But when the sun was up, it was scorched; and because it had no root, it withered away."],[7,"And some fell among thorns, and the thorns grew up, and choked it, and it yielded no fruit."],[8,"And other fell on good ground, and did yield fruit that sprang up and increased; and brought forth, some thirty, and some sixty, and some an hundred."],[9,"And he said unto them, He that hath ears to hear, let him hear."],[10,"And when he was alone, they that were about him with the twelve asked of him the parable."],[11,"And he said unto them, Unto you it is given to know the mystery of the kingdom of God: but unto them that are without, all these things are done in parables:"],[12,"That seeing they may see, and not perceive; and hearing they may hear, and not understand; lest at any time they should be converted, and their sins should be forgiven them."],[13,"And he said unto them, Know ye not this parable? and how then will ye know all parables?"],[14,"The sower soweth the word."],[15,"And these are they by the way side, where the word is sown; but when they have heard, Satan cometh immediately, and taketh away the word that was sown in their hearts."],[16,"And these are they likewise which are sown on stony ground; who, when they have heard the word, immediately receive it with gladness;"],[17,"And have no root in themselves, and so endure but for a time: afterward, when affliction or persecution ariseth for the word’s sake, immediately they are offended."],[18,"And these are they which are sown among thorns; such as hear the word,"],[19,"And the cares of this world, and the deceitfulness of riches, and the lusts of other things entering in, choke the word, and it becometh unfruitful."],[20,"And these are they which are sown on good ground; such as hear the word, and receive it, and bring forth fruit, some thirtyfold, some sixty, and some an hundred."],[21,"And he said unto them, Is a candle brought to be put under a bushel, or under a bed? and not to be set on a candlestick?"],[22,"For there is nothing hid, which shall not be manifested; neither was any thing kept secret, but that it should come abroad."],[23,"If any man have ears to hear, let him hear."],[24,"And he said unto them, Take heed what ye hear: with what measure ye mete, it shall be measured to you: and unto you that hear shall more be given."],[25,"For he that hath, to him shall be given: and he that hath not, from him shall be taken even that which he hath."],[26,"And he said, So is the kingdom of God, as if a man should cast seed into the ground;"],[27,"And should sleep, and rise night and day, and the seed should spring and grow up, he knoweth not how."],[28,"For the earth bringeth forth fruit of herself; first the blade, then the ear, after that the full corn in the ear."],[29,"But when the fruit is brought forth, immediately he putteth in the sickle, because the harvest is come."],[30,"And he said, Whereunto shall we liken the kingdom of God? or with what comparison shall we compare it?"],[31,"It is like a grain of mustard seed, which, when it is sown in the earth, is less than all the seeds that be in the earth:"],[32,"But when it is sown, it groweth up, and becometh greater than all herbs, and shooteth out great branches; so that the fowls of the air may lodge under the shadow of it."],[33,"And with many such parables spake he the word unto them, as they were able to hear it."],[34,"But without a parable spake he not unto them: and when they were alone, he expounded all things to his disciples."],[35,"And the same day, when the even was come, he saith unto them, Let us pass over unto the other side."],[36,"And when they had sent away the multitude, they took him even as he was in the ship. And there were also with him other little ships."],[37,"And there arose a great storm of wind, and the waves beat into the ship, so that it was now full."],[38,"And he was in the hinder part of the ship, asleep on a pillow: and they awake him, and say unto him, Master, carest thou not that we perish?"],[39,"And he arose, and rebuked the wind, and said unto the sea, Peace, be still. And the wind ceased, and there was a great calm."],[40,"And he said unto them, Why are ye so fearful? how is it that ye have no faith?"],[41,"And they feared exceedingly, and said one to another, What manner of man is this, that even the wind and the sea obey him?"]]},{"n":2,"list":"The Law","ref":"Exodus 26","cycle":187,"pos":76,"v":[[1,"Moreover thou shalt make the tabernacle with ten curtains of fine twined linen, and blue, and purple, and scarlet: with cherubims of cunning work shalt thou make them."],[2,"The length of one curtain shall be eight and twenty cubits, and the breadth of one curtain four cubits: and every one of the curtains shall have one measure."],[3,"The five curtains shall be coupled together one to another; and other five curtains shall be coupled one to another."],[4,"And thou shalt make loops of blue upon the edge of the one curtain from the selvedge in the coupling; and likewise shalt thou make in the uttermost edge of another curtain, in the coupling of the second."],[5,"Fifty loops shalt thou make in the one curtain, and fifty loops shalt thou make in the edge of the curtain that is in the coupling of the second; that the loops may take hold one of another."],[6,"And thou shalt make fifty taches of gold, and couple the curtains together with the taches: and it shall be one tabernacle."],[7,"And thou shalt make curtains of goats’ hair to be a covering upon the tabernacle: eleven curtains shalt thou make."],[8,"The length of one curtain shall be thirty cubits, and the breadth of one curtain four cubits: and the eleven curtains shall be all of one measure."],[9,"And thou shalt couple five curtains by themselves, and six curtains by themselves, and shalt double the sixth curtain in the forefront of the tabernacle."],[10,"And thou shalt make fifty loops on the edge of the one curtain that is outmost in the coupling, and fifty loops in the edge of the curtain which coupleth the second."],[11,"And thou shalt make fifty taches of brass, and put the taches into the loops, and couple the tent together, that it may be one."],[12,"And the remnant that remaineth of the curtains of the tent, the half curtain that remaineth, shall hang over the backside of the tabernacle."],[13,"And a cubit on the one side, and a cubit on the other side of that which remaineth in the length of the curtains of the tent, it shall hang over the sides of the tabernacle on this side and on that side, to cover it."],[14,"And thou shalt make a covering for the tent of rams’ skins dyed red, and a covering above of badgers’ skins."],[15,"And thou shalt make boards for the tabernacle of shittim wood standing up."],[16,"Ten cubits shall be the length of a board, and a cubit and a half shall be the breadth of one board."],[17,"Two tenons shall there be in one board, set in order one against another: thus shalt thou make for all the boards of the tabernacle."],[18,"And thou shalt make the boards for the tabernacle, twenty boards on the south side southward."],[19,"And thou shalt make forty sockets of silver under the twenty boards; two sockets under one board for his two tenons, and two sockets under another board for his two tenons."],[20,"And for the second side of the tabernacle on the north side there shall be twenty boards:"],[21,"And their forty sockets of silver; two sockets under one board, and two sockets under another board."],[22,"And for the sides of the tabernacle westward thou shalt make six boards."],[23,"And two boards shalt thou make for the corners of the tabernacle in the two sides."],[24,"And they shall be coupled together beneath, and they shall be coupled together above the head of it unto one ring: thus shall it be for them both; they shall be for the two corners."],[25,"And they shall be eight boards, and their sockets of silver, sixteen sockets; two sockets under one board, and two sockets under another board."],[26,"And thou shalt make bars of shittim wood; five for the boards of the one side of the tabernacle,"],[27,"And five bars for the boards of the other side of the tabernacle, and five bars for the boards of the side of the tabernacle, for the two sides westward."],[28,"And the middle bar in the midst of the boards shall reach from end to end."],[29,"And thou shalt overlay the boards with gold, and make their rings of gold for places for the bars: and thou shalt overlay the bars with gold."],[30,"And thou shalt rear up the tabernacle according to the fashion thereof which was shewed thee in the mount."],[31,"And thou shalt make a vail of blue, and purple, and scarlet, and fine twined linen of cunning work: with cherubims shall it be made:"],[32,"And thou shalt hang it upon four pillars of shittim wood overlaid with gold: their hooks shall be of gold, upon the four sockets of silver."],[33,"And thou shalt hang up the vail under the taches, that thou mayest bring in thither within the vail the ark of the testimony: and the vail shall divide unto you between the holy place and the most holy."],[34,"And thou shalt put the mercy seat upon the ark of the testimony in the most holy place."],[35,"And thou shalt set the table without the vail, and the candlestick over against the table on the side of the tabernacle toward the south: and thou shalt put the table on the north side."],[36,"And thou shalt make an hanging for the door of the tent, of blue, and purple, and scarlet, and fine twined linen, wrought with needlework."],[37,"And thou shalt make for the hanging five pillars of shittim wood, and overlay them with gold, and their hooks shall be of gold: and thou shalt cast five sockets of brass for them."]]},{"n":3,"list":"Paul & Hebrews","ref":"Romans 8","cycle":78,"pos":8,"v":[[1,"There is therefore now no condemnation to them which are in Christ Jesus, who walk not after the flesh, but after the Spirit."],[2,"For the law of the Spirit of life in Christ Jesus hath made me free from the law of sin and death."],[3,"For what the law could not do, in that it was weak through the flesh, God sending his own Son in the likeness of sinful flesh, and for sin, condemned sin in the flesh:"],[4,"That the righteousness of the law might be fulfilled in us, who walk not after the flesh, but after the Spirit."],[5,"For they that are after the flesh do mind the things of the flesh; but they that are after the Spirit the things of the Spirit."],[6,"For to be carnally minded is death; but to be spiritually minded is life and peace."],[7,"Because the carnal mind is enmity against God: for it is not subject to the law of God, neither indeed can be."],[8,"So then they that are in the flesh cannot please God."],[9,"But ye are not in the flesh, but in the Spirit, if so be that the Spirit of God dwell in you. Now if any man have not the Spirit of Christ, he is none of his."],[10,"And if Christ be in you, the body is dead because of sin; but the Spirit is life because of righteousness."],[11,"But if the Spirit of him that raised up Jesus from the dead dwell in you, he that raised up Christ from the dead shall also quicken your mortal bodies by his Spirit that dwelleth in you."],[12,"Therefore, brethren, we are debtors, not to the flesh, to live after the flesh."],[13,"For if ye live after the flesh, ye shall die: but if ye through the Spirit do mortify the deeds of the body, ye shall live."],[14,"For as many as are led by the Spirit of God, they are the sons of God."],[15,"For ye have not received the spirit of bondage again to fear; but ye have received the Spirit of adoption, whereby we cry, Abba, Father."],[16,"The Spirit itself beareth witness with our spirit, that we are the children of God:"],[17,"And if children, then heirs; heirs of God, and joint-heirs with Christ; if so be that we suffer with him, that we may be also glorified together."],[18,"For I reckon that the sufferings of this present time are not worthy to be compared with the glory which shall be revealed in us."],[19,"For the earnest expectation of the creature waiteth for the manifestation of the sons of God."],[20,"For the creature was made subject to vanity, not willingly, but by reason of him who hath subjected the same in hope,"],[21,"Because the creature itself also shall be delivered from the bondage of corruption into the glorious liberty of the children of God."],[22,"For we know that the whole creation groaneth and travaileth in pain together until now."],[23,"And not only they, but ourselves also, which have the firstfruits of the Spirit, even we ourselves groan within ourselves, waiting for the adoption, to wit, the redemption of our body."],[24,"For we are saved by hope: but hope that is seen is not hope: for what a man seeth, why doth he yet hope for?"],[25,"But if we hope for that we see not, then do we with patience wait for it."],[26,"Likewise the Spirit also helpeth our infirmities: for we know not what we should pray for as we ought: but the Spirit itself maketh intercession for us with groanings which cannot be uttered."],[27,"And he that searcheth the hearts knoweth what is the mind of the Spirit, because he maketh intercession for the saints according to the will of God."],[28,"And we know that all things work together for good to them that love God, to them who are the called according to his purpose."],[29,"For whom he did foreknow, he also did predestinate to be conformed to the image of his Son, that he might be the firstborn among many brethren."],[30,"Moreover whom he did predestinate, them he also called: and whom he called, them he also justified: and whom he justified, them he also glorified."],[31,"What shall we then say to these things? If God be for us, who can be against us?"],[32,"He that spared not his own Son, but delivered him up for us all, how shall he not with him also freely give us all things?"],[33,"Who shall lay any thing to the charge of God’s elect? It is God that justifieth."],[34,"Who is he that condemneth? It is Christ that died, yea rather, that is risen again, who is even at the right hand of God, who also maketh intercession for us."],[35,"Who shall separate us from the love of Christ? shall tribulation, or distress, or persecution, or famine, or nakedness, or peril, or sword?"],[36,"As it is written, For thy sake we are killed all the day long; we are accounted as sheep for the slaughter."],[37,"Nay, in all these things we are more than conquerors through him that loved us."],[38,"For I am persuaded, that neither death, nor life, nor angels, nor principalities, nor powers, nor things present, nor things to come,"],[39,"Nor height, nor depth, nor any other creature, shall be able to separate us from the love of God, which is in Christ Jesus our Lord."]]},{"n":4,"list":"Letters","ref":"Revelation 3","cycle":65,"pos":46,"v":[[1,"And unto the angel of the church in Sardis write; These things saith he that hath the seven Spirits of God, and the seven stars; I know thy works, that thou hast a name that thou livest, and art dead."],[2,"Be watchful, and strengthen the things which remain, that are ready to die: for I have not found thy works perfect before God."],[3,"Remember therefore how thou hast received and heard, and hold fast, and repent. If therefore thou shalt not watch, I will come on thee as a thief, and thou shalt not know what hour I will come upon thee."],[4,"Thou hast a few names even in Sardis which have not defiled their garments; and they shall walk with me in white: for they are worthy."],[5,"He that overcometh, the same shall be clothed in white raiment; and I will not blot out his name out of the book of life, but I will confess his name before my Father, and before his angels."],[6,"He that hath an ear, let him hear what the Spirit saith unto the churches."],[7,"And to the angel of the church in Philadelphia write; These things saith he that is holy, he that is true, he that hath the key of David, he that openeth, and no man shutteth; and shutteth, and no man openeth;"],[8,"I know thy works: behold, I have set before thee an open door, and no man can shut it: for thou hast a little strength, and hast kept my word, and hast not denied my name."],[9,"Behold, I will make them of the synagogue of Satan, which say they are Jews, and are not, but do lie; behold, I will make them to come and worship before thy feet, and to know that I have loved thee."],[10,"Because thou hast kept the word of my patience, I also will keep thee from the hour of temptation, which shall come upon all the world, to try them that dwell upon the earth."],[11,"Behold, I come quickly: hold that fast which thou hast, that no man take thy crown."],[12,"Him that overcometh will I make a pillar in the temple of my God, and he shall go no more out: and I will write upon him the name of my God, and the name of the city of my God, which is new Jerusalem, which cometh down out of heaven from my God: and I will write upon him my new name."],[13,"He that hath an ear, let him hear what the Spirit saith unto the churches."],[14,"And unto the angel of the church of the Laodiceans write; These things saith the Amen, the faithful and true witness, the beginning of the creation of God;"],[15,"I know thy works, that thou art neither cold nor hot: I would thou wert cold or hot."],[16,"So then because thou art lukewarm, and neither cold nor hot, I will spue thee out of my mouth."],[17,"Because thou sayest, I am rich, and increased with goods, and have need of nothing; and knowest not that thou art wretched, and miserable, and poor, and blind, and naked:"],[18,"I counsel thee to buy of me gold tried in the fire, that thou mayest be rich; and white raiment, that thou mayest be clothed, and that the shame of thy nakedness do not appear; and anoint thine eyes with eyesalve, that thou mayest see."],[19,"As many as I love, I rebuke and chasten: be zealous therefore, and repent."],[20,"Behold, I stand at the door, and knock: if any man hear my voice, and open the door, I will come in to him, and will sup with him, and he with me."],[21,"To him that overcometh will I grant to sit with me in my throne, even as I also overcame, and am set down with my Father in his throne."],[22,"He that hath an ear, let him hear what the Spirit saith unto the churches."]]},{"n":5,"list":"Wisdom","ref":"Job 38","cycle":62,"pos":38,"v":[[1,"Then the Lord answered Job out of the whirlwind, and said,"],[2,"Who is this that darkeneth counsel by words without knowledge?"],[3,"Gird up now thy loins like a man; for I will demand of thee, and answer thou me."],[4,"Where wast thou when I laid the foundations of the earth? declare, if thou hast understanding."],[5,"Who hath laid the measures thereof, if thou knowest? or who hath stretched the line upon it?"],[6,"Whereupon are the foundations thereof fastened? or who laid the corner stone thereof;"],[7,"When the morning stars sang together, and all the sons of God shouted for joy?"],[8,"Or who shut up the sea with doors, when it brake forth, as if it had issued out of the womb?"],[9,"When I made the cloud the garment thereof, and thick darkness a swaddlingband for it,"],[10,"And brake up for it my decreed place, and set bars and doors,"],[11,"And said, Hitherto shalt thou come, but no further: and here shall thy proud waves be stayed?"],[12,"Hast thou commanded the morning since thy days; and caused the dayspring to know his place;"],[13,"That it might take hold of the ends of the earth, that the wicked might be shaken out of it?"],[14,"It is turned as clay to the seal; and they stand as a garment."],[15,"And from the wicked their light is withholden, and the high arm shall be broken."],[16,"Hast thou entered into the springs of the sea? or hast thou walked in the search of the depth?"],[17,"Have the gates of death been opened unto thee? or hast thou seen the doors of the shadow of death?"],[18,"Hast thou perceived the breadth of the earth? declare if thou knowest it all."],[19,"Where is the way where light dwelleth? and as for darkness, where is the place thereof,"],[20,"That thou shouldest take it to the bound thereof, and that thou shouldest know the paths to the house thereof?"],[21,"Knowest thou it, because thou wast then born? or because the number of thy days is great?"],[22,"Hast thou entered into the treasures of the snow? or hast thou seen the treasures of the hail,"],[23,"Which I have reserved against the time of trouble, against the day of battle and war?"],[24,"By what way is the light parted, which scattereth the east wind upon the earth?"],[25,"Who hath divided a watercourse for the overflowing of waters, or a way for the lightning of thunder;"],[26,"To cause it to rain on the earth, where no man is; on the wilderness, wherein there is no man;"],[27,"To satisfy the desolate and waste ground; and to cause the bud of the tender herb to spring forth?"],[28,"Hath the rain a father? or who hath begotten the drops of dew?"],[29,"Out of whose womb came the ice? and the hoary frost of heaven, who hath gendered it?"],[30,"The waters are hid as with a stone, and the face of the deep is frozen."],[31,"Canst thou bind the sweet influences of Pleiades, or loose the bands of Orion?"],[32,"Canst thou bring forth Mazzaroth in his season? or canst thou guide Arcturus with his sons?"],[33,"Knowest thou the ordinances of heaven? canst thou set the dominion thereof in the earth?"],[34,"Canst thou lift up thy voice to the clouds, that abundance of waters may cover thee?"],[35,"Canst thou send lightnings, that they may go, and say unto thee, Here we are?"],[36,"Who hath put wisdom in the inward parts? or who hath given understanding to the heart?"],[37,"Who can number the clouds in wisdom? or who can stay the bottles of heaven,"],[38,"When the dust groweth into hardness, and the clods cleave fast together?"],[39,"Wilt thou hunt the prey for the lion? or fill the appetite of the young lions,"],[40,"When they couch in their dens, and abide in the covert to lie in wait?"],[41,"Who provideth for the raven his food? when his young ones cry unto God, they wander for lack of meat."]]},{"n":6,"list":"Psalms","ref":"Psalm 23","cycle":150,"pos":23,"v":[[1,"A Psalm of David. The Lord is my shepherd; I shall not want."],[2,"He maketh me to lie down in green pastures: he leadeth me beside the still waters."],[3,"He restoreth my soul: he leadeth me in the paths of righteousness for his name’s sake."],[4,"Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me."],[5,"Thou preparest a table before me in the presence of mine enemies: thou anointest my head with oil; my cup runneth over."],[6,"Surely goodness and mercy shall follow me all the days of my life: and I will dwell in the house of the Lord for ever."]]},{"n":7,"list":"Proverbs","ref":"Proverbs 4","cycle":31,"pos":4,"v":[[1,"Hear, ye children, the instruction of a father, and attend to know understanding."],[2,"For I give you good doctrine, forsake ye not my law."],[3,"For I was my father’s son, tender and only beloved in the sight of my mother."],[4,"He taught me also, and said unto me, Let thine heart retain my words: keep my commandments, and live."],[5,"Get wisdom, get understanding: forget it not; neither decline from the words of my mouth."],[6,"Forsake her not, and she shall preserve thee: love her, and she shall keep thee."],[7,"Wisdom is the principal thing; therefore get wisdom: and with all thy getting get understanding."],[8,"Exalt her, and she shall promote thee: she shall bring thee to honour, when thou dost embrace her."],[9,"She shall give to thine head an ornament of grace: a crown of glory shall she deliver to thee."],[10,"Hear, O my son, and receive my sayings; and the years of thy life shall be many."],[11,"I have taught thee in the way of wisdom; I have led thee in right paths."],[12,"When thou goest, thy steps shall not be straitened; and when thou runnest, thou shalt not stumble."],[13,"Take fast hold of instruction; let her not go: keep her; for she is thy life."],[14,"Enter not into the path of the wicked, and go not in the way of evil men."],[15,"Avoid it, pass not by it, turn from it, and pass away."],[16,"For they sleep not, except they have done mischief; and their sleep is taken away, unless they cause some to fall."],[17,"For they eat the bread of wickedness, and drink the wine of violence."],[18,"But the path of the just is as the shining light, that shineth more and more unto the perfect day."],[19,"The way of the wicked is as darkness: they know not at what they stumble."],[20,"My son, attend to my words; incline thine ear unto my sayings."],[21,"Let them not depart from thine eyes; keep them in the midst of thine heart."],[22,"For they are life unto those that find them, and health to all their flesh."],[23,"Keep thy heart with all diligence; for out of it are the issues of life."],[24,"Put away from thee a froward mouth, and perverse lips put far from thee."],[25,"Let thine eyes look right on, and let thine eyelids look straight before thee."],[26,"Ponder the path of thy feet, and let all thy ways be established."],[27,"Turn not to the right hand nor to the left: remove thy foot from evil."]]},{"n":8,"list":"History","ref":"2 Samuel 7","cycle":249,"pos":87,"v":[[1,"And it came to pass, when the king sat in his house, and the Lord had given him rest round about from all his enemies;"],[2,"That the king said unto Nathan the prophet, See now, I dwell in an house of cedar, but the ark of God dwelleth within curtains."],[3,"And Nathan said to the king, Go, do all that is in thine heart; for the Lord is with thee."],[4,"And it came to pass that night, that the word of the Lord came unto Nathan, saying,"],[5,"Go and tell my servant David, Thus saith the Lord, Shalt thou build me an house for me to dwell in?"],[6,"Whereas I have not dwelt in any house since the time that I brought up the children of Israel out of Egypt, even to this day, but have walked in a tent and in a tabernacle."],[7,"In all the places wherein I have walked with all the children of Israel spake I a word with any of the tribes of Israel, whom I commanded to feed my people Israel, saying, Why build ye not me an house of cedar?"],[8,"Now therefore so shalt thou say unto my servant David, Thus saith the Lord of hosts, I took thee from the sheepcote, from following the sheep, to be ruler over my people, over Israel:"],[9,"And I was with thee whithersoever thou wentest, and have cut off all thine enemies out of thy sight, and have made thee a great name, like unto the name of the great men that are in the earth."],[10,"Moreover I will appoint a place for my people Israel, and will plant them, that they may dwell in a place of their own, and move no more; neither shall the children of wickedness afflict them any more, as beforetime,"],[11,"And as since the time that I commanded judges to be over my people Israel, and have caused thee to rest from all thine enemies. Also the Lord telleth thee that he will make thee an house."],[12,"And when thy days be fulfilled, and thou shalt sleep with thy fathers, I will set up thy seed after thee, which shall proceed out of thy bowels, and I will establish his kingdom."],[13,"He shall build an house for my name, and I will stablish the throne of his kingdom for ever."],[14,"I will be his father, and he shall be my son. If he commit iniquity, I will chasten him with the rod of men, and with the stripes of the children of men:"],[15,"But my mercy shall not depart away from him, as I took it from Saul, whom I put away before thee."],[16,"And thine house and thy kingdom shall be established for ever before thee: thy throne shall be established for ever."],[17,"According to all these words, and according to all this vision, so did Nathan speak unto David."],[18,"Then went king David in, and sat before the Lord, and he said, Who am I, O Lord God? and what is my house, that thou hast brought me hitherto?"],[19,"And this was yet a small thing in thy sight, O Lord God; but thou hast spoken also of thy servant’s house for a great while to come. And is this the manner of man, O Lord God?"],[20,"And what can David say more unto thee? for thou, Lord God, knowest thy servant."],[21,"For thy word’s sake, and according to thine own heart, hast thou done all these great things, to make thy servant know them."],[22,"Wherefore thou art great, O Lord God: for there is none like thee, neither is there any God beside thee, according to all that we have heard with our ears."],[23,"And what one nation in the earth is like thy people, even like Israel, whom God went to redeem for a people to himself, and to make him a name, and to do for you great things and terrible, for thy land, before thy people, which thou redeemedst to thee from Egypt, from the nations and their gods?"],[24,"For thou hast confirmed to thyself thy people Israel to be a people unto thee for ever: and thou, Lord, art become their God."],[25,"And now, O Lord God, the word that thou hast spoken concerning thy servant, and concerning his house, establish it for ever, and do as thou hast said."],[26,"And let thy name be magnified for ever, saying, The Lord of hosts is the God over Israel: and let the house of thy servant David be established before thee."],[27,"For thou, O Lord of hosts, God of Israel, hast revealed to thy servant, saying, I will build thee an house: therefore hath thy servant found in his heart to pray this prayer unto thee."],[28,"And now, O Lord God, thou art that God, and thy words be true, and thou hast promised this goodness unto thy servant:"],[29,"Therefore now let it please thee to bless the house of thy servant, that it may continue for ever before thee: for thou, O Lord God, hast spoken it: and with thy blessing let the house of thy servant be blessed for ever."]]},{"n":9,"list":"Prophets","ref":"Isaiah 55","cycle":250,"pos":55,"v":[[1,"Ho, every one that thirsteth, come ye to the waters, and he that hath no money; come ye, buy, and eat; yea, come, buy wine and milk without money and without price."],[2,"Wherefore do ye spend money for that which is not bread? and your labour for that which satisfieth not? hearken diligently unto me, and eat ye that which is good, and let your soul delight itself in fatness."],[3,"Incline your ear, and come unto me: hear, and your soul shall live; and I will make an everlasting covenant with you, even the sure mercies of David."],[4,"Behold, I have given him for a witness to the people, a leader and commander to the people."],[5,"Behold, thou shalt call a nation that thou knowest not, and nations that knew not thee shall run unto thee because of the Lord thy God, and for the Holy One of Israel; for he hath glorified thee."],[6,"Seek ye the Lord while he may be found, call ye upon him while he is near:"],[7,"Let the wicked forsake his way, and the unrighteous man his thoughts: and let him return unto the Lord, and he will have mercy upon him; and to our God, for he will abundantly pardon."],[8,"For my thoughts are not your thoughts, neither are your ways my ways, saith the Lord."],[9,"For as the heavens are higher than the earth, so are my ways higher than your ways, and my thoughts than your thoughts."],[10,"For as the rain cometh down, and the snow from heaven, and returneth not thither, but watereth the earth, and maketh it bring forth and bud, that it may give seed to the sower, and bread to the eater:"],[11,"So shall my word be that goeth forth out of my mouth: it shall not return unto me void, but it shall accomplish that which I please, and it shall prosper in the thing whereto I sent it."],[12,"For ye shall go out with joy, and be led forth with peace: the mountains and the hills shall break forth before you into singing, and all the trees of the field shall clap their hands."],[13,"Instead of the thorn shall come up the fir tree, and instead of the brier shall come up the myrtle tree: and it shall be to the Lord for a name, for an everlasting sign that shall not be cut off."]]},{"n":10,"list":"Acts","ref":"Acts 9","cycle":28,"pos":9,"v":[[1,"And Saul, yet breathing out threatenings and slaughter against the disciples of the Lord, went unto the high priest,"],[2,"And desired of him letters to Damascus to the synagogues, that if he found any of this way, whether they were men or women, he might bring them bound unto Jerusalem."],[3,"And as he journeyed, he came near Damascus: and suddenly there shined round about him a light from heaven:"],[4,"And he fell to the earth, and heard a voice saying unto him, Saul, Saul, why persecutest thou me?"],[5,"And he said, Who art thou, Lord? And the Lord said, I am Jesus whom thou persecutest: it is hard for thee to kick against the pricks."],[6,"And he trembling and astonished said, Lord, what wilt thou have me to do? And the Lord said unto him, Arise, and go into the city, and it shall be told thee what thou must do."],[7,"And the men which journeyed with him stood speechless, hearing a voice, but seeing no man."],[8,"And Saul arose from the earth; and when his eyes were opened, he saw no man: but they led him by the hand, and brought him into Damascus."],[9,"And he was three days without sight, and neither did eat nor drink."],[10,"And there was a certain disciple at Damascus, named Ananias; and to him said the Lord in a vision, Ananias. And he said, Behold, I am here, Lord."],[11,"And the Lord said unto him, Arise, and go into the street which is called Straight, and enquire in the house of Judas for one called Saul, of Tarsus: for, behold, he prayeth,"],[12,"And hath seen in a vision a man named Ananias coming in, and putting his hand on him, that he might receive his sight."],[13,"Then Ananias answered, Lord, I have heard by many of this man, how much evil he hath done to thy saints at Jerusalem:"],[14,"And here he hath authority from the chief priests to bind all that call on thy name."],[15,"But the Lord said unto him, Go thy way: for he is a chosen vessel unto me, to bear my name before the Gentiles, and kings, and the children of Israel:"],[16,"For I will shew him how great things he must suffer for my name’s sake."],[17,"And Ananias went his way, and entered into the house; and putting his hands on him said, Brother Saul, the Lord, even Jesus, that appeared unto thee in the way as thou camest, hath sent me, that thou mightest receive thy sight, and be filled with the Holy Ghost."],[18,"And immediately there fell from his eyes as it had been scales: and he received sight forthwith, and arose, and was baptized."],[19,"And when he had received meat, he was strengthened. Then was Saul certain days with the disciples which were at Damascus."],[20,"And straightway he preached Christ in the synagogues, that he is the Son of God."],[21,"But all that heard him were amazed, and said; Is not this he that destroyed them which called on this name in Jerusalem, and came hither for that intent, that he might bring them bound unto the chief priests?"],[22,"But Saul increased the more in strength, and confounded the Jews which dwelt at Damascus, proving that this is very Christ."],[23,"And after that many days were fulfilled, the Jews took counsel to kill him:"],[24,"But their laying await was known of Saul. And they watched the gates day and night to kill him."],[25,"Then the disciples took him by night, and let him down by the wall in a basket."],[26,"And when Saul was come to Jerusalem, he assayed to join himself to the disciples: but they were all afraid of him, and believed not that he was a disciple."],[27,"But Barnabas took him, and brought him to the apostles, and declared unto them how he had seen the Lord in the way, and that he had spoken to him, and how he had preached boldly at Damascus in the name of Jesus."],[28,"And he was with them coming in and going out at Jerusalem."],[29,"And he spake boldly in the name of the Lord Jesus, and disputed against the Grecians: but they went about to slay him."],[30,"Which when the brethren knew, they brought him down to Cæsarea, and sent him forth to Tarsus."],[31,"Then had the churches rest throughout all Judæa and Galilee and Samaria, and were edified; and walking in the fear of the Lord, and in the comfort of the Holy Ghost, were multiplied."],[32,"And it came to pass, as Peter passed throughout all quarters, he came down also to the saints which dwelt at Lydda."],[33,"And there he found a certain man named Æneas, which had kept his bed eight years, and was sick of the palsy."],[34,"And Peter said unto him, Æneas, Jesus Christ maketh thee whole: arise, and make thy bed. And he arose immediately."],[35,"And all that dwelt at Lydda and Saron saw him, and turned to the Lord."],[36,"Now there was at Joppa a certain disciple named Tabitha, which by interpretation is called Dorcas: this woman was full of good works and almsdeeds which she did."],[37,"And it came to pass in those days, that she was sick, and died: whom when they had washed, they laid her in an upper chamber."],[38,"And forasmuch as Lydda was nigh to Joppa, and the disciples had heard that Peter was there, they sent unto him two men, desiring him that he would not delay to come to them."],[39,"Then Peter arose and went with them. When he was come, they brought him into the upper chamber: and all the widows stood by him weeping, and shewing the coats and garments which Dorcas made, while she was with them."],[40,"But Peter put them all forth, and kneeled down, and prayed; and turning him to the body said, Tabitha, arise. And she opened her eyes: and when she saw Peter, she sat up."],[41,"And he gave her his hand, and lifted her up, and when he had called the saints and widows, presented her alive."],[42,"And it was known throughout all Joppa; and many believed in the Lord."],[43,"And it came to pass, that he tarried many days in Joppa with one Simon a tanner."]]}];
+var LISTS = [{"n":1,"name":"Gospels","cycle":89,"books":[["Matthew",28],["Mark",16],["Luke",24],["John",21]]},{"n":2,"name":"The Law","cycle":187,"books":[["Genesis",50],["Exodus",40],["Leviticus",27],["Numbers",36],["Deuteronomy",34]]},{"n":3,"name":"Paul & Hebrews","cycle":78,"books":[["Romans",16],["1 Corinthians",16],["2 Corinthians",13],["Galatians",6],["Ephesians",6],["Philippians",4],["Colossians",4],["Hebrews",13]]},{"n":4,"name":"Letters","cycle":65,"books":[["1 Thessalonians",5],["2 Thessalonians",3],["1 Timothy",6],["2 Timothy",4],["Titus",3],["Philemon",1],["James",5],["1 Peter",5],["2 Peter",3],["1 John",5],["2 John",1],["3 John",1],["Jude",1],["Revelation",22]]},{"n":5,"name":"Wisdom","cycle":62,"books":[["Job",42],["Ecclesiastes",12],["Song of Solomon",8]]},{"n":6,"name":"Psalms","cycle":150,"books":[["Psalm",150]]},{"n":7,"name":"Proverbs","cycle":31,"books":[["Proverbs",31]]},{"n":8,"name":"History","cycle":249,"books":[["Joshua",24],["Judges",21],["Ruth",4],["1 Samuel",31],["2 Samuel",24],["1 Kings",22],["2 Kings",25],["1 Chronicles",29],["2 Chronicles",36],["Ezra",10],["Nehemiah",13],["Esther",10]]},{"n":9,"name":"Prophets","cycle":250,"books":[["Isaiah",66],["Jeremiah",52],["Lamentations",5],["Ezekiel",48],["Daniel",12],["Hosea",14],["Joel",3],["Amos",9],["Obadiah",1],["Jonah",4],["Micah",7],["Nahum",3],["Habakkuk",3],["Zephaniah",3],["Haggai",2],["Zechariah",14],["Malachi",4]]},{"n":10,"name":"Acts","cycle":28,"books":[["Acts",28]]}];
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var esc = function (s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;"); };
+
+  var TX_NAMES = { KJV: "King James Version", ESV: "English Standard Version", ASV: "American Standard Version", WEB: "World English Bible" };
+  var state = { i: 4, read: new Set([0, 1, 2, 3]), size: 20, leadRatio: 1.6, txName: TX_NAMES.KJV, page: "today" };
+
+  $("headDate").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+
+  /* --- pages: three of them, in the header, addressable by hash --------- */
+  var PAGES = ["today", "about", "prefs"];
+  function go(page, push) {
+    if (PAGES.indexOf(page) < 0) page = "today";
+    state.page = page;
+    document.body.dataset.page = page;
+    PAGES.forEach(function (p) { $("page-" + p).hidden = p !== page; });
+    document.querySelectorAll(".tabs button").forEach(function (b) {
+      if (b.dataset.go === page) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
+    // The dock belongs to the reading, so it leaves with it.
+    $("dock").hidden = page !== "today";
+    $("scrollbar").hidden = page !== "today";
+    $("topbar").removeAttribute("data-hidden");
+    window.scrollTo({ top: 0, behavior: "auto" });
+    if (push !== false) history.replaceState(null, "", page === "today" ? "#" : "#" + page);
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-go]");
+    if (b) go(b.dataset.go);
+  });
+  addEventListener("hashchange", function () { go(location.hash.replace("#", ""), false); });
+
+  /* --- today ------------------------------------------------------------ */
+  $("dayList").innerHTML = DAY.map(function (d, i) {
+    return '<button class="chapter" type="button" data-i="' + i + '">' +
+      '<span class="n">' + pad(d.n) + "</span>" +
+      '<span><span class="ref">' + d.ref + '</span><span class="list">' + d.list + "</span></span>" +
+      '<span class="state"></span></button>';
+  }).join("");
+  $("dayList").addEventListener("click", function (e) {
+    var b = e.target.closest(".chapter");
+    if (!b) return;
+    show(Number(b.dataset.i));
+    closeAll();
+  });
+
+  function paint() {
+    Array.prototype.forEach.call($("dayList").children, function (b, i) {
+      b.classList.toggle("is-read", state.read.has(i));
+      b.setAttribute("aria-current", i === state.i ? "true" : "false");
+    });
+    $("dayMeta").textContent = state.read.size + " of 10 read";
+    $("markBtn").textContent = state.read.has(state.i) ? "Read ✓" : "Mark as read";
+    $("markBtn").classList.toggle("hollow", state.read.has(state.i));
+  }
+
+  function show(i) {
+    state.i = Math.max(0, Math.min(9, i));
+    var d = DAY[state.i], up = DAY[state.i + 1];
+    $("headList").textContent = "List " + pad(d.n) + " · " + d.list;
+    $("title").textContent = d.ref;
+    $("subline").textContent = "Chapter " + (state.i + 1) + " of 10 · " + state.txName;
+    $("text").innerHTML = d.v.map(function (v) {
+      return '<span class="v"><span class="verse-n">' + v[0] + "</span>" + esc(v[1]) + "</span>";
+    }).join(" ");
+    $("whereRef").textContent = d.ref;
+    $("wherePos").textContent = (state.i + 1) + "/10";
+    $("prev").disabled = state.i === 0;
+    $("next").disabled = state.i === 9;
+    $("endNote").textContent = up ? "Up next: " + up.ref : "That's the tenth. See you tomorrow.";
+    if (state.page === "today") window.scrollTo({ top: 0, behavior: "auto" });
+    paint();
+  }
+
+  $("prev").addEventListener("click", function () { show(state.i - 1); });
+  $("next").addEventListener("click", function () { show(state.i + 1); });
+  $("markBtn").addEventListener("click", function () {
+    if (state.read.has(state.i)) state.read.delete(state.i); else state.read.add(state.i);
+    paint();
+  });
+  $("saveForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var v = $("saveEmail").value.trim();
+    if (!v) return;
+    $("said").textContent = "Saved to " + v + ". Tomorrow's ten arrive at 5am.";
+    $("saveForm").hidden = true;
+  });
+
+  /* --- about: the ten lists, read out of the app's own plan ------------- */
+  $("listAccordion").innerHTML = LISTS.map(function (l) {
+    var today = DAY[l.n - 1];
+    return '<details class="list-item">' +
+      '<summary><span class="n">' + pad(l.n) + "</span>" +
+      '<span class="nm">' + l.name + "<small>" + l.cycle + " days · " +
+      l.books.length + (l.books.length === 1 ? " book" : " books") + "</small></span>" +
+      '<span class="today">' + today.ref + "<small>today</small></span>" +
+      '<span class="caret"></span></summary>' +
+      '<ul class="books">' + l.books.map(function (b) {
+        return "<li>" + b[0] + "<span>" + b[1] + "</span></li>";
+      }).join("") + "</ul></details>";
+  }).join("");
+
+  /* --- preferences ------------------------------------------------------ */
+  var timeSel = $("prefTime");
+  for (var h = 4; h < 24; h++) {
+    [0, 30].forEach(function (m) {
+      var o = new Option(((h % 12) || 12) + ":" + pad(m) + (h < 12 ? "am" : "pm"), h + ":" + pad(m));
+      if (h === 5 && m === 0) o.selected = true;
+      timeSel.add(o);
+    });
+  }
+
+  // Zones come from the platform, the way the app does it — no bundled list.
+  var zoneSel = $("prefZone");
+  var here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  var zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [here];
+  zones.forEach(function (z) {
+    var o = new Option(z.split("/").pop().replace(/_/g, " "), z);
+    if (z === here) o.selected = true;
+    zoneSel.add(o);
+  });
+
+  // A zone name can't be checked for correctness; a clock can.
+  function deliveryNote() {
+    var nowThere = new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: zoneSel.value });
+    $("deliveryNote").textContent = "Tomorrow's reading arrives at " + timeSel.selectedOptions[0].text +
+      " in " + zoneSel.selectedOptions[0].text + ". It's " + nowThere + " there now.";
+  }
+  timeSel.addEventListener("change", deliveryNote);
+  zoneSel.addEventListener("change", deliveryNote);
+  deliveryNote();
+
+  document.querySelectorAll('[role="switch"]').forEach(function (sw) {
+    sw.addEventListener("click", function () {
+      sw.setAttribute("aria-checked", sw.getAttribute("aria-checked") === "true" ? "false" : "true");
+    });
+  });
+
+  // Translation lives here, not under Aa: it's what you read, not how it looks.
+  $("txGroup").addEventListener("click", function (e) {
+    var b = e.target.closest(".row");
+    if (!b) return;
+    state.txName = TX_NAMES[b.dataset.value];
+    Array.prototype.forEach.call(this.children, function (r) { r.setAttribute("aria-pressed", String(r === b)); });
+    $("subline").textContent = "Chapter " + (state.i + 1) + " of 10 · " + state.txName;
+  });
+
+  $("kindleSend").addEventListener("click", function () { this.querySelector(".value").textContent = "Sent ✓"; });
+  $("copyLink").addEventListener("click", function () {
+    $("copyValue").textContent = "Copied ✓";
+    setTimeout(function () { $("copyValue").textContent = "Copy"; }, 1600);
+  });
+
+  $("startGroup").innerHTML = LISTS.map(function (l) {
+    var options = "";
+    l.books.forEach(function (b) {
+      for (var c = 1; c <= b[1]; c++) options += "<option>" + b[0] + " " + c + "</option>";
+    });
+    return '<div class="row"><span class="n">' + pad(l.n) + "</span>" +
+      '<span class="name">' + l.name + "</span>" +
+      '<span class="pick"><select aria-label="' + l.name + ' starts at">' + options + "</select></span></div>";
+  }).join("");
+  // Each select opens where today's chapter stands, so the page reads true.
+  Array.prototype.forEach.call($("startGroup").querySelectorAll("select"), function (sel, i) {
+    for (var o = 0; o < sel.options.length; o++) {
+      if (sel.options[o].text === DAY[i].ref) { sel.selectedIndex = o; break; }
+    }
+  });
+
+  /* --- type & surface: device-local, under Aa --------------------------- */
+  document.addEventListener("change", function (e) {
+    if (e.target.name === "theme") document.documentElement.dataset.theme = e.target.value;
+    if (e.target.name === "lead") { state.leadRatio = Number(e.target.value); setSize(state.size); }
+    if (e.target.name === "weight") document.documentElement.style.setProperty("--weight", e.target.value);
+  });
+  $("faceRows").addEventListener("click", function (e) {
+    var b = e.target.closest(".face-row");
+    if (!b) return;
+    document.documentElement.dataset.font = b.dataset.value;
+    Array.prototype.forEach.call(this.children, function (r) { r.setAttribute("aria-pressed", String(r === b)); });
+  });
+  function setSize(px) {
+    state.size = Math.max(16, Math.min(28, px));
+    var lead = Math.round(state.size * state.leadRatio), r = document.documentElement;
+    r.style.setProperty("--size", state.size + "px");
+    r.style.setProperty("--lead", lead + "px");
+    $("sizeVal").textContent = state.size + " / " + lead;
+    $("down").disabled = state.size === 16;
+    $("up").disabled = state.size === 28;
+  }
+  $("down").addEventListener("click", function () { setSize(state.size - 1); });
+  $("up").addEventListener("click", function () { setSize(state.size + 1); });
+
+  /* --- sheets ----------------------------------------------------------- */
+  var opener = null;
+  function open(root, from) {
+    root.setAttribute("data-open", "");
+    root.style.setProperty("--drag", "0px");
+    opener = from || null;
+    if (from) from.setAttribute("aria-expanded", "true");
+    document.body.style.overflow = "hidden";
+  }
+  function close(root) {
+    root.removeAttribute("data-open");
+    document.body.style.overflow = "";
+    if (opener) { opener.setAttribute("aria-expanded", "false"); opener.focus(); opener = null; }
+  }
+  function closeAll() { document.querySelectorAll(".sheet-root[data-open]").forEach(close); }
+
+  $("whereBtn").addEventListener("click", function () { open($("daySheet")); });
+  $("aaBtn").addEventListener("click", function () { open($("typeSheet"), this); });
+  document.addEventListener("click", function (e) { if (e.target.matches("[data-close]")) closeAll(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") return closeAll();
+    if (e.target.matches("input,select,textarea")) return;
+    if (document.querySelector(".sheet-root[data-open]")) return;
+    if (state.page !== "today") return;
+    if (e.key === "ArrowLeft") show(state.i - 1);
+    if (e.key === "ArrowRight") show(state.i + 1);
+  });
+
+  /* Pull the handle down and the sheet follows your finger; let go past a
+     third of its height and it leaves. */
+  document.querySelectorAll("[data-grab]").forEach(function (grab) {
+    var root = grab.closest(".sheet-root"), sheet = grab.closest(".sheet"), y0 = 0, dy = 0;
+    grab.addEventListener("pointerdown", function (e) {
+      y0 = e.clientY; dy = 0;
+      root.setAttribute("data-dragging", "");
+      grab.setPointerCapture(e.pointerId);
+    });
+    grab.addEventListener("pointermove", function (e) {
+      if (!root.hasAttribute("data-dragging")) return;
+      dy = Math.max(0, e.clientY - y0);
+      root.style.setProperty("--drag", dy + "px");
+    });
+    grab.addEventListener("pointerup", function () {
+      if (!root.hasAttribute("data-dragging")) return;
+      root.removeAttribute("data-dragging");
+      root.style.setProperty("--drag", "0px");
+      if (dy > sheet.offsetHeight / 3) close(root);
+    });
+  });
+
+  /* --- the chrome gets out of the way: header and dock, in step --------- */
+  var topbar = $("topbar"), dock = $("dock"), bar = $("scrollbar"), last = 0;
+  addEventListener("scroll", function () {
+    var y = scrollY, max = document.documentElement.scrollHeight - innerHeight;
+    bar.style.width = (max > 0 ? Math.min(100, (y / max) * 100) : 0) + "%";
+    topbar.toggleAttribute("data-scrolled", y > 2);
+    if (y > last + 6 && y > 140) { topbar.setAttribute("data-hidden", ""); dock.setAttribute("data-hidden", ""); }
+    else if (y < last - 6 || y < 80) { topbar.removeAttribute("data-hidden"); dock.removeAttribute("data-hidden"); }
+    last = y;
+  }, { passive: true });
+
+  go(location.hash.replace("#", "") || "today", false);
+  show(state.i);
+  setSize(20);
+})();
+</script>
+</body>
+</html>
