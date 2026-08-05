@@ -50,37 +50,38 @@ const progress = document.getElementById("reading-progress");
 const viewport = window.visualViewport;
 
 // No size, no paint, no pointer: the probe exists only to be laid out. It
-// lives in <body> so it is subject to everything the dock is subject to. Its
-// padding resolves env() so the safe area can be read back as a number; the
-// padding grows the box upward while bottom:0 pins the edge being measured.
+// stands exactly where the bottom chrome stands — the same env() plus the
+// same var — so measuring the probe is measuring the chrome, with every
+// browser quirk included. Whatever env() resolves to, whatever viewport the
+// browser actually renders fixed elements against, the probe's distance past
+// the visible bottom IS the correction still owed: publish it and the error
+// goes to zero, by construction. No arithmetic about safe areas to get wrong
+// twice.
 const probe = document.createElement("div");
 probe.setAttribute("aria-hidden", "true");
 probe.style.cssText =
-  "position:fixed;bottom:0;left:0;width:1px;height:1px;box-sizing:border-box;"
-  + "padding-bottom:env(safe-area-inset-bottom,0px);"
+  "position:fixed;left:0;width:1px;height:1px;"
+  + "bottom:calc(env(safe-area-inset-bottom,0px) + var(--viewport-bottom,0px));"
   + "visibility:hidden;pointer-events:none;";
 document.body.appendChild(probe);
 
-let published = -1;
+let published = 0;
 
 const syncViewportBottom = (): void => {
   if (!viewport) return;
-  // While pinch-zoomed the visual viewport is a window onto the page rather
-  // than a shortened screen, and the difference means something else entirely.
-  const covered = viewport.scale > 1.01
+  // What the inset would have to be for the probe to land exactly on the
+  // visible bottom: what it is now, plus how far below that bottom the probe
+  // actually rendered. (The rect read forces layout, so the previous write is
+  // always reflected — the loop cannot chase its own tail.) While pinch-zoomed
+  // the visual viewport is a window onto the page rather than a shortened
+  // screen, and the difference means something else entirely.
+  const wanted = viewport.scale > 1.01
     ? 0
-    : probe.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height);
-  // Everything that consumes --viewport-bottom adds env(safe-area-inset-bottom)
-  // of its own, and a toolbar that covers the bottom edge covers the safe area
-  // with it — so only the part of the overlap the safe area does not already
-  // answer for is published. Otherwise the dock stands off twice and floats
-  // high above the bar.
-  const safe = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
-  // covered > 1, not > 0: sub-pixel disagreement between a client rect and
-  // the visual viewport is rounding, not a toolbar.
-  const inset = covered > 1 && covered < MAX_CHROME_INSET
-    ? Math.max(0, Math.round(covered - safe))
-    : 0;
+    : published + probe.getBoundingClientRect().bottom
+      - (viewport.offsetTop + viewport.height);
+  // > 1, not > 0: sub-pixel disagreement between a client rect and the visual
+  // viewport is rounding, not a toolbar.
+  const inset = wanted > 1 && wanted < MAX_CHROME_INSET ? Math.round(wanted) : 0;
   if (inset === published) return;
   published = inset;
   document.documentElement.style.setProperty("--viewport-bottom", `${inset}px`);
