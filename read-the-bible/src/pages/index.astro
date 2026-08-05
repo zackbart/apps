@@ -256,7 +256,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     chapterReference.textContent = reading.reference;
     chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${translation ? ` · ${translation.name}` : ""}`;
     chapterText.innerHTML = reading.verses.map((verse) =>
-      `<span class="verse"><span class="verse-number">${verse.verse}</span>${escapeHtml(verse.text)}</span>`).join(" ");
+      `<span class="verse"><span class="verse-number">${verse.verse}&#8239;</span>${escapeHtml(verse.text)}</span>`).join(" ");
 
     dockReference.textContent = reading.reference;
     dockCount.textContent = `${current + 1}/${readings.length}`;
