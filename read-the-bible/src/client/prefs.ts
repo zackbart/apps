@@ -6,8 +6,8 @@
 // what you read, so they go to the profile and follow you into the email.
 import {
   FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES, THEME_COLORS, TRANSLATION_CHANGED_EVENT,
-  announcePreferences, applyFont, applyText, applyTheme, isFont, isTheme, readText, resolvedTheme,
-  syncChipNote,
+  announcePreferences, applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText,
+  resolvedTheme, surfaceChoice, syncChipNote,
   type FontPreference, type PreferenceSync, type Profile, type TextPreference,
   type TranslationPreference,
 } from "./shared";
@@ -174,7 +174,7 @@ const savePreference = async (body: Record<string, string>, saved: string): Prom
 
 surfaceOptions?.addEventListener("change", (event) => {
   const value = (event.target as HTMLInputElement).value;
-  if (!isTheme(value)) return;
+  if (!isSurfaceChoice(value)) return;
   crossfade(() => {
     applyTheme(value);
     syncThemeColor();
@@ -213,7 +213,7 @@ let knownTranslation: TranslationPreference | null = null;
 let fetched = false;
 
 const syncFromProfile = (): void => {
-  check(surfaceOptions, resolvedTheme());
+  check(surfaceOptions, surfaceChoice());
   check(fontOptions, currentFont());
   syncTextControls();
   syncNotes();
@@ -258,6 +258,6 @@ addEventListener(PREFERENCES_EVENT, (event) => {
 
 panel?.setAttribute("inert", "");
 syncTextControls();
-check(surfaceOptions, resolvedTheme());
+check(surfaceOptions, surfaceChoice());
 check(fontOptions, currentFont());
 syncNotes();
