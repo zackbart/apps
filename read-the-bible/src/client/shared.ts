@@ -38,6 +38,9 @@ export const FALLBACK_TIME_ZONE = "America/Los_Angeles";
 export type ThemePreference = "paper" | "sepia" | "night";
 export const THEMES: ThemePreference[] = ["paper", "sepia", "night"];
 
+// What the surface picker offers: the three surfaces, or following the system.
+export type SurfaceChoice = ThemePreference | "system";
+
 // Mirrors the --paper token of each surface; drives the theme-color meta.
 export const THEME_COLORS: Record<ThemePreference, string> = {
   paper: "#ffffff",
@@ -51,6 +54,9 @@ export const FONT_KEY = "read-the-bible-font";
 export const isTheme = (value: unknown): value is ThemePreference =>
   THEMES.includes(value as ThemePreference);
 
+export const isSurfaceChoice = (value: unknown): value is SurfaceChoice =>
+  value === "system" || isTheme(value);
+
 export const isFont = (value: unknown): value is FontPreference =>
   FONTS.includes(value as FontPreference);
 
@@ -61,9 +67,22 @@ export const resolvedTheme = (): ThemePreference => {
   return matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper";
 };
 
-export const applyTheme = (theme: ThemePreference): void => {
-  document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem(THEME_KEY, theme); } catch { /* private mode */ }
+// What the picker should show: a pinned surface, or "system" when unpinned.
+export const surfaceChoice = (): SurfaceChoice => {
+  const pinned = document.documentElement.dataset.theme;
+  return isTheme(pinned) ? pinned : "system";
+};
+
+// "system" unpins: no attribute and no stored value is the same state a new
+// reader starts in, so light-dark() follows the OS from then on.
+export const applyTheme = (choice: SurfaceChoice): void => {
+  if (choice === "system") {
+    delete document.documentElement.dataset.theme;
+    try { localStorage.removeItem(THEME_KEY); } catch { /* private mode */ }
+    return;
+  }
+  document.documentElement.dataset.theme = choice;
+  try { localStorage.setItem(THEME_KEY, choice); } catch { /* private mode */ }
 };
 
 // ---------------------------------------------------------------------------

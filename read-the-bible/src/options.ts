@@ -1,11 +1,12 @@
 // Build-time option data for the preferences menu and the profile page, so the
 // two lists cannot drift apart. Names and notes are reader-facing copy.
-import type { FontPreference, ThemePreference, TranslationPreference } from "./client/shared";
+import type { FontPreference, SurfaceChoice, TranslationPreference } from "./client/shared";
 
 export type Option<T> = { value: T; name: string; note: string };
 export type TranslationOption = Option<TranslationPreference> & { short: string };
 
-export const SURFACE_OPTIONS: Option<ThemePreference>[] = [
+export const SURFACE_OPTIONS: Option<SurfaceChoice>[] = [
+  { value: "system", name: "System", note: "Paper by day, night by night." },
   { value: "paper", name: "Paper", note: "Black on white." },
   { value: "sepia", name: "Sepia", note: "Warm paper, lamplight." },
   { value: "night", name: "Night", note: "Warm off-white on near-black." },

@@ -37,6 +37,14 @@ npm run deploy             # build + remote migrations + deploy
 - Production: https://readthebible.nyc (One&Many Cloudflare account).
   Pushes to `main` deploy via Workers Builds; deploys auto-apply pending
   migrations, so schema changes ship in the same commit as the code.
+- Staging: PRs target the `preview` branch (the GitHub default), which
+  deploys `readthebible-preview` at https://preview.readthebible.nyc
+  (`wrangler.jsonc` `env.preview`); merging `preview` into `main` ships to
+  production. Preview has its own D1 (`readthebible-db-preview`) and VAPID
+  pair, no cron, and no EMAIL binding. `env.preview` must keep its own
+  `routes` list — routes inherit, and dropping it would steal the production
+  domains on the next preview deploy. DEBUG_TOOLS="1" there (and in
+  `.dev.vars` locally) turns on /api/debug and the bottom-right debug menu.
 - Readers are identified by the `read_the_bible_reader` cookie (UUID, no passwords).
   The UUID is the auth token — profile links `/r/<id>` restore it.
 - Rotation state is virtual: `position + days since anchor_date`, computed at
