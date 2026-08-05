@@ -207,6 +207,32 @@ import { TRANSLATION_OPTIONS } from "../options";
       : `Arrives at ${when} in ${zoneCity(zone)}.`;
   };
 
+  // A <select> ignores text-align on iOS, so a picker capped at a width wider
+  // than its current value left-aligns inside its own box and drifts away from
+  // the chevron — which is how "New York" ended up adrift from "6:00 AM" one
+  // row above it. The select stays where it is, invisible and covering the
+  // whole picker so it is still what a tap opens; what is *drawn* is a span we
+  // align ourselves. Called again after any render, because the rotation rows
+  // are built from markup.
+  const syncPicks = (): void => {
+    for (const pick of Array.from(document.querySelectorAll<HTMLElement>(".pick"))) {
+      const select = pick.querySelector("select") as HTMLSelectElement | null;
+      if (!select) continue;
+      let value = pick.querySelector<HTMLElement>(".pick-value");
+      if (!value) {
+        value = document.createElement("span");
+        value.className = "pick-value";
+        value.setAttribute("aria-hidden", "true");
+        pick.appendChild(value);
+      }
+      value.textContent = select.options[select.selectedIndex]?.textContent ?? "";
+    }
+  };
+
+  // A dozen short reads on any change is cheaper than tracking which picker
+  // moved, and it keeps the rotation rows correct however they were rebuilt.
+  addEventListener("change", () => syncPicks());
+
   deliveryHour.addEventListener("change", syncScheduleNote);
   timeZone.addEventListener("change", syncScheduleNote);
   bindSwitch(dailyEmailRow);
@@ -270,6 +296,7 @@ import { TRANSLATION_OPTIONS } from "../options";
         <span class="pick"><select aria-label="Where ${escapeHtml(list.name)} starts" data-list-id="${list.id}">${options}</select></span>
       </div>`;
     }).join("");
+    syncPicks();
   }
 
   async function loadProfile(): Promise<void> {
