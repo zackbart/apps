@@ -5,8 +5,9 @@ import { kindleDocument } from "./kindle";
 import { LISTS } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
 import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./translations";
+import { recordReadingReady, type RumEnv } from "./rum";
 
-interface Env {
+interface Env extends RumEnv {
   DB: D1Database;
   AUDIO: R2Bucket;
   ASSETS: Fetcher;
@@ -1282,6 +1283,9 @@ export default {
     if (request.method === "GET" && url.pathname === "/reset") return resetDevice(request);
     if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
     if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
+    if (request.method === "POST" && url.pathname === "/api/telemetry/reading-ready") {
+      return recordReadingReady(request, env);
+    }
     if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/api/audio/")) {
       return serveAudio(request, env.AUDIO);
     }

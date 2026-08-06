@@ -3,6 +3,75 @@ import { expect, test } from "@playwright/test";
 const firstReference = (page: import("@playwright/test").Page): Promise<string | null> =>
   page.locator("#chapter-reference").textContent();
 
+test("reading-ready telemetry is once-per-load across network and device paths", async ({ page }) => {
+  const events: Array<Record<string, unknown>> = [];
+  await page.route("**/api/telemetry/reading-ready", async (route) => {
+    events.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.fulfill({ status: 204 });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => events.length).toBe(1);
+  expect(events[0]).toMatchObject({
+    source: "network",
+    temperature: "cold",
+    swControlled: false,
+  });
+  const pageBuild = await page.locator('meta[name="read-the-bible-build"]').getAttribute("content");
+  expect(pageBuild).toMatch(/^[0-9a-f]{16}$/);
+  expect(events[0].appBuild).toBe(pageBuild);
+  expect(Object.keys(events[0]).sort()).toEqual([
+    "appBuild", "durationMs", "effectiveType", "saveData", "source", "swControlled", "temperature",
+  ]);
+  expect(JSON.stringify(events[0])).not.toContain("@");
+
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => events.length).toBe(2);
+  expect(events[1]).toMatchObject({
+    source: "device",
+    temperature: "warm",
+    swControlled: true,
+  });
+
+  await page.evaluate(() => caches.delete("reading-data-v1"));
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => events.length).toBe(3);
+  expect(events[2]).toMatchObject({ source: "network", swControlled: true });
+  await expect.poll(() => page.evaluate(async () =>
+    (await (await caches.open("reading-data-v1")).keys()).length)).toBeGreaterThan(0);
+
+  await page.evaluate(async () => {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((registration) => registration.unregister()));
+  });
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => events.length).toBe(4);
+  expect(events[3]).toMatchObject({ source: "device", swControlled: false });
+});
+
+test("a rejected beacon and failed fallback cannot break the reading", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "sendBeacon", {
+      configurable: true,
+      value: () => false,
+    });
+  });
+  let rejected = 0;
+  await page.route("**/api/telemetry/reading-ready", async (route) => {
+    rejected += 1;
+    await route.abort("failed");
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => rejected).toBe(1);
+});
+
 test("warm and offline launches render real Scripture from the device", async ({ page, context }) => {
   const cspErrors: string[] = [];
   page.on("console", (message) => {
