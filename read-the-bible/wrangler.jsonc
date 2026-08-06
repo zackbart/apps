@@ -19,6 +19,7 @@
   "vars": {
     "APP_URL": "https://readthebible.nyc",
     "EMAIL_FROM": "from@readthebible.nyc",
+    "RUM_ENV": "production",
     // The VAPID public key is handed to every browser that subscribes, so it
     // belongs in the source. Its private half is a secret; without it the
     // Worker simply does not offer notifications.
@@ -39,6 +40,12 @@
       "database_name": "readthebible-db",
       "database_id": "0e7b9065-281f-4a5c-b3c5-61a13b65ec3d",
       "migrations_dir": "migrations"
+    }
+  ],
+  "analytics_engine_datasets": [
+    {
+      "binding": "READING_RUM",
+      "dataset": "readthebible_rum"
     }
   ],
   // Private origin for chapter audio. It has no r2.dev URL; the Worker is the
@@ -72,6 +79,7 @@
       "triggers": { "crons": [] },
       "vars": {
         "APP_URL": "https://preview.readthebible.nyc",
+        "RUM_ENV": "preview",
         // Preview has its own VAPID pair (the private half is a secret on the
         // readthebible-preview Worker), so staging push subscriptions can
         // never be signed for — or broken by — the production keys.
@@ -85,6 +93,12 @@
           "database_name": "readthebible-db-preview",
           "database_id": "240dfe01-86ee-4d26-b99e-8ec803602102",
           "migrations_dir": "migrations"
+        }
+      ],
+      "analytics_engine_datasets": [
+        {
+          "binding": "READING_RUM",
+          "dataset": "readthebible_rum"
         }
       ],
       // Bindings do not inherit into named environments. Preview deliberately

@@ -4,6 +4,7 @@ import {
   type BootstrapProfile,
   type ReadingsPayload,
 } from "./shared";
+import { sendReadingReadyTelemetry, type ReadingSource } from "./rum";
 
 const CACHE_NAME = "reading-data-v1";
 const TIME_ZONE_KEY = "read-the-bible-time-zone";
@@ -181,10 +182,13 @@ export const prefetchTomorrow = (current: Bootstrap): void => {
   }, 0);
 };
 
-export const markReadingReady = (source: "device" | "network"): void => {
+export const markReadingReady = (source: ReadingSource): void => {
   document.documentElement.dataset.readingSource = source;
+  let durationMs = performance.now();
   try {
     performance.mark("reading-ready");
-    performance.measure("navigation-to-reading", { start: 0, end: "reading-ready" });
+    const measurement = performance.measure("navigation-to-reading", { start: 0, end: "reading-ready" });
+    durationMs = measurement.duration;
   } catch { /* older engines */ }
+  sendReadingReadyTelemetry(source, durationMs);
 };
