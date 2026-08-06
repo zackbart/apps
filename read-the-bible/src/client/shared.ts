@@ -30,7 +30,7 @@ export type Profile = {
   fontPreference: FontPreference;
   translationPreference: TranslationPreference;
   translations: Translation[];
-  kindleEmail: string | null;
+  kindleAddresses: string[];
   kindleEnabled: boolean;
   kindleSenderConfirmed: boolean;
   kindleSender: string | null;
@@ -289,8 +289,8 @@ export const applyFont = (font: FontPreference): void => {
 };
 
 // Error responses are not guaranteed to be JSON (e.g. a gateway error page).
-export const jsonBody = (response: Response): Promise<{ error?: string; existing?: boolean }> =>
-  response.json().catch(() => ({})) as Promise<{ error?: string; existing?: boolean }>;
+export const jsonBody = <T extends object = { error?: string; existing?: boolean }>(response: Response): Promise<T> =>
+  response.json().catch(() => ({})) as Promise<T>;
 
 export const detectedTimeZone = (): string => {
   try {
