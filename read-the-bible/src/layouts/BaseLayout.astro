@@ -20,7 +20,10 @@ const { title, description, onboarding = false } = Astro.props;
 <html lang="en" data-font="crimson-pro">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
     <meta name="description" content={description} />
     <meta name="theme-color" content="#ffffff" id="theme-color" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -82,6 +85,22 @@ const { title, description, onboarding = false } = Astro.props;
         window.__rtbInstall.deferred = event;
         dispatchEvent(new Event("read-the-bible:install-ready"));
       });
+
+      // Holding the page at 1×.
+      //
+      // The reading is already sized by the reader, in the Aa sheet, in the
+      // units the design is drawn in — a pinch on top of that is the browser
+      // admitting this is a web page. The viewport meta answers Chrome and an
+      // installed iOS app; `touch-action` in the CSS answers double-tap. What
+      // is left is pinch inside iOS Safari itself, which ignores
+      // `user-scalable=no` and reports the pinch as a gesture event rather
+      // than as something the CSS can refuse. So refuse it here.
+      //
+      // Text still scales: OS-level Larger Text, browser page zoom, and the
+      // reader's own size and leading controls all go on working.
+      for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+        document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+      }
     </script>
   </head>
   <body>
