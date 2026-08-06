@@ -106,6 +106,10 @@ describe("release version", () => {
     ]);
     expect(cssOnlyChange).not.toBe(original);
     expect(original).toMatch(/^[0-9a-f]{16}$/);
+    expect(releaseVersion([
+      { url: "/_astro/app.css", contents: ".reading{font-size:1rem}" },
+      { url: "/", contents: "<main>Reading</main>" },
+    ])).toBe(original);
   });
 });
 
