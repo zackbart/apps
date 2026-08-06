@@ -44,3 +44,11 @@ export function audioForChapter(bookCode: string, chapter: number): AudioChapter
     reader: "Bob Souer",
   };
 }
+
+export function audioForTranslation(
+  translation: string,
+  bookCode: string,
+  chapter: number,
+): AudioChapter | null {
+  return translation === "bsb" ? audioForChapter(bookCode, chapter) : null;
+}

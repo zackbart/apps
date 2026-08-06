@@ -195,6 +195,19 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.audio.pause();
   };
 
+  const dismiss = (announcement?: string): void => {
+    savePosition();
+    pause();
+    el.audio.removeAttribute("src");
+    el.audio.load();
+    el.panel.hidden = true;
+    loadedIndex = null;
+    loadedUrl = "";
+    clearError();
+    if (announcement) announce(announcement);
+    syncButtons();
+  };
+
   const toggle = (): void => {
     if (loadedIndex !== current()) {
       void play(current());
@@ -240,16 +253,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   });
 
   el.close.addEventListener("click", () => {
-    savePosition();
-    pause();
-    el.audio.removeAttribute("src");
-    el.audio.load();
-    el.panel.hidden = true;
-    loadedIndex = null;
-    loadedUrl = "";
-    clearError();
-    announce("Audio player closed.");
-    syncButtons();
+    dismiss("Audio player closed.");
   });
 
   el.audio.addEventListener("loadstart", () => {
@@ -330,6 +334,10 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     chapterChanged(index: number): void {
       syncButtons();
       if (el.panel.hidden) return;
+      if (!readings()[index]?.audio) {
+        dismiss("Audio is not available for this translation.");
+        return;
+      }
       const autoplay = isPlaying() || requestedPlay;
       load(index);
       if (autoplay) void play(index);
@@ -338,6 +346,10 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
       syncButtons();
       if (el.panel.hidden) return;
       const index = Math.min(current(), readings().length - 1);
+      if (!readings()[index]?.audio) {
+        dismiss("Audio is not available for this translation.");
+        return;
+      }
       load(index);
       syncButtons();
     },
