@@ -204,7 +204,10 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 
 /* What is left when the chapter runs out. Turning the page belongs to the
    dock, which is always there, so nothing down here repeats it. */
-.reading-end { margin-top:44px; padding-top:22px; border-top:1px solid var(--rule); }
+/* 28 above and 22 below is even to the eye, not on paper: the reading's own
+   leading hangs another 9px or so under its last baseline before this margin
+   starts, and the credits below the rule carry almost none. */
+.reading-end { margin-top:28px; padding-top:22px; border-top:1px solid var(--rule); }
 .reading-end p { margin:0 0 12px; color:var(--muted); font-size:14px; }
 /* The colophon's separation belongs to the offer above it, not to the rule.
    A reader who has already saved their place never sees that form, and the

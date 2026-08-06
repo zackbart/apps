@@ -13,6 +13,11 @@
 const HIDE_AFTER = 140; // don't take the chrome away at the top of a page
 const ALWAYS_SHOW_ABOVE = 80;
 const THRESHOLD = 6; // ignore the jitter of a settling scroll
+// The last screen is not somewhere the reader is passing through, and the page
+// is already holding a dock's worth of room open down there. Leaving on the way
+// down would spend that room on nothing and take the turn to the next chapter
+// away at the moment the text runs out.
+const END_REVEAL = 24;
 // Below this, an overlap is a browser's own toolbar and worth standing off
 // from; above it, the viewport is being resized around something the reader
 // opened on purpose — a keyboard — and the page should not chase it.
@@ -148,6 +153,14 @@ const paint = (): void => {
     topbar?.removeAttribute("data-hidden");
     dock?.removeAttribute("data-hidden");
   }
+
+  // The bottom of the page keeps the dock, and only the dock: the room down
+  // there is already being held for it, and the header has no such claim — it
+  // would come back over a line the reader is still on.
+  if (document.documentElement.scrollHeight - (y + innerHeight) <= END_REVEAL) {
+    dock?.removeAttribute("data-hidden");
+  }
+
   last = y;
 };
 
