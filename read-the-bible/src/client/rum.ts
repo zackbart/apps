@@ -13,7 +13,7 @@ let sentForPageLoad = false;
 
 const appBuild = (): string => {
   try {
-    return new URL(import.meta.url).pathname.split("/").pop() ?? "unknown";
+    return document.querySelector<HTMLMetaElement>('meta[name="read-the-bible-build"]')?.content ?? "unknown";
   } catch {
     return "unknown";
   }

@@ -18,6 +18,9 @@ test("reading-ready telemetry is once-per-load across network and device paths",
     temperature: "cold",
     swControlled: false,
   });
+  const pageBuild = await page.locator('meta[name="read-the-bible-build"]').getAttribute("content");
+  expect(pageBuild).toMatch(/^[0-9a-f]{16}$/);
+  expect(events[0].appBuild).toBe(pageBuild);
   expect(Object.keys(events[0]).sort()).toEqual([
     "appBuild", "durationMs", "effectiveType", "saveData", "source", "swControlled", "temperature",
   ]);

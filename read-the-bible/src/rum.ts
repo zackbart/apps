@@ -17,7 +17,7 @@ const ENVIRONMENTS = new Set(["preview", "production"]);
 const SOURCES = new Set(["device", "network"]);
 const TEMPERATURES = new Set(["cold", "warm"]);
 const EFFECTIVE_TYPES = new Set(["slow-2g", "2g", "3g", "4g"]);
-const BUILD_PATTERN = /^[A-Za-z0-9_.-]+\.[A-Za-z0-9_-]{8}\.js$/;
+const BUILD_PATTERN = /^[0-9a-f]{16}$/;
 const MAX_BODY_SIZE = 1_024;
 
 const empty = (): Response => new Response(null, {
@@ -51,13 +51,27 @@ export async function recordReadingReady(request: Request, env: RumEnv): Promise
   if (!env.READING_RUM || !environment || !ENVIRONMENTS.has(environment)) return empty();
   if (request.headers.get("origin") !== new URL(request.url).origin) return empty();
 
-  const declaredSize = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declaredSize) && declaredSize > MAX_BODY_SIZE) return empty();
+  const declared = request.headers.get("content-length");
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > MAX_BODY_SIZE)) return empty();
 
   let payload: unknown;
   try {
-    const body = await request.text();
-    if (body.length > MAX_BODY_SIZE) return empty();
+    if (!request.body) return empty();
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder();
+    let bytes = 0;
+    let body = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_BODY_SIZE) {
+        await reader.cancel();
+        return empty();
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+    body += decoder.decode();
     payload = JSON.parse(body);
   } catch {
     return empty();

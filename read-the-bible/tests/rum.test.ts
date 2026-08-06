@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recordReadingReady, type RumEnv } from "../src/rum";
+import { releaseVersion } from "../scripts/release-version.mjs";
 
 const tabStorage = new Map<string, string>();
 
@@ -93,6 +94,21 @@ describe("reading-ready browser telemetry", () => {
   });
 });
 
+describe("release version", () => {
+  it("changes when an unrelated shell asset changes", () => {
+    const original = releaseVersion([
+      { url: "/", contents: "<main>Reading</main>" },
+      { url: "/_astro/app.css", contents: ".reading{font-size:1rem}" },
+    ]);
+    const cssOnlyChange = releaseVersion([
+      { url: "/", contents: "<main>Reading</main>" },
+      { url: "/_astro/app.css", contents: ".reading{font-size:1.1rem}" },
+    ]);
+    expect(cssOnlyChange).not.toBe(original);
+    expect(original).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
 describe("reading-ready Worker endpoint", () => {
   const endpoint = "https://preview.readthebible.nyc/api/telemetry/reading-ready";
   const validBody = {
@@ -100,7 +116,7 @@ describe("reading-ready Worker endpoint", () => {
     source: "network",
     temperature: "cold",
     swControlled: false,
-    appBuild: "reading-cache.Ab12_cd3.js",
+    appBuild: "0123456789abcdef",
     effectiveType: "4g",
     saveData: false,
   } as const;
@@ -127,7 +143,7 @@ describe("reading-ready Worker endpoint", () => {
     expect(response.status).toBe(204);
     expect(writeDataPoint).toHaveBeenCalledWith({
       indexes: ["preview:network:uncontrolled"],
-      blobs: ["network", "cold", "uncontrolled", "reading-cache.Ab12_cd3.js", "4g", "off", "preview"],
+      blobs: ["network", "cold", "uncontrolled", "0123456789abcdef", "4g", "off", "preview"],
       doubles: [123.5],
     });
     const stored = JSON.stringify(writeDataPoint.mock.calls);
@@ -147,6 +163,35 @@ describe("reading-ready Worker endpoint", () => {
       READING_RUM: { writeDataPoint },
     });
     expect(response.status).toBe(204);
+    expect(writeDataPoint).not.toHaveBeenCalled();
+  });
+
+  it("cancels an oversized body without Content-Length before buffering the rest", async () => {
+    const writeDataPoint = vi.fn();
+    let cancelled = false;
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(600));
+      },
+      cancel() { cancelled = true; },
+    });
+    const incoming = new Request(endpoint, {
+      method: "POST",
+      headers: { origin: "https://preview.readthebible.nyc" },
+      body,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+
+    const response = await recordReadingReady(incoming, {
+      RUM_ENV: "preview",
+      READING_RUM: { writeDataPoint },
+    });
+
+    expect(response.status).toBe(204);
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThanOrEqual(3);
     expect(writeDataPoint).not.toHaveBeenCalled();
   });
 

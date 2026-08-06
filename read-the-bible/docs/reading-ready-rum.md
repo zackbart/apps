@@ -24,7 +24,7 @@ whether a service worker controlled the document at measurement time.
 | `blob1` | `device` or `network` source |
 | `blob2` | `cold` or `warm` tab load |
 | `blob3` | `controlled` or `uncontrolled` service-worker state |
-| `blob4` | content-hashed browser bundle filename (app build) |
+| `blob4` | build-wide content-derived shell release id |
 | `blob5` | effective connection type, or `unavailable` |
 | `blob6` | Save-Data `on`, `off`, or `unavailable` |
 | `blob7` | `preview` or `production`, set by the Worker |
