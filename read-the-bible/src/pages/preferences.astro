@@ -281,8 +281,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       kindleEmail.focus();
       return false;
     }
-    if (kindleAddresses.length >= 10) {
-      kindleMessage.textContent = "You can add up to 10 Kindle addresses.";
+    if (kindleAddresses.length >= 3) {
+      kindleMessage.textContent = "You can add up to 3 Kindle addresses.";
       return false;
     }
     kindleAddresses.push(email);

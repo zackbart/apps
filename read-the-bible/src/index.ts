@@ -125,7 +125,7 @@ const DEFAULT_FONT: FontPreference = "crimson-pro";
 const DEFAULT_TRANSLATION: TranslationPreference = "esv";
 const TRANSLATION_PREFERENCES = new Set<TranslationPreference>(TRANSLATION_IDS);
 const EMAIL_CONTENT_PREFERENCES = new Set<EmailContentPreference>(["link", "full"]);
-const MAX_KINDLE_ADDRESSES = 10;
+const MAX_KINDLE_ADDRESSES = 3;
 
 const json = (body: unknown, init: ResponseInit = {}): Response => {
   const headers = new Headers(init.headers);

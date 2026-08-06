@@ -96,7 +96,7 @@ attachment named like `read-the-bible-2026-08-04-web.html`. Set
 `KINDLE_EMAIL_FROM` to a stable address on the onboarded domain; when it is
 omitted, Kindle delivery falls back to `EMAIL_FROM`. Each reader must add that
 exact sender to Amazon's Approved Personal Document Email List before enabling
-delivery. A profile can keep up to ten Kindle addresses and includes a separate
+delivery. A profile can keep up to three Kindle addresses and includes a separate
 Kindle toggle and a test-send-to-all action.
 
 Each Kindle address has its own daily delivery marker and retry path, independent
