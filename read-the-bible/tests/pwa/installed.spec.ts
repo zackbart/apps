@@ -96,27 +96,46 @@ test("audio availability follows the saved translation online and offline", asyn
   });
   await page.goto("/preferences");
   await expect(page.locator("#translation-options")).toBeVisible();
+  const bsbReady = page.evaluate(() => new Promise<void>((resolve) =>
+    addEventListener("read-the-bible:translation-changed", () => resolve(), { once: true })));
   await page.locator('#translation-options input[value="bsb"]').check({ force: true });
   await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+  await bsbReady;
 
   await page.goto("/");
   await expect(page.locator("#chapter-sub")).toContainText("Berean Standard Bible");
   await expect(page.locator("#chapter-listen")).toBeVisible();
   await expect(page.locator("#chapter-listen")).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
   const listeningReference = await firstReference(page);
   expect(listeningReference).not.toBeNull();
   await page.locator("#chapter-listen").click();
   await expect(page.locator("#audio-player")).toBeVisible();
   await expect(page.locator("#audio-reference")).toHaveText(listeningReference!);
+  const chooseBox = await page.locator("#audio-chapters").boundingBox();
+  expect(chooseBox).not.toBeNull();
+  expect(chooseBox!.y + chooseBox!.height).toBeLessThanOrEqual(844);
+
+  await page.locator("#audio-chapters").click();
+  await expect(page.locator("#audio-sheet")).toBeVisible();
   await expect(page.locator("#audio-queue button")).toHaveCount(10);
+  const secondReference = await page.locator("#audio-queue .audio-queue-title strong").nth(1).textContent();
+  expect(secondReference).not.toBeNull();
+  await page.locator("#audio-queue button").nth(1).click();
+  await expect(page.locator("#audio-sheet")).toBeHidden();
+  await expect(page.locator("#audio-reference")).toHaveText(secondReference!);
+  await expect(page.locator("#chapter-reference")).toHaveText(secondReference!);
   await page.locator("#audio-close").click();
   await expect(page.locator("#audio-player")).toBeHidden();
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
 
   await page.goto("/preferences");
   await expect(page.locator("#translation-options")).toBeVisible();
+  const kjvReady = page.evaluate(() => new Promise<void>((resolve) =>
+    addEventListener("read-the-bible:translation-changed", () => resolve(), { once: true })));
   await page.locator('#translation-options input[value="kjv"]').check({ force: true });
   await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+  await kjvReady;
 
   await page.goto("/");
   await expect(page.locator("#chapter-sub")).toContainText("King James Version");

@@ -46,41 +46,42 @@ import TypeSheet from "../components/TypeSheet.astro";
       </div>
     </div>
 
-    <!-- Listening is a full reading mode: the same ten chapters, recast as a
-         queue with controls that remain easy to use at arm's length. -->
+    <!-- Listening is a full reading mode: the active chapter and its transport
+         stay focused here; the rest of the day waits in a chapter sheet. -->
     <section class="audio-player" id="audio-player" aria-label="Listen to today’s Bible chapters" hidden>
       <audio id="chapter-audio" preload="metadata"></audio>
       <div class="audio-head">
-        <span>Listening today</span>
+        <strong>Listening</strong>
         <button class="audio-close" id="audio-close" type="button" aria-label="Return to reading">Read</button>
       </div>
-      <div class="audio-chapter">
-        <span class="audio-count" id="audio-count">1 of 10</span>
-        <h1 id="audio-reference">Chapter</h1>
-        <p id="audio-context">List 01</p>
-      </div>
-      <div class="audio-timeline">
-        <span id="audio-elapsed">0:00</span>
-        <input id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
-        <span id="audio-remaining">−0:00</span>
+      <div class="audio-now">
+        <div class="audio-chapter">
+          <span class="audio-count" id="audio-count">1 of 10</span>
+          <h1 id="audio-reference">Chapter</h1>
+          <p id="audio-context">List 01</p>
+        </div>
+        <div class="audio-timeline">
+          <span id="audio-elapsed">0:00</span>
+          <input id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
+          <span id="audio-remaining">−0:00</span>
+        </div>
       </div>
       <div class="audio-transport">
-        <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading"><span aria-hidden="true">←</span><small>Previous</small></button>
-        <button id="audio-back" type="button" aria-label="Back 15 seconds"><span aria-hidden="true">↶</span><small>15 sec</small></button>
+        <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 6 9 12l10 6Z" /></svg></button>
+        <button id="audio-back" type="button" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8H2V4M3 8a9 9 0 1 1-1 7" /><text x="9" y="15">15</text></svg></button>
         <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play audio"><span id="audio-toggle-icon" aria-hidden="true">▶</span></button>
-        <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><span aria-hidden="true">↷</span><small>15 sec</small></button>
-        <button id="audio-next" type="button" aria-label="Next chapter in today’s reading"><span aria-hidden="true">→</span><small>Next</small></button>
+        <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h4V4M21 8a9 9 0 1 0 1 7" /><text x="8" y="15">15</text></svg></button>
+        <button id="audio-next" type="button" aria-label="Next chapter in today’s reading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 6l10 6-10 6Z" /></svg></button>
       </div>
       <div class="audio-options">
         <span>Berean Standard Bible · Bob Souer</span>
         <button class="audio-rate" id="audio-rate" type="button" aria-label="Playback speed 1 time. Press to change.">1× speed</button>
       </div>
       <p class="audio-message" id="audio-message" role="alert" hidden></p>
-      <div class="audio-queue-head">
-        <h2>Today’s chapters</h2>
-        <span>Plays in order</span>
-      </div>
-      <ol class="audio-queue" id="audio-queue"></ol>
+      <button class="audio-chapters" id="audio-chapters" type="button" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        Choose chapter
+      </button>
       <p class="sr-only" id="audio-status" aria-live="polite"></p>
     </section>
   </main>
@@ -105,6 +106,11 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   <Sheet id="day-sheet" label="Today’s chapters" title="Today’s ten" metaId="day-sheet-meta">
     <div id="day-list"></div>
+  </Sheet>
+
+  <Sheet id="audio-sheet" label="Choose a chapter to listen to" title="Today’s chapters" metaId="audio-sheet-meta">
+    <button slot="title-action" class="sheet-done" id="audio-sheet-done" type="button">Done</button>
+    <ol class="audio-queue" id="audio-queue"></ol>
   </Sheet>
 
   <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
@@ -195,7 +201,10 @@ import TypeSheet from "../components/TypeSheet.astro";
   // ---------------------------------------------------------------------------
 
   const daySheet = createSheet("day-sheet");
+  const audioSheet = createSheet("audio-sheet");
   const placeSheet = createSheet("place-sheet", { onClose: () => resetPlaceDraft() });
+
+  byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
 
   const renderDayList = (): void => {
     dayList.innerHTML = readings.map((reading, index) => `
@@ -359,7 +368,9 @@ import TypeSheet from "../components/TypeSheet.astro";
       reference: byId<HTMLElement>("audio-reference"),
       context: byId<HTMLElement>("audio-context"),
       count: byId<HTMLElement>("audio-count"),
+      chapters: byId<HTMLButtonElement>("audio-chapters"),
       queue: byId<HTMLOListElement>("audio-queue"),
+      queueMeta: byId<HTMLElement>("audio-sheet-meta"),
       elapsed: byId<HTMLElement>("audio-elapsed"),
       remaining: byId<HTMLElement>("audio-remaining"),
       seek: byId<HTMLInputElement>("audio-seek"),
@@ -375,6 +386,8 @@ import TypeSheet from "../components/TypeSheet.astro";
     readings: () => readings,
     current: () => current,
     showChapter: (index) => showChapter(index),
+    openQueue: () => audioSheet?.open(),
+    closeQueue: () => audioSheet?.close(),
   });
 
   // ---------------------------------------------------------------------------
