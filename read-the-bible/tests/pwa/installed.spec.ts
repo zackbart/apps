@@ -102,6 +102,16 @@ test("audio availability follows the saved translation online and offline", asyn
   await page.goto("/");
   await expect(page.locator("#chapter-sub")).toContainText("Berean Standard Bible");
   await expect(page.locator("#chapter-listen")).toBeVisible();
+  await expect(page.locator("#chapter-listen")).toBeEnabled();
+  const listeningReference = await firstReference(page);
+  expect(listeningReference).not.toBeNull();
+  await page.locator("#chapter-listen").click();
+  await expect(page.locator("#audio-player")).toBeVisible();
+  await expect(page.locator("#audio-reference")).toHaveText(listeningReference!);
+  await expect(page.locator("#audio-queue button")).toHaveCount(10);
+  await page.locator("#audio-close").click();
+  await expect(page.locator("#audio-player")).toBeHidden();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
 
   await page.goto("/preferences");
   await expect(page.locator("#translation-options")).toBeVisible();

@@ -15,64 +15,75 @@ import TypeSheet from "../components/TypeSheet.astro";
       <button class="page-date" id="today-date" type="button" aria-haspopup="dialog" aria-label="Adjust your reading place" disabled></button>
     </div>
 
-    <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
-    <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
-    <button class="listen-button" id="chapter-listen" type="button" aria-label="Listen to this chapter" disabled>
-      <span class="listen-mark" aria-hidden="true">▶</span>
-      <span id="chapter-listen-verb">Listen</span>
-      <span class="listen-meta" id="chapter-listen-meta">BSB · Bob Souer</span>
-    </button>
-    <p class="chapter-text" id="chapter-text"></p>
+    <div id="reading-view">
+      <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
+      <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
+      <button class="listen-button" id="chapter-listen" type="button" aria-label="Listen to today’s chapters" disabled>
+        <span class="listen-mark" aria-hidden="true">▶</span>
+        <span id="chapter-listen-verb">Listen to today</span>
+        <span class="listen-meta" id="chapter-listen-meta">10 chapters</span>
+      </button>
+      <p class="chapter-text" id="chapter-text"></p>
 
-    <!-- What is left when the chapter runs out. Turning the page is the dock's
-         job and the dock is always there, so nothing here repeats it. -->
-    <div class="reading-end" id="reading-end" hidden>
-      <!-- The offer a new reader gets in the flow of the page; the walkthrough
-           makes the same one, so only one of them is ever up. -->
-      <section class="welcome" id="welcome" hidden>
-        <p>Keep your place and reading choices across devices. No password to create.</p>
-        <form class="email-form" id="email-form">
-          <input id="profile-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" required />
-          <button class="action" type="submit">Save my place</button>
-        </form>
-        <p class="profile-message" id="welcome-message" aria-live="polite"></p>
-      </section>
+      <!-- What is left when the chapter runs out. Turning the page is the dock's
+           job and the dock is always there, so nothing here repeats it. -->
+      <div class="reading-end" id="reading-end" hidden>
+        <!-- The offer a new reader gets in the flow of the page; the walkthrough
+             makes the same one, so only one of them is ever up. -->
+        <section class="welcome" id="welcome" hidden>
+          <p>Keep your place and reading choices across devices. No password to create.</p>
+          <form class="email-form" id="email-form">
+            <input id="profile-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" required />
+            <button class="action" type="submit">Save my place</button>
+          </form>
+          <p class="profile-message" id="welcome-message" aria-live="polite"></p>
+        </section>
 
-      <div class="colophon">
-        <p id="translation-note"></p>
-        <p>The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="/about">explained here</a>.</p>
+        <div class="colophon">
+          <p id="translation-note"></p>
+          <p>The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="/about">explained here</a>.</p>
+        </div>
       </div>
     </div>
-  </main>
 
-  <!-- Listening is a companion to the page, not another page. It stays close
-       to the reading dock, keeps playing behind the lock screen, and advances
-       through today's ten in their actual list order. -->
-  <aside class="audio-player" id="audio-player" aria-label="Bible audio player" hidden>
-    <audio id="chapter-audio" preload="metadata"></audio>
-    <div class="audio-head">
-      <span>
-        <strong id="audio-reference">Chapter</strong>
-        <small id="audio-context">BSB · Bob Souer</small>
-      </span>
-      <button class="audio-rate" id="audio-rate" type="button" aria-label="Playback speed 1 time. Press to change.">1×</button>
-      <button class="audio-close" id="audio-close" type="button" aria-label="Close audio player">×</button>
-    </div>
-    <div class="audio-timeline">
-      <span id="audio-elapsed">0:00</span>
-      <input id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
-      <span id="audio-remaining">−0:00</span>
-    </div>
-    <div class="audio-transport">
-      <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading">←</button>
-      <button id="audio-back" type="button" aria-label="Back 15 seconds"><span aria-hidden="true">↶</span><small>15</small></button>
-      <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play audio"><span id="audio-toggle-icon" aria-hidden="true">▶</span></button>
-      <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><span aria-hidden="true">↷</span><small>15</small></button>
-      <button id="audio-next" type="button" aria-label="Next chapter in today’s reading">→</button>
-    </div>
-    <p class="audio-message" id="audio-message" role="alert" hidden></p>
-    <p class="sr-only" id="audio-status" aria-live="polite"></p>
-  </aside>
+    <!-- Listening is a full reading mode: the same ten chapters, recast as a
+         queue with controls that remain easy to use at arm's length. -->
+    <section class="audio-player" id="audio-player" aria-label="Listen to today’s Bible chapters" hidden>
+      <audio id="chapter-audio" preload="metadata"></audio>
+      <div class="audio-head">
+        <span>Listening today</span>
+        <button class="audio-close" id="audio-close" type="button" aria-label="Return to reading">Read</button>
+      </div>
+      <div class="audio-chapter">
+        <span class="audio-count" id="audio-count">1 of 10</span>
+        <h1 id="audio-reference">Chapter</h1>
+        <p id="audio-context">List 01</p>
+      </div>
+      <div class="audio-timeline">
+        <span id="audio-elapsed">0:00</span>
+        <input id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
+        <span id="audio-remaining">−0:00</span>
+      </div>
+      <div class="audio-transport">
+        <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading"><span aria-hidden="true">←</span><small>Previous</small></button>
+        <button id="audio-back" type="button" aria-label="Back 15 seconds"><span aria-hidden="true">↶</span><small>15 sec</small></button>
+        <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play audio"><span id="audio-toggle-icon" aria-hidden="true">▶</span></button>
+        <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><span aria-hidden="true">↷</span><small>15 sec</small></button>
+        <button id="audio-next" type="button" aria-label="Next chapter in today’s reading"><span aria-hidden="true">→</span><small>Next</small></button>
+      </div>
+      <div class="audio-options">
+        <span>Berean Standard Bible · Bob Souer</span>
+        <button class="audio-rate" id="audio-rate" type="button" aria-label="Playback speed 1 time. Press to change.">1× speed</button>
+      </div>
+      <p class="audio-message" id="audio-message" role="alert" hidden></p>
+      <div class="audio-queue-head">
+        <h2>Today’s chapters</h2>
+        <span>Plays in order</span>
+      </div>
+      <ol class="audio-queue" id="audio-queue"></ol>
+      <p class="sr-only" id="audio-status" aria-live="polite"></p>
+    </section>
+  </main>
 
   <!-- Where you are in the reading. Only this page has one. -->
   <nav class="dock" id="dock" aria-label="Reading controls">
@@ -347,6 +358,8 @@ import TypeSheet from "../components/TypeSheet.astro";
       toggleIcon: byId<HTMLElement>("audio-toggle-icon"),
       reference: byId<HTMLElement>("audio-reference"),
       context: byId<HTMLElement>("audio-context"),
+      count: byId<HTMLElement>("audio-count"),
+      queue: byId<HTMLOListElement>("audio-queue"),
       elapsed: byId<HTMLElement>("audio-elapsed"),
       remaining: byId<HTMLElement>("audio-remaining"),
       seek: byId<HTMLInputElement>("audio-seek"),

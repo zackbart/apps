@@ -10,6 +10,8 @@ type AudioElements = {
   toggleIcon: HTMLElement;
   reference: HTMLElement;
   context: HTMLElement;
+  count: HTMLElement;
+  queue: HTMLOListElement;
   elapsed: HTMLElement;
   remaining: HTMLElement;
   seek: HTMLInputElement;
@@ -60,7 +62,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     try { return Number(localStorage.getItem(RATE_KEY)); } catch { return 1; }
   })();
   el.audio.playbackRate = SPEEDS.includes(storedRate) ? storedRate : 1;
-  el.rate.textContent = `${el.audio.playbackRate}×`;
+  el.rate.textContent = `${el.audio.playbackRate}× speed`;
   el.rate.setAttribute("aria-label", `Playback speed ${el.audio.playbackRate} times. Press to change.`);
 
   const activeReading = (): Reading | null =>
@@ -99,7 +101,6 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   const syncButtons = (): void => {
     const list = readings();
     const displayIndex = current();
-    const sameChapter = loadedIndex === displayIndex;
     const playing = isPlaying();
     const loading = el.audio.dataset.loading === "true";
 
@@ -108,13 +109,53 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.toggle.disabled = loading;
     el.panel.dataset.state = loading ? "loading" : playing ? "playing" : "paused";
 
-    el.listenVerb.textContent = sameChapter && playing ? "Pause" : sameChapter && loading ? "Loading" : "Listen";
-    el.listen.setAttribute("aria-label", sameChapter && playing
-      ? `Pause ${list[displayIndex]?.reference ?? "chapter"}`
-      : `Listen to ${list[displayIndex]?.reference ?? "chapter"} in the Berean Standard Bible`);
+    el.listenVerb.textContent = "Listen to today";
+    el.listenMeta.textContent = `${list.length} chapters`;
+    el.listen.setAttribute("aria-label", `Listen to today’s ${list.length} chapters, beginning with ${list[displayIndex]?.reference ?? "the current chapter"}`);
 
     el.previous.disabled = loadedIndex === null || loadedIndex <= 0;
     el.next.disabled = loadedIndex === null || loadedIndex >= list.length - 1;
+
+    for (const button of Array.from(el.queue.querySelectorAll("button[data-index]")) as HTMLButtonElement[]) {
+      const index = Number(button.dataset.index);
+      const active = index === loadedIndex;
+      button.setAttribute("aria-current", active ? "true" : "false");
+      button.toggleAttribute("data-playing", active && playing);
+      const state = button.querySelector(".audio-queue-state") as HTMLElement | null;
+      if (state) state.textContent = active ? (playing ? "Pause" : loading ? "Loading" : "Play") : "";
+    }
+  };
+
+  const renderQueue = (): void => {
+    el.queue.replaceChildren(...readings().map((reading, index) => {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.index = String(index);
+      button.setAttribute("aria-label", `Play ${reading.reference}, chapter ${index + 1} of ${readings().length}`);
+
+      const number = document.createElement("span");
+      number.className = "audio-queue-number";
+      number.textContent = String(index + 1).padStart(2, "0");
+
+      const title = document.createElement("span");
+      title.className = "audio-queue-title";
+      const reference = document.createElement("strong");
+      reference.textContent = reading.reference;
+      const listName = document.createElement("small");
+      listName.textContent = reading.listName;
+      title.appendChild(reference);
+      title.appendChild(listName);
+
+      const state = document.createElement("span");
+      state.className = "audio-queue-state";
+      button.appendChild(number);
+      button.appendChild(title);
+      button.appendChild(state);
+      item.appendChild(button);
+      return item;
+    }));
+    syncButtons();
   };
 
   const syncProgress = (): void => {
@@ -163,8 +204,8 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.audio.src = loadedUrl;
     el.audio.load();
     el.reference.textContent = reading.reference;
-    el.context.textContent = `${index + 1} of ${readings().length} · BSB · ${reading.audio.reader}`;
-    el.listenMeta.textContent = `BSB · ${reading.audio.reader}`;
+    el.context.textContent = `List ${String(reading.listId).padStart(2, "0")} · ${reading.listName}`;
+    el.count.textContent = `${index + 1} of ${readings().length}`;
     el.panel.hidden = false;
     syncMediaSession(reading);
     syncProgress();
@@ -218,6 +259,12 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     }
   };
 
+  const enter = (): void => {
+    el.panel.hidden = false;
+    scrollTo({ top: 0, behavior: "auto" });
+    void play(current());
+  };
+
   const move = (index: number, autoplay = isPlaying() || requestedPlay): void => {
     if (index < 0 || index >= readings().length) return;
     showChapter(index);
@@ -230,12 +277,19 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.audio.currentTime = Math.max(0, Math.min(el.audio.duration, el.audio.currentTime + seconds));
   };
 
-  el.listen.addEventListener("click", toggle);
+  el.listen.addEventListener("click", enter);
   el.toggle.addEventListener("click", toggle);
   el.back.addEventListener("click", () => seekBy(-15));
   el.forward.addEventListener("click", () => seekBy(15));
   el.previous.addEventListener("click", () => loadedIndex !== null && move(loadedIndex - 1, true));
   el.next.addEventListener("click", () => loadedIndex !== null && move(loadedIndex + 1, true));
+  el.queue.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-index]");
+    if (!button) return;
+    const index = Number(button.dataset.index);
+    if (index === loadedIndex && isPlaying()) pause();
+    else move(index, true);
+  });
 
   el.seek.addEventListener("input", () => {
     if (Number.isFinite(el.audio.duration)) el.audio.currentTime = Number(el.seek.value);
@@ -246,7 +300,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     const index = SPEEDS.indexOf(el.audio.playbackRate);
     const next = SPEEDS[(index + 1) % SPEEDS.length];
     el.audio.playbackRate = next;
-    el.rate.textContent = `${next}×`;
+    el.rate.textContent = `${next}× speed`;
     el.rate.setAttribute("aria-label", `Playback speed ${next} times. Press to change.`);
     try { localStorage.setItem(RATE_KEY, String(next)); } catch { /* private mode */ }
     syncProgress();
@@ -329,6 +383,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   }
 
   syncButtons();
+  renderQueue();
 
   return {
     chapterChanged(index: number): void {
@@ -343,6 +398,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
       if (autoplay) void play(index);
     },
     readingsChanged(): void {
+      renderQueue();
       syncButtons();
       if (el.panel.hidden) return;
       const index = Math.min(current(), readings().length - 1);
