@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Audio concept 1 — Read / Listen switch</title>
+  <style>
+    *{box-sizing:border-box} :root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#111;background:#eee}
+    body{margin:0;overflow:hidden}.app{position:relative;width:min(100%,430px);height:100dvh;margin:auto;overflow:hidden;background:#fff}
+    button{font:inherit;color:inherit}.top{height:64px;padding:12px 18px;display:flex;align-items:center;border-bottom:1px solid #e6e6e6}
+    .brand{font-weight:650}.switch{display:grid;grid-template-columns:1fr 1fr;width:164px;margin-left:auto;padding:3px;border-radius:10px;background:#f0f0f0}
+    .switch button{height:34px;border:0;border-radius:8px;background:transparent;font-size:13px}.switch button[aria-selected=true]{background:#fff;box-shadow:0 1px 3px #0002}
+    .view{height:calc(100% - 64px);padding:24px 20px}.view[hidden]{display:none}.kicker{margin:0 0 9px;color:#777;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+    h1{margin:0;font-family:Georgia,serif;font-size:34px;font-weight:500}.reading-meta{margin:7px 0 24px;color:#777;font-size:14px}.text{font-family:Georgia,serif;font-size:19px;line-height:1.62}.text sup{color:#777;font:10px -apple-system,sans-serif}
+    .listen-cta{display:flex;align-items:center;gap:10px;height:44px;margin-bottom:26px;padding:0 16px;border:0;border-radius:22px;background:#111;color:#fff}.tiny-play{width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid currentColor}
+    .player{display:grid;grid-template-rows:auto 1fr auto auto;height:100%;padding-bottom:max(20px,env(safe-area-inset-bottom))}.now{text-align:center;align-self:center}.count{color:#777;font-size:13px}.now h1{margin:8px 0 7px;font-size:44px}.now p{margin:0;color:#777;font-size:14px}
+    .timeline{display:grid;grid-template-columns:38px 1fr 38px;align-items:center;gap:9px;margin:0 2px 20px;color:#777;font-size:11px;font-variant-numeric:tabular-nums}.track{height:4px;border-radius:2px;background:#e8e8e8}.fill{width:0;height:100%;border-radius:inherit;background:#111}
+    .controls{display:grid;grid-template-columns:1fr 1fr 74px 1fr 1fr;align-items:center;margin-bottom:24px}.icon-button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:58px;border:0;background:none;color:#555;font-size:10px}.icon-button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.icon-button:disabled{opacity:.22}.play{width:68px;height:68px;justify-self:center;border:0;border-radius:50%;background:#111;color:#fff}.play span{display:block;margin-left:3px;width:0;height:0;border-top:9px solid transparent;border-bottom:9px solid transparent;border-left:14px solid currentColor}.play[data-playing=true] span{width:14px;height:18px;margin:0;border:0;border-left:5px solid currentColor;border-right:5px solid currentColor}
+    .chapter-button{display:flex;align-items:center;width:100%;height:58px;padding:0 14px;border:1px solid #ddd;border-radius:12px;background:#fff;text-align:left}.chapter-button strong{font-size:15px}.chapter-button small{display:block;color:#777}.chapter-button svg{width:18px;margin-left:auto;fill:none;stroke:currentColor;stroke-width:2}
+    .picker{position:absolute;inset:0;z-index:3;display:grid;grid-template-rows:64px 1fr;background:#fff}.picker[hidden]{display:none}.picker-head{display:flex;align-items:center;padding:0 18px;border-bottom:1px solid #e6e6e6}.picker-head strong{font-size:17px}.done{margin-left:auto;border:0;background:none;font-weight:650}.chapter-grid{align-self:center;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:20px}.chapter-grid button{min-height:62px;padding:10px 12px;border:1px solid #ddd;border-radius:10px;background:#fff;text-align:left}.chapter-grid button[aria-current=true]{border-color:#111;background:#111;color:#fff}.chapter-grid small{display:block;margin-top:3px;opacity:.6}
+    :focus-visible{outline:2px solid #111;outline-offset:2px}@media(prefers-reduced-motion:no-preference){.view,.picker{animation:in .18s ease-out}@keyframes in{from{opacity:.35}}}
+  </style>
+</head>
+<body>
+<main class="app">
+  <header class="top"><span class="brand">Read the Bible</span><div class="switch" role="tablist"><button data-view="read" aria-selected="true">Read</button><button data-view="listen" aria-selected="false">Listen</button></div></header>
+  <section class="view" id="read-view">
+    <p class="kicker">List 01 · Gospels</p><h1>Matthew 1</h1><p class="reading-meta">Chapter 1 of 10 · Berean Standard Bible</p>
+    <button class="listen-cta" data-view="listen"><span class="tiny-play"></span>Listen to today</button>
+    <div class="text"><sup>1</sup> This is the record of the genealogy of Jesus Christ, the son of David, the son of Abraham. <sup>2</sup> Abraham was the father of Isaac, Isaac the father of Jacob, and Jacob the father of Judah and his brothers.</div>
+  </section>
+  <section class="view" id="listen-view" hidden>
+    <div class="player">
+      <p class="kicker">Listening today</p>
+      <div class="now"><span class="count">1 of 10</span><h1>Matthew 1</h1><p>List 01 · Gospels</p></div>
+      <div><div class="timeline"><span class="elapsed">0:00</span><div class="track"><div class="fill"></div></div><span>−4:00</span></div>
+        <div class="controls">
+          <button class="icon-button prev" aria-label="Previous chapter"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 6l-10 6 10 6z"/></svg><span>Previous</span></button>
+          <button class="icon-button" data-skip="-15" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24"><path d="M6 8H2V4M3 8a9 9 0 1 1-1 7"/></svg><span>15 sec</span></button>
+          <button class="play" aria-label="Play"><span></span></button>
+          <button class="icon-button" data-skip="15" aria-label="Forward 15 seconds"><svg viewBox="0 0 24 24"><path d="M18 8h4V4M21 8a9 9 0 1 0 1 7"/></svg><span>15 sec</span></button>
+          <button class="icon-button next" aria-label="Next chapter"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 6l10 6-10 6z"/></svg><span>Next</span></button>
+        </div>
+        <button class="chapter-button" id="open-picker"><span><strong>Matthew 1</strong><small>Choose a chapter</small></span><svg viewBox="0 0 24 24"><path d="m7 9 5 5 5-5"/></svg></button>
+      </div>
+    </div>
+  </section>
+  <section class="picker" hidden><header class="picker-head"><strong>Today’s chapters</strong><button class="done">Done</button></header><div class="chapter-grid"></div></section>
+</main>
+<script>
+  const chapters=[['Matthew 1','Gospels'],['Genesis 1','The Law'],['Romans 1','Paul & Hebrews'],['1 Thessalonians 1','Letters'],['Job 1','Wisdom'],['Psalm 1','Psalms'],['Proverbs 1','Proverbs'],['Joshua 1','History'],['Isaiah 1','Prophets'],['Acts 1','Acts']];
+  let current=0,playing=false,elapsed=0;const duration=240;
+  const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+  function showView(name){$('#read-view').hidden=name!=='read';$('#listen-view').hidden=name!=='listen';$$('[data-view]').forEach(b=>b.setAttribute('aria-selected',b.dataset.view===name));}
+  function render(){const [ref,list]=chapters[current];$('.now h1').textContent=ref;$('.now p').textContent=`List ${String(current+1).padStart(2,'0')} · ${list}`;$('.count').textContent=`${current+1} of 10`;$('#open-picker strong').textContent=ref;$('.prev').disabled=current===0;$('.next').disabled=current===9;$('.play').dataset.playing=playing;$('.play').ariaLabel=playing?'Pause':'Play';$('.elapsed').textContent=`${Math.floor(elapsed/60)}:${String(elapsed%60).padStart(2,'0')}`;$('.fill').style.width=`${elapsed/duration*100}%`;$$('.chapter-grid button').forEach((b,i)=>b.setAttribute('aria-current',i===current));}
+  $('.chapter-grid').innerHTML=chapters.map(([r,l],i)=>`<button data-index="${i}"><strong>${r}</strong><small>${l}</small></button>`).join('');
+  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.view)showView(b.dataset.view);if(b.classList.contains('play'))playing=!playing;if(b.classList.contains('prev')&&current)current--,elapsed=0;if(b.classList.contains('next')&&current<9)current++,elapsed=0;if(b.dataset.skip)elapsed=Math.max(0,Math.min(duration,elapsed+Number(b.dataset.skip)));if(b.id==='open-picker')$('.picker').hidden=false;if(b.classList.contains('done'))$('.picker').hidden=true;if(b.dataset.index){current=Number(b.dataset.index);elapsed=0;$('.picker').hidden=true}render()});
+  setInterval(()=>{if(!playing)return;elapsed++;if(elapsed>=duration){elapsed=0;if(current<9)current++;else playing=false}render()},1000);render();
+</script>
+</body>
+</html>
