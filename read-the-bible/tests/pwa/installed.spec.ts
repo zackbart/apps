@@ -83,7 +83,7 @@ test("profile restore bypasses the prior reader snapshot", async ({ page, contex
   expect(page.url()).not.toContain("profile-restored");
 });
 
-test("a saved translation replaces the offline snapshot", async ({ page, context }) => {
+test("audio availability follows the saved translation online and offline", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await page.evaluate(async () => {
@@ -96,17 +96,28 @@ test("a saved translation replaces the offline snapshot", async ({ page, context
   });
   await page.goto("/preferences");
   await expect(page.locator("#translation-options")).toBeVisible();
+  await page.locator('#translation-options input[value="bsb"]').check({ force: true });
+  await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-sub")).toContainText("Berean Standard Bible");
+  await expect(page.locator("#chapter-listen")).toBeVisible();
+
+  await page.goto("/preferences");
+  await expect(page.locator("#translation-options")).toBeVisible();
   await page.locator('#translation-options input[value="kjv"]').check({ force: true });
   await expect(page.locator("#reading-message")).toHaveText("Version saved.");
 
   await page.goto("/");
   await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+  await expect(page.locator("#chapter-listen")).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
 
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+  await expect(page.locator("#chapter-listen")).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
 });
 

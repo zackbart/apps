@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { audioForChapter } from "../src/audio.ts";
+import { audioForChapter, audioForTranslation } from "../src/audio.ts";
 import { LISTS } from "../src/plan.ts";
 
 const chapters = LISTS.flatMap((list) => list.chapters);
@@ -24,4 +24,10 @@ test("invalid chapter requests do not produce source URLs", () => {
   assert.equal(audioForChapter("NOPE", 1), null);
   assert.equal(audioForChapter("GEN", 0), null);
   assert.equal(audioForChapter("GEN", 1.5), null);
+});
+
+test("the API only attaches BSB audio to BSB text", () => {
+  assert.ok(audioForTranslation("bsb", "JHN", 3));
+  assert.equal(audioForTranslation("esv", "JHN", 3), null);
+  assert.equal(audioForTranslation("kjv", "JHN", 3), null);
 });

@@ -1,5 +1,5 @@
 import { readingEmail, type EmailContentPreference, type FontPreference } from "./email";
-import { audioForChapter, type AudioChapter } from "./audio";
+import { audioForTranslation, type AudioChapter } from "./audio";
 import { kindleDocument } from "./kindle";
 import { LISTS } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
@@ -276,7 +276,11 @@ async function attachVerses(
     if (verses.length === 0) {
       throw new Error(`Missing ${translation.toUpperCase()} text for ${reading.reference}`);
     }
-    return { ...reading, verses, audio: audioForChapter(reading.bookCode, reading.chapter) };
+    return {
+      ...reading,
+      verses,
+      audio: audioForTranslation(translation, reading.bookCode, reading.chapter),
+    };
   });
 }
 

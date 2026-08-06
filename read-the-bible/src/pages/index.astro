@@ -369,11 +369,17 @@ import TypeSheet from "../components/TypeSheet.astro";
   // ---------------------------------------------------------------------------
 
   function renderReadings(data: ReadingsPayload): void {
-    visiblePayload = data;
     todayDate.textContent = data.dateLabel;
     todayDate.disabled = false;
     availableToRewind = Number.isInteger(data.rewindAvailable) ? data.rewindAvailable : 0;
-    readings = data.readings;
+    // Old offline snapshots may predate translation-aware audio metadata.
+    // Enforce the same rule in the client so an unsupported recording never
+    // flashes into view while the fresh network payload is loading.
+    readings = data.readings.map((reading) => ({
+      ...reading,
+      audio: reading.audio?.translation === data.translation.id ? reading.audio : null,
+    }));
+    visiblePayload = { ...data, readings };
     translation = data.translation;
     readingEnd.hidden = readings.length === 0;
     dock.hidden = readings.length === 0;
