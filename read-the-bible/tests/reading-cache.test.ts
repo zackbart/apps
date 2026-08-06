@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bootstrap } from "../src/client/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Bootstrap, ReadingsPayload } from "../src/client/shared";
 
 class MemoryCache {
   entries = new Map<string, Response>();
@@ -43,6 +43,18 @@ const snapshot = (date: string): Bootstrap => ({
   },
 });
 
+const translatedSnapshot = (date: string, translation: "esv" | "kjv"): Bootstrap => {
+  const data = snapshot(date);
+  data.translation = { ...data.translation, id: translation, shortName: translation.toUpperCase() };
+  data.profile.translationPreference = translation;
+  return data;
+};
+
+const readingsPayload = (data: Bootstrap): ReadingsPayload => {
+  const { profile: _profile, ...readings } = data;
+  return readings;
+};
+
 beforeEach(() => {
   storage.clear();
   cache = new MemoryCache();
@@ -56,6 +68,12 @@ beforeEach(() => {
     open: async () => cache,
     delete: async () => { cache.entries.clear(); return true; },
   });
+  vi.stubGlobal("navigator", { onLine: true, connection: { saveData: false } });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("reading snapshot dates", () => {
@@ -122,5 +140,120 @@ describe("reader-scoped snapshots", () => {
     await staleWrite;
 
     expect(cache.entries.size).toBe(0);
+  });
+});
+
+describe("tomorrow prefetch", () => {
+  it("does not request a valid snapshot in the current scope and translation", async () => {
+    vi.useFakeTimers();
+    const { prefetchTomorrow, writeReadingSnapshot } = await import("../src/client/reading-cache");
+    await writeReadingSnapshot(snapshot("2026-08-06"));
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+
+    prefetchTomorrow(snapshot("2026-08-05"));
+    await vi.runAllTimersAsync();
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("replaces a tomorrow snapshot from another translation", async () => {
+    vi.useFakeTimers();
+    const { prefetchTomorrow, writeReadingSnapshot } = await import("../src/client/reading-cache");
+    await writeReadingSnapshot(translatedSnapshot("2026-08-06", "kjv"));
+    const fetch = vi.fn(async () => new Response(JSON.stringify(
+      readingsPayload(translatedSnapshot("2026-08-06", "esv")),
+    ), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    prefetchTomorrow(translatedSnapshot("2026-08-05", "esv"));
+    await vi.runAllTimersAsync();
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledWith("/api/readings?date=2026-08-06");
+  });
+
+  it("prefetches when the stored snapshot cannot be parsed", async () => {
+    vi.useFakeTimers();
+    const { prefetchTomorrow, readingCacheScope } = await import("../src/client/reading-cache");
+    const scope = readingCacheScope();
+    await cache.put(
+      `https://readthebible.test/__read-the-bible/reading/${encodeURIComponent(scope)}/2026-08-06`,
+      new Response("{not json"),
+    );
+    const fetch = vi.fn(async () => new Response(JSON.stringify(
+      readingsPayload(snapshot("2026-08-06")),
+    ), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    prefetchTomorrow(snapshot("2026-08-05"));
+    await vi.runAllTimersAsync();
+
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("cannot reuse a snapshot left behind by a retired scope", async () => {
+    vi.useFakeTimers();
+    const {
+      invalidateReadingSnapshots, prefetchTomorrow, writeReadingSnapshot,
+    } = await import("../src/client/reading-cache");
+    await writeReadingSnapshot(snapshot("2026-08-06"));
+    // Model best-effort deletion failing: generation namespacing must still
+    // prevent the old entry from satisfying the new profile's lookup.
+    cache.delete = async () => false;
+    await invalidateReadingSnapshots(true);
+    const fetch = vi.fn(async () => new Response(JSON.stringify(
+      readingsPayload(snapshot("2026-08-06")),
+    ), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    prefetchTomorrow(snapshot("2026-08-05"));
+    await vi.runAllTimersAsync();
+
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("abandons scheduled work when another tab rotates the scope", async () => {
+    vi.useFakeTimers();
+    const { invalidateReadingSnapshots, prefetchTomorrow } = await import("../src/client/reading-cache");
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+
+    prefetchTomorrow(snapshot("2026-08-05"));
+    await invalidateReadingSnapshots(true);
+    await vi.runAllTimersAsync();
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps storage failures silent and falls back to the network", async () => {
+    vi.useFakeTimers();
+    const { prefetchTomorrow } = await import("../src/client/reading-cache");
+    vi.stubGlobal("caches", { open: async () => { throw new Error("storage denied"); } });
+    const fetch = vi.fn(async () => new Response(JSON.stringify(
+      readingsPayload(snapshot("2026-08-06")),
+    ), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    prefetchTomorrow(snapshot("2026-08-05"));
+    await vi.runAllTimersAsync();
+
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("does no cache or network work while offline", async () => {
+    vi.useFakeTimers();
+    const { prefetchTomorrow } = await import("../src/client/reading-cache");
+    const open = vi.fn();
+    const fetch = vi.fn();
+    vi.stubGlobal("caches", { open });
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("navigator", { onLine: false, connection: { saveData: false } });
+
+    prefetchTomorrow(snapshot("2026-08-05"));
+    await vi.runAllTimersAsync();
+
+    expect(open).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

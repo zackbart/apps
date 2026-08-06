@@ -79,18 +79,26 @@ const validSnapshot = (value: unknown, expectedDate: string): value is Bootstrap
   );
 };
 
-export const readCachedToday = async (): Promise<Bootstrap | null> => {
+const readSnapshot = async (scope: string, date: string): Promise<Bootstrap | null> => {
   if (!("caches" in globalThis)) return null;
-  const scope = readingCacheScope();
-  const date = dateInTimeZone(savedTimeZone());
   try {
     const response = await (await caches.open(CACHE_NAME)).match(snapshotUrl(scope, date));
     if (!response) return null;
     const data: unknown = await response.json();
-    return validSnapshot(data, date) && dateInTimeZone(data.profile.timeZone) === date ? data : null;
+    return validSnapshot(data, date) ? data : null;
   } catch {
     return null;
   }
+};
+
+export const readCachedToday = async (): Promise<Bootstrap | null> => {
+  const scope = readingCacheScope();
+  const date = dateInTimeZone(savedTimeZone());
+  const data = await readSnapshot(scope, date);
+  // A profile restored in another tab retires this generation. Do not render
+  // a snapshot that happened to finish opening after that rotation.
+  if (readingCacheScope() !== scope) return null;
+  return data && dateInTimeZone(data.profile.timeZone) === date ? data : null;
 };
 
 const pruneSnapshots = async (cache: Cache): Promise<void> => {
@@ -170,6 +178,15 @@ export const prefetchTomorrow = (current: Bootstrap): void => {
   setTimeout(() => {
     void (async () => {
       try {
+        // A preference or identity change may rotate the generation between
+        // scheduling this background work and running it.
+        if (readingCacheScope() !== scope) return;
+        const cached = await readSnapshot(scope, tomorrow);
+        if (readingCacheScope() !== scope) return;
+        if (
+          cached?.profile.translationPreference === current.profile.translationPreference
+          && cached.translation.id === current.translation.id
+        ) return;
         const response = await fetch(`/api/readings?date=${encodeURIComponent(tomorrow)}`);
         if (!response.ok) return;
         const readings = await response.json() as ReadingsPayload;
