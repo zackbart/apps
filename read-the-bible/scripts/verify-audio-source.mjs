@@ -1,6 +1,6 @@
 // Audits our generated chapter URLs against OpenBible's published directory
 // without downloading five gigabytes of audio or sending 1,189 HEAD requests.
-import { audioForChapter } from "../src/audio.ts";
+import { bsbSourceUrl } from "../src/audio.ts";
 import { LISTS } from "../src/plan.ts";
 
 const INDEX = "https://openbible.com/audio/souer/";
@@ -10,7 +10,7 @@ if (!response.ok) throw new Error(`Audio index returned ${response.status}`);
 const index = await response.text();
 const published = new Set([...index.matchAll(/href="(BSB_[^"]+\.mp3)"/g)].map((match) => match[1]));
 const expected = new Set(LISTS.flatMap((list) => list.chapters).map((chapter) => {
-  const url = audioForChapter(chapter.bookCode, chapter.chapter)?.url;
+  const url = bsbSourceUrl(chapter.bookCode, chapter.chapter);
   if (!url) throw new Error(`No audio mapping for ${chapter.bookCode} ${chapter.chapter}`);
   return new URL(url).pathname.split("/").pop();
 }));

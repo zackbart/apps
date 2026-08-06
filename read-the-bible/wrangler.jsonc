@@ -40,6 +40,14 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Private origin for chapter audio. It has no r2.dev URL; the Worker is the
+  // only playback surface and preserves byte ranges for seeking.
+  "r2_buckets": [
+    {
+      "binding": "AUDIO",
+      "bucket_name": "readthebible-audio"
+    }
+  ],
   "observability": {
     "enabled": true
   },
@@ -76,6 +84,14 @@
           "database_name": "readthebible-db-preview",
           "database_id": "240dfe01-86ee-4d26-b99e-8ec803602102",
           "migrations_dir": "migrations"
+        }
+      ],
+      // Bindings do not inherit into named environments. Preview deliberately
+      // reads the same immutable audio corpus rather than duplicating it.
+      "r2_buckets": [
+        {
+          "binding": "AUDIO",
+          "bucket_name": "readthebible-audio"
         }
       ],
       "observability": {

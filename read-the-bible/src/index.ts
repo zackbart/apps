@@ -1,5 +1,6 @@
 import { readingEmail, type EmailContentPreference, type FontPreference } from "./email";
 import { audioForTranslation, type AudioChapter } from "./audio";
+import { serveAudio } from "./audio-storage";
 import { kindleDocument } from "./kindle";
 import { LISTS } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
@@ -7,6 +8,7 @@ import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./tra
 
 interface Env {
   DB: D1Database;
+  AUDIO: R2Bucket;
   ASSETS: Fetcher;
   EMAIL?: {
     send(message: {
@@ -1206,7 +1208,7 @@ async function handleDebug(request: Request, env: Env, pathname: string): Promis
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, _context): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
@@ -1214,6 +1216,9 @@ export default {
     if (request.method === "GET" && url.pathname === "/reset") return resetDevice(request);
     if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
     if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/api/audio/")) {
+      return serveAudio(request, env.AUDIO);
+    }
     if (request.method === "GET" && url.pathname === "/api/profile") return getProfile(request, env);
     if (request.method === "GET" && url.pathname === "/api/push/key") return getPushKey(env);
     if (request.method === "GET" && url.pathname === "/email-preview") return emailPreview(request, env);
