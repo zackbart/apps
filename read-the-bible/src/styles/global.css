@@ -159,7 +159,21 @@ a:hover { text-decoration-color:transparent; }
    --------------------------------------------------------------------------- */
 
 .chapter-title { margin:26px 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
-.chapter-sub { margin:0 0 28px; color:var(--faint); font-size:13px; }
+.chapter-sub { margin:0 0 12px; color:var(--faint); font-size:13px; }
+.listen-button {
+  display:inline-flex; align-items:center; gap:8px; min-height:34px;
+  margin:0 0 28px -8px; padding:0 9px 0 8px; border:0; border-radius:17px;
+  background:none; color:var(--muted); font-size:12px; cursor:pointer;
+  touch-action:manipulation;
+}
+.listen-button:hover { background:var(--hair); color:var(--ink); }
+.listen-button:disabled { color:var(--faint); cursor:wait; }
+.listen-mark {
+  display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px;
+  border:1px solid currentColor; border-radius:50%; padding-left:1px; font-size:8px;
+}
+.listen-meta { color:var(--faint); }
+.listen-meta::before { content:"·"; margin-right:8px; }
 .chapter-text {
   margin:0; font-family:var(--font-reading); font-size:var(--reading-size);
   line-height:var(--reading-leading); font-weight:var(--reading-weight);
@@ -464,6 +478,69 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .dock-type[aria-expanded="true"] { background:var(--ink); color:var(--paper); }
 
 /* ---------------------------------------------------------------------------
+   Listening ribbon
+
+   The recording is supporting apparatus to the open chapter, so its player
+   is a narrow ruled slip above the reading dock rather than a second, heavier
+   dock. The timeline is the only ink-filled gesture: a moving bookmark across
+   the recording. It follows the dock out of the way while the reader scrolls.
+   --------------------------------------------------------------------------- */
+
+.audio-player {
+  position:fixed; z-index:30; left:50%; translate:-50% 0;
+  bottom:calc(82px + env(safe-area-inset-bottom) + var(--viewport-bottom));
+  width:min(34em,calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px));
+  padding:10px 14px 11px; border:1px solid var(--rule); border-radius:18px;
+  background:var(--paper); box-shadow:var(--lift);
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),opacity .2s linear,
+    bottom .25s cubic-bezier(.3,.9,.3,1);
+}
+.audio-player[data-hidden] { transform:translateY(180px); opacity:0; pointer-events:none; }
+.audio-head { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:5px; min-height:29px; }
+.audio-head > span { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.audio-head strong { overflow:hidden; font-size:13px; font-weight:600; line-height:18px; text-overflow:ellipsis; white-space:nowrap; }
+.audio-head small { overflow:hidden; color:var(--faint); font-size:10px; line-height:16px; text-overflow:ellipsis; white-space:nowrap; }
+.audio-head button,
+.audio-transport button {
+  display:inline-flex; align-items:center; justify-content:center; border:0; background:none;
+  cursor:pointer; touch-action:manipulation;
+}
+.audio-rate { min-width:34px; height:28px; border-radius:14px !important; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+.audio-close { width:28px; height:28px; border-radius:14px; color:var(--faint); font-size:20px; font-weight:300; }
+.audio-rate:hover,.audio-close:hover,.audio-transport button:hover:not(:disabled) { background:var(--hair); color:var(--ink); }
+.audio-timeline { display:grid; grid-template-columns:34px minmax(0,1fr) 34px; align-items:center; gap:7px; }
+.audio-timeline span { color:var(--faint); font-size:9px; line-height:14px; font-variant-numeric:tabular-nums; }
+.audio-timeline span:last-child { text-align:right; }
+.audio-timeline input {
+  --audio-progress:0%; width:100%; height:20px; margin:0; padding:0;
+  appearance:none; background:transparent; cursor:pointer;
+}
+.audio-timeline input::-webkit-slider-runnable-track {
+  height:2px; border-radius:1px;
+  background:linear-gradient(to right,var(--ink) var(--audio-progress),var(--rule) var(--audio-progress));
+}
+.audio-timeline input::-moz-range-track { height:2px; border:0; border-radius:1px; background:var(--rule); }
+.audio-timeline input::-moz-range-progress { height:2px; border-radius:1px; background:var(--ink); }
+.audio-timeline input::-webkit-slider-thumb {
+  width:10px; height:10px; margin-top:-4px; border:0; border-radius:50%;
+  appearance:none; background:var(--ink);
+}
+.audio-timeline input::-moz-range-thumb { width:10px; height:10px; border:0; border-radius:50%; background:var(--ink); }
+.audio-timeline input:disabled { cursor:wait; opacity:.55; }
+.audio-transport { display:flex; align-items:center; justify-content:center; gap:9px; height:36px; }
+.audio-transport button { width:38px; height:34px; border-radius:17px; color:var(--muted); font-size:15px; }
+.audio-transport button:disabled { color:var(--hair); cursor:not-allowed; }
+.audio-transport button small { margin:2px 0 0 -2px; font-size:8px; font-variant-numeric:tabular-nums; }
+.audio-transport .audio-toggle { width:42px; height:42px; border-radius:50%; background:var(--ink); color:var(--paper); font-size:13px; }
+.audio-transport .audio-toggle:hover:not(:disabled) { background:var(--ink); color:var(--paper); transform:scale(1.04); }
+.audio-player[data-state="loading"] .audio-toggle { animation:audio-pulse 1s ease-in-out infinite alternate; }
+@keyframes audio-pulse { to { opacity:.48; } }
+.audio-message { margin:5px 0 1px; color:var(--muted); font-size:10px; line-height:15px; text-align:center; text-wrap:pretty; }
+.sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+body:has(.audio-player:not([hidden])) .page { padding-bottom:calc(270px + var(--install-bar,0px) + var(--viewport-bottom)); }
+
+/* ---------------------------------------------------------------------------
    Sheets
    The one place that layers, floats, and rounds. Four things use it now: the
    day's ten, type & surface, the walkthrough, and the reminder invitation.
@@ -663,6 +740,7 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
    down entirely — the sheet is the whole conversation until it goes. */
 html:has(.sheet-root[data-state="open"]) .topbar { transform:translateY(calc(-100% - 4px)); }
 html:has(.sheet-root[data-state="open"]) .dock { transform:translateY(88px); opacity:0; pointer-events:none; }
+html:has(.sheet-root[data-state="open"]) .audio-player { transform:translateY(180px); opacity:0; pointer-events:none; }
 html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-events:none; }
 
 /* Every step is placed in the same well and only the well has a height, so
@@ -767,6 +845,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 16px;
   padding:12px 16px calc(12px + env(safe-area-inset-bottom));
   background:var(--paper); border-top:1px solid var(--rule);
+  transition:transform .25s cubic-bezier(.3,.9,.3,1),opacity .2s linear;
 }
 .install-bar p { margin:0; max-width:34em; font-size:13px; line-height:20px; }
 .install-actions { display:flex; align-items:center; gap:12px; margin-left:auto; }
@@ -776,6 +855,13 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    Its height is measured and published by BaseLayout, because the copy is two
    lines on some phones and one on others. */
 body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) + 14px + var(--viewport-bottom)); }
+body:has(.install-bar:not([hidden])) .audio-player { bottom:calc(var(--install-bar,0px) + 78px + var(--viewport-bottom)); }
+/* Listening is the active task. On short phones the install invitation plus
+   two pieces of playback chrome would leave almost no Scripture visible, so
+   the invitation waits just offscreen and returns when the player closes. */
+body:has(.audio-player:not([hidden])) .install-bar { transform:translateY(100%); opacity:0; pointer-events:none; }
+body:has(.audio-player:not([hidden])) .dock { bottom:calc(14px + env(safe-area-inset-bottom) + var(--viewport-bottom)); }
+body:has(.audio-player:not([hidden])) .audio-player { bottom:calc(78px + env(safe-area-inset-bottom) + var(--viewport-bottom)); }
 @media (min-width:37em) { .install-bar { display:none !important; } }
 
 /* ---------------------------------------------------------------------------
@@ -801,6 +887,7 @@ body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) 
 
 @media (prefers-reduced-motion:reduce) {
   *, .sheet, .sheet-root[data-state="open"] .sheet { transition:none !important; }
+  .audio-player[data-state="loading"] .audio-toggle { animation:none; opacity:.6; }
 }
 
 /* The surface swap cross-fades the whole page as one snapshot (a view

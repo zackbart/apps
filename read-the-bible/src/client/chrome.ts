@@ -20,6 +20,7 @@ const MAX_CHROME_INSET = 180;
 
 const topbar = document.getElementById("topbar");
 const dock = document.getElementById("dock");
+const audioPlayer = document.getElementById("audio-player");
 const progress = document.getElementById("reading-progress");
 
 // ---------------------------------------------------------------------------
@@ -144,9 +145,11 @@ const paint = (): void => {
   if (y > last + THRESHOLD && y > HIDE_AFTER) {
     topbar?.setAttribute("data-hidden", "");
     dock?.setAttribute("data-hidden", "");
+    audioPlayer?.setAttribute("data-hidden", "");
   } else if (y < last - THRESHOLD || y < ALWAYS_SHOW_ABOVE) {
     topbar?.removeAttribute("data-hidden");
     dock?.removeAttribute("data-hidden");
+    audioPlayer?.removeAttribute("data-hidden");
   }
   last = y;
 };
@@ -160,6 +163,7 @@ addEventListener("scroll", () => {
 export const revealChrome = (): void => {
   topbar?.removeAttribute("data-hidden");
   dock?.removeAttribute("data-hidden");
+  audioPlayer?.removeAttribute("data-hidden");
   last = scrollY;
 };
 

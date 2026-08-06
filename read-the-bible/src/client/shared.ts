@@ -1,7 +1,21 @@
 // Types and helpers shared by the reading page and the profile page.
 
 export type Verse = { verse: number; text: string };
-export type Reading = { listId: number; listName: string; reference: string; verses: Verse[] };
+export type AudioChapter = {
+  url: string;
+  translation: "bsb";
+  translationName: string;
+  reader: string;
+};
+export type Reading = {
+  listId: number;
+  listName: string;
+  reference: string;
+  bookCode: string;
+  chapter: number;
+  verses: Verse[];
+  audio: AudioChapter | null;
+};
 export type ListOption = { position: number; reference: string };
 export type ProfileList = { id: number; name: string; position: number; options: ListOption[] };
 export type FontPreference = "lexend" | "crimson-pro" | "lora" | "eb-garamond" | "cardo";

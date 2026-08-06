@@ -17,6 +17,11 @@ import TypeSheet from "../components/TypeSheet.astro";
 
     <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
     <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
+    <button class="listen-button" id="chapter-listen" type="button" aria-label="Listen to this chapter" disabled>
+      <span class="listen-mark" aria-hidden="true">▶</span>
+      <span id="chapter-listen-verb">Listen</span>
+      <span class="listen-meta" id="chapter-listen-meta">BSB · Bob Souer</span>
+    </button>
     <p class="chapter-text" id="chapter-text"></p>
 
     <!-- What is left when the chapter runs out. Turning the page is the dock's
@@ -39,6 +44,35 @@ import TypeSheet from "../components/TypeSheet.astro";
       </div>
     </div>
   </main>
+
+  <!-- Listening is a companion to the page, not another page. It stays close
+       to the reading dock, keeps playing behind the lock screen, and advances
+       through today's ten in their actual list order. -->
+  <aside class="audio-player" id="audio-player" aria-label="Bible audio player" hidden>
+    <audio id="chapter-audio" preload="metadata"></audio>
+    <div class="audio-head">
+      <span>
+        <strong id="audio-reference">Chapter</strong>
+        <small id="audio-context">BSB · Bob Souer</small>
+      </span>
+      <button class="audio-rate" id="audio-rate" type="button" aria-label="Playback speed 1 time. Press to change.">1×</button>
+      <button class="audio-close" id="audio-close" type="button" aria-label="Close audio player">×</button>
+    </div>
+    <div class="audio-timeline">
+      <span id="audio-elapsed">0:00</span>
+      <input id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
+      <span id="audio-remaining">−0:00</span>
+    </div>
+    <div class="audio-transport">
+      <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading">←</button>
+      <button id="audio-back" type="button" aria-label="Back 15 seconds"><span aria-hidden="true">↶</span><small>15</small></button>
+      <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play audio"><span id="audio-toggle-icon" aria-hidden="true">▶</span></button>
+      <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><span aria-hidden="true">↷</span><small>15</small></button>
+      <button id="audio-next" type="button" aria-label="Next chapter in today’s reading">→</button>
+    </div>
+    <p class="audio-message" id="audio-message" role="alert" hidden></p>
+    <p class="sr-only" id="audio-status" aria-live="polite"></p>
+  </aside>
 
   <!-- Where you are in the reading. Only this page has one. -->
   <nav class="dock" id="dock" aria-label="Reading controls">
@@ -96,6 +130,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     readingCacheScope, rotateReadingCacheScope, snapshotWithProfile, writeReadingSnapshot,
   } from "../client/reading-cache";
   import { createSheet } from "../client/sheet";
+  import { createReadingAudio } from "../client/audio";
   import { revealChrome } from "../client/chrome";
   import { startOnboarding } from "../client/onboarding";
 
@@ -110,6 +145,9 @@ import TypeSheet from "../components/TypeSheet.astro";
   const profileEmail = byId<HTMLInputElement>("profile-email");
   const welcomeMessage = byId<HTMLElement>("welcome-message");
   const translationNote = byId<HTMLElement>("translation-note");
+  const chapterListen = byId<HTMLButtonElement>("chapter-listen");
+  const chapterListenVerb = byId<HTMLElement>("chapter-listen-verb");
+  const chapterListenMeta = byId<HTMLElement>("chapter-listen-meta");
 
   const dock = byId<HTMLElement>("dock");
   const dockPrev = byId<HTMLButtonElement>("dock-prev");
@@ -136,6 +174,7 @@ import TypeSheet from "../components/TypeSheet.astro";
   let activeProfile: BootstrapProfile | null = null;
   let readingReady = false;
   let visiblePayload: ReadingsPayload | null = null;
+  let readingAudio: ReturnType<typeof createReadingAudio> | null = null;
 
   const pad = (value: number): string => String(value).padStart(2, "0");
 
@@ -267,6 +306,8 @@ import TypeSheet from "../components/TypeSheet.astro";
     chapterList.textContent = `List ${pad(reading.listId)} · ${reading.listName}`;
     chapterReference.textContent = reading.reference;
     chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${translation ? ` · ${translation.name}` : ""}`;
+    chapterListen.disabled = !reading.audio;
+    chapterListen.hidden = !reading.audio;
     chapterText.innerHTML = reading.verses.map((verse) =>
       `<span class="verse"><span class="verse-number">${verse.verse}&#8239;</span>${escapeHtml(verse.text)}</span>`).join(" ");
 
@@ -276,6 +317,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     dockNext.disabled = current === readings.length - 1;
 
     renderDayList();
+    readingAudio?.chapterChanged(current);
     // A turned page starts at its top, instantly — an animated scroll would
     // only replay the distance the dock exists to remove.
     if (scroll) {
@@ -294,6 +336,34 @@ import TypeSheet from "../components/TypeSheet.astro";
     if (event.key === "ArrowRight") showChapter(current + 1);
   });
 
+  readingAudio = createReadingAudio({
+    elements: {
+      audio: byId<HTMLAudioElement>("chapter-audio"),
+      panel: byId<HTMLElement>("audio-player"),
+      listen: chapterListen,
+      listenVerb: chapterListenVerb,
+      listenMeta: chapterListenMeta,
+      toggle: byId<HTMLButtonElement>("audio-toggle"),
+      toggleIcon: byId<HTMLElement>("audio-toggle-icon"),
+      reference: byId<HTMLElement>("audio-reference"),
+      context: byId<HTMLElement>("audio-context"),
+      elapsed: byId<HTMLElement>("audio-elapsed"),
+      remaining: byId<HTMLElement>("audio-remaining"),
+      seek: byId<HTMLInputElement>("audio-seek"),
+      back: byId<HTMLButtonElement>("audio-back"),
+      forward: byId<HTMLButtonElement>("audio-forward"),
+      previous: byId<HTMLButtonElement>("audio-previous"),
+      next: byId<HTMLButtonElement>("audio-next"),
+      rate: byId<HTMLButtonElement>("audio-rate"),
+      close: byId<HTMLButtonElement>("audio-close"),
+      message: byId<HTMLElement>("audio-message"),
+      status: byId<HTMLElement>("audio-status"),
+    },
+    readings: () => readings,
+    current: () => current,
+    showChapter: (index) => showChapter(index),
+  });
+
   // ---------------------------------------------------------------------------
   // Loading
   // ---------------------------------------------------------------------------
@@ -309,6 +379,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     dock.hidden = readings.length === 0;
     // A translation change re-renders in place; the open chapter stays open.
     showChapter(current, false);
+    readingAudio?.readingsChanged();
     // Only the sentence is replaced, never the paragraph, so the colophon's
     // quieter treatment survives a translation change.
     translationNote.innerHTML = `Scripture from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
@@ -318,6 +389,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     chapterList.textContent = "";
     chapterSub.textContent = "Today’s reading could not be loaded. Check your connection and refresh.";
     chapterText.innerHTML = "";
+    chapterListen.hidden = true;
     readingEnd.hidden = true;
     dock.hidden = true;
   }
