@@ -67,7 +67,18 @@ html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,G
 html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:19px; }
 
 * { box-sizing:border-box; }
-html { font-size:16px; }
+html {
+  font-size:16px;
+  /* The page moves in one direction: down the reading and back up. No pinch,
+     no double-tap-to-zoom, and no sideways drift — nothing here is ever wider
+     than the column, so a horizontal pan could only ever be the page sliding
+     off true. The gesture handler in BaseLayout covers the one case this
+     can't (pinch in iOS Safari), and the text-size-adjust pair stops Safari
+     inflating the reading column on its own when a phone turns landscape. */
+  touch-action:pan-y;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
 /* Installed on a home screen, the native scroll indicator just doubles the
    reading-progress bar — hide it. Safari 18.2+ honors this on iOS; older
    versions ignore it and keep the indicator. */
@@ -141,7 +152,7 @@ a:hover { text-decoration-color:transparent; }
 .page-date {
   display:inline-flex; align-items:center; gap:7px; min-height:32px; margin:-8px -6px -8px 0;
   padding:0 6px; border:0; border-radius:8px; background:none; cursor:pointer;
-  letter-spacing:inherit; text-transform:inherit; touch-action:manipulation;
+  letter-spacing:inherit; text-transform:inherit; touch-action:pan-y;
 }
 .page-date::after {
   content:""; width:5px; height:5px; margin-top:-3px;
@@ -164,7 +175,7 @@ a:hover { text-decoration-color:transparent; }
   display:inline-flex; align-items:center; gap:8px; min-height:34px;
   margin:0 0 28px -8px; padding:0 9px 0 8px; border:0; border-radius:17px;
   background:none; color:var(--muted); font-size:12px; cursor:pointer;
-  touch-action:manipulation;
+  touch-action:pan-y;
 }
 .listen-button:hover { background:var(--hair); color:var(--ink); }
 .listen-button:disabled { color:var(--faint); cursor:wait; }
@@ -214,9 +225,12 @@ a:hover { text-decoration-color:transparent; }
 .text-button:disabled { color:var(--faint); cursor:not-allowed; }
 
 .email-form { display:flex; gap:8px; flex-wrap:wrap; }
+/* 16px, not the 15px the rest of the UI runs at: below 16, iOS zooms the page
+   in on a text field the moment it takes focus, and leaves it there. Same
+   reason for the field in a settings row. */
 .email-form input {
   flex:1 1 220px; min-width:0; height:44px; padding:0 16px;
-  border:1px solid var(--field); border-radius:22px; background:var(--paper); font-size:15px;
+  border:1px solid var(--field); border-radius:22px; background:var(--paper); font-size:16px;
 }
 .email-form input:focus { border-color:var(--ink); outline:none; }
 .email-form input::placeholder { color:var(--faint); }
@@ -256,7 +270,7 @@ a:hover { text-decoration-color:transparent; }
   display:flex; align-items:center; gap:4px; padding:4px;
   border:1px solid var(--rule); border-radius:13px;
 }
-.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; touch-action:manipulation; }
+.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; touch-action:pan-y; }
 .stepper-button:hover:not(:disabled) { background:var(--hair); }
 .stepper-button:disabled { color:var(--hair); cursor:not-allowed; }
 .stepper-value { flex:1 1 auto; text-align:center; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
@@ -329,7 +343,7 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .row-number { flex:0 0 26px; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
 .row input[type="email"], .row input[type="text"] {
   flex:1 1 auto; min-width:0; height:36px; padding:0; border:0; background:none;
-  font-size:15px; text-align:right;
+  font-size:16px; text-align:right;
 }
 .row input:focus { outline:none; }
 .row input::placeholder { color:var(--faint); }
@@ -443,7 +457,7 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   height:40px; border:0; border-radius:20px; background:none; cursor:pointer;
   /* No double-tap-zoom arbitration: a second tap on the same control —
      paging twice, toggling Aa — must land as a tap, immediately. */
-  touch-action:manipulation;
+  touch-action:pan-y;
 }
 /* The targets never give. On a screen too narrow for the whole dock the flex
    shrink would otherwise be spread across every child, taking the arrows down
@@ -503,7 +517,7 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .audio-head button,
 .audio-transport button {
   display:inline-flex; align-items:center; justify-content:center; border:0; background:none;
-  cursor:pointer; touch-action:manipulation;
+  cursor:pointer; touch-action:pan-y;
 }
 .audio-rate { min-width:34px; height:28px; border-radius:14px !important; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
 .audio-close { width:28px; height:28px; border-radius:14px; color:var(--faint); font-size:20px; font-weight:300; }
@@ -514,6 +528,8 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .audio-timeline input {
   --audio-progress:0%; width:100%; height:20px; margin:0; padding:0;
   appearance:none; background:transparent; cursor:pointer;
+  /* The page allows a horizontal pan; scrubbing must win over it here. */
+  touch-action:none;
 }
 .audio-timeline input::-webkit-slider-runnable-track {
   height:2px; border-radius:1px;
@@ -803,7 +819,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 }
 .place-arrow {
   border:0; border-radius:12px; background:none; font-size:19px; cursor:pointer;
-  touch-action:manipulation;
+  touch-action:pan-y;
 }
 .place-arrow:hover:not(:disabled) { background:var(--hair); }
 .place-arrow:disabled { color:var(--hair); cursor:not-allowed; }
