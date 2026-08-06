@@ -100,11 +100,14 @@ a:hover { text-decoration-color:transparent; }
 ::selection { color:var(--paper); background:var(--ink); }
 
 .col { width:100%; max-width:var(--col); margin:0 auto; padding:0 22px; }
-/* Enough room under the last line for the dock, and for the install bar when
-   that is up too — otherwise the colophon ends up underneath them both, which
-   is exactly where it went on a phone. Long-hand, because the narrow override
-   below sets .col's padding as a shorthand and would reset this to nothing. */
-.page { padding-bottom:calc(140px + var(--install-bar,0px) + var(--viewport-bottom)); }
+/* Enough room under the last line for whatever floats over it — the install
+   bar anywhere, the dock on the page that has one — and no more. The dock is
+   52px standing 18px off the bottom, so 104px clears it with a breath left
+   over; a page without a dock only owes the bar. Long-hand, because the
+   narrow override below sets .col's padding as a shorthand and would reset
+   this to nothing. */
+.page { padding-bottom:calc(40px + var(--install-bar,0px) + var(--viewport-bottom)); }
+body:has(.dock) .page { padding-bottom:calc(104px + var(--install-bar,0px) + var(--viewport-bottom)); }
 
 /* ---------------------------------------------------------------------------
    Header
@@ -165,27 +168,27 @@ a:hover { text-decoration-color:transparent; }
 .lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
 .status { padding:60px 0; color:var(--muted); }
 
+/* Listen ⇄ Read. One chip, in both directions: the reading page wears it
+   beside the reference, the player beside "Listening". Quiet on purpose —
+   it changes how the day is taken in, it does not start the day. */
+.mode-switch {
+  display:inline-flex; flex:none; align-items:center; gap:6px; min-height:34px;
+  padding:0 13px 0 11px; border:1px solid var(--rule); border-radius:17px;
+  background:var(--paper); color:var(--ink); font-size:12px; cursor:pointer;
+  touch-action:pan-y; transition:background .15s ease,border-color .15s ease,transform .12s ease;
+}
+.mode-switch svg { flex:none; }
+.mode-switch:hover { background:var(--hair); border-color:var(--field); }
+.mode-switch:active { transform:scale(.97); }
+.mode-switch:disabled { color:var(--faint); cursor:wait; }
+
 /* ---------------------------------------------------------------------------
    The reading
    --------------------------------------------------------------------------- */
 
-.chapter-title { margin:26px 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
-.chapter-sub { margin:0 0 12px; color:var(--faint); font-size:13px; }
-.listen-button {
-  display:inline-flex; align-items:center; gap:9px; min-height:44px;
-  margin:4px 0 30px; padding:0 16px 0 11px; border:1px solid var(--ink); border-radius:22px;
-  background:var(--ink); color:var(--paper); font-size:13px; cursor:pointer;
-  touch-action:pan-y;
-}
-.listen-button:hover { transform:translateY(-1px); }
-.listen-button:active { transform:scale(.985); }
-.listen-button:disabled { color:var(--faint); cursor:wait; }
-.listen-mark {
-  display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px;
-  border:1px solid color-mix(in srgb,currentColor 55%,transparent); border-radius:50%; padding-left:1px; font-size:9px;
-}
-.listen-meta { opacity:.62; }
-.listen-meta::before { content:"·"; margin-right:8px; }
+.chapter-head { display:flex; align-items:center; gap:14px; margin:26px 0 6px; }
+.chapter-title { flex:1; min-width:0; margin:0; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+.chapter-sub { margin:0 0 22px; color:var(--faint); font-size:13px; }
 .chapter-text {
   margin:0; font-family:var(--font-reading); font-size:var(--reading-size);
   line-height:var(--reading-leading); font-weight:var(--reading-weight);
@@ -515,14 +518,10 @@ body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
   border-bottom:1px solid var(--rule); font-size:14px;
 }
 .audio-head strong { font-weight:600; }
-.audio-head button,.audio-transport button,.audio-options button,.audio-chapters,.audio-queue button,.sheet-done {
+.audio-transport button,.audio-options button,.audio-chapters,.audio-queue button,.sheet-done {
   border:0; background:none; cursor:pointer; touch-action:pan-y;
 }
-.audio-close {
-  min-height:36px; padding:0 14px; border:1px solid var(--rule) !important;
-  border-radius:10px; color:var(--ink); font-size:12px;
-}
-.audio-close:hover,.audio-rate:hover { background:var(--hair); }
+.audio-rate:hover { background:var(--hair); }
 .audio-now { align-self:center; padding:38px 0 30px; }
 .audio-chapter { text-align:center; }
 .audio-count { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
@@ -531,42 +530,75 @@ body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
   font-weight:550; line-height:1.02; letter-spacing:-.045em;
 }
 .audio-chapter p { margin:0; color:var(--muted); font-size:13px; }
-.audio-timeline { display:grid; grid-template-columns:42px minmax(0,1fr) 42px; align-items:center; gap:10px; margin-top:42px; }
-.audio-timeline span { color:var(--faint); font-size:10px; font-variant-numeric:tabular-nums; }
-.audio-timeline span:last-child { text-align:right; }
-.audio-timeline input {
-  --audio-progress:0%; width:100%; height:32px; margin:0; padding:0;
+
+/* The scrubber.
+   Two sizes in one control: a hairline track, and a 44px band of input around
+   it that the finger actually lands on. Both track and handle grow while a
+   drag is in progress, the way a native player says "I have you" — the sizes
+   are variables so the handle stays centred on the track at either. */
+.audio-timeline { margin-top:40px; }
+.audio-seek {
+  --audio-progress:0%; --track:5px; --thumb:15px;
+  display:block; width:100%; height:44px; margin:0; padding:0;
   appearance:none; background:transparent; cursor:pointer; touch-action:none;
 }
-.audio-timeline input::-webkit-slider-runnable-track {
-  height:4px; border-radius:2px;
+.audio-seek[data-scrubbing] { --track:9px; --thumb:21px; }
+.audio-seek::-webkit-slider-runnable-track {
+  height:var(--track); border-radius:999px;
   background:linear-gradient(to right,var(--ink) var(--audio-progress),var(--rule) var(--audio-progress));
+  transition:height .16s cubic-bezier(.2,.9,.3,1);
 }
-.audio-timeline input::-moz-range-track { height:4px; border:0; border-radius:2px; background:var(--rule); }
-.audio-timeline input::-moz-range-progress { height:4px; border-radius:2px; background:var(--ink); }
-.audio-timeline input::-webkit-slider-thumb {
-  width:18px; height:18px; margin-top:-7px; border:0; border-radius:50%;
-  appearance:none; background:var(--ink); box-shadow:0 0 0 4px var(--paper);
+.audio-seek::-webkit-slider-thumb {
+  width:var(--thumb); height:var(--thumb); margin-top:calc((var(--track) - var(--thumb)) / 2);
+  border:0; border-radius:50%; appearance:none; background:var(--ink);
+  box-shadow:0 1px 5px rgb(0 0 0 / .22);
+  transition:width .16s cubic-bezier(.2,.9,.3,1),height .16s cubic-bezier(.2,.9,.3,1),margin-top .16s cubic-bezier(.2,.9,.3,1);
 }
-.audio-timeline input::-moz-range-thumb { width:18px; height:18px; border:4px solid var(--paper); border-radius:50%; background:var(--ink); }
-.audio-timeline input:disabled { cursor:wait; opacity:.55; }
+.audio-seek::-moz-range-track { height:var(--track); border:0; border-radius:999px; background:var(--rule); }
+.audio-seek::-moz-range-progress { height:var(--track); border-radius:999px; background:var(--ink); }
+.audio-seek::-moz-range-thumb {
+  width:var(--thumb); height:var(--thumb); border:0; border-radius:50%;
+  background:var(--ink); box-shadow:0 1px 5px rgb(0 0 0 / .22);
+}
+.audio-seek:disabled { cursor:wait; opacity:.5; }
+.audio-times {
+  display:flex; justify-content:space-between; margin-top:1px;
+  color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums;
+}
+
 .audio-transport {
-  display:grid; grid-template-columns:1fr 1fr 82px 1fr 1fr; align-items:center;
-  gap:5px; margin:0 0 24px;
+  display:grid; grid-template-columns:1fr 1fr 84px 1fr 1fr; align-items:center;
+  gap:4px; margin:0 0 24px;
 }
 .audio-transport button {
-  display:grid; min-width:0; min-height:66px; place-items:center;
-  border-radius:30px; color:var(--muted);
+  display:grid; min-width:0; min-height:64px; place-items:center;
+  border-radius:32px; color:var(--ink);
+  transition:background .15s ease,transform .12s ease;
 }
-.audio-transport svg { width:29px; height:29px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.audio-transport svg text { fill:currentColor; stroke:none; font-size:8px; font-family:var(--font-ui); font-weight:600; }
-.audio-transport button:hover:not(:disabled) { background:var(--hair); color:var(--ink); }
+/* Only the seek pair is drawn here; the Lucide icons carry their own fill and
+   stroke as attributes, and a blanket rule would quietly override them. */
+.seek-icon {
+  width:30px; height:30px;
+  fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round;
+}
+.seek-icon text {
+  fill:currentColor; stroke:none;
+  font-family:var(--font-ui); font-size:8.5px; font-weight:600; letter-spacing:-.02em;
+}
+.audio-transport button:hover:not(:disabled) { background:var(--hair); }
+.audio-transport button:active:not(:disabled) { transform:scale(.93); }
 .audio-transport button:disabled { color:var(--hair); cursor:not-allowed; }
 .audio-transport .audio-toggle {
-  width:80px; height:80px; min-height:80px; justify-self:center; border-radius:50%;
-  background:var(--ink); color:var(--paper); font-size:24px;
+  width:78px; height:78px; min-height:78px; justify-self:center; border-radius:50%;
+  background:var(--ink); color:var(--paper);
 }
-.audio-transport .audio-toggle:hover:not(:disabled) { background:var(--ink); color:var(--paper); transform:scale(1.035); }
+.audio-transport .audio-toggle:hover:not(:disabled) { background:var(--ink); transform:scale(1.04); }
+.audio-transport .audio-toggle:active:not(:disabled) { transform:scale(.95); }
+/* The play triangle is optically left-heavy in its own box; nudging it right
+   puts its centre of mass on the centre of the circle. */
+.audio-toggle-play { margin-left:3px; }
+.audio-toggle[data-playing="true"] .audio-toggle-play,
+.audio-toggle:not([data-playing="true"]) .audio-toggle-pause { display:none; }
 .audio-player[data-state="loading"] .audio-toggle { animation:audio-pulse 1s ease-in-out infinite alternate; }
 @keyframes audio-pulse { to { opacity:.48; } }
 .audio-options {
@@ -582,7 +614,7 @@ body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
   background:var(--paper) !important; font-weight:600;
 }
 .audio-chapters:hover { background:var(--hair) !important; }
-.audio-chapters svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
+.audio-chapters svg { flex:none; }
 .sheet-done { margin-left:auto; padding:7px 0 7px 10px; font-size:13px; font-weight:600; }
 #audio-sheet .sheet-title { justify-content:flex-start; }
 #audio-sheet .sheet-meta { margin-left:auto; }
@@ -951,6 +983,9 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
 
 @media (prefers-reduced-motion:reduce) {
   *, .sheet, .sheet-root[data-state="open"] .sheet { transition:none !important; }
+  /* `*` does not reach a shadow slider part, and the scrubber's grow-on-grab
+     is the one place that matters. */
+  .audio-seek::-webkit-slider-runnable-track,.audio-seek::-webkit-slider-thumb { transition:none !important; }
   .audio-player { animation:none; }
   .audio-player[data-state="loading"] .audio-toggle { animation:none; opacity:.6; }
 }
