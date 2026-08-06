@@ -102,12 +102,13 @@ a:hover { text-decoration-color:transparent; }
 .col { width:100%; max-width:var(--col); margin:0 auto; padding:0 22px; }
 /* Enough room under the last line for whatever floats over it — the install
    bar anywhere, the dock on the page that has one — and no more. The dock is
-   52px standing 18px off the bottom, so 104px clears it with a breath left
-   over; a page without a dock only owes the bar. Long-hand, because the
-   narrow override below sets .col's padding as a shorthand and would reset
-   this to nothing. */
+   52px standing 18px off the bottom, so its footprint is 70px and 92px leaves
+   the same 22px of air under the last line that the colophon has above it; a
+   page without a dock only owes the bar. Long-hand, because the narrow
+   override below sets .col's padding as a shorthand and would reset this to
+   nothing. */
 .page { padding-bottom:calc(40px + var(--install-bar,0px) + var(--viewport-bottom)); }
-body:has(.dock) .page { padding-bottom:calc(104px + var(--install-bar,0px) + var(--viewport-bottom)); }
+body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(--viewport-bottom)); }
 
 /* ---------------------------------------------------------------------------
    Header
@@ -205,7 +206,12 @@ body:has(.dock) .page { padding-bottom:calc(104px + var(--install-bar,0px) + var
    dock, which is always there, so nothing down here repeats it. */
 .reading-end { margin-top:44px; padding-top:22px; border-top:1px solid var(--rule); }
 .reading-end p { margin:0 0 12px; color:var(--muted); font-size:14px; }
-.colophon { margin:32px 0 0; color:var(--faint); font-size:12px; line-height:19px; }
+/* The colophon's separation belongs to the offer above it, not to the rule.
+   A reader who has already saved their place never sees that form, and the
+   margin it earned would otherwise stack onto the rule's own 22px and leave
+   the credits floating in the middle of nowhere. */
+.colophon { margin:0; color:var(--faint); font-size:12px; line-height:19px; }
+.welcome:not([hidden]) + .colophon { margin-top:32px; }
 .colophon p { margin:0 0 8px; }
 .colophon p:last-child { margin-bottom:0; }
 
