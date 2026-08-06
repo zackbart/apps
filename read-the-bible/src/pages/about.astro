@@ -3,6 +3,28 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
 import TypeSheet from "../components/TypeSheet.astro";
 import { LISTS } from "../plan";
+import { AUDIO_SOURCES, AUDIO_TRANSLATIONS, type AudioSource, type AudioTranslation } from "../audio";
+import { TRANSLATIONS } from "../translations";
+
+// One sentence per recording, naming the editions that came from it. The credit
+// is assembled rather than written out, so an edition gained, lost, or ingested
+// from somewhere new cannot leave this paragraph attributing it to the wrong
+// recording.
+const credits: { source: AudioSource; ids: AudioTranslation[] }[] = [];
+for (const id of AUDIO_TRANSLATIONS) {
+  const source = AUDIO_SOURCES[id];
+  const existing = credits.find((credit) => credit.source.href === source.href);
+  if (existing) existing.ids.push(id);
+  else credits.push({ source, ids: [id] });
+}
+
+const inWords = (ids: readonly AudioTranslation[]): string => {
+  const names = ids.map((id) => TRANSLATIONS[id].shortName);
+  if (names.length < 2) return names.join("");
+  // Keeping the serial comma the rest of the colophon uses.
+  if (names.length === 2) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+};
 
 // The lists are built from the same plan the rotation runs on, so this page
 // cannot drift from what a reader is actually cycling through.
@@ -52,7 +74,9 @@ const lists = LISTS.map((list) => {
     <div class="colophon">
       <p>The lists, and the case for reading this way, are set out in <a href="https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf" rel="external">Professor Horner’s own words</a>.</p>
       <p>Scripture text comes from <a href="https://github.com/javascripture/javascripture" rel="external">JavaScripture</a> and licensed editions generated for personal use with <a href="https://github.com/jadenzaleski/bible-translations" rel="external">BibleTranslations</a>. Your translation and typeface are set in <a href="/preferences">Preferences</a>.</p>
-      <p>BSB audio is the public-domain <a href="https://audiobible.org/" rel="external">Berean Standard Audio Bible</a>, read by Bob Souer. CSB, ESV, NASB, and NIV audio comes from the corresponding <a href="https://www.bible.com/audio-bible" rel="external">YouVersion audio editions</a>.</p>
+      <p>{credits.map(({ source, ids }, index) => (
+        <Fragment>{index > 0 && " "}{inWords(ids)} audio {source.publicDomain ? "is the public-domain " : "comes from the corresponding "}<a href={source.href} rel="external">{source.name}</a>{source.reader && `, read by ${source.reader}`}.</Fragment>
+      ))}</p>
     </div>
   </main>
 

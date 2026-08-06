@@ -1,6 +1,7 @@
 // Build-time option data for the preferences menu and the profile page, so the
 // two lists cannot drift apart. Names and notes are reader-facing copy.
 import type { FontPreference, SurfaceChoice, TranslationPreference } from "./client/shared";
+import { TRANSLATIONS } from "./translations";
 
 export type Option<T> = { value: T; name: string; note: string };
 export type TranslationOption = Option<TranslationPreference> & { short: string };
@@ -20,14 +21,25 @@ export const FONT_OPTIONS: Option<FontPreference>[] = [
   { value: "lexend", name: "Lexend", note: "Sans serif, built for easy reading." },
 ];
 
-export const TRANSLATION_OPTIONS: TranslationOption[] = [
-  { value: "bsb", short: "BSB", name: "Berean Standard Bible", note: "modern and literal" },
-  { value: "csb", short: "CSB", name: "Christian Standard Bible", note: "modern and readable" },
-  { value: "esv", short: "ESV", name: "English Standard Version", note: "modern and literal" },
-  { value: "nasb", short: "NASB", name: "New American Standard Bible", note: "modern and formal" },
-  { value: "niv", short: "NIV", name: "New International Version", note: "modern and widely read" },
-  { value: "nlt", short: "NLT", name: "New Living Translation", note: "modern and meaning-based" },
-  { value: "kjv", short: "KJV", name: "King James Version", note: "the 1611 Authorized Version" },
-  { value: "asv", short: "ASV", name: "American Standard Version", note: "the 1901 revision" },
-  { value: "web", short: "WEB", name: "World English Bible", note: "modern, public domain" },
-];
+// The order the chips are laid out in, and the half-sentence each one gets
+// under the picker. Names and abbreviations are not repeated here — they come
+// from the same table the API, the colophon, and the email footer read.
+const TRANSLATION_NOTES: Record<TranslationPreference, string> = {
+  bsb: "modern and literal",
+  csb: "modern and readable",
+  esv: "modern and literal",
+  nasb: "modern and formal",
+  niv: "modern and widely read",
+  nlt: "modern and meaning-based",
+  kjv: "the 1611 Authorized Version",
+  asv: "the 1901 revision",
+  web: "modern, public domain",
+};
+
+export const TRANSLATION_OPTIONS: TranslationOption[] =
+  (Object.keys(TRANSLATION_NOTES) as TranslationPreference[]).map((value) => ({
+    value,
+    short: TRANSLATIONS[value].shortName,
+    name: TRANSLATIONS[value].name,
+    note: TRANSLATION_NOTES[value],
+  }));

@@ -2,26 +2,58 @@
 // Bible Hub/OpenBible publish one MP3 per chapter, read by Bob Souer. Clients
 // only see our same-origin R2 route; the publisher URL is used by the explicit
 // migration tooling and never becomes part of the browser contract.
-// Licensed CSB, ESV, NASB, and NIV audio is ingested separately from the
-// corresponding YouVersion editions and uses that same private R2 contract.
+// The licensed editions are ingested separately from the corresponding
+// YouVersion editions and use that same private R2 contract.
+
+import { TRANSLATIONS, type TranslationPreference } from "./translations.ts";
+
+// The one list of editions with a recording behind them. The route, the
+// player's credit, the colophon, and the upload tool all read it, so a sixth
+// edition is added here and nowhere else.
+export const AUDIO_TRANSLATIONS = ["bsb", "csb", "esv", "nasb", "niv"] as const satisfies readonly TranslationPreference[];
+export type AudioTranslation = typeof AUDIO_TRANSLATIONS[number];
+
+// Where each recording came from, and who reads it. `reader` names a narrator,
+// and only the public-domain BSB recording has one we can credit — the licensed
+// editions name no one rather than putting the app's own name where a person
+// belongs. The colophon builds its credit from this, so an edition can never be
+// attributed to a recording it did not come from.
+export type AudioSource = { name: string; href: string; publicDomain: boolean; reader?: string };
+
+const YOUVERSION: AudioSource = {
+  name: "YouVersion audio editions",
+  href: "https://www.bible.com/audio-bible",
+  publicDomain: false,
+};
+
+export const AUDIO_SOURCES: Record<AudioTranslation, AudioSource> = {
+  bsb: {
+    name: "Berean Standard Audio Bible",
+    href: "https://audiobible.org/",
+    publicDomain: true,
+    reader: "Bob Souer",
+  },
+  csb: YOUVERSION,
+  esv: YOUVERSION,
+  nasb: YOUVERSION,
+  niv: YOUVERSION,
+};
 
 export type AudioChapter = {
   url: string;
-  translation: "bsb" | "csb" | "esv" | "nasb" | "niv";
+  translation: AudioTranslation;
   translationName: string;
   reader?: string;
 };
 
 const BSB_AUDIO_SOURCE = "https://openbible.com/audio/souer";
-const R2_AUDIO_TRANSLATIONS = {
-  bsb: { translationName: "Berean Standard Bible", reader: "Bob Souer" },
-  csb: { translationName: "Christian Standard Bible", reader: "Read the Bible" },
-  esv: { translationName: "English Standard Version", reader: "Read the Bible" },
-  nasb: { translationName: "New American Standard Bible", reader: "Read the Bible" },
-  niv: { translationName: "New International Version", reader: "Read the Bible" },
-} as const;
 
-const MISSING_AUDIO = new Set(["csb/2CH/007.mp3"]);
+// Chapters the publisher never shipped. Shared with the upload tool so it can
+// skip the same files instead of failing on them.
+export const MISSING_AUDIO = new Set(["csb/2CH/007.mp3"]);
+
+const isAudioTranslation = (value: string): value is AudioTranslation =>
+  (AUDIO_TRANSLATIONS as readonly string[]).includes(value);
 
 // [canonical book number, OpenBible filename abbreviation]. The keys are the
 // same USFM-style codes used by plan.ts and the D1 verse rows.
@@ -44,19 +76,8 @@ const BSB_BOOKS: Record<string, readonly [number, string]> = {
 
 const pad = (value: number, length: number): string => String(value).padStart(length, "0");
 
-export function audioForChapter(bookCode: string, chapter: number): AudioChapter | null {
-  const key = audioObjectKey("bsb", bookCode, chapter);
-  if (!key) return null;
-  return {
-    url: `/api/audio/${key}`,
-    translation: "bsb",
-    translationName: "Berean Standard Bible",
-    reader: "Bob Souer",
-  };
-}
-
 export function audioObjectKey(translation: string, bookCode: string, chapter: number): string | null {
-  if (!(translation in R2_AUDIO_TRANSLATIONS) || !BSB_BOOKS[bookCode] || !Number.isInteger(chapter) || chapter < 1) return null;
+  if (!isAudioTranslation(translation) || !BSB_BOOKS[bookCode] || !Number.isInteger(chapter) || chapter < 1) return null;
   return `${translation}/${bookCode}/${pad(chapter, 3)}.mp3`;
 }
 
@@ -67,17 +88,21 @@ export function bsbSourceUrl(bookCode: string, chapter: number): string | null {
   return `${BSB_AUDIO_SOURCE}/BSB_${pad(number, 2)}_${abbreviation}_${pad(chapter, 3)}.mp3`;
 }
 
+// The edition's name is never spelled out here: it comes from the same table
+// the picker and the colophon read, so the player cannot name one edition
+// while the reader is in another.
 export function audioForTranslation(
   translation: string,
   bookCode: string,
   chapter: number,
 ): AudioChapter | null {
   const key = audioObjectKey(translation, bookCode, chapter);
-  if (!key || MISSING_AUDIO.has(key)) return null;
-  const details = R2_AUDIO_TRANSLATIONS[translation as keyof typeof R2_AUDIO_TRANSLATIONS];
+  if (!key || !isAudioTranslation(translation) || MISSING_AUDIO.has(key)) return null;
+  const { reader } = AUDIO_SOURCES[translation];
   return {
     url: `/api/audio/${key}`,
-    translation: translation as AudioChapter["translation"],
-    ...details,
+    translation,
+    translationName: TRANSLATIONS[translation].name,
+    ...(reader ? { reader } : {}),
   };
 }
