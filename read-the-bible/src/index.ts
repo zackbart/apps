@@ -1,4 +1,5 @@
 import { readingEmail, type EmailContentPreference, type FontPreference } from "./email";
+import { audioForChapter, type AudioChapter } from "./audio";
 import { kindleDocument } from "./kindle";
 import { LISTS } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
@@ -96,7 +97,10 @@ type Reading = {
   listLength: number;
   position: number;
   reference: string;
+  bookCode: string;
+  chapter: number;
   verses: VerseRow[];
+  audio: AudioChapter | null;
 };
 
 const READER_COOKIE = "read_the_bible_reader";
@@ -236,7 +240,7 @@ const rewindAvailable = (progress: ProgressRow[], today: string): number => Math
   ...progress.map((row) => daysBetween(row.anchor_date ?? today, today)),
 ));
 
-const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses">[] =>
+const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses" | "audio">[] =>
   progress.map((row) => {
     const list = LISTS[row.list_id - 1];
     const elapsed = daysBetween(row.anchor_date ?? today, today);
@@ -248,30 +252,31 @@ const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Re
       listLength: list.chapters.length,
       position,
       reference: `${chapter.bookName} ${chapter.chapter}`,
+      bookCode: chapter.bookCode,
+      chapter: chapter.chapter,
     };
   });
 
-async function readingSelections(db: D1Database, id: string, today = localDate()): Promise<Omit<Reading, "verses">[]> {
+async function readingSelections(db: D1Database, id: string, today = localDate()): Promise<Omit<Reading, "verses" | "audio">[]> {
   return selectionsFromProgress(await loadProgress(db, id, today), today);
 }
 
 async function attachVerses(
   db: D1Database,
-  selections: Omit<Reading, "verses">[],
+  selections: Omit<Reading, "verses" | "audio">[],
   translation: TranslationPreference,
 ): Promise<Reading[]> {
   const results = await db.batch<VerseRow>(selections.map((reading) => {
-    const chapter = LISTS[reading.listId - 1].chapters[reading.position];
     return db.prepare(
       "SELECT verse, text FROM verses WHERE translation = ? AND book_code = ? AND chapter = ? ORDER BY verse",
-    ).bind(translation, chapter.bookCode, chapter.chapter);
+    ).bind(translation, reading.bookCode, reading.chapter);
   }));
   return selections.map((reading, index) => {
     const verses = results[index].results;
     if (verses.length === 0) {
       throw new Error(`Missing ${translation.toUpperCase()} text for ${reading.reference}`);
     }
-    return { ...reading, verses };
+    return { ...reading, verses, audio: audioForChapter(reading.bookCode, reading.chapter) };
   });
 }
 
@@ -368,7 +373,7 @@ const kindleSender = (env: Env): string | null => env.KINDLE_EMAIL_FROM ?? env.E
 function profilePayload(
   env: Env,
   profile: ReaderProfile | null,
-  selections: Omit<Reading, "verses">[],
+  selections: Omit<Reading, "verses" | "audio">[],
   today: string,
 ): Record<string, unknown> {
   return {

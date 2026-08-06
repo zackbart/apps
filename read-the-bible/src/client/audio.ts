@@ -1,0 +1,345 @@
+import type { Reading } from "./shared";
+
+type AudioElements = {
+  audio: HTMLAudioElement;
+  panel: HTMLElement;
+  listen: HTMLButtonElement;
+  listenVerb: HTMLElement;
+  listenMeta: HTMLElement;
+  toggle: HTMLButtonElement;
+  toggleIcon: HTMLElement;
+  reference: HTMLElement;
+  context: HTMLElement;
+  elapsed: HTMLElement;
+  remaining: HTMLElement;
+  seek: HTMLInputElement;
+  back: HTMLButtonElement;
+  forward: HTMLButtonElement;
+  previous: HTMLButtonElement;
+  next: HTMLButtonElement;
+  rate: HTMLButtonElement;
+  close: HTMLButtonElement;
+  message: HTMLElement;
+  status: HTMLElement;
+};
+
+type AudioPlayerOptions = {
+  elements: AudioElements;
+  readings: () => Reading[];
+  current: () => number;
+  showChapter: (index: number) => void;
+};
+
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
+const PLAY_ICON = "▶";
+const PAUSE_ICON = "Ⅱ";
+const POSITION_KEY = "read-the-bible-audio-positions";
+const RATE_KEY = "read-the-bible-audio-rate";
+const MAX_SAVED_POSITIONS = 30;
+
+const timeLabel = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
+
+export function createReadingAudio({ elements: el, readings, current, showChapter }: AudioPlayerOptions) {
+  let loadedIndex: number | null = null;
+  let loadedUrl = "";
+  let requestedPlay = false;
+  const positions = new Map<string, number>();
+
+  try {
+    const stored = JSON.parse(localStorage.getItem(POSITION_KEY) ?? "{}") as Record<string, unknown>;
+    for (const [url, seconds] of Object.entries(stored)) {
+      if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0) positions.set(url, seconds);
+    }
+  } catch { /* A hand-edited or unavailable store starts clean. */ }
+
+  const storedRate = (() => {
+    try { return Number(localStorage.getItem(RATE_KEY)); } catch { return 1; }
+  })();
+  el.audio.playbackRate = SPEEDS.includes(storedRate) ? storedRate : 1;
+  el.rate.textContent = `${el.audio.playbackRate}×`;
+  el.rate.setAttribute("aria-label", `Playback speed ${el.audio.playbackRate} times. Press to change.`);
+
+  const activeReading = (): Reading | null =>
+    loadedIndex === null ? null : readings()[loadedIndex] ?? null;
+
+  const isPlaying = (): boolean => !el.audio.paused && !el.audio.ended;
+
+  const announce = (message: string): void => {
+    el.status.textContent = message;
+  };
+
+  const clearError = (): void => {
+    el.message.hidden = true;
+    el.message.textContent = "";
+  };
+
+  const showError = (message: string): void => {
+    announce(message);
+    el.message.textContent = message;
+    el.message.hidden = false;
+  };
+
+  const syncMediaSession = (reading: Reading): void => {
+    if (!("mediaSession" in navigator)) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: reading.reference,
+      artist: reading.audio?.reader ?? "",
+      album: "Read the Bible · Berean Standard Bible",
+      artwork: [
+        { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+        { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      ],
+    });
+  };
+
+  const syncButtons = (): void => {
+    const list = readings();
+    const displayIndex = current();
+    const sameChapter = loadedIndex === displayIndex;
+    const playing = isPlaying();
+    const loading = el.audio.dataset.loading === "true";
+
+    el.toggleIcon.textContent = playing ? PAUSE_ICON : PLAY_ICON;
+    el.toggle.setAttribute("aria-label", playing ? "Pause audio" : "Play audio");
+    el.toggle.disabled = loading;
+    el.panel.dataset.state = loading ? "loading" : playing ? "playing" : "paused";
+
+    el.listenVerb.textContent = sameChapter && playing ? "Pause" : sameChapter && loading ? "Loading" : "Listen";
+    el.listen.setAttribute("aria-label", sameChapter && playing
+      ? `Pause ${list[displayIndex]?.reference ?? "chapter"}`
+      : `Listen to ${list[displayIndex]?.reference ?? "chapter"} in the Berean Standard Bible`);
+
+    el.previous.disabled = loadedIndex === null || loadedIndex <= 0;
+    el.next.disabled = loadedIndex === null || loadedIndex >= list.length - 1;
+  };
+
+  const syncProgress = (): void => {
+    const duration = el.audio.duration;
+    const elapsed = el.audio.currentTime;
+    const finite = Number.isFinite(duration) && duration > 0;
+    el.seek.disabled = !finite;
+    el.seek.max = finite ? String(duration) : "1";
+    if (!el.seek.matches(":active")) el.seek.value = finite ? String(elapsed) : "0";
+    el.seek.style.setProperty("--audio-progress", finite ? `${(elapsed / duration) * 100}%` : "0%");
+    el.elapsed.textContent = timeLabel(elapsed);
+    el.remaining.textContent = finite ? `−${timeLabel(Math.max(0, duration - elapsed))}` : "−0:00";
+
+    if ("mediaSession" in navigator && finite && elapsed <= duration) {
+      try {
+        navigator.mediaSession.setPositionState({ duration, playbackRate: el.audio.playbackRate, position: elapsed });
+      } catch { /* Some browsers expose Media Session before position state. */ }
+    }
+  };
+
+  const savePosition = (): void => {
+    if (!loadedUrl || !Number.isFinite(el.audio.currentTime)) return;
+    // Re-insertion makes this the newest entry. A small rolling shelf is
+    // enough to survive reloads without turning localStorage into a history of
+    // every chapter the reader has ever heard.
+    positions.delete(loadedUrl);
+    if (el.audio.currentTime > 1) positions.set(loadedUrl, el.audio.currentTime);
+    while (positions.size > MAX_SAVED_POSITIONS) positions.delete(positions.keys().next().value as string);
+    try { localStorage.setItem(POSITION_KEY, JSON.stringify(Object.fromEntries(positions))); } catch { /* private mode */ }
+  };
+
+  const forgetPosition = (url: string): void => {
+    positions.delete(url);
+    try { localStorage.setItem(POSITION_KEY, JSON.stringify(Object.fromEntries(positions))); } catch { /* private mode */ }
+  };
+
+  const load = (index: number): Reading | null => {
+    const reading = readings()[index];
+    if (!reading?.audio) return null;
+    if (loadedIndex === index && loadedUrl === reading.audio.url) return reading;
+
+    savePosition();
+    loadedIndex = index;
+    loadedUrl = reading.audio.url;
+    el.audio.dataset.loading = "true";
+    el.audio.src = loadedUrl;
+    el.audio.load();
+    el.reference.textContent = reading.reference;
+    el.context.textContent = `${index + 1} of ${readings().length} · BSB · ${reading.audio.reader}`;
+    el.listenMeta.textContent = `BSB · ${reading.audio.reader}`;
+    el.panel.hidden = false;
+    syncMediaSession(reading);
+    syncProgress();
+    syncButtons();
+    return reading;
+  };
+
+  const play = async (index = current()): Promise<void> => {
+    const reading = load(index);
+    if (!reading) {
+      showError("Audio is not available for this chapter.");
+      return;
+    }
+    clearError();
+    requestedPlay = true;
+    try {
+      await el.audio.play();
+    } catch {
+      requestedPlay = false;
+      el.audio.dataset.loading = "false";
+      showError("Audio could not start. Check your connection and press play again.");
+      syncButtons();
+    }
+  };
+
+  const pause = (): void => {
+    requestedPlay = false;
+    el.audio.pause();
+  };
+
+  const toggle = (): void => {
+    if (loadedIndex !== current()) {
+      void play(current());
+    } else if (isPlaying()) {
+      pause();
+    } else {
+      void play(loadedIndex ?? current());
+    }
+  };
+
+  const move = (index: number, autoplay = isPlaying() || requestedPlay): void => {
+    if (index < 0 || index >= readings().length) return;
+    showChapter(index);
+    load(index);
+    if (autoplay) void play(index);
+  };
+
+  const seekBy = (seconds: number): void => {
+    if (!Number.isFinite(el.audio.duration)) return;
+    el.audio.currentTime = Math.max(0, Math.min(el.audio.duration, el.audio.currentTime + seconds));
+  };
+
+  el.listen.addEventListener("click", toggle);
+  el.toggle.addEventListener("click", toggle);
+  el.back.addEventListener("click", () => seekBy(-15));
+  el.forward.addEventListener("click", () => seekBy(15));
+  el.previous.addEventListener("click", () => loadedIndex !== null && move(loadedIndex - 1, true));
+  el.next.addEventListener("click", () => loadedIndex !== null && move(loadedIndex + 1, true));
+
+  el.seek.addEventListener("input", () => {
+    if (Number.isFinite(el.audio.duration)) el.audio.currentTime = Number(el.seek.value);
+    syncProgress();
+  });
+
+  el.rate.addEventListener("click", () => {
+    const index = SPEEDS.indexOf(el.audio.playbackRate);
+    const next = SPEEDS[(index + 1) % SPEEDS.length];
+    el.audio.playbackRate = next;
+    el.rate.textContent = `${next}×`;
+    el.rate.setAttribute("aria-label", `Playback speed ${next} times. Press to change.`);
+    try { localStorage.setItem(RATE_KEY, String(next)); } catch { /* private mode */ }
+    syncProgress();
+  });
+
+  el.close.addEventListener("click", () => {
+    savePosition();
+    pause();
+    el.audio.removeAttribute("src");
+    el.audio.load();
+    el.panel.hidden = true;
+    loadedIndex = null;
+    loadedUrl = "";
+    clearError();
+    announce("Audio player closed.");
+    syncButtons();
+  });
+
+  el.audio.addEventListener("loadstart", () => {
+    el.audio.dataset.loading = "true";
+    syncButtons();
+  });
+  el.audio.addEventListener("loadedmetadata", () => {
+    el.audio.dataset.loading = "false";
+    const saved = positions.get(loadedUrl) ?? 0;
+    if (saved > 0 && saved < el.audio.duration - 2) el.audio.currentTime = saved;
+    syncProgress();
+    syncButtons();
+  });
+  el.audio.addEventListener("waiting", () => {
+    el.audio.dataset.loading = "true";
+    syncButtons();
+  });
+  el.audio.addEventListener("canplay", () => {
+    el.audio.dataset.loading = "false";
+    syncButtons();
+  });
+  el.audio.addEventListener("play", () => {
+    requestedPlay = false;
+    el.audio.dataset.loading = "false";
+    clearError();
+    announce(`Playing ${activeReading()?.reference ?? "chapter"}.`);
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+    syncButtons();
+  });
+  el.audio.addEventListener("pause", () => {
+    savePosition();
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+    syncButtons();
+  });
+  el.audio.addEventListener("timeupdate", syncProgress);
+  el.audio.addEventListener("durationchange", syncProgress);
+  el.audio.addEventListener("ratechange", syncProgress);
+  el.audio.addEventListener("error", () => {
+    requestedPlay = false;
+    el.audio.dataset.loading = "false";
+    showError("This chapter’s audio could not be loaded. Check your connection and try again.");
+    syncButtons();
+  });
+  el.audio.addEventListener("ended", () => {
+    const completedUrl = loadedUrl;
+    if (loadedIndex !== null && loadedIndex < readings().length - 1) {
+      move(loadedIndex + 1, true);
+      // Loading the next chapter saves the outgoing element once more. Clear
+      // the completed URL afterwards so it cannot consume a history slot.
+      if (completedUrl) forgetPosition(completedUrl);
+      return;
+    }
+    if (completedUrl) forgetPosition(completedUrl);
+    requestedPlay = false;
+    announce("Today’s listening is complete.");
+    syncButtons();
+  });
+  addEventListener("pagehide", savePosition);
+
+  if ("mediaSession" in navigator) {
+    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler): void => {
+      try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* Unsupported action. */ }
+    };
+    set("play", () => void play(loadedIndex ?? current()));
+    set("pause", pause);
+    set("seekbackward", (detail) => seekBy(-(detail.seekOffset || 15)));
+    set("seekforward", (detail) => seekBy(detail.seekOffset || 15));
+    set("seekto", (detail) => {
+      if (detail.seekTime !== undefined) el.audio.currentTime = detail.seekTime;
+    });
+    set("previoustrack", () => loadedIndex !== null && move(loadedIndex - 1, true));
+    set("nexttrack", () => loadedIndex !== null && move(loadedIndex + 1, true));
+  }
+
+  syncButtons();
+
+  return {
+    chapterChanged(index: number): void {
+      syncButtons();
+      if (el.panel.hidden) return;
+      const autoplay = isPlaying() || requestedPlay;
+      load(index);
+      if (autoplay) void play(index);
+    },
+    readingsChanged(): void {
+      syncButtons();
+      if (el.panel.hidden) return;
+      const index = Math.min(current(), readings().length - 1);
+      load(index);
+      syncButtons();
+    },
+  };
+}
