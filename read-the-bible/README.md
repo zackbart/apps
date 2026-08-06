@@ -96,12 +96,13 @@ attachment named like `read-the-bible-2026-08-04-web.html`. Set
 `KINDLE_EMAIL_FROM` to a stable address on the onboarded domain; when it is
 omitted, Kindle delivery falls back to `EMAIL_FROM`. Each reader must add that
 exact sender to Amazon's Approved Personal Document Email List before enabling
-delivery. The profile includes a separate Kindle toggle and a test-send action.
+delivery. A profile can keep up to ten Kindle addresses and includes a separate
+Kindle toggle and a test-send-to-all action.
 
-The daily Kindle job has its own delivery marker and retry path, independent of
-the regular reading email. The document uses the profile's saved translation,
-contains no external fonts, scripts, or images, and lets Kindle control the
-reading typeface and size.
+Each Kindle address has its own daily delivery marker and retry path, independent
+of the regular reading email and the reader's other Kindles. The document uses
+the profile's saved translation, contains no external fonts, scripts, or images,
+and lets Kindle control the reading typeface and size.
 
 ## Bible sources
 

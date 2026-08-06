@@ -59,10 +59,12 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         <form class="preference-block" id="kindle-form">
           <h2 class="preference-block-title">Kindle</h2>
           <div class="group">
-            <label class="row">
-              <span class="row-name">Kindle address</span>
+            <div id="kindle-addresses"></div>
+            <div class="row kindle-add-row">
+              <label class="row-name" for="kindle-email">Add a Kindle</label>
               <input id="kindle-email" type="email" inputmode="email" autocomplete="off" placeholder="name_123@kindle.com" />
-            </label>
+              <button class="kindle-address-action" id="kindle-add" type="button">Add</button>
+            </div>
             <button class="row" id="kindle-enabled-row" type="button" role="switch" aria-checked="false">
               <span class="row-name">Daily Kindle delivery</span>
               <span class="switch" aria-hidden="true"><i></i></span>
@@ -72,7 +74,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
               <span class="switch" aria-hidden="true"><i></i></span>
             </button>
             <button class="row" id="kindle-test" type="button">
-              <span class="row-name">Send today’s reading</span>
+              <span class="row-name">Send today’s reading to all</span>
               <span class="row-value">→</span>
             </button>
           </div>
@@ -183,6 +185,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const readingMessage = byId<HTMLElement>("reading-message");
   const kindleForm = byId<HTMLFormElement>("kindle-form");
   const kindleEmail = byId<HTMLInputElement>("kindle-email");
+  const kindleAddressesList = byId<HTMLElement>("kindle-addresses");
+  const kindleAdd = byId<HTMLButtonElement>("kindle-add");
   const kindleEnabledRow = byId<HTMLButtonElement>("kindle-enabled-row");
   const kindleConfirmedRow = byId<HTMLButtonElement>("kindle-confirmed-row");
   const kindleConfirmedCopy = byId<HTMLElement>("kindle-confirmed-copy");
@@ -250,6 +254,43 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   bindSwitch(kindleConfirmedRow);
 
   let hasKindleSender = false;
+  let kindleAddresses: string[] = [];
+
+  const syncKindleTest = (): void => {
+    kindleTest.disabled = !hasKindleSender || kindleAddresses.length === 0;
+  };
+
+  const renderKindleAddresses = (): void => {
+    kindleAddressesList.innerHTML = kindleAddresses.map((email) => `<div class="row kindle-address-row">
+      <span class="row-name">${escapeHtml(email)}<small>Kindle destination</small></span>
+      <button class="kindle-address-action" type="button" data-remove-kindle="${escapeHtml(email)}" aria-label="Remove ${escapeHtml(email)}">Remove</button>
+    </div>`).join("");
+    syncKindleTest();
+  };
+
+  const addKindleAddress = (): boolean => {
+    const email = kindleEmail.value.trim().toLowerCase();
+    if (!email) return true;
+    if (!/^[^\s@]+@kindle\.com$/.test(email) || email.length > 254) {
+      kindleMessage.textContent = "Enter an address ending in @kindle.com.";
+      kindleEmail.focus();
+      return false;
+    }
+    if (kindleAddresses.includes(email)) {
+      kindleMessage.textContent = "That Kindle address is already in the list.";
+      kindleEmail.focus();
+      return false;
+    }
+    if (kindleAddresses.length >= 10) {
+      kindleMessage.textContent = "You can add up to 10 Kindle addresses.";
+      return false;
+    }
+    kindleAddresses.push(email);
+    kindleEmail.value = "";
+    kindleMessage.textContent = "";
+    renderKindleAddresses();
+    return true;
+  };
 
   function renderProfile(profile: Profile): void {
     hasKindleSender = Boolean(profile.kindleSender);
@@ -284,12 +325,14 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       translationPreference: profile.translationPreference,
     });
 
-    kindleEmail.value = profile.kindleEmail ?? "";
+    kindleAddresses = [...profile.kindleAddresses];
+    kindleEmail.value = "";
+    renderKindleAddresses();
     setOn(kindleEnabledRow, profile.kindleEnabled);
     setOn(kindleConfirmedRow, profile.kindleSenderConfirmed);
     kindleEnabledRow.disabled = !profile.kindleSender;
     kindleConfirmedRow.disabled = !profile.kindleSender;
-    kindleTest.disabled = !profile.kindleSender;
+    syncKindleTest();
     if (profile.kindleSender) {
       kindleConfirmedCopy.textContent = `${profile.kindleSender} is approved`;
       kindleSenderNote.textContent = "Approve this address in Amazon’s Personal Document Settings.";
@@ -412,37 +455,66 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     });
   });
 
+  kindleAdd.addEventListener("click", () => addKindleAddress());
+  kindleEmail.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    addKindleAddress();
+  });
+  kindleAddressesList.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-remove-kindle]");
+    if (!button) return;
+    kindleAddresses = kindleAddresses.filter((email) => email !== button.dataset.removeKindle);
+    if (kindleAddresses.length === 0) setOn(kindleEnabledRow, false);
+    kindleMessage.textContent = "";
+    renderKindleAddresses();
+  });
+
+  const putKindleSettings = async (): Promise<{ ok: boolean; error?: string }> => {
+    const response = await fetch("/api/profile/kindle", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        kindleAddresses,
+        enabled: isOn(kindleEnabledRow),
+        senderConfirmed: isOn(kindleConfirmedRow),
+      }),
+    });
+    const data = await jsonBody(response);
+    return { ok: response.ok, error: data.error };
+  };
+
   kindleForm.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!addKindleAddress()) return;
     const button = kindleForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     void saving(button, kindleMessage, "Saving…", async () => {
-      const response = await fetch("/api/profile/kindle", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          kindleEmail: kindleEmail.value,
-          enabled: isOn(kindleEnabledRow),
-          senderConfirmed: isOn(kindleConfirmedRow),
-        }),
-      });
-      const data = await jsonBody(response);
-      return response.ok ? "Saved." : (data.error || "Your Kindle settings could not be saved.");
+      const result = await putKindleSettings();
+      return result.ok ? "Kindle destinations saved." : (result.error || "Your Kindle settings could not be saved.");
     });
   });
 
   kindleTest.addEventListener("click", async () => {
+    if (!addKindleAddress()) return;
     kindleTest.disabled = true;
-    kindleMessage.textContent = "Sending…";
+    kindleMessage.textContent = "Saving…";
     try {
+      const saved = await putKindleSettings();
+      if (!saved.ok) {
+        kindleMessage.textContent = saved.error || "Your Kindle settings could not be saved.";
+        return;
+      }
+      kindleMessage.textContent = "Sending…";
       const response = await fetch("/api/profile/kindle/test", { method: "POST" });
-      const data = await jsonBody(response);
+      const data = await jsonBody<{ error?: string; sent?: number }>(response);
+      const sent = data.sent ?? kindleAddresses.length;
       kindleMessage.textContent = response.ok
-        ? "Sent. Today’s reading should appear in your Kindle library shortly."
+        ? `Sent to ${sent} Kindle${sent === 1 ? "" : "s"}.`
         : (data.error || "Today’s reading could not be sent.");
     } catch {
       kindleMessage.textContent = "Today’s reading could not be sent. Check your connection and try again.";
     } finally {
-      kindleTest.disabled = !hasKindleSender;
+      syncKindleTest();
     }
   });
 

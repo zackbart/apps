@@ -55,7 +55,6 @@ type ReaderProfile = {
   font_preference: FontPreference;
   translation_preference: TranslationPreference;
   email_content_preference: EmailContentPreference;
-  kindle_email: string | null;
   kindle_enabled: number;
   kindle_sender_confirmed: number;
   time_zone: string;
@@ -73,8 +72,9 @@ type EmailReader = {
   last_emailed_on: string | null;
 };
 
-type KindleReader = {
+type KindleTarget = {
   id: string;
+  reader_id: string;
   kindle_email: string;
   translation_preference: TranslationPreference;
   time_zone: string;
@@ -125,6 +125,7 @@ const DEFAULT_FONT: FontPreference = "crimson-pro";
 const DEFAULT_TRANSLATION: TranslationPreference = "esv";
 const TRANSLATION_PREFERENCES = new Set<TranslationPreference>(TRANSLATION_IDS);
 const EMAIL_CONTENT_PREFERENCES = new Set<EmailContentPreference>(["link", "full"]);
+const MAX_KINDLE_ADDRESSES = 10;
 
 const json = (body: unknown, init: ResponseInit = {}): Response => {
   const headers = new Headers(init.headers);
@@ -296,7 +297,7 @@ async function readingsForReader(
 }
 
 const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translation_preference,
-                           kindle_email, kindle_enabled, kindle_sender_confirmed, email_content_preference,
+                           kindle_enabled, kindle_sender_confirmed, email_content_preference,
                            time_zone, delivery_hour
                     FROM readers WHERE id = ?`;
 const PROGRESS_SQL = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
@@ -374,11 +375,23 @@ const normalizeKindleEmail = (value: unknown): string | null => {
   return /^[^\s@]+@kindle\.com$/.test(email) && email.length <= 254 ? email : null;
 };
 
+const normalizeKindleEmails = (value: unknown): string[] | null => {
+  if (!Array.isArray(value) || value.length > MAX_KINDLE_ADDRESSES) return null;
+  const emails: string[] = [];
+  for (const candidate of value) {
+    const email = normalizeKindleEmail(candidate);
+    if (!email) return null;
+    if (!emails.includes(email)) emails.push(email);
+  }
+  return emails;
+};
+
 const kindleSender = (env: Env): string | null => env.KINDLE_EMAIL_FROM ?? env.EMAIL_FROM ?? null;
 
 function profilePayload(
   env: Env,
   profile: ReaderProfile | null,
+  kindleAddresses: string[],
   selections: Omit<Reading, "verses" | "audio">[],
   today: string,
 ): Record<string, unknown> {
@@ -388,7 +401,7 @@ function profilePayload(
     emailContentPreference: profile?.email_content_preference ?? "link",
     fontPreference: profile?.font_preference ?? DEFAULT_FONT,
     translationPreference: profile?.translation_preference ?? DEFAULT_TRANSLATION,
-    kindleEmail: profile?.kindle_email ?? null,
+    kindleAddresses,
     kindleEnabled: profile?.kindle_enabled === 1,
     kindleSenderConfirmed: profile?.kindle_sender_confirmed === 1,
     kindleSender: kindleSender(env),
@@ -420,8 +433,13 @@ async function getProfile(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const selections = await readingSelections(env.DB, reader.id, today);
-  return json(profilePayload(env, profile, selections, today), {
+  const [selections, addresses] = await Promise.all([
+    readingSelections(env.DB, reader.id, today),
+    env.DB.prepare(
+      "SELECT email FROM kindle_addresses WHERE reader_id = ? ORDER BY sort_order, created_at, email",
+    ).bind(reader.id).all<{ email: string }>(),
+  ]);
+  return json(profilePayload(env, profile, addresses.results.map(({ email }) => email), selections, today), {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
 }
@@ -663,29 +681,51 @@ async function saveEmailSettings(request: Request, env: Env): Promise<Response> 
 }
 
 async function saveKindleSettings(request: Request, env: Env): Promise<Response> {
-  let payload: { kindleEmail?: unknown; enabled?: unknown; senderConfirmed?: unknown };
+  let payload: { kindleAddresses?: unknown; enabled?: unknown; senderConfirmed?: unknown };
   try {
-    payload = await request.json<{ kindleEmail?: unknown; enabled?: unknown; senderConfirmed?: unknown }>();
+    payload = await request.json<{ kindleAddresses?: unknown; enabled?: unknown; senderConfirmed?: unknown }>();
   } catch {
     return json({ error: "The Kindle settings could not be read." }, { status: 400 });
   }
   if (typeof payload.enabled !== "boolean" || typeof payload.senderConfirmed !== "boolean") {
     return json({ error: "Choose whether Kindle delivery is on and confirm the approved sender." }, { status: 400 });
   }
-  const email = payload.kindleEmail === "" || payload.kindleEmail == null ? null : normalizeKindleEmail(payload.kindleEmail);
-  if (payload.kindleEmail && !email) {
-    return json({ error: "Enter an address ending in @kindle.com." }, { status: 400 });
+  if (!Array.isArray(payload.kindleAddresses)) {
+    return json({ error: "Add at least one Kindle address." }, { status: 400 });
   }
-  if (payload.enabled && (!email || !payload.senderConfirmed)) {
-    return json({ error: "Add your Kindle address and approve the sender before turning delivery on." }, { status: 400 });
+  if (payload.kindleAddresses.length > MAX_KINDLE_ADDRESSES) {
+    return json({ error: `You can add up to ${MAX_KINDLE_ADDRESSES} Kindle addresses.` }, { status: 400 });
+  }
+  const emails = normalizeKindleEmails(payload.kindleAddresses);
+  if (!emails) {
+    return json({ error: "Every Kindle address must end in @kindle.com." }, { status: 400 });
+  }
+  if (payload.enabled && (emails.length === 0 || !payload.senderConfirmed)) {
+    return json({ error: "Add a Kindle address and approve the sender before turning delivery on." }, { status: 400 });
   }
 
   const reader = readerId(request);
   await ensureReader(env.DB, reader.id);
-  await env.DB.prepare(
+  const current = await env.DB.prepare(
+    "SELECT email FROM kindle_addresses WHERE reader_id = ?",
+  ).bind(reader.id).all<{ email: string }>();
+  const next = new Set(emails);
+  const statements = current.results
+    .filter(({ email }) => !next.has(email))
+    .map(({ email }) => env.DB.prepare(
+      "DELETE FROM kindle_addresses WHERE reader_id = ? AND email = ?",
+    ).bind(reader.id, email));
+  statements.push(...emails.map((email, index) => env.DB.prepare(
+    `INSERT INTO kindle_addresses (reader_id, email, sort_order) VALUES (?, ?, ?)
+     ON CONFLICT(reader_id, email) DO UPDATE SET sort_order = excluded.sort_order`,
+  ).bind(reader.id, email, index)));
+  // Keep the original column in step for a safe rollback to the single-address
+  // code. The new table is authoritative and owns all future delivery markers.
+  statements.push(env.DB.prepare(
     `UPDATE readers SET kindle_email = ?, kindle_enabled = ?, kindle_sender_confirmed = ? WHERE id = ?`,
-  ).bind(email, Number(payload.enabled), Number(payload.senderConfirmed), reader.id).run();
-  return json({ ok: true, kindleEmail: email, kindleEnabled: payload.enabled });
+  ).bind(emails[0] ?? null, Number(payload.enabled), Number(payload.senderConfirmed), reader.id));
+  await env.DB.batch(statements);
+  return json({ ok: true, kindleAddresses: emails, kindleEnabled: payload.enabled });
 }
 
 const sameOrigin = (request: Request): boolean => {
@@ -756,22 +796,34 @@ async function sendKindleDocument(env: Env, to: string, content: ReturnType<type
 async function sendKindleTest(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   await ensureReader(env.DB, reader.id);
-  const profile = await env.DB.prepare(
-    `SELECT kindle_email, kindle_sender_confirmed FROM readers WHERE id = ?`,
-  ).bind(reader.id).first<{ kindle_email: string | null; kindle_sender_confirmed: number }>();
-  if (!profile?.kindle_email || profile.kindle_sender_confirmed !== 1) {
-    return json({ error: "Save your Kindle address and confirm the approved sender first." }, { status: 400 });
+  const [profile, addresses] = await Promise.all([
+    env.DB.prepare(
+      "SELECT kindle_sender_confirmed FROM readers WHERE id = ?",
+    ).bind(reader.id).first<{ kindle_sender_confirmed: number }>(),
+    env.DB.prepare(
+      "SELECT email FROM kindle_addresses WHERE reader_id = ? ORDER BY sort_order, created_at, email",
+    ).bind(reader.id).all<{ email: string }>(),
+  ]);
+  if (addresses.results.length === 0 || profile?.kindle_sender_confirmed !== 1) {
+    return json({ error: "Save a Kindle address and confirm the approved sender first." }, { status: 400 });
   }
   if (!env.EMAIL || !kindleSender(env)) {
     return json({ error: "Kindle sending is not configured on this Worker yet." }, { status: 503 });
   }
-  try {
-    await sendKindleDocument(env, profile.kindle_email, await kindleContent(request, env));
-    return json({ ok: true });
-  } catch (error) {
-    console.error(`Kindle test failed for reader ${reader.id}`, error);
-    return json({ error: "The test document could not be sent." }, { status: 502 });
+  const content = await kindleContent(request, env);
+  const deliveries = await Promise.allSettled(
+    addresses.results.map(({ email }) => sendKindleDocument(env, email, content)),
+  );
+  const sent = deliveries.filter(({ status }) => status === "fulfilled").length;
+  deliveries.forEach((delivery, index) => {
+    if (delivery.status === "rejected") {
+      console.error(`Kindle test failed for reader ${reader.id} at ${addresses.results[index].email}`, delivery.reason);
+    }
+  });
+  if (sent !== deliveries.length) {
+    return json({ error: `Sent to ${sent} of ${deliveries.length} Kindle addresses.` }, { status: 502 });
   }
+  return json({ ok: true, sent });
 }
 
 // A browser hands back exactly what PushSubscription.toJSON() produced, so the
@@ -979,22 +1031,34 @@ async function sendDailyReadings(env: Env, scheduledTime: number): Promise<void>
     console.log("Daily Kindle delivery skipped: KINDLE_EMAIL_FROM or EMAIL_FROM is not configured.");
     return;
   }
-  await forEachDueReader<KindleReader>(env.DB, `
-    SELECT id, kindle_email, translation_preference,
-           time_zone, delivery_hour, last_kindle_emailed_on FROM readers
-    WHERE kindle_email IS NOT NULL AND kindle_enabled = 1 AND kindle_sender_confirmed = 1
-      AND (last_kindle_emailed_on IS NULL OR last_kindle_emailed_on < ?)
-    ORDER BY last_kindle_emailed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (reader) => {
-    const today = deliveryDate(reader, reader.last_kindle_emailed_on, scheduledTime);
+  // Several destinations for one reader share the same document. Keep its D1
+  // chapter reads and HTML generation to once per reader/day in this run.
+  const kindleContents = new Map<string, Promise<ReturnType<typeof kindleDocument>>>();
+  await forEachDueReader<KindleTarget>(env.DB, `
+    SELECT r.id || ':' || ka.email AS id, r.id AS reader_id, ka.email AS kindle_email,
+           r.translation_preference, r.time_zone, r.delivery_hour, ka.last_kindle_emailed_on
+    FROM kindle_addresses ka JOIN readers r ON r.id = ka.reader_id
+    WHERE r.kindle_enabled = 1 AND r.kindle_sender_confirmed = 1
+      AND (ka.last_kindle_emailed_on IS NULL OR ka.last_kindle_emailed_on < ?)
+    ORDER BY ka.last_kindle_emailed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (target) => {
+    const today = deliveryDate(target, target.last_kindle_emailed_on, scheduledTime);
     if (!today) return;
-    const content = kindleDocument({
-      date: today,
-      dateLabel: dateLabel(today),
-      readings: await readingsForReader(env.DB, reader.id, today, reader.translation_preference),
-      translation: TRANSLATIONS[reader.translation_preference],
-    });
-    await sendKindleDocument(env, reader.kindle_email, content);
-    await env.DB.prepare("UPDATE readers SET last_kindle_emailed_on = ? WHERE id = ?").bind(today, reader.id).run();
+    const contentKey = `${target.reader_id}:${today}:${target.translation_preference}`;
+    let content = kindleContents.get(contentKey);
+    if (!content) {
+      content = readingsForReader(env.DB, target.reader_id, today, target.translation_preference)
+        .then((readings) => kindleDocument({
+          date: today,
+          dateLabel: dateLabel(today),
+          readings,
+          translation: TRANSLATIONS[target.translation_preference],
+        }));
+      kindleContents.set(contentKey, content);
+    }
+    await sendKindleDocument(env, target.kindle_email, await content);
+    await env.DB.prepare(
+      "UPDATE kindle_addresses SET last_kindle_emailed_on = ? WHERE reader_id = ? AND email = ?",
+    ).bind(today, target.reader_id, target.kindle_email).run();
   });
 }
 
@@ -1133,7 +1197,8 @@ async function debugInfo(env: Env): Promise<Response> {
     count("SELECT COUNT(*) AS n FROM readers"),
     count("SELECT COUNT(*) AS n FROM push_subscriptions"),
     count("SELECT COUNT(*) AS n FROM readers WHERE emails_enabled = 1 AND email IS NOT NULL"),
-    count("SELECT COUNT(*) AS n FROM readers WHERE kindle_enabled = 1"),
+    count(`SELECT COUNT(*) AS n FROM kindle_addresses ka JOIN readers r ON r.id = ka.reader_id
+           WHERE r.kindle_enabled = 1`),
   ]);
   const first = (result: D1Result) => (result.results[0] as { n: number }).n;
   return json({
@@ -1161,6 +1226,7 @@ async function debugAdvanceDay(request: Request, env: Env): Promise<Response> {
 async function debugResetDeliveries(env: Env): Promise<Response> {
   await env.DB.batch([
     env.DB.prepare("UPDATE readers SET last_emailed_on = NULL, last_kindle_emailed_on = NULL"),
+    env.DB.prepare("UPDATE kindle_addresses SET last_kindle_emailed_on = NULL"),
     env.DB.prepare("UPDATE push_subscriptions SET last_pushed_on = NULL"),
   ]);
   return json({ ok: true });

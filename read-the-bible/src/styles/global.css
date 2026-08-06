@@ -361,6 +361,20 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .row input:focus { outline:none; }
 .row input::placeholder { color:var(--faint); }
 
+#kindle-addresses:not(:empty) + .kindle-add-row { border-top:1px solid var(--rule); }
+.kindle-address-row .row-name {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.kindle-address-row .row-name small { white-space:normal; }
+.kindle-add-row { gap:10px; }
+.kindle-add-row .row-name { flex:0 0 auto; }
+.kindle-address-action {
+  flex:0 0 auto; padding:6px 0 6px 8px; border:0; background:none;
+  color:var(--muted); font:inherit; font-size:13px; cursor:pointer;
+}
+.kindle-address-action:hover { color:var(--ink); }
+.kindle-address-action:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+
 /* A bare select that reads as a value rather than a box.
    The select is present and full-size — it is still what a tap opens and what
    a screen reader announces — but invisible, because iOS ignores text-align
