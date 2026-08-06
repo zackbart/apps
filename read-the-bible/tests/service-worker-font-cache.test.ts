@@ -200,14 +200,29 @@ describe("service-worker font cache", () => {
       ["/_astro/lexend.new.woff2", "/_astro/lora-latin.same.woff2"],
     ), caches, fetcher);
     await worker.waitFor("install");
-    const fetchedBeforeActivation = [...fetched];
+    expect(fetched).not.toContain(`${origin}/_astro/lora-latin.same.woff2`);
     await worker.waitFor("activate");
 
     const fonts = await caches.open("fonts-v1");
     expect(await (await fonts.match("/_astro/lora-latin.same.woff2"))?.text()).toBe("old-shell-lora");
     expect(await fonts.match("/_astro/cardo-latin.removed.woff2")).toBeUndefined();
-    expect(fetched).toEqual(fetchedBeforeActivation);
     expect(await caches.keys()).not.toContain("shell-before-fonts-v1");
+  });
+
+  test("a migration copy failure rejects install and leaves the old shell intact", async () => {
+    const fetcher = async () => new Response("network-asset");
+    const caches = new MemoryCacheStorage(fetcher);
+    const oldShell = await caches.open("shell-before-fonts-v1");
+    await oldShell.put("/_astro/lora-latin.same.woff2", new Response("old-shell-lora"));
+    const fonts = await caches.open("fonts-v1");
+    fonts.put = async () => { throw new Error("quota exceeded"); };
+    const worker = loadWorker(builtWorker(
+      "new", ["/"], [], ["/_astro/lora-latin.same.woff2"],
+    ), caches, fetcher);
+
+    await expect(worker.waitFor("install")).rejects.toThrow("quota exceeded");
+    expect(await caches.keys()).toContain("shell-before-fonts-v1");
+    expect(await (await oldShell.match("/_astro/lora-latin.same.woff2"))?.text()).toBe("old-shell-lora");
   });
 
   test("serves a canonical cached font offline even when the request has a query string", async () => {

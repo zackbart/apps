@@ -43,11 +43,32 @@ async function addMissing(cacheName, urls) {
   if (missing.length > 0) await cache.addAll(missing);
 }
 
+async function migrateCurrentFontsFromOldShells() {
+  const keys = await caches.keys();
+  const oldShells = keys.filter((key) => key.startsWith("shell-") && key !== SHELL_CACHE);
+  const fontCache = await caches.open(FONT_CACHE);
+  for (const url of FONT_URLS) {
+    if (await fontCache.match(url)) continue;
+    for (const oldShell of oldShells) {
+      const response = await (await caches.open(oldShell)).match(url);
+      if (!response) continue;
+      await fontCache.put(url, response);
+      break;
+    }
+  }
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     Promise.all([
       caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE_URLS)),
-      addMissing(FONT_CACHE, CORE_FONT_URLS),
+      (async () => {
+        // Run the one-time old-shell migration while this worker is still
+        // installing. Quota/copy failure therefore rejects installation and
+        // leaves the prior active worker and its shell cache authoritative.
+        await migrateCurrentFontsFromOldShells();
+        await addMissing(FONT_CACHE, CORE_FONT_URLS);
+      })(),
     ]),
   );
 });
@@ -55,23 +76,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    const oldShells = keys.filter((key) => key.startsWith("shell-") && key !== SHELL_CACHE);
     const fontCache = await caches.open(FONT_CACHE);
-
-    // The release introducing fonts-v1 upgrades readers whose optional face
-    // still lives in the previous all-font shell cache. Copy only URLs that
-    // remain in this build before deleting old shells, so their chosen face
-    // survives the rollout even if the next launch is offline.
-    for (const url of FONT_URLS) {
-      if (await fontCache.match(url)) continue;
-      for (const oldShell of oldShells) {
-        const response = await (await caches.open(oldShell)).match(url);
-        if (!response) continue;
-        await fontCache.put(url, response);
-        break;
-      }
-    }
-
     const currentFonts = new Set(FONT_URLS.map((url) => new URL(url, self.location.origin).href));
     const cachedFonts = await fontCache.keys();
     await Promise.all(cachedFonts
