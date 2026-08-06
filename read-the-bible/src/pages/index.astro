@@ -103,7 +103,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         <button id="audio-next" type="button" aria-label="Next chapter in today’s reading"><SkipForward size={22} fill="currentColor" stroke-width={2.2} /></button>
       </div>
       <div class="audio-options">
-        <span>Berean Standard Bible · Bob Souer</span>
+        <!-- Filled from the loaded chapter: the edition playing is whichever
+             translation the reader has chosen, not a fixed one. -->
+        <span id="audio-credit"></span>
         <button class="audio-rate" id="audio-rate" type="button" aria-label="Playback speed 1 time. Press to change.">1× speed</button>
       </div>
       <p class="audio-message" id="audio-message" role="alert" hidden></p>
@@ -392,6 +394,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       reference: byId<HTMLElement>("audio-reference"),
       context: byId<HTMLElement>("audio-context"),
       count: byId<HTMLElement>("audio-count"),
+      credit: byId<HTMLElement>("audio-credit"),
       chapters: byId<HTMLButtonElement>("audio-chapters"),
       queue: byId<HTMLOListElement>("audio-queue"),
       queueMeta: byId<HTMLElement>("audio-sheet-meta"),

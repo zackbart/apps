@@ -8,6 +8,7 @@ type AudioElements = {
   reference: HTMLElement;
   context: HTMLElement;
   count: HTMLElement;
+  credit: HTMLElement;
   chapters: HTMLButtonElement;
   queue: HTMLOListElement;
   queueMeta: HTMLElement;
@@ -99,6 +100,14 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.message.hidden = false;
   };
 
+  // The edition on the panel and the edition on the lock screen are the same
+  // one line: the translation now playing, and the narrator only where there
+  // is one to name.
+  const creditLine = (audio: Reading["audio"]): string => {
+    if (!audio) return "";
+    return audio.reader ? `${audio.translationName} · ${audio.reader}` : audio.translationName;
+  };
+
   const syncMediaSession = (reading: Reading): void => {
     if (!("mediaSession" in navigator)) return;
     const metadata: MediaMetadataInit = {
@@ -109,7 +118,10 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
         { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
       ],
     };
-    if (reading.audio?.reader) metadata.artist = reading.audio.reader;
+    // Lock screens label this line "artist". A named narrator is the truest
+    // thing to put there; without one, the edition itself is.
+    const artist = reading.audio?.reader ?? reading.audio?.translationName;
+    if (artist) metadata.artist = artist;
     navigator.mediaSession.metadata = new MediaMetadata(metadata);
   };
 
@@ -239,6 +251,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.reference.textContent = reading.reference;
     el.context.textContent = `List ${String(reading.listId).padStart(2, "0")} · ${reading.listName}`;
     el.count.textContent = `${index + 1} of ${readings().length}`;
+    el.credit.textContent = creditLine(reading.audio);
     el.panel.hidden = false;
     syncMediaSession(reading);
     syncProgress();

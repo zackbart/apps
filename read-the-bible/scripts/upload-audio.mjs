@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { audioObjectKey } from "../src/audio.ts";
+import { AUDIO_TRANSLATIONS, MISSING_AUDIO, audioObjectKey } from "../src/audio.ts";
 import { LISTS } from "../src/plan.ts";
 
 const [, , translation, sourceArgument, ...flags] = process.argv;
@@ -10,11 +10,10 @@ const dryRun = flags.includes("--dry-run");
 const concurrency = 2;
 const bucket = "readthebible-audio";
 const accountId = "ea1b650c245740ad1e2122b1941e616f";
-const optionalMissing = new Set(["csb/2CH/007.mp3"]);
 const maxAttempts = 5;
 
 if (!translation || !sourceArgument || flags.some((flag) => flag !== "--dry-run")) {
-  console.error("Usage: npm run upload:audio -- <bsb|csb|esv|nasb|niv> <chapter-directory> [--dry-run]");
+  console.error(`Usage: npm run upload:audio -- <${AUDIO_TRANSLATIONS.join("|")}> <chapter-directory> [--dry-run]`);
   process.exit(1);
 }
 
@@ -28,7 +27,7 @@ const files = await Promise.all(chapters.map(async ({ bookCode, chapter }) => {
   const file = resolve(source, bookCode, `${String(chapter).padStart(3, "0")}.mp3`);
   let details;
   try { details = await stat(file); } catch {
-    if (optionalMissing.has(key)) return null;
+    if (MISSING_AUDIO.has(key)) return null;
     throw new Error(`Missing ${file}`);
   }
   if (!details.isFile() || details.size === 0) throw new Error(`Empty or invalid file: ${file}`);

@@ -1,6 +1,8 @@
-import { audioObjectKey } from "./audio";
+import { AUDIO_TRANSLATIONS, audioObjectKey } from "./audio.ts";
 
-const AUDIO_ROUTE = /^\/api\/audio\/(bsb|csb|esv|nasb|niv)\/([0-9A-Z]{3})\/(\d{3})\.mp3$/;
+// Built from the edition list rather than typed out, so the route can never
+// admit an edition the key builder rejects — or refuse one it accepts.
+const AUDIO_ROUTE = new RegExp(`^/api/audio/(${AUDIO_TRANSLATIONS.join("|")})/([0-9A-Z]{3})/(\\d{3})\\.mp3$`);
 const AUDIO_CACHE_CONTROL = "private, max-age=3600, stale-if-error=86400";
 
 type AudioRequest = {

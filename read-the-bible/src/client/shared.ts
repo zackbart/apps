@@ -1,12 +1,12 @@
 // Types and helpers shared by the reading page and the profile page.
 
+// Type-only imports: erased at build time, so the client keeps its own copy of
+// nothing while still failing to compile if the payload shape drifts.
+import type { AudioChapter } from "../audio.ts";
+import type { TranslationDetails, TranslationPreference } from "../translations.ts";
+
 export type Verse = { verse: number; text: string };
-export type AudioChapter = {
-  url: string;
-  translation: "bsb" | "csb" | "esv" | "nasb" | "niv";
-  translationName: string;
-  reader?: string;
-};
+export type { AudioChapter };
 export type Reading = {
   listId: number;
   listName: string;
@@ -19,8 +19,8 @@ export type Reading = {
 export type ListOption = { position: number; reference: string };
 export type ProfileList = { id: number; name: string; position: number; options: ListOption[] };
 export type FontPreference = "lexend" | "crimson-pro" | "lora" | "eb-garamond" | "cardo";
-export type TranslationPreference = "bsb" | "asv" | "csb" | "esv" | "kjv" | "nasb" | "niv" | "nlt" | "web";
-export type Translation = { id: TranslationPreference; shortName: string; name: string; note: string; href: string };
+export type { TranslationPreference };
+export type Translation = TranslationDetails;
 export type EmailContentPreference = "link" | "full";
 
 export type Profile = {
