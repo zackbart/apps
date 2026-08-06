@@ -72,6 +72,50 @@ test("a rejected beacon and failed fallback cannot break the reading", async ({ 
   await expect.poll(() => rejected).toBe(1);
 });
 
+test("starts one bootstrap request before the reading module is available", async ({ page }) => {
+  let releaseModule!: () => void;
+  const moduleGate = new Promise<void>((resolve) => { releaseModule = resolve; });
+  let sawBlockedModule!: () => void;
+  const blockedModule = new Promise<void>((resolve) => { sawBlockedModule = resolve; });
+  let sawBootstrap!: () => void;
+  const bootstrapStarted = new Promise<void>((resolve) => { sawBootstrap = resolve; });
+  let bootstrapRequests = 0;
+
+  await page.route(/\/_astro\/index\.astro_astro_type_script_index_0_lang\..+\.js$/, async (route) => {
+    sawBlockedModule();
+    await moduleGate;
+    await route.continue();
+  });
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname !== "/api/bootstrap") return;
+    bootstrapRequests += 1;
+    sawBootstrap();
+  });
+
+  const navigation = page.goto("/");
+  await blockedModule;
+  await bootstrapStarted;
+  expect(bootstrapRequests).toBe(1);
+  releaseModule();
+  await navigation;
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  expect(bootstrapRequests).toBe(1);
+});
+
+test("a failed early bootstrap uses the existing visible error path", async ({ page }) => {
+  let bootstrapRequests = 0;
+  await page.route("**/api/bootstrap", async (route) => {
+    bootstrapRequests += 1;
+    await route.abort();
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-sub")).toHaveText(
+    "Today’s reading could not be loaded. Check your connection and refresh.",
+  );
+  expect(bootstrapRequests).toBe(1);
+});
+
 test("warm and offline launches render real Scripture from the device", async ({ page, context }) => {
   const cspErrors: string[] = [];
   page.on("console", (message) => {

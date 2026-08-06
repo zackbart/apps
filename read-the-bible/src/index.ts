@@ -215,8 +215,8 @@ const addCalendarDays = (date: string, amount: number): string => {
   return new Date(Date.UTC(year, month - 1, day + amount)).toISOString().slice(0, 10);
 };
 
-async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<void> {
-  await db.batch([
+async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<D1Result[]> {
+  return db.batch([
     db.prepare(
       "INSERT OR IGNORE INTO readers (id, emails_enabled, font_preference, translation_preference) VALUES (?, 0, ?, ?)",
     ).bind(id, DEFAULT_FONT, DEFAULT_TRANSLATION),
@@ -333,6 +333,48 @@ async function readerState(
   return { ...state, today };
 }
 
+const defaultReaderProfile = (id: string): ReaderProfile => ({
+  id,
+  email: null,
+  emails_enabled: 0,
+  font_preference: DEFAULT_FONT,
+  translation_preference: DEFAULT_TRANSLATION,
+  email_content_preference: "link",
+  kindle_enabled: 0,
+  kindle_sender_confirmed: 0,
+  time_zone: DEFAULT_TIME_ZONE,
+  delivery_hour: DEFAULT_DELIVERY_HOUR,
+});
+
+const defaultProgress = (today: string): ProgressRow[] => LISTS.map((list) => ({
+  list_id: list.id,
+  position: 0,
+  anchor_date: today,
+}));
+
+async function bootstrapReaderState(
+  db: D1Database,
+  reader: { id: string; isNew: boolean },
+): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[]; today: string }> {
+  if (!reader.isNew) return readerState(db, reader.id);
+
+  // With no valid reader cookie the database is known not to contain this
+  // freshly generated UUID. Create the complete default state in one batch,
+  // then use the same known defaults in memory instead of probing and reading
+  // them back. Existing-cookie readers retain the full repair path above.
+  const today = localDate(DEFAULT_TIME_ZONE);
+  const [readerInsert] = await ensureReader(db, reader.id, today);
+  // UUID collisions are fantastically unlikely, but INSERT OR IGNORE gives us
+  // a cheap, authoritative signal. If the supposedly fresh id already existed,
+  // never replace its real preferences with defaults in the response.
+  if (readerInsert.meta.changes !== 1) return readerState(db, reader.id);
+  return {
+    profile: defaultReaderProfile(reader.id),
+    progress: defaultProgress(today),
+    today,
+  };
+}
+
 async function getReadings(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
   const { profile, progress, today } = await readerState(env.DB, reader.id);
@@ -447,7 +489,7 @@ async function getProfile(request: Request, env: Env): Promise<Response> {
 
 async function getBootstrap(request: Request, env: Env): Promise<Response> {
   const reader = readerId(request);
-  const { profile, progress, today } = await readerState(env.DB, reader.id);
+  const { profile, progress, today } = await bootstrapReaderState(env.DB, reader);
   const selections = selectionsFromProgress(progress, today);
   const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const readings = await attachVerses(env.DB, selections, translation);

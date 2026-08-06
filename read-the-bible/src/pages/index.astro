@@ -15,7 +15,7 @@ import Play from "@lucide/astro/icons/play";
 import SkipBack from "@lucide/astro/icons/skip-back";
 import SkipForward from "@lucide/astro/icons/skip-forward";
 ---
-<BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method." onboarding>
+<BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method." onboarding earlyBootstrap>
   <div class="scrollbar" id="reading-progress" aria-hidden="true"></div>
   <Masthead current="today" />
 
@@ -617,6 +617,21 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   let renderedSignature = "";
 
+  type BootstrapWindow = Window & { __rtbBootstrap?: Promise<Response | null> };
+
+  // Only the initial page bootstrap may consume the head-started request.
+  // Later identity changes deliberately make a fresh request under the newly
+  // rotated cache scope and cookie.
+  const takeEarlyBootstrap = (): Promise<Response | null> | null => {
+    const bootstrapWindow = window as BootstrapWindow;
+    const early = bootstrapWindow.__rtbBootstrap ?? null;
+    delete bootstrapWindow.__rtbBootstrap;
+    return early;
+  };
+
+  const earlyBootstrap = takeEarlyBootstrap();
+  let initialBootstrap = true;
+
   const renderBootstrap = (data: Bootstrap, source: "device" | "network"): void => {
     const signature = bootstrapSignature(data);
     if (signature !== renderedSignature) {
@@ -638,7 +653,13 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
     const scope = readingCacheScope();
     try {
-      const response = await fetch("/api/bootstrap", { cache: "no-store" });
+      const early = initialBootstrap ? earlyBootstrap : null;
+      initialBootstrap = false;
+      const response = await (early ?? fetch("/api/bootstrap", {
+        cache: "no-store",
+        credentials: "same-origin",
+      }));
+      if (!response) throw new Error("Unable to load readings");
       if (!response.ok) throw new Error("Unable to load readings");
       const data = await response.json() as Bootstrap;
       if (readingCacheScope() !== scope) return;
