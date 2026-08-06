@@ -29,11 +29,16 @@ test("invalid chapter requests do not produce source URLs", () => {
   assert.equal(audioForChapter("GEN", 0), null);
   assert.equal(audioForChapter("GEN", 1.5), null);
   assert.equal(audioObjectKey("esv", "GEN", 1), "esv/GEN/001.mp3");
+  assert.equal(audioObjectKey("niv", "GEN", 1), "niv/GEN/001.mp3");
   assert.equal(audioObjectKey("nlt", "GEN", 1), null);
 });
 
-test("the API only attaches BSB audio to BSB text", () => {
+test("the API attaches audio only to editions stored in R2", () => {
   assert.ok(audioForTranslation("bsb", "JHN", 3));
-  assert.equal(audioForTranslation("esv", "JHN", 3), null);
+  assert.equal(audioForTranslation("esv", "JHN", 3)?.url, "/api/audio/esv/JHN/003.mp3");
+  assert.equal(audioForTranslation("nasb", "JHN", 3)?.url, "/api/audio/nasb/JHN/003.mp3");
+  assert.equal(audioForTranslation("niv", "JHN", 3)?.url, "/api/audio/niv/JHN/003.mp3");
+  assert.equal(audioForTranslation("csb", "2CH", 6)?.url, "/api/audio/csb/2CH/006.mp3");
+  assert.equal(audioForTranslation("csb", "2CH", 7), null);
   assert.equal(audioForTranslation("kjv", "JHN", 3), null);
 });

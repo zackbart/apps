@@ -3,7 +3,7 @@
 export type Verse = { verse: number; text: string };
 export type AudioChapter = {
   url: string;
-  translation: "bsb";
+  translation: "bsb" | "csb" | "esv" | "nasb" | "niv";
   translationName: string;
   reader: string;
 };
@@ -19,7 +19,7 @@ export type Reading = {
 export type ListOption = { position: number; reference: string };
 export type ProfileList = { id: number; name: string; position: number; options: ListOption[] };
 export type FontPreference = "lexend" | "crimson-pro" | "lora" | "eb-garamond" | "cardo";
-export type TranslationPreference = "bsb" | "asv" | "csb" | "esv" | "kjv" | "nasb" | "nlt" | "web";
+export type TranslationPreference = "bsb" | "asv" | "csb" | "esv" | "kjv" | "nasb" | "niv" | "nlt" | "web";
 export type Translation = { id: TranslationPreference; shortName: string; name: string; note: string; href: string };
 export type EmailContentPreference = "link" | "full";
 

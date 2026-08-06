@@ -7,11 +7,14 @@ import { LISTS } from "../src/plan.ts";
 
 const [, , translation, sourceArgument, ...flags] = process.argv;
 const dryRun = flags.includes("--dry-run");
-const concurrency = 4;
+const concurrency = 2;
 const bucket = "readthebible-audio";
+const accountId = "ea1b650c245740ad1e2122b1941e616f";
+const optionalMissing = new Set(["csb/2CH/007.mp3"]);
+const maxAttempts = 5;
 
 if (!translation || !sourceArgument || flags.some((flag) => flag !== "--dry-run")) {
-  console.error("Usage: npm run upload:audio -- <bsb|esv> <chapter-directory> [--dry-run]");
+  console.error("Usage: npm run upload:audio -- <bsb|csb|esv|nasb|niv> <chapter-directory> [--dry-run]");
   process.exit(1);
 }
 
@@ -24,10 +27,13 @@ const files = await Promise.all(chapters.map(async ({ bookCode, chapter }) => {
   if (!key) throw new Error(`Unsupported audio translation: ${translation}`);
   const file = resolve(source, bookCode, `${String(chapter).padStart(3, "0")}.mp3`);
   let details;
-  try { details = await stat(file); } catch { throw new Error(`Missing ${file}`); }
+  try { details = await stat(file); } catch {
+    if (optionalMissing.has(key)) return null;
+    throw new Error(`Missing ${file}`);
+  }
   if (!details.isFile() || details.size === 0) throw new Error(`Empty or invalid file: ${file}`);
   return { file, key, size: details.size };
-}));
+})).then((entries) => entries.filter(Boolean));
 
 const bytes = files.reduce((total, file) => total + file.size, 0);
 console.log(`Validated ${files.length} ${translation.toUpperCase()} chapters (${(bytes / 1024 / 1024 / 1024).toFixed(2)} GiB).`);
@@ -38,7 +44,7 @@ const wrangler = resolve(projectRoot, "node_modules/.bin/wrangler");
 let cursor = 0;
 let completed = 0;
 
-const upload = ({ file, key }) => new Promise((resolveUpload, rejectUpload) => {
+const uploadOnce = ({ file, key }) => new Promise((resolveUpload, rejectUpload) => {
   const child = spawn(wrangler, [
     "r2", "object", "put", `${bucket}/${key}`,
     "--file", file,
@@ -46,12 +52,30 @@ const upload = ({ file, key }) => new Promise((resolveUpload, rejectUpload) => {
     "--cache-control", "private, max-age=31536000, immutable",
     "--remote",
     "--force",
-  ], { cwd: projectRoot, stdio: ["ignore", "ignore", "pipe"] });
+  ], {
+    cwd: projectRoot,
+    env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: accountId },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
   let error = "";
   child.stderr.on("data", (chunk) => { error += chunk; });
   child.on("error", rejectUpload);
   child.on("exit", (code) => code === 0 ? resolveUpload() : rejectUpload(new Error(`${key}: ${error.trim()}`)));
 });
+
+const upload = async (file) => {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await uploadOnce(file);
+      return;
+    } catch (error) {
+      if (attempt === maxAttempts) throw error;
+      const delay = 500 * (2 ** (attempt - 1));
+      console.warn(`Retrying ${file.key} after attempt ${attempt}/${maxAttempts}.`);
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, delay));
+    }
+  }
+};
 
 const worker = async () => {
   while (cursor < files.length) {

@@ -25,6 +25,7 @@ export const TRANSLATION_OPTIONS: TranslationOption[] = [
   { value: "csb", short: "CSB", name: "Christian Standard Bible", note: "modern and readable" },
   { value: "esv", short: "ESV", name: "English Standard Version", note: "modern and literal" },
   { value: "nasb", short: "NASB", name: "New American Standard Bible", note: "modern and formal" },
+  { value: "niv", short: "NIV", name: "New International Version", note: "modern and widely read" },
   { value: "nlt", short: "NLT", name: "New Living Translation", note: "modern and meaning-based" },
   { value: "kjv", short: "KJV", name: "King James Version", note: "the 1611 Authorized Version" },
   { value: "asv", short: "ASV", name: "American Standard Version", note: "the 1901 revision" },

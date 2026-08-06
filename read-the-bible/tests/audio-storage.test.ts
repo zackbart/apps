@@ -27,6 +27,9 @@ describe("R2 audio routes", () => {
     expect(audioRequestFromPath("/api/audio/bsb/JHN/003.mp3")?.key).toBe("bsb/JHN/003.mp3");
     expect(audioRequestFromPath("/api/audio/bsb/JHN/3.mp3")).toBeNull();
     expect(audioRequestFromPath("/api/audio/esv/JHN/003.mp3")?.key).toBe("esv/JHN/003.mp3");
+    expect(audioRequestFromPath("/api/audio/csb/JHN/003.mp3")?.key).toBe("csb/JHN/003.mp3");
+    expect(audioRequestFromPath("/api/audio/nasb/JHN/003.mp3")?.key).toBe("nasb/JHN/003.mp3");
+    expect(audioRequestFromPath("/api/audio/niv/JHN/003.mp3")?.key).toBe("niv/JHN/003.mp3");
     expect(audioRequestFromPath("/api/audio/bsb/NOPE/003.mp3")).toBeNull();
   });
 
