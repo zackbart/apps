@@ -4,10 +4,7 @@ type AudioElements = {
   audio: HTMLAudioElement;
   panel: HTMLElement;
   listen: HTMLButtonElement;
-  listenVerb: HTMLElement;
-  listenMeta: HTMLElement;
   toggle: HTMLButtonElement;
-  toggleIcon: HTMLElement;
   reference: HTMLElement;
   context: HTMLElement;
   count: HTMLElement;
@@ -37,8 +34,6 @@ type AudioPlayerOptions = {
 };
 
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
-const PLAY_ICON = "▶";
-const PAUSE_ICON = "Ⅱ";
 const POSITION_KEY = "read-the-bible-audio-positions";
 const RATE_KEY = "read-the-bible-audio-rate";
 const MAX_SAVED_POSITIONS = 30;
@@ -53,6 +48,10 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   let loadedIndex: number | null = null;
   let loadedUrl = "";
   let requestedPlay = false;
+  // A thumb is on the scrubber. Held here rather than read off `:active`,
+  // which a touch drag does not reliably report, and which is the difference
+  // between the handle following the finger and it snapping back mid-drag.
+  let scrubbing = false;
   const positions = new Map<string, number>();
 
   try {
@@ -108,13 +107,14 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     const playing = isPlaying();
     const loading = el.audio.dataset.loading === "true";
 
-    el.toggleIcon.textContent = playing ? PAUSE_ICON : PLAY_ICON;
+    // Which glyph the button shows follows what the audio is doing, not what
+    // the panel is doing: a buffering pause mid-chapter must not flip the
+    // button back to a play triangle.
+    el.toggle.dataset.playing = String(playing);
     el.toggle.setAttribute("aria-label", playing ? "Pause audio" : "Play audio");
     el.toggle.disabled = loading;
     el.panel.dataset.state = loading ? "loading" : playing ? "playing" : "paused";
 
-    el.listenVerb.textContent = "Listen to today";
-    el.listenMeta.textContent = `${list.length} chapters`;
     el.listen.setAttribute("aria-label", `Listen to today’s ${list.length} chapters, beginning with ${list[displayIndex]?.reference ?? "the current chapter"}`);
     el.chapters.setAttribute("aria-label", `Choose from today’s ${list.length} chapters`);
     el.queueMeta.textContent = loadedIndex === null ? `${list.length} chapters` : `${loadedIndex + 1} of ${list.length}`;
@@ -164,16 +164,25 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     syncButtons();
   };
 
+  // Where the scrubber and the two times are drawn, given a position. Split
+  // out from syncProgress so a drag can repaint from the handle's own value
+  // without touching the audio element.
+  const paintPosition = (elapsed: number, duration: number): void => {
+    const finite = Number.isFinite(duration) && duration > 0;
+    el.seek.style.setProperty("--audio-progress", finite ? `${(elapsed / duration) * 100}%` : "0%");
+    el.elapsed.textContent = timeLabel(elapsed);
+    el.remaining.textContent = finite ? `−${timeLabel(Math.max(0, duration - elapsed))}` : "−0:00";
+  };
+
   const syncProgress = (): void => {
     const duration = el.audio.duration;
     const elapsed = el.audio.currentTime;
     const finite = Number.isFinite(duration) && duration > 0;
     el.seek.disabled = !finite;
     el.seek.max = finite ? String(duration) : "1";
-    if (!el.seek.matches(":active")) el.seek.value = finite ? String(elapsed) : "0";
-    el.seek.style.setProperty("--audio-progress", finite ? `${(elapsed / duration) * 100}%` : "0%");
-    el.elapsed.textContent = timeLabel(elapsed);
-    el.remaining.textContent = finite ? `−${timeLabel(Math.max(0, duration - elapsed))}` : "−0:00";
+    if (scrubbing) return;
+    el.seek.value = finite ? String(elapsed) : "0";
+    paintPosition(elapsed, duration);
 
     if ("mediaSession" in navigator && finite && elapsed <= duration) {
       try {
@@ -299,10 +308,39 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     closeQueue();
   });
 
-  el.seek.addEventListener("input", () => {
-    if (Number.isFinite(el.audio.duration)) el.audio.currentTime = Number(el.seek.value);
+  // Seeking is committed when the finger lifts, not on every frame of the
+  // drag: a chapter is streamed, and a seek per pixel would stall it. What
+  // moves during the drag is the handle and the two times.
+  const commitSeek = (): void => {
+    if (!Number.isFinite(el.audio.duration)) return;
+    el.audio.currentTime = Number(el.seek.value);
+  };
+
+  const endScrub = (): void => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    el.seek.removeAttribute("data-scrubbing");
+    commitSeek();
     syncProgress();
+  };
+
+  el.seek.addEventListener("pointerdown", () => {
+    if (el.seek.disabled) return;
+    scrubbing = true;
+    el.seek.setAttribute("data-scrubbing", "");
   });
+  // On the window, because a drag routinely ends with the finger somewhere
+  // else entirely — the point of a scrubber with a tall grab band is that it
+  // keeps working once you have left it.
+  addEventListener("pointerup", endScrub);
+  addEventListener("pointercancel", endScrub);
+
+  el.seek.addEventListener("input", () => {
+    paintPosition(Number(el.seek.value), el.audio.duration);
+    // A keypress or a tap on the track has no drag to wait for.
+    if (!scrubbing) commitSeek();
+  });
+  el.seek.addEventListener("change", commitSeek);
 
   el.rate.addEventListener("click", () => {
     const index = SPEEDS.indexOf(el.audio.playbackRate);

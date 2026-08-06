@@ -1,0 +1,50 @@
+---
+/**
+ * The fifteen-second seeks — a circular arrow with the number of seconds
+ * inside it.
+ *
+ * Lucide has no icon for this, and drawing one by hand is where the old
+ * player gave itself away: the numeral sat wherever its baseline landed
+ * rather than in the middle of the circle. Here the geometry is derived
+ * from one centre and one radius, and the numeral is placed on that same
+ * centre with `text-anchor` and `dominant-baseline`, so it is centred by
+ * construction at any size.
+ *
+ * The arc is a circle with a 40° gap at the top; the chevron sits in the gap
+ * on the side the seek travels — left for back, right for forward.
+ */
+interface Props {
+  direction: "back" | "forward";
+  seconds: number;
+}
+
+const { direction, seconds } = Astro.props;
+
+const CX = 12;
+const CY = 12.9;
+const R = 8;
+const GAP = 20; // half the gap, in degrees either side of straight up
+
+const on = (degrees: number): string => {
+  const radians = ((degrees - 90) * Math.PI) / 180;
+  return `${(CX + R * Math.cos(radians)).toFixed(2)} ${(CY + R * Math.sin(radians)).toFixed(2)}`;
+};
+
+// Counter-clockwise from the left lip of the gap for back, clockwise from the
+// right lip for forward: the long way round, so the gap is the only opening.
+const arc = direction === "back"
+  ? `M${on(-GAP)}A${R} ${R} 0 1 0 ${on(GAP)}`
+  : `M${on(GAP)}A${R} ${R} 0 1 1 ${on(-GAP)}`;
+
+// A 45° chevron whose tip rests on the lip the arrow points away from.
+const tip = direction === "back" ? -GAP : GAP;
+const [tipX, tipY] = on(tip).split(" ").map(Number);
+const reach = direction === "back" ? 3 : -3;
+const head = `M${tipX + reach} ${tipY - 2.6}L${tipX} ${tipY}L${tipX + reach} ${tipY + 2.6}`;
+---
+
+<svg class="seek-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <path d={arc} />
+  <path d={head} />
+  <text x={CX} y={CY} text-anchor="middle" dominant-baseline="central">{seconds}</text>
+</svg>

@@ -3,6 +3,17 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
 import Sheet from "../components/Sheet.astro";
 import TypeSheet from "../components/TypeSheet.astro";
+import SeekIcon from "../components/SeekIcon.astro";
+// Lucide, inlined at build time — no icon font, no client runtime. The two
+// fifteen-second seeks are the exception: no icon set draws a numeral inside
+// a circular arrow, and the numeral being off-centre is what made the old
+// hand-drawn pair look homemade. SeekIcon centres it by construction.
+import BookOpen from "@lucide/astro/icons/book-open";
+import ListMusic from "@lucide/astro/icons/list-music";
+import Pause from "@lucide/astro/icons/pause";
+import Play from "@lucide/astro/icons/play";
+import SkipBack from "@lucide/astro/icons/skip-back";
+import SkipForward from "@lucide/astro/icons/skip-forward";
 ---
 <BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method." onboarding>
   <div class="scrollbar" id="reading-progress" aria-hidden="true"></div>
@@ -16,13 +27,17 @@ import TypeSheet from "../components/TypeSheet.astro";
     </div>
 
     <div id="reading-view">
-      <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
+      <!-- Reading and listening are two views of the same day, so the switch
+           between them is the same chip in both: Listen beside the reference
+           here, Read beside "Listening" there. -->
+      <div class="chapter-head">
+        <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
+        <button class="mode-switch" id="chapter-listen" type="button" aria-label="Listen to today’s chapters" disabled>
+          <Play size={13} fill="currentColor" stroke-width={0} />
+          Listen
+        </button>
+      </div>
       <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
-      <button class="listen-button" id="chapter-listen" type="button" aria-label="Listen to today’s chapters" disabled>
-        <span class="listen-mark" aria-hidden="true">▶</span>
-        <span id="chapter-listen-verb">Listen to today</span>
-        <span class="listen-meta" id="chapter-listen-meta">10 chapters</span>
-      </button>
       <p class="chapter-text" id="chapter-text"></p>
 
       <!-- What is left when the chapter runs out. Turning the page is the dock's
@@ -52,7 +67,10 @@ import TypeSheet from "../components/TypeSheet.astro";
       <audio id="chapter-audio" preload="metadata"></audio>
       <div class="audio-head">
         <strong>Listening</strong>
-        <button class="audio-close" id="audio-close" type="button" aria-label="Return to reading">Read</button>
+        <button class="mode-switch" id="audio-close" type="button" aria-label="Return to reading">
+          <BookOpen size={13} />
+          Read
+        </button>
       </div>
       <div class="audio-now">
         <div class="audio-chapter">
@@ -60,18 +78,29 @@ import TypeSheet from "../components/TypeSheet.astro";
           <h1 id="audio-reference">Chapter</h1>
           <p id="audio-context">List 01</p>
         </div>
+        <!-- The scrubber is the one control a thumb has to land on precisely,
+             so it runs the full width of the column with a 44px grab band
+             around a hairline track, and the times sit under it rather than
+             stealing the ends. -->
         <div class="audio-timeline">
-          <span id="audio-elapsed">0:00</span>
-          <input id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
-          <span id="audio-remaining">−0:00</span>
+          <input class="audio-seek" id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
+          <div class="audio-times">
+            <span id="audio-elapsed">0:00</span>
+            <span id="audio-remaining">−0:00</span>
+          </div>
         </div>
       </div>
       <div class="audio-transport">
-        <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 6 9 12l10 6Z" /></svg></button>
-        <button id="audio-back" type="button" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8H2V4M3 8a9 9 0 1 1-1 7" /><text x="9" y="15">15</text></svg></button>
-        <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play audio"><span id="audio-toggle-icon" aria-hidden="true">▶</span></button>
-        <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h4V4M21 8a9 9 0 1 0 1 7" /><text x="8" y="15">15</text></svg></button>
-        <button id="audio-next" type="button" aria-label="Next chapter in today’s reading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 6l10 6-10 6Z" /></svg></button>
+        <!-- Filled, but keeping their stroke: the bar beside each triangle is
+             a line with no area, and zeroing the stroke would erase it. -->
+        <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading"><SkipBack size={22} fill="currentColor" stroke-width={2.2} /></button>
+        <button id="audio-back" type="button" aria-label="Back 15 seconds"><SeekIcon direction="back" seconds={15} /></button>
+        <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play audio" data-playing="false">
+          <Play class="audio-toggle-play" size={33} fill="currentColor" stroke-width={0} />
+          <Pause class="audio-toggle-pause" size={29} fill="currentColor" stroke-width={0} />
+        </button>
+        <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><SeekIcon direction="forward" seconds={15} /></button>
+        <button id="audio-next" type="button" aria-label="Next chapter in today’s reading"><SkipForward size={22} fill="currentColor" stroke-width={2.2} /></button>
       </div>
       <div class="audio-options">
         <span>Berean Standard Bible · Bob Souer</span>
@@ -79,7 +108,7 @@ import TypeSheet from "../components/TypeSheet.astro";
       </div>
       <p class="audio-message" id="audio-message" role="alert" hidden></p>
       <button class="audio-chapters" id="audio-chapters" type="button" aria-haspopup="dialog">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        <ListMusic size={17} />
         Choose chapter
       </button>
       <p class="sr-only" id="audio-status" aria-live="polite"></p>
@@ -163,8 +192,6 @@ import TypeSheet from "../components/TypeSheet.astro";
   const welcomeMessage = byId<HTMLElement>("welcome-message");
   const translationNote = byId<HTMLElement>("translation-note");
   const chapterListen = byId<HTMLButtonElement>("chapter-listen");
-  const chapterListenVerb = byId<HTMLElement>("chapter-listen-verb");
-  const chapterListenMeta = byId<HTMLElement>("chapter-listen-meta");
 
   const dock = byId<HTMLElement>("dock");
   const dockPrev = byId<HTMLButtonElement>("dock-prev");
@@ -361,10 +388,7 @@ import TypeSheet from "../components/TypeSheet.astro";
       audio: byId<HTMLAudioElement>("chapter-audio"),
       panel: byId<HTMLElement>("audio-player"),
       listen: chapterListen,
-      listenVerb: chapterListenVerb,
-      listenMeta: chapterListenMeta,
       toggle: byId<HTMLButtonElement>("audio-toggle"),
-      toggleIcon: byId<HTMLElement>("audio-toggle-icon"),
       reference: byId<HTMLElement>("audio-reference"),
       context: byId<HTMLElement>("audio-context"),
       count: byId<HTMLElement>("audio-count"),
