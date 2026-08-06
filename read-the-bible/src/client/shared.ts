@@ -5,7 +5,7 @@ export type AudioChapter = {
   url: string;
   translation: "bsb" | "csb" | "esv" | "nasb" | "niv";
   translationName: string;
-  reader: string;
+  reader?: string;
 };
 export type Reading = {
   listId: number;

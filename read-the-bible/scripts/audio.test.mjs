@@ -36,6 +36,7 @@ test("invalid chapter requests do not produce source URLs", () => {
 test("the API attaches audio only to editions stored in R2", () => {
   assert.ok(audioForTranslation("bsb", "JHN", 3));
   assert.equal(audioForTranslation("esv", "JHN", 3)?.url, "/api/audio/esv/JHN/003.mp3");
+  assert.equal(audioForTranslation("esv", "JHN", 3)?.reader, "Read the Bible");
   assert.equal(audioForTranslation("nasb", "JHN", 3)?.url, "/api/audio/nasb/JHN/003.mp3");
   assert.equal(audioForTranslation("niv", "JHN", 3)?.url, "/api/audio/niv/JHN/003.mp3");
   assert.equal(audioForTranslation("csb", "2CH", 6)?.url, "/api/audio/csb/2CH/006.mp3");

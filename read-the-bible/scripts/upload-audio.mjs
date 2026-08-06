@@ -49,7 +49,7 @@ const uploadOnce = ({ file, key }) => new Promise((resolveUpload, rejectUpload) 
     "r2", "object", "put", `${bucket}/${key}`,
     "--file", file,
     "--content-type", "audio/mpeg",
-    "--cache-control", "private, max-age=31536000, immutable",
+    "--cache-control", "private, max-age=3600, stale-if-error=86400",
     "--remote",
     "--force",
   ], {

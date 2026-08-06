@@ -9,16 +9,16 @@ export type AudioChapter = {
   url: string;
   translation: "bsb" | "csb" | "esv" | "nasb" | "niv";
   translationName: string;
-  reader: string;
+  reader?: string;
 };
 
 const BSB_AUDIO_SOURCE = "https://openbible.com/audio/souer";
 const R2_AUDIO_TRANSLATIONS = {
   bsb: { translationName: "Berean Standard Bible", reader: "Bob Souer" },
-  csb: { translationName: "Christian Standard Bible", reader: "YouVersion Audio Bible" },
-  esv: { translationName: "English Standard Version", reader: "YouVersion Audio Bible" },
-  nasb: { translationName: "New American Standard Bible", reader: "YouVersion Audio Bible" },
-  niv: { translationName: "New International Version", reader: "YouVersion Audio Bible" },
+  csb: { translationName: "Christian Standard Bible", reader: "Read the Bible" },
+  esv: { translationName: "English Standard Version", reader: "Read the Bible" },
+  nasb: { translationName: "New American Standard Bible", reader: "Read the Bible" },
+  niv: { translationName: "New International Version", reader: "Read the Bible" },
 } as const;
 
 const MISSING_AUDIO = new Set(["csb/2CH/007.mp3"]);
