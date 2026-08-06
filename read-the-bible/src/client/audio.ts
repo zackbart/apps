@@ -11,7 +11,9 @@ type AudioElements = {
   reference: HTMLElement;
   context: HTMLElement;
   count: HTMLElement;
+  chapters: HTMLButtonElement;
   queue: HTMLOListElement;
+  queueMeta: HTMLElement;
   elapsed: HTMLElement;
   remaining: HTMLElement;
   seek: HTMLInputElement;
@@ -30,6 +32,8 @@ type AudioPlayerOptions = {
   readings: () => Reading[];
   current: () => number;
   showChapter: (index: number) => void;
+  openQueue: () => void;
+  closeQueue: () => void;
 };
 
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
@@ -45,7 +49,7 @@ const timeLabel = (seconds: number): string => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
 
-export function createReadingAudio({ elements: el, readings, current, showChapter }: AudioPlayerOptions) {
+export function createReadingAudio({ elements: el, readings, current, showChapter, openQueue, closeQueue }: AudioPlayerOptions) {
   let loadedIndex: number | null = null;
   let loadedUrl = "";
   let requestedPlay = false;
@@ -112,6 +116,8 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.listenVerb.textContent = "Listen to today";
     el.listenMeta.textContent = `${list.length} chapters`;
     el.listen.setAttribute("aria-label", `Listen to today’s ${list.length} chapters, beginning with ${list[displayIndex]?.reference ?? "the current chapter"}`);
+    el.chapters.setAttribute("aria-label", `Choose from today’s ${list.length} chapters`);
+    el.queueMeta.textContent = loadedIndex === null ? `${list.length} chapters` : `${loadedIndex + 1} of ${list.length}`;
 
     el.previous.disabled = loadedIndex === null || loadedIndex <= 0;
     el.next.disabled = loadedIndex === null || loadedIndex >= list.length - 1;
@@ -278,6 +284,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   };
 
   el.listen.addEventListener("click", enter);
+  el.chapters.addEventListener("click", openQueue);
   el.toggle.addEventListener("click", toggle);
   el.back.addEventListener("click", () => seekBy(-15));
   el.forward.addEventListener("click", () => seekBy(15));
@@ -289,6 +296,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     const index = Number(button.dataset.index);
     if (index === loadedIndex && isPlaying()) pause();
     else move(index, true);
+    closeQueue();
   });
 
   el.seek.addEventListener("input", () => {

@@ -33,6 +33,7 @@ const { id, label, title, metaId, progress = false } = Astro.props;
       <div class="sheet-title">
         <h2>{title}</h2>
         {metaId && <span class="sheet-meta" id={metaId}></span>}
+        <slot name="title-action" />
       </div>
     )}
     <div class="sheet-body" data-sheet-body><slot /></div>
