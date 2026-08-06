@@ -1,7 +1,7 @@
 // The Berean Standard Audio Bible is dedicated to the public domain (CC0).
-// Bible Hub/OpenBible publish one MP3 per chapter, read by Bob Souer. Keeping
-// their filename convention behind this function gives the API one stable
-// audio contract; the files can move to R2 later without changing clients.
+// Bible Hub/OpenBible publish one MP3 per chapter, read by Bob Souer. Clients
+// only see our same-origin R2 route; the publisher URL is used by the explicit
+// migration tooling and never becomes part of the browser contract.
 
 export type AudioChapter = {
   url: string;
@@ -10,7 +10,8 @@ export type AudioChapter = {
   reader: "Bob Souer";
 };
 
-const BSB_AUDIO_BASE = "https://openbible.com/audio/souer";
+const BSB_AUDIO_SOURCE = "https://openbible.com/audio/souer";
+const R2_AUDIO_TRANSLATIONS = new Set(["bsb", "esv"]);
 
 // [canonical book number, OpenBible filename abbreviation]. The keys are the
 // same USFM-style codes used by plan.ts and the D1 verse rows.
@@ -34,15 +35,26 @@ const BSB_BOOKS: Record<string, readonly [number, string]> = {
 const pad = (value: number, length: number): string => String(value).padStart(length, "0");
 
 export function audioForChapter(bookCode: string, chapter: number): AudioChapter | null {
-  const book = BSB_BOOKS[bookCode];
-  if (!book || !Number.isInteger(chapter) || chapter < 1) return null;
-  const [number, abbreviation] = book;
+  const key = audioObjectKey("bsb", bookCode, chapter);
+  if (!key) return null;
   return {
-    url: `${BSB_AUDIO_BASE}/BSB_${pad(number, 2)}_${abbreviation}_${pad(chapter, 3)}.mp3`,
+    url: `/api/audio/${key}`,
     translation: "bsb",
     translationName: "Berean Standard Bible",
     reader: "Bob Souer",
   };
+}
+
+export function audioObjectKey(translation: string, bookCode: string, chapter: number): string | null {
+  if (!R2_AUDIO_TRANSLATIONS.has(translation) || !BSB_BOOKS[bookCode] || !Number.isInteger(chapter) || chapter < 1) return null;
+  return `${translation}/${bookCode}/${pad(chapter, 3)}.mp3`;
+}
+
+export function bsbSourceUrl(bookCode: string, chapter: number): string | null {
+  const book = BSB_BOOKS[bookCode];
+  if (!book || !Number.isInteger(chapter) || chapter < 1) return null;
+  const [number, abbreviation] = book;
+  return `${BSB_AUDIO_SOURCE}/BSB_${pad(number, 2)}_${abbreviation}_${pad(chapter, 3)}.mp3`;
 }
 
 export function audioForTranslation(

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { audioForChapter, audioForTranslation } from "../src/audio.ts";
+import { audioForChapter, audioForTranslation, audioObjectKey, bsbSourceUrl } from "../src/audio.ts";
 import { LISTS } from "../src/plan.ts";
 
 const chapters = LISTS.flatMap((list) => list.chapters);
@@ -12,18 +12,24 @@ test("every chapter in the Horner lists has one unique BSB audio URL", () => {
   assert.equal(new Set(urls).size, chapters.length);
 });
 
-test("audio filenames match the publisher's canonical edge cases", () => {
-  assert.equal(audioForChapter("GEN", 1)?.url, "https://openbible.com/audio/souer/BSB_01_Gen_001.mp3");
-  assert.equal(audioForChapter("PSA", 119)?.url, "https://openbible.com/audio/souer/BSB_19_Psa_119.mp3");
-  assert.equal(audioForChapter("JHN", 3)?.url, "https://openbible.com/audio/souer/BSB_43_Jhn_003.mp3");
-  assert.equal(audioForChapter("TIT", 1)?.url, "https://openbible.com/audio/souer/BSB_56_Tts_001.mp3");
-  assert.equal(audioForChapter("REV", 22)?.url, "https://openbible.com/audio/souer/BSB_66_Rev_022.mp3");
+test("audio URLs use stable same-origin R2 keys", () => {
+  assert.equal(audioForChapter("GEN", 1)?.url, "/api/audio/bsb/GEN/001.mp3");
+  assert.equal(audioForChapter("PSA", 119)?.url, "/api/audio/bsb/PSA/119.mp3");
+  assert.equal(audioObjectKey("bsb", "JHN", 3), "bsb/JHN/003.mp3");
+});
+
+test("publisher ingestion URLs preserve canonical edge cases", () => {
+  assert.equal(bsbSourceUrl("GEN", 1), "https://openbible.com/audio/souer/BSB_01_Gen_001.mp3");
+  assert.equal(bsbSourceUrl("TIT", 1), "https://openbible.com/audio/souer/BSB_56_Tts_001.mp3");
+  assert.equal(bsbSourceUrl("REV", 22), "https://openbible.com/audio/souer/BSB_66_Rev_022.mp3");
 });
 
 test("invalid chapter requests do not produce source URLs", () => {
   assert.equal(audioForChapter("NOPE", 1), null);
   assert.equal(audioForChapter("GEN", 0), null);
   assert.equal(audioForChapter("GEN", 1.5), null);
+  assert.equal(audioObjectKey("esv", "GEN", 1), "esv/GEN/001.mp3");
+  assert.equal(audioObjectKey("nlt", "GEN", 1), null);
 });
 
 test("the API only attaches BSB audio to BSB text", () => {
