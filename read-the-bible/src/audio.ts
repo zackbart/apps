@@ -2,16 +2,26 @@
 // Bible Hub/OpenBible publish one MP3 per chapter, read by Bob Souer. Clients
 // only see our same-origin R2 route; the publisher URL is used by the explicit
 // migration tooling and never becomes part of the browser contract.
+// Licensed CSB, ESV, NASB, and NIV audio is ingested separately from the
+// corresponding YouVersion editions and uses that same private R2 contract.
 
 export type AudioChapter = {
   url: string;
-  translation: "bsb";
-  translationName: "Berean Standard Bible";
-  reader: "Bob Souer";
+  translation: "bsb" | "csb" | "esv" | "nasb" | "niv";
+  translationName: string;
+  reader?: string;
 };
 
 const BSB_AUDIO_SOURCE = "https://openbible.com/audio/souer";
-const R2_AUDIO_TRANSLATIONS = new Set(["bsb", "esv"]);
+const R2_AUDIO_TRANSLATIONS = {
+  bsb: { translationName: "Berean Standard Bible", reader: "Bob Souer" },
+  csb: { translationName: "Christian Standard Bible", reader: "Read the Bible" },
+  esv: { translationName: "English Standard Version", reader: "Read the Bible" },
+  nasb: { translationName: "New American Standard Bible", reader: "Read the Bible" },
+  niv: { translationName: "New International Version", reader: "Read the Bible" },
+} as const;
+
+const MISSING_AUDIO = new Set(["csb/2CH/007.mp3"]);
 
 // [canonical book number, OpenBible filename abbreviation]. The keys are the
 // same USFM-style codes used by plan.ts and the D1 verse rows.
@@ -46,7 +56,7 @@ export function audioForChapter(bookCode: string, chapter: number): AudioChapter
 }
 
 export function audioObjectKey(translation: string, bookCode: string, chapter: number): string | null {
-  if (!R2_AUDIO_TRANSLATIONS.has(translation) || !BSB_BOOKS[bookCode] || !Number.isInteger(chapter) || chapter < 1) return null;
+  if (!(translation in R2_AUDIO_TRANSLATIONS) || !BSB_BOOKS[bookCode] || !Number.isInteger(chapter) || chapter < 1) return null;
   return `${translation}/${bookCode}/${pad(chapter, 3)}.mp3`;
 }
 
@@ -62,5 +72,12 @@ export function audioForTranslation(
   bookCode: string,
   chapter: number,
 ): AudioChapter | null {
-  return translation === "bsb" ? audioForChapter(bookCode, chapter) : null;
+  const key = audioObjectKey(translation, bookCode, chapter);
+  if (!key || MISSING_AUDIO.has(key)) return null;
+  const details = R2_AUDIO_TRANSLATIONS[translation as keyof typeof R2_AUDIO_TRANSLATIONS];
+  return {
+    url: `/api/audio/${key}`,
+    translation: translation as AudioChapter["translation"],
+    ...details,
+  };
 }

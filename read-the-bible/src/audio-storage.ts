@@ -1,7 +1,7 @@
 import { audioObjectKey } from "./audio";
 
-const AUDIO_ROUTE = /^\/api\/audio\/(bsb|esv)\/([0-9A-Z]{3})\/(\d{3})\.mp3$/;
-const AUDIO_CACHE_CONTROL = "private, max-age=31536000, immutable";
+const AUDIO_ROUTE = /^\/api\/audio\/(bsb|csb|esv|nasb|niv)\/([0-9A-Z]{3})\/(\d{3})\.mp3$/;
+const AUDIO_CACHE_CONTROL = "private, max-age=3600, stale-if-error=86400";
 
 type AudioRequest = {
   key: string;

@@ -65,6 +65,7 @@ npx wrangler d1 execute readthebible-db --remote --file=seed/csb.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/esv.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/kjv.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/nasb.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/niv.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/nlt.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/web.sql
 npm run deploy
@@ -118,7 +119,7 @@ came from JavaScripture until that edition turned out to have Haggai 1 and 2
 zipped word by word into Zechariah 1 and 2; ASV, ESV, and KJV are unaffected
 there. The WEB is in the public domain.
 
-CSB, NASB, and NLT are licensed translations generated for personal use with
+CSB, NASB, NIV, and NLT are licensed translations generated for personal use with
 [BibleTranslations](https://github.com/jadenzaleski/bible-translations), pinned
 in each seed file to source commit `e175c8f32d8faaf1c8b760966eff1fcf5db2ea5a`.
 Their text is sourced from BibleGateway and remains subject to each publisher's
@@ -141,6 +142,11 @@ To rebuild a BibleTranslations edition after running its generator:
 ```sh
 node scripts/build-bible-translations-seed.mjs csb /path/to/bible-translations/CSB/CSB_bible.json seed/csb.sql
 ```
+
+ESV, CSB, NASB, and NIV chapter audio is stored in the private R2 audio bucket
+and served through the Worker's same-origin range-aware route. The files were
+sourced from the corresponding YouVersion audio editions. CSB 2 Chronicles 7
+is unavailable in that edition and intentionally has no audio.
 
 ## Checking the seeds
 

@@ -1,4 +1,4 @@
-export type TranslationPreference = "bsb" | "asv" | "csb" | "esv" | "kjv" | "nasb" | "nlt" | "web";
+export type TranslationPreference = "bsb" | "asv" | "csb" | "esv" | "kjv" | "nasb" | "niv" | "nlt" | "web";
 
 export type TranslationDetails = {
   id: TranslationPreference;
@@ -50,6 +50,13 @@ export const TRANSLATIONS: Record<TranslationPreference, TranslationDetails> = {
     name: "New American Standard Bible",
     note: "A modern, formal-equivalence translation; © The Lockman Foundation.",
     href: "https://www.biblegateway.com/versions/New-American-Standard-Bible-NASB/",
+  },
+  niv: {
+    id: "niv",
+    shortName: "NIV",
+    name: "New International Version",
+    note: "A modern, widely read translation; © Biblica.",
+    href: "https://www.biblegateway.com/versions/New-International-Version-NIV-Bible/",
   },
   nlt: {
     id: "nlt",

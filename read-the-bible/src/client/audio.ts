@@ -44,6 +44,17 @@ const timeLabel = (seconds: number): string => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
 
+export const findPlayableReadingIndex = (
+  list: Array<Pick<Reading, "audio">>,
+  start: number,
+  direction: 1 | -1,
+): number | null => {
+  for (let index = start; index >= 0 && index < list.length; index += direction) {
+    if (list[index]?.audio) return index;
+  }
+  return null;
+};
+
 export function createReadingAudio({ elements: el, readings, current, showChapter, openQueue, closeQueue }: AudioPlayerOptions) {
   let loadedIndex: number | null = null;
   let loadedUrl = "";
@@ -90,15 +101,16 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
 
   const syncMediaSession = (reading: Reading): void => {
     if (!("mediaSession" in navigator)) return;
-    navigator.mediaSession.metadata = new MediaMetadata({
+    const metadata: MediaMetadataInit = {
       title: reading.reference,
-      artist: reading.audio?.reader ?? "",
-      album: "Read the Bible · Berean Standard Bible",
+      album: `Read the Bible · ${reading.audio?.translationName ?? "Audio Bible"}`,
       artwork: [
         { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
         { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
       ],
-    });
+    };
+    if (reading.audio?.reader) metadata.artist = reading.audio.reader;
+    navigator.mediaSession.metadata = new MediaMetadata(metadata);
   };
 
   const syncButtons = (): void => {
@@ -119,8 +131,8 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.chapters.setAttribute("aria-label", `Choose from today’s ${list.length} chapters`);
     el.queueMeta.textContent = loadedIndex === null ? `${list.length} chapters` : `${loadedIndex + 1} of ${list.length}`;
 
-    el.previous.disabled = loadedIndex === null || loadedIndex <= 0;
-    el.next.disabled = loadedIndex === null || loadedIndex >= list.length - 1;
+    el.previous.disabled = loadedIndex === null || findPlayableReadingIndex(list, loadedIndex - 1, -1) === null;
+    el.next.disabled = loadedIndex === null || findPlayableReadingIndex(list, loadedIndex + 1, 1) === null;
 
     for (const button of Array.from(el.queue.querySelectorAll("button[data-index]")) as HTMLButtonElement[]) {
       const index = Number(button.dataset.index);
@@ -128,7 +140,9 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
       button.setAttribute("aria-current", active ? "true" : "false");
       button.toggleAttribute("data-playing", active && playing);
       const state = button.querySelector(".audio-queue-state") as HTMLElement | null;
-      if (state) state.textContent = active ? (playing ? "Pause" : loading ? "Loading" : "Play") : "";
+      if (state) state.textContent = button.disabled
+        ? "Unavailable"
+        : active ? (playing ? "Pause" : loading ? "Loading" : "Play") : "";
     }
   };
 
@@ -138,7 +152,10 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.index = String(index);
-      button.setAttribute("aria-label", `Play ${reading.reference}, chapter ${index + 1} of ${readings().length}`);
+      button.disabled = !reading.audio;
+      button.setAttribute("aria-label", reading.audio
+        ? `Play ${reading.reference}, chapter ${index + 1} of ${readings().length}`
+        : `${reading.reference}, audio unavailable`);
 
       const number = document.createElement("span");
       number.className = "audio-queue-number";
@@ -155,6 +172,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
 
       const state = document.createElement("span");
       state.className = "audio-queue-state";
+      if (!reading.audio) state.textContent = "Unavailable";
       button.appendChild(number);
       button.appendChild(title);
       button.appendChild(state);
@@ -266,7 +284,11 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
 
   const toggle = (): void => {
     if (loadedIndex !== current()) {
-      void play(current());
+      const target = readings()[current()]?.audio
+        ? current()
+        : findPlayableReadingIndex(readings(), current() + 1, 1)
+          ?? findPlayableReadingIndex(readings(), current() - 1, -1);
+      if (target !== null) void play(target);
     } else if (isPlaying()) {
       pause();
     } else {
@@ -275,16 +297,28 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   };
 
   const enter = (): void => {
+    const target = readings()[current()]?.audio
+      ? current()
+      : findPlayableReadingIndex(readings(), current() + 1, 1)
+        ?? findPlayableReadingIndex(readings(), current() - 1, -1);
+    if (target === null) return;
     el.panel.hidden = false;
     scrollTo({ top: 0, behavior: "auto" });
-    void play(current());
+    showChapter(target);
+    void play(target);
   };
 
   const move = (index: number, autoplay = isPlaying() || requestedPlay): void => {
-    if (index < 0 || index >= readings().length) return;
+    if (index < 0 || index >= readings().length || !readings()[index]?.audio) return;
     showChapter(index);
     load(index);
     if (autoplay) void play(index);
+  };
+
+  const moveAdjacent = (direction: 1 | -1): void => {
+    if (loadedIndex === null) return;
+    const target = findPlayableReadingIndex(readings(), loadedIndex + direction, direction);
+    if (target !== null) move(target, true);
   };
 
   const seekBy = (seconds: number): void => {
@@ -297,8 +331,8 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   el.toggle.addEventListener("click", toggle);
   el.back.addEventListener("click", () => seekBy(-15));
   el.forward.addEventListener("click", () => seekBy(15));
-  el.previous.addEventListener("click", () => loadedIndex !== null && move(loadedIndex - 1, true));
-  el.next.addEventListener("click", () => loadedIndex !== null && move(loadedIndex + 1, true));
+  el.previous.addEventListener("click", () => moveAdjacent(-1));
+  el.next.addEventListener("click", () => moveAdjacent(1));
   el.queue.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-index]");
     if (!button) return;
@@ -399,8 +433,9 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   });
   el.audio.addEventListener("ended", () => {
     const completedUrl = loadedUrl;
-    if (loadedIndex !== null && loadedIndex < readings().length - 1) {
-      move(loadedIndex + 1, true);
+    const nextIndex = loadedIndex === null ? null : findPlayableReadingIndex(readings(), loadedIndex + 1, 1);
+    if (nextIndex !== null) {
+      move(nextIndex, true);
       // Loading the next chapter saves the outgoing element once more. Clear
       // the completed URL afterwards so it cannot consume a history slot.
       if (completedUrl) forgetPosition(completedUrl);
@@ -424,8 +459,8 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     set("seekto", (detail) => {
       if (detail.seekTime !== undefined) el.audio.currentTime = detail.seekTime;
     });
-    set("previoustrack", () => loadedIndex !== null && move(loadedIndex - 1, true));
-    set("nexttrack", () => loadedIndex !== null && move(loadedIndex + 1, true));
+    set("previoustrack", () => moveAdjacent(-1));
+    set("nexttrack", () => moveAdjacent(1));
   }
 
   syncButtons();

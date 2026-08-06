@@ -17,7 +17,7 @@ with optional daily email and Kindle delivery.
 npm run dev                # build + wrangler dev on :8787
 npm run check              # astro check + tsc
 npm run db:migrate:local   # apply migrations to local D1
-npm run db:seed:local      # seed all five translations locally
+npm run db:seed:local      # seed all nine translations locally
 npm run deploy             # build + remote migrations + deploy
 ```
 
