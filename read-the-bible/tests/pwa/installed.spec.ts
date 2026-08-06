@@ -153,6 +153,53 @@ test("warm and offline launches render real Scripture from the device", async ({
   await expect(page.locator("[data-list-today]:not([hidden])").first()).toBeVisible();
 });
 
+test("optional reading fonts enter the persistent cache and render offline", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  // Ensure this document is controlled before exercising runtime font fetches.
+  await page.reload();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `fonts-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+
+  await page.goto("/preferences");
+  await expect(page.locator("#font-options")).toBeVisible();
+  const optionalFonts = [
+    { value: "lora", family: "Lora Variable", files: ["lora-latin"] },
+    { value: "eb-garamond", family: "EB Garamond Variable", files: ["eb-garamond-latin"] },
+    { value: "cardo", family: "Cardo", files: ["cardo-latin-400", "cardo-latin-700"] },
+  ];
+  for (const font of optionalFonts) {
+    await page.locator(`#font-options input[value="${font.value}"]`).check({ force: true });
+    await expect(page.locator("#reading-message")).toHaveText("Typeface saved.");
+    await page.evaluate(async ({ family }) => {
+      await document.fonts.load(`400 18px "${family}"`);
+      if (family === "Cardo") await document.fonts.load(`700 18px "${family}"`);
+    }, font);
+    await expect.poll(() => page.evaluate(async (files) => {
+      const cache = await caches.open("fonts-v1");
+      const urls = (await cache.keys()).map((request) => request.url);
+      return files.every((file) => urls.some((url) => url.includes(file)));
+    }, font.files)).toBe(true);
+  }
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    await document.fonts.ready;
+    return document.fonts.check('400 18px "Cardo"');
+  })).toBe(true);
+});
+
 test("profile restore bypasses the prior reader snapshot", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();

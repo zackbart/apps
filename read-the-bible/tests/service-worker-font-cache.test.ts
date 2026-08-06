@@ -1,0 +1,201 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { describe, expect, test } from "vitest";
+
+const origin = "https://readthebible.test";
+const template = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+
+const inject = (source: string, marker: string, urls: string[]): string => {
+  const markerAt = source.indexOf(marker);
+  const arrayStart = source.indexOf("[", markerAt + marker.length);
+  const arrayEnd = source.indexOf("];", arrayStart);
+  return `${source.slice(0, arrayStart)}${JSON.stringify(urls)}${source.slice(arrayEnd + 1)}`;
+};
+
+const builtWorker = (version: string, shell: string[], coreFonts: string[], fonts: string[]): string => {
+  let source = inject(template, "/* __PRECACHE_MANIFEST__ */", shell);
+  source = inject(source, "/* __CORE_FONT_MANIFEST__ */", coreFonts);
+  source = inject(source, "/* __FONT_MANIFEST__ */", fonts);
+  return source.replace("__SHELL_VERSION__", version);
+};
+
+const requestUrl = (input: RequestInfo | URL): string => {
+  if (input instanceof Request) return input.url;
+  return new URL(String(input), origin).href;
+};
+
+class MemoryCache {
+  entries = new Map<string, Response>();
+
+  constructor(private readonly fetcher: typeof fetch) {}
+
+  async match(input: RequestInfo | URL): Promise<Response | undefined> {
+    return this.entries.get(requestUrl(input))?.clone();
+  }
+
+  async put(input: RequestInfo | URL, response: Response): Promise<void> {
+    this.entries.set(requestUrl(input), response.clone());
+  }
+
+  async addAll(inputs: RequestInfo[]): Promise<void> {
+    // Cache.addAll is atomic: fetch every resource before committing any.
+    const fetched = await Promise.all(inputs.map(async (input) => {
+      const response = await this.fetcher(new Request(requestUrl(input)));
+      if (!response.ok) throw new Error(`Fetch failed: ${requestUrl(input)}`);
+      return [input, response] as const;
+    }));
+    for (const [input, response] of fetched) await this.put(input, response);
+  }
+
+  async keys(): Promise<Request[]> {
+    return [...this.entries.keys()].map((url) => new Request(url));
+  }
+
+  async delete(input: RequestInfo | URL): Promise<boolean> {
+    return this.entries.delete(requestUrl(input));
+  }
+}
+
+class MemoryCacheStorage {
+  readonly stores = new Map<string, MemoryCache>();
+
+  constructor(private readonly fetcher: typeof fetch) {}
+
+  async open(name: string): Promise<MemoryCache> {
+    let cache = this.stores.get(name);
+    if (!cache) {
+      cache = new MemoryCache(this.fetcher);
+      this.stores.set(name, cache);
+    }
+    return cache;
+  }
+
+  async keys(): Promise<string[]> {
+    return [...this.stores.keys()];
+  }
+
+  async delete(name: string): Promise<boolean> {
+    return this.stores.delete(name);
+  }
+}
+
+const loadWorker = (source: string, caches: MemoryCacheStorage, fetcher: typeof fetch) => {
+  const listeners = new Map<string, (event: never) => void>();
+  let claims = 0;
+  const self = {
+    location: { origin },
+    clients: {
+      claim: async () => { claims += 1; },
+      matchAll: async () => [],
+      openWindow: async () => undefined,
+    },
+    registration: { showNotification: async () => undefined },
+    addEventListener: (type: string, listener: (event: never) => void) => listeners.set(type, listener),
+  };
+  runInNewContext(source, { self, caches, fetch: fetcher, Request, Response, URL, Set, Promise });
+
+  const waitFor = async (type: "install" | "activate"): Promise<void> => {
+    let pending: Promise<unknown> | undefined;
+    listeners.get(type)?.({ waitUntil: (promise: Promise<unknown>) => { pending = promise; } } as never);
+    await pending;
+  };
+  const request = async (path: string): Promise<Response | undefined> => {
+    let pending: Promise<Response> | undefined;
+    listeners.get("fetch")?.({
+      request: new Request(new URL(path, origin)),
+      respondWith: (response: Promise<Response>) => { pending = response; },
+    } as never);
+    return pending;
+  };
+  const cacheFont = async (font: string): Promise<void> => {
+    let pending: Promise<unknown> | undefined;
+    listeners.get("message")?.({
+      data: { type: "cache-font", font },
+      waitUntil: (promise: Promise<unknown>) => { pending = promise; },
+    } as never);
+    await pending;
+  };
+  return { waitFor, request, cacheFont, claims: () => claims };
+};
+
+describe("service-worker font cache", () => {
+  test("precaches only core fonts and lazy-caches optional fonts", async () => {
+    const fetched: string[] = [];
+    const fetcher = async (request: RequestInfo | URL) => {
+      fetched.push(requestUrl(request));
+      return new Response("asset");
+    };
+    const caches = new MemoryCacheStorage(fetcher);
+    const worker = loadWorker(builtWorker(
+      "one", ["/", "/_astro/app.one.js"],
+      ["/_astro/lexend.hash.woff2", "/_astro/crimson.hash.woff2"],
+      ["/_astro/lexend.hash.woff2", "/_astro/crimson.hash.woff2", "/_astro/lora-latin.hash.woff2"],
+    ), caches, fetcher);
+
+    await worker.waitFor("install");
+    const fonts = await caches.open("fonts-v1");
+    expect((await fonts.keys()).map((request) => request.url).sort()).toEqual([
+      `${origin}/_astro/crimson.hash.woff2`,
+      `${origin}/_astro/lexend.hash.woff2`,
+    ]);
+
+    await worker.cacheFont("lora");
+    expect((await fonts.keys()).map((request) => request.url).sort()).toEqual([
+      `${origin}/_astro/crimson.hash.woff2`,
+      `${origin}/_astro/lexend.hash.woff2`,
+      `${origin}/_astro/lora-latin.hash.woff2`,
+    ]);
+    expect(fetched).toContain(`${origin}/_astro/lora-latin.hash.woff2`);
+  });
+
+  test("retains current used fonts across deploys and garbage-collects removed hashes", async () => {
+    const fetched: string[] = [];
+    const fetcher = async (request: RequestInfo | URL) => {
+      fetched.push(requestUrl(request));
+      return new Response("asset");
+    };
+    const caches = new MemoryCacheStorage(fetcher);
+    const first = loadWorker(builtWorker(
+      "one", ["/"], ["/_astro/lexend.same.woff2"],
+      ["/_astro/lexend.same.woff2", "/_astro/lora-latin.same.woff2", "/_astro/cardo-latin.old.woff2"],
+    ), caches, fetcher);
+    await first.waitFor("install");
+    await first.cacheFont("lora");
+    await first.cacheFont("cardo");
+    const fetchedBeforeDeploy = fetched.length;
+
+    const second = loadWorker(builtWorker(
+      "two", ["/"], ["/_astro/lexend.same.woff2"],
+      ["/_astro/lexend.same.woff2", "/_astro/lora-latin.same.woff2", "/_astro/cardo-latin.new.woff2"],
+    ), caches, fetcher);
+    await second.waitFor("install");
+    // The shared persistent cache means an unchanged core font is not fetched
+    // again during a later worker's installation.
+    expect(fetched.slice(fetchedBeforeDeploy)).toEqual([`${origin}/`]);
+    await second.waitFor("activate");
+
+    const fontUrls = (await (await caches.open("fonts-v1")).keys()).map((request) => request.url).sort();
+    expect(fontUrls).toEqual([
+      `${origin}/_astro/lexend.same.woff2`,
+      `${origin}/_astro/lora-latin.same.woff2`,
+    ]);
+    expect(await caches.keys()).toEqual(expect.arrayContaining(["fonts-v1", "shell-two"]));
+    expect(await caches.keys()).not.toContain("shell-one");
+    expect(second.claims()).toBe(1);
+  });
+
+  test("a failed optional-font request cannot fail installation or poison the cache", async () => {
+    const optional = `${origin}/_astro/lora-latin.hash.woff2`;
+    const fetcher = async (request: RequestInfo | URL) =>
+      new Response("asset", { status: requestUrl(request) === optional ? 503 : 200 });
+    const caches = new MemoryCacheStorage(fetcher);
+    const worker = loadWorker(builtWorker(
+      "one", ["/"], ["/_astro/lexend.hash.woff2"],
+      ["/_astro/lexend.hash.woff2", "/_astro/lora-latin.hash.woff2"],
+    ), caches, fetcher);
+
+    await expect(worker.waitFor("install")).resolves.toBeUndefined();
+    await expect(worker.cacheFont("lora")).rejects.toThrow("Fetch failed");
+    expect(await (await caches.open("fonts-v1")).match("/_astro/lora-latin.hash.woff2")).toBeUndefined();
+  });
+});
