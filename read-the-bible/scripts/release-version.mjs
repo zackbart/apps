@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
  */
 export const releaseVersion = (entries) => {
   const digest = createHash("sha256");
-  for (const entry of [...entries].sort((a, b) => a.url.localeCompare(b.url))) {
+  for (const entry of [...entries].sort((a, b) => a.url < b.url ? -1 : a.url > b.url ? 1 : 0)) {
     digest.update(entry.url);
     digest.update(entry.contents);
   }
