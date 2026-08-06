@@ -184,6 +184,60 @@ describe("service-worker font cache", () => {
     expect(second.claims()).toBe(1);
   });
 
+  test("migrates current optional fonts from the pre-feature shell before deleting it", async () => {
+    const fetched: string[] = [];
+    const fetcher = async (request: RequestInfo | URL) => {
+      fetched.push(requestUrl(request));
+      return new Response(`network:${requestUrl(request)}`);
+    };
+    const caches = new MemoryCacheStorage(fetcher);
+    const oldShell = await caches.open("shell-before-fonts-v1");
+    await oldShell.put("/_astro/lora-latin.same.woff2", new Response("old-shell-lora"));
+    await oldShell.put("/_astro/cardo-latin.removed.woff2", new Response("old-shell-cardo"));
+
+    const worker = loadWorker(builtWorker(
+      "new", ["/"], ["/_astro/lexend.new.woff2"],
+      ["/_astro/lexend.new.woff2", "/_astro/lora-latin.same.woff2"],
+    ), caches, fetcher);
+    await worker.waitFor("install");
+    const fetchedBeforeActivation = [...fetched];
+    await worker.waitFor("activate");
+
+    const fonts = await caches.open("fonts-v1");
+    expect(await (await fonts.match("/_astro/lora-latin.same.woff2"))?.text()).toBe("old-shell-lora");
+    expect(await fonts.match("/_astro/cardo-latin.removed.woff2")).toBeUndefined();
+    expect(fetched).toEqual(fetchedBeforeActivation);
+    expect(await caches.keys()).not.toContain("shell-before-fonts-v1");
+  });
+
+  test("serves a canonical cached font offline even when the request has a query string", async () => {
+    const fetcher = async () => { throw new Error("offline"); };
+    const caches = new MemoryCacheStorage(fetcher);
+    const fonts = await caches.open("fonts-v1");
+    await fonts.put("/_astro/lora-latin.hash.woff2", new Response("cached-font"));
+    const worker = loadWorker(builtWorker(
+      "one", ["/"], [], ["/_astro/lora-latin.hash.woff2"],
+    ), caches, fetcher);
+
+    const response = await worker.request("/_astro/lora-latin.hash.woff2?probe=1");
+
+    expect(await response?.text()).toBe("cached-font");
+  });
+
+  test("returns a valid network font when persistence fails", async () => {
+    const fetcher = async () => new Response("network-font");
+    const caches = new MemoryCacheStorage(fetcher);
+    const fonts = await caches.open("fonts-v1");
+    fonts.put = async () => { throw new Error("quota exceeded"); };
+    const worker = loadWorker(builtWorker(
+      "one", ["/"], [], ["/_astro/lora-latin.hash.woff2"],
+    ), caches, fetcher);
+
+    const response = await worker.request("/_astro/lora-latin.hash.woff2");
+
+    expect(await response?.text()).toBe("network-font");
+  });
+
   test("a failed optional-font request cannot fail installation or poison the cache", async () => {
     const optional = `${origin}/_astro/lora-latin.hash.woff2`;
     const fetcher = async (request: RequestInfo | URL) =>

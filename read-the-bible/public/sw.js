@@ -54,14 +54,30 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    const currentFonts = new Set(FONT_URLS.map((url) => new URL(url, self.location.origin).href));
+    const keys = await caches.keys();
+    const oldShells = keys.filter((key) => key.startsWith("shell-") && key !== SHELL_CACHE);
     const fontCache = await caches.open(FONT_CACHE);
+
+    // The release introducing fonts-v1 upgrades readers whose optional face
+    // still lives in the previous all-font shell cache. Copy only URLs that
+    // remain in this build before deleting old shells, so their chosen face
+    // survives the rollout even if the next launch is offline.
+    for (const url of FONT_URLS) {
+      if (await fontCache.match(url)) continue;
+      for (const oldShell of oldShells) {
+        const response = await (await caches.open(oldShell)).match(url);
+        if (!response) continue;
+        await fontCache.put(url, response);
+        break;
+      }
+    }
+
+    const currentFonts = new Set(FONT_URLS.map((url) => new URL(url, self.location.origin).href));
     const cachedFonts = await fontCache.keys();
     await Promise.all(cachedFonts
       .filter((request) => !currentFonts.has(request.url))
       .map((request) => fontCache.delete(request)));
 
-    const keys = await caches.keys();
     await Promise.all(keys.filter((key) => !KNOWN_CACHES.has(key)).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
@@ -83,7 +99,9 @@ async function cacheFirst(cacheName, request) {
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
-  if (response.ok) await cache.put(request, response.clone());
+  if (response.ok) {
+    try { await cache.put(request, response.clone()); } catch { /* storage is best effort */ }
+  }
   return response;
 }
 

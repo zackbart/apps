@@ -191,6 +191,13 @@ test("optional reading fonts enter the persistent cache and render offline", asy
 
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  const cachedCardoUrl = await page.evaluate(async () => {
+    const urls = (await (await caches.open("fonts-v1")).keys()).map((request) => request.url);
+    return urls.find((url) => url.includes("cardo-latin-400")) ?? null;
+  });
+  expect(cachedCardoUrl).not.toBeNull();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.clearBrowserCache");
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
@@ -198,6 +205,11 @@ test("optional reading fonts enter the persistent cache and render offline", asy
     await document.fonts.ready;
     return document.fonts.check('400 18px "Cardo"');
   })).toBe(true);
+  const offlineFontBytes = await page.evaluate(async (url) => {
+    const response = await fetch(url!, { cache: "no-store" });
+    return response.ok ? (await response.arrayBuffer()).byteLength : 0;
+  }, cachedCardoUrl);
+  expect(offlineFontBytes).toBeGreaterThan(0);
 });
 
 test("profile restore bypasses the prior reader snapshot", async ({ page, context }) => {
