@@ -39,6 +39,147 @@ const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
 export const AUDIO_POSITION_STORAGE_KEY = "read-the-bible-audio-positions";
 const RATE_KEY = "read-the-bible-audio-rate";
 const MAX_SAVED_POSITIONS = 30;
+export const AUDIO_PREFETCH_THRESHOLD_SECONDS = 20;
+export const AUDIO_PREFETCH_DEBUG_EVENT = "read-the-bible:audio-prefetch";
+
+export type AudioPrefetchReason =
+  | "not-playing"
+  | "timing-unavailable"
+  | "not-near-end"
+  | "offline"
+  | "save-data"
+  | "no-next-chapter"
+  | "already-requested"
+  | "fetching"
+  | "ready"
+  | "failed"
+  | "chapter-changed"
+  | "unload";
+
+export type AudioPrefetchCandidate = {
+  currentIdentity: string;
+  nextIdentity: string;
+  url: string;
+};
+
+export type AudioPrefetchDebug = {
+  reason: AudioPrefetchReason;
+  url?: string;
+};
+
+type AudioPrefetchControllerOptions = {
+  playback: () => { active: boolean; currentTime: number; duration: number };
+  candidate: () => AudioPrefetchCandidate | null;
+  online: () => boolean;
+  saveData: () => boolean;
+  request: (url: string, signal: AbortSignal) => Promise<void>;
+  report?: (debug: AudioPrefetchDebug) => void;
+  thresholdSeconds?: number;
+};
+
+export function createAudioPrefetchController(options: AudioPrefetchControllerOptions) {
+  const attempted = new Set<string>();
+  let active: { context: string; url: string; controller: AbortController } | null = null;
+  let suspended = false;
+  let debugContext: string | null = null;
+  let lastDebug = "";
+
+  const report = (debug: AudioPrefetchDebug): void => {
+    const fingerprint = `${debug.reason}\n${debug.url ?? ""}`;
+    if (fingerprint === lastDebug) return;
+    lastDebug = fingerprint;
+    options.report?.(debug);
+  };
+
+  const cancel = (reason: AudioPrefetchReason): void => {
+    const url = active?.url;
+    if (active) {
+      const request = active;
+      active = null;
+      request.controller.abort();
+    }
+    debugContext = null;
+    report({ reason, ...(url ? { url } : {}) });
+  };
+
+  const evaluate = (): void => {
+    if (suspended) return;
+    const playback = options.playback();
+    if (!playback.active) {
+      cancel("not-playing");
+      return;
+    }
+    if (!Number.isFinite(playback.duration) || playback.duration <= 0
+      || !Number.isFinite(playback.currentTime) || playback.currentTime < 0) {
+      cancel("timing-unavailable");
+      return;
+    }
+    const remaining = playback.duration - playback.currentTime;
+    if (remaining < 0 || remaining > (options.thresholdSeconds ?? AUDIO_PREFETCH_THRESHOLD_SECONDS)) {
+      cancel("not-near-end");
+      return;
+    }
+    if (!options.online()) {
+      cancel("offline");
+      return;
+    }
+    if (options.saveData()) {
+      cancel("save-data");
+      return;
+    }
+
+    const candidate = options.candidate();
+    if (!candidate) {
+      cancel("no-next-chapter");
+      return;
+    }
+    const context = `${candidate.currentIdentity}\n${candidate.nextIdentity}`;
+    if (active?.context === context) return;
+    if (active) cancel("chapter-changed");
+    if (attempted.has(context)) {
+      if (debugContext !== context) {
+        debugContext = context;
+        report({ reason: "already-requested", url: candidate.url });
+      }
+      return;
+    }
+
+    attempted.add(context);
+    const controller = new AbortController();
+    const request = { context, url: candidate.url, controller };
+    active = request;
+    debugContext = context;
+    report({ reason: "fetching", url: candidate.url });
+    void options.request(candidate.url, controller.signal).then(() => {
+      if (active !== request || controller.signal.aborted) return;
+      active = null;
+      report({ reason: "ready", url: candidate.url });
+    }).catch(() => {
+      if (active !== request || controller.signal.aborted) return;
+      active = null;
+      // A preload is opportunistic. Normal media loading remains the only
+      // user-facing error path and will retry the chapter when it is needed.
+      report({ reason: "failed", url: candidate.url });
+    });
+  };
+
+  const suspend = (reason: AudioPrefetchReason): void => {
+    suspended = true;
+    cancel(reason);
+  };
+
+  const resume = (): void => {
+    suspended = false;
+    evaluate();
+  };
+
+  return { evaluate, cancel, suspend, resume };
+}
+
+const publishAudioPrefetchDebug = (debug: AudioPrefetchDebug): void => {
+  document.documentElement.dataset.audioPrefetch = debug.reason;
+  dispatchEvent(new CustomEvent<AudioPrefetchDebug>(AUDIO_PREFETCH_DEBUG_EVENT, { detail: debug }));
+};
 
 const canonicalPositionKey = (value: string): string | null => {
   const match = value.match(/^([^/]+)\/([0-9A-Z]{3})\/(\d{3})\.mp3$/);
@@ -157,6 +298,42 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     loadedIndex === null ? null : readings()[loadedIndex] ?? null;
 
   const isPlaying = (): boolean => !el.audio.paused && !el.audio.ended;
+
+  type SaveDataConnection = EventTarget & { saveData?: boolean };
+  const connection = (navigator as Navigator & { connection?: SaveDataConnection }).connection;
+  const prefetch = createAudioPrefetchController({
+    playback: () => ({
+      active: isPlaying(),
+      currentTime: el.audio.currentTime,
+      duration: el.audio.duration,
+    }),
+    candidate: () => {
+      if (loadedIndex === null) return null;
+      const list = readings();
+      const currentReading = list[loadedIndex];
+      const nextIndex = findPlayableReadingIndex(list, loadedIndex + 1, 1);
+      const nextReading = nextIndex === null ? null : list[nextIndex];
+      if (!currentReading || !nextReading) return null;
+      const currentIdentity = audioPositionIdentity(currentReading);
+      const nextIdentity = audioPositionIdentity(nextReading);
+      const url = audioPlaybackUrl(nextReading);
+      return currentIdentity && nextIdentity && url
+        ? { currentIdentity, nextIdentity, url }
+        : null;
+    },
+    online: () => navigator.onLine,
+    saveData: () => connection?.saveData === true,
+    request: async (url, signal) => {
+      // No Range header: consuming the complete response is intentional. It
+      // guarantees one normal object fetch warms the edge and gives the
+      // browser HTTP cache its best chance without relying on media-cache
+      // sharing, which is inconsistent on iOS.
+      const response = await fetch(url, { signal });
+      if (!response.ok) throw new Error(`Audio preload returned ${response.status}`);
+      await response.arrayBuffer();
+    },
+    report: publishAudioPrefetchDebug,
+  });
 
   const announce = (message: string): void => {
     el.status.textContent = message;
@@ -317,6 +494,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     if (!assetUrl) return null;
     if (loadedIndex === index && loadedUrl === assetUrl) return reading;
 
+    prefetch.cancel("chapter-changed");
     savePosition();
     loadedIndex = index;
     loadedUrl = assetUrl;
@@ -355,10 +533,14 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
 
   const pause = (): void => {
     requestedPlay = false;
+    // Abort synchronously. Some media implementations dispatch `pause`
+    // later, which is long enough for a small near-end preload to settle.
+    prefetch.cancel("not-playing");
     el.audio.pause();
   };
 
   const dismiss = (announcement?: string): void => {
+    prefetch.cancel("chapter-changed");
     savePosition();
     pause();
     el.audio.removeAttribute("src");
@@ -414,6 +596,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   const seekBy = (seconds: number): void => {
     if (!Number.isFinite(el.audio.duration)) return;
     el.audio.currentTime = Math.max(0, Math.min(el.audio.duration, el.audio.currentTime + seconds));
+    prefetch.evaluate();
   };
 
   el.listen.addEventListener("click", enter);
@@ -438,6 +621,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   const commitSeek = (): void => {
     if (!Number.isFinite(el.audio.duration)) return;
     el.audio.currentTime = Number(el.seek.value);
+    prefetch.evaluate();
   };
 
   const endScrub = (): void => {
@@ -490,6 +674,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     if (saved > 0 && saved < el.audio.duration - 2) el.audio.currentTime = saved;
     syncProgress();
     syncButtons();
+    prefetch.evaluate();
   });
   el.audio.addEventListener("waiting", () => {
     el.audio.dataset.loading = "true";
@@ -506,14 +691,22 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     announce(`Playing ${activeReading()?.reference ?? "chapter"}.`);
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
     syncButtons();
+    prefetch.evaluate();
   });
   el.audio.addEventListener("pause", () => {
     savePosition();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
     syncButtons();
+    prefetch.evaluate();
   });
-  el.audio.addEventListener("timeupdate", syncProgress);
-  el.audio.addEventListener("durationchange", syncProgress);
+  el.audio.addEventListener("timeupdate", () => {
+    syncProgress();
+    prefetch.evaluate();
+  });
+  el.audio.addEventListener("durationchange", () => {
+    syncProgress();
+    prefetch.evaluate();
+  });
   el.audio.addEventListener("ratechange", syncProgress);
   el.audio.addEventListener("error", () => {
     requestedPlay = false;
@@ -536,7 +729,13 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     announce("Today’s listening is complete.");
     syncButtons();
   });
-  addEventListener("pagehide", savePosition);
+  addEventListener("online", prefetch.evaluate);
+  addEventListener("offline", prefetch.evaluate);
+  connection?.addEventListener("change", prefetch.evaluate);
+  addEventListener("pagehide", () => {
+    prefetch.cancel("unload");
+    savePosition();
+  });
 
   if ("mediaSession" in navigator) {
     const set = (action: MediaSessionAction, handler: MediaSessionActionHandler): void => {
@@ -547,7 +746,10 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     set("seekbackward", (detail) => seekBy(-(detail.seekOffset || 15)));
     set("seekforward", (detail) => seekBy(detail.seekOffset || 15));
     set("seekto", (detail) => {
-      if (detail.seekTime !== undefined) el.audio.currentTime = detail.seekTime;
+      if (detail.seekTime !== undefined) {
+        el.audio.currentTime = detail.seekTime;
+        prefetch.evaluate();
+      }
     });
     set("previoustrack", () => moveAdjacent(-1));
     set("nexttrack", () => moveAdjacent(1));
@@ -555,8 +757,15 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
 
   syncButtons();
   renderQueue();
+  prefetch.evaluate();
 
   return {
+    readingsWillChange(): void {
+      // A translation choice is authoritative before its network payload
+      // returns. Cancel the old edition in that latency window rather than
+      // waiting for readingsChanged() to install the replacement URLs.
+      prefetch.suspend("chapter-changed");
+    },
     chapterChanged(index: number): void {
       syncButtons();
       if (el.panel.hidden) return;
@@ -571,14 +780,19 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     readingsChanged(): void {
       renderQueue();
       syncButtons();
-      if (el.panel.hidden) return;
+      if (el.panel.hidden) {
+        prefetch.resume();
+        return;
+      }
       const index = Math.min(current(), readings().length - 1);
       if (!readings()[index]?.audio) {
         dismiss("Audio is not available for this translation.");
+        prefetch.resume();
         return;
       }
       load(index);
       syncButtons();
+      prefetch.resume();
     },
   };
 }

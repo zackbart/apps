@@ -40,6 +40,7 @@ const render = (initial: DebugInfo): void => {
   root.innerHTML = `
     <div class="debug-panel" id="debug-panel" hidden>
       <p class="debug-stats" id="debug-stats"></p>
+      <p class="debug-stats" id="debug-audio-prefetch"></p>
       <div class="debug-actions">
         <button class="text-button" type="button" data-debug="advance-day">Advance my day</button>
         <button class="text-button" type="button" data-debug="reset-deliveries">Reset delivery markers</button>
@@ -55,6 +56,7 @@ const render = (initial: DebugInfo): void => {
 
   const panel = root.querySelector<HTMLElement>("#debug-panel")!;
   const stats = root.querySelector<HTMLElement>("#debug-stats")!;
+  const audioPrefetch = root.querySelector<HTMLElement>("#debug-audio-prefetch")!;
   const status = root.querySelector<HTMLElement>("#debug-status")!;
   const toggle = root.querySelector<HTMLButtonElement>(".debug-fab-toggle")!;
 
@@ -72,6 +74,15 @@ const render = (initial: DebugInfo): void => {
     showStats();
   };
   showStats();
+
+  const showAudioPrefetch = (reason = document.documentElement.dataset.audioPrefetch ?? "not-playing"): void => {
+    audioPrefetch.textContent = `Audio preload · ${reason}`;
+  };
+  showAudioPrefetch();
+  addEventListener("read-the-bible:audio-prefetch", (event) => {
+    const reason = (event as CustomEvent<{ reason?: string }>).detail?.reason;
+    if (reason) showAudioPrefetch(reason);
+  });
 
   toggle.addEventListener("click", () => {
     const open = panel.hidden;

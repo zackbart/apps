@@ -24,6 +24,27 @@ Device resume positions use the stable R2 identity
 the original URL-keyed localStorage entries in place, preserving progress
 across this corpus-path change while keeping editions and chapters isolated.
 
+## Near-end preload
+
+During active playback, the player makes at most one normal full-object fetch
+for the next supported chapter in today's sequence after the current chapter
+crosses 20 seconds remaining. It uses that chapter's current versioned
+`assetUrl`; its one-attempt key uses the stable R2 identities of the current
+and next chapters. Resume persistence remains completely separate.
+
+The preload does not run before play, offline, with Save-Data enabled, or when
+there is no later supported chapter. Pausing, seeking back out of the near-end
+window, changing chapter or edition, and unloading abort an in-flight request.
+Failures are intentionally silent so the media element's normal load remains
+the fallback. Preview's Debug panel shows the latest gate or result reason.
+
+The response body is deliberately consumed so the complete object reaches the
+edge and has the best opportunity to enter the browser HTTP cache. Chromium
+commonly lets the following media request reuse that response, but iOS
+Safari/WebKit does not promise that Fetch and the media stack share a cache.
+The portable guarantee is therefore a warmed Cloudflare edge, not a browser
+cache hit or offline playback.
+
 The Worker preserves byte ranges, content lengths, and ETags so the player can
 seek without loading whole chapters. Preview and production share this one
 immutable corpus rather than storing two copies.
