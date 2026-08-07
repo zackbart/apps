@@ -30,8 +30,9 @@ const coreFonts = coreFontPrefixes.map((prefix) => {
   return matches[0];
 }).sort();
 
+const shellPageUrls = ["/", "/about", "/preferences"];
 const shellUrls = [...new Set([
-  "/", "/about", "/preferences", "/manifest.webmanifest", "/favicon.svg",
+  ...shellPageUrls, "/manifest.webmanifest", "/favicon.svg",
   "/icons/icon-192.png", "/icons/icon-monochrome-512.png",
   ...assets,
 ])].sort();
@@ -40,7 +41,7 @@ const shellUrls = [...new Set([
 // exist. Route URLs map to Astro's file-format output.
 const releaseEntries = [];
 const fileForUrl = (url) => url === "/" ? "index.html"
-  : ["/about", "/preferences"].includes(url) ? `${url.slice(1)}.html`
+  : shellPageUrls.includes(url) ? `${url.slice(1)}.html`
     : url.slice(1);
 
 let shellBytes = 0;
@@ -108,14 +109,21 @@ await writeFile(serviceWorker, output);
 // CSS, client, or service-worker release under the same build-wide value.
 const buildToken = "__RTB_BUILD_VERSION__";
 let injectedPages = 0;
+const stampedShellPages = new Set();
 for (const file of (await readdir(dist)).filter((name) => name.endsWith(".html"))) {
   const page = new URL(file, dist);
   const html = await readFile(page, "utf8");
   if (!html.includes(buildToken)) continue;
   await writeFile(page, html.replaceAll(buildToken, shellVersion));
   injectedPages += 1;
+  const shellPage = shellPageUrls.find((url) => fileForUrl(url) === file);
+  if (shellPage) stampedShellPages.add(shellPage);
 }
 if (injectedPages === 0) throw new Error("No page carried the app build placeholder");
+const unstampedShellPages = shellPageUrls.filter((url) => !stampedShellPages.has(url));
+if (unstampedShellPages.length > 0) {
+  throw new Error(`Shell pages missing the app build placeholder: ${unstampedShellPages.join(", ")}`);
+}
 
 const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 console.log(

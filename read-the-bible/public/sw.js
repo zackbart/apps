@@ -7,6 +7,7 @@
 // in the shell precache. A waiting worker therefore installs into its own cache
 // and cannot mix a new release into the active worker's shell.
 const SHELL_CACHE = "shell-__SHELL_VERSION__";
+const SHELL_VERSION = SHELL_CACHE.slice("shell-".length);
 const READING_CACHE = "reading-data-v1";
 const FONT_CACHE = "fonts-v1";
 const OFFLINE_AUDIO_CACHE = "audio-offline-v1";
@@ -60,19 +61,54 @@ async function migrateCurrentFontsFromOldShells() {
   }
 }
 
+function cachedPageBuildVersion(html) {
+  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = match[0];
+    const name = tag.match(/\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    if ((name?.[1] ?? name?.[2]) !== "read-the-bible-build") continue;
+    const content = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    return content?.[1] ?? content?.[2] ?? null;
+  }
+  return null;
+}
+
+async function installShell() {
+  try {
+    const cache = await caches.open(SHELL_CACHE);
+    // A browser HTTP-cache entry can outlive a transient split deploy. Force
+    // revalidation, then use each shell page's injected build marker to prove
+    // that all cached HTML came from the same release as this worker.
+    const requests = PRECACHE_URLS.map((url) => new Request(
+      new URL(url, self.location.origin),
+      { cache: "reload" },
+    ));
+    await cache.addAll(requests);
+
+    for (const pathname of SHELL_PAGES) {
+      const page = await cache.match(new Request(new URL(pathname, self.location.origin)));
+      const foundVersion = page ? cachedPageBuildVersion(await page.text()) : null;
+      if (foundVersion !== SHELL_VERSION) {
+        throw new Error(
+          `Shell build mismatch for ${pathname}: expected ${SHELL_VERSION}, found ${foundVersion ?? "missing"}`,
+        );
+      }
+    }
+
+    // Run the one-time old-shell migration while this worker is still
+    // installing. Quota/copy failure therefore rejects installation and
+    // leaves the prior active worker and its shell cache authoritative.
+    await migrateCurrentFontsFromOldShells();
+    await addMissing(FONT_CACHE, CORE_FONT_URLS);
+  } catch (error) {
+    // Never leave an incomplete or cross-release cache under this worker's
+    // cache name. A later browser retry starts from a clean shell.
+    await caches.delete(SHELL_CACHE);
+    throw error;
+  }
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    Promise.all([
-      caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE_URLS)),
-      (async () => {
-        // Run the one-time old-shell migration while this worker is still
-        // installing. Quota/copy failure therefore rejects installation and
-        // leaves the prior active worker and its shell cache authoritative.
-        await migrateCurrentFontsFromOldShells();
-        await addMissing(FONT_CACHE, CORE_FONT_URLS);
-      })(),
-    ]),
-  );
+  event.waitUntil(installShell());
 });
 
 self.addEventListener("activate", (event) => {
