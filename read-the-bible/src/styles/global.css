@@ -526,16 +526,29 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
    chapter and transport the largest things on the page.
    --------------------------------------------------------------------------- */
 
+/* Listening is a screen, not a document.
+   It is exactly the height of what the reader can see — the dynamic viewport,
+   less the header and the top safe area — rather than at least that tall, so
+   nothing is left over to scroll and nothing slides under the thumb and
+   springs back. (The dynamic viewport, not the corrected one the dock stands
+   off by: --viewport-bottom answers for where a browser paints fixed
+   elements, and this is in flow.) The one flexible row is minmax(0,1fr)
+   rather than a 220px floor, so a short phone — or the error line appearing —
+   takes the room out of the air around the chapter instead of off the bottom
+   of the screen. */
 .audio-player {
-  min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
+  height:calc(100dvh - var(--head) - env(safe-area-inset-top));
   padding:0 0 max(22px,env(safe-area-inset-bottom));
-  display:grid; grid-template-rows:64px minmax(220px,1fr) auto auto auto;
+  display:grid; grid-template-rows:64px minmax(0,1fr) auto auto auto;
   animation:audio-enter .38s cubic-bezier(.2,.9,.3,1) both;
 }
 @keyframes audio-enter { from { opacity:0; transform:translateY(10px); } }
 .page:has(.audio-player:not([hidden])) #reading-view { display:none; }
 .page:has(.audio-player:not([hidden])) > .page-head { display:none; }
 body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
+/* Belt to the height's braces: no rubber-band, and no pull-to-refresh, on a
+   screen the reader is only ever tapping. */
+html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .audio-head {
   display:flex; align-items:center; justify-content:space-between; gap:20px;
   border-bottom:1px solid var(--rule); font-size:14px;
@@ -638,6 +651,31 @@ body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
 }
 .audio-chapters:hover { background:var(--hair) !important; }
 .audio-chapters svg { flex:none; }
+
+/* A short phone — an SE with both of Safari's bars up — is the same screen,
+   drawn tighter. The room comes out of the air around the chapter first, then
+   off the transport, so the screen still ends where the screen ends rather
+   than spilling the last control past the bottom edge. */
+@media (max-height: 700px) {
+  .audio-chapter h1 { font-size:clamp(32px,8.5vw,42px); }
+  .audio-now { padding:18px 0 14px; }
+  .audio-timeline { margin-top:24px; }
+  .audio-transport { margin-bottom:14px; }
+  .audio-transport button { min-height:56px; }
+  .audio-transport .audio-toggle { width:66px; height:66px; min-height:66px; }
+  .audio-chapters { min-height:46px; }
+}
+/* Shorter than the transport can be drawn in at any spacing — a phone on its
+   side, or the error line arriving on a screen with no air left to take it
+   out of. Listening goes back to being a document there: a scroll is kinder
+   than laying the transport over the chapter. Where it still fits, the
+   min-height holds it to exactly the screen and nothing scrolls. */
+@media (max-height: 600px) {
+  .audio-player {
+    height:auto;
+    min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
+  }
+}
 .sheet-done { margin-left:auto; padding:7px 0 7px 10px; font-size:13px; font-weight:600; }
 #audio-sheet .sheet-title { justify-content:flex-start; }
 #audio-sheet .sheet-meta { margin-left:auto; }

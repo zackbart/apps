@@ -63,6 +63,18 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
         const theme = read("read-the-bible-theme");
         if (["paper", "sepia", "night"].includes(theme)) root.dataset.theme = theme;
 
+        // The browser paints its own chrome from theme-color the moment the
+        // head is parsed, so a value corrected later by a module is a white
+        // bar over a dark page until that module lands — and a page that
+        // never loads that module keeps the white bar for good. Resolve the
+        // surface here instead: pinned if the reader chose one, otherwise the
+        // system, matching what light-dark() is about to do. The three colors
+        // mirror THEME_COLORS in src/client/shared.ts.
+        const surfaces = { paper: "#ffffff", sepia: "#f6ecd9", night: "#111111" };
+        const surface = root.dataset.theme
+          || (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper");
+        document.getElementById("theme-color")?.setAttribute("content", surfaces[surface]);
+
         const scale = (key, property, min, max, step, fallback, unit) => {
           const stored = read(key);
           const value = Number(stored);

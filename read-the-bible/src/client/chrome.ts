@@ -10,6 +10,8 @@
 // reading page's progress line sits above the header so it survives the
 // collapse.
 
+import { syncThemeColor } from "./shared";
+
 const HIDE_AFTER = 140; // don't take the chrome away at the top of a page
 const ALWAYS_SHOW_ABOVE = 80;
 const THRESHOLD = 6; // ignore the jitter of a settling scroll
@@ -26,6 +28,13 @@ const MAX_CHROME_INSET = 180;
 const topbar = document.getElementById("topbar");
 const dock = document.getElementById("dock");
 const progress = document.getElementById("reading-progress");
+
+// The browser's own bar is tinted from theme-color, which BaseLayout resolves
+// before first paint. A reader who has pinned no surface follows the system,
+// and the system can change while the page is open — so every page, not just
+// the one carrying the surface picker, keeps the tint in step. Picking a
+// surface is the other way it changes, and prefs.ts owns that.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncThemeColor);
 
 // ---------------------------------------------------------------------------
 // Where the bottom of the screen actually is

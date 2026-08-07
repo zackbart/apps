@@ -69,6 +69,8 @@ export const THEMES: ThemePreference[] = ["paper", "sepia", "night"];
 export type SurfaceChoice = ThemePreference | "system";
 
 // Mirrors the --paper token of each surface; drives the theme-color meta.
+// BaseLayout keeps its own copy, because the meta has to be right before the
+// first paint and an inline script cannot import — change one, change both.
 export const THEME_COLORS: Record<ThemePreference, string> = {
   paper: "#ffffff",
   sepia: "#f6ecd9",
@@ -92,6 +94,14 @@ export const resolvedTheme = (): ThemePreference => {
   const pinned = document.documentElement.dataset.theme;
   if (isTheme(pinned)) return pinned;
   return matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper";
+};
+
+// The browser's own chrome, told what surface it is sitting above. BaseLayout
+// sets the meta before first paint; this is for the two things that happen
+// after — the reader picking a surface, and the system scheme changing under a
+// reader who has not picked one.
+export const syncThemeColor = (): void => {
+  document.getElementById("theme-color")?.setAttribute("content", THEME_COLORS[resolvedTheme()]);
 };
 
 // What the picker should show: a pinned surface, or "system" when unpinned.
