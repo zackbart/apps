@@ -69,8 +69,8 @@ export const THEMES: ThemePreference[] = ["paper", "sepia", "night"];
 export type SurfaceChoice = ThemePreference | "system";
 
 // Mirrors the --paper token of each surface; drives the theme-color meta.
-// BaseLayout keeps its own copy, because the meta has to be right before the
-// first paint and an inline script cannot import — change one, change both.
+// BaseLayout reads this at build time and hands it to its pre-paint script,
+// which needs the meta right before the first paint but cannot import.
 export const THEME_COLORS: Record<ThemePreference, string> = {
   paper: "#ffffff",
   sepia: "#f6ecd9",
