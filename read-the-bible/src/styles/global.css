@@ -526,16 +526,35 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
    chapter and transport the largest things on the page.
    --------------------------------------------------------------------------- */
 
+/* Listening is a screen, not a document.
+   The height is a screen's worth — the dynamic viewport, less the header and
+   the top safe area — and what changed is the flexible row: it drops its
+   220px floor for the automatic one. That floor was what made "at least a
+   screen" mean "more than a screen" on a phone, and something to drag. Now a
+   short phone, or the error line appearing, takes the room out of the air
+   around the chapter, the row fills whatever is left over on a tall one, and
+   there is nothing above or below to scroll to or bounce against.
+   Where even the air runs out the row stops at its content and listening goes
+   back to being a document, bottom padding and all — which is why this stays
+   min-height rather than becoming height. The grid works that out from the
+   viewport the screen is actually sized in, which a height media query
+   cannot: on iOS those answer for the large viewport while 100dvh is the
+   small one. (The dynamic viewport, too, not the corrected one the dock
+   stands off by: --viewport-bottom answers for where a browser paints fixed
+   elements, and this is in flow.) */
 .audio-player {
   min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
   padding:0 0 max(22px,env(safe-area-inset-bottom));
-  display:grid; grid-template-rows:64px minmax(220px,1fr) auto auto auto;
+  display:grid; grid-template-rows:64px 1fr auto auto auto;
   animation:audio-enter .38s cubic-bezier(.2,.9,.3,1) both;
 }
 @keyframes audio-enter { from { opacity:0; transform:translateY(10px); } }
 .page:has(.audio-player:not([hidden])) #reading-view { display:none; }
 .page:has(.audio-player:not([hidden])) > .page-head { display:none; }
 body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
+/* Belt to the height's braces: no rubber-band, and no pull-to-refresh, on a
+   screen the reader is only ever tapping. */
+html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .audio-head {
   display:flex; align-items:center; justify-content:space-between; gap:20px;
   border-bottom:1px solid var(--rule); font-size:14px;
@@ -1024,6 +1043,36 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
    last thing to give. */
 @media (max-width:375px) {
   .dock .dock-where { padding:0 6px; }
+}
+
+/* ---------------------------------------------------------------------------
+   Short
+
+   Only listening cares how tall the screen is: it is the one view sized to the
+   viewport rather than to its content. After Narrow on purpose — the phones
+   this is written for are all under 400px wide in portrait, so the transport
+   sizes set there have to be the ones being overridden, not the other way
+   round.
+   --------------------------------------------------------------------------- */
+
+/* A short phone is the same screen, drawn tighter: the room comes out of the
+   air around the chapter first, then off the transport, so the screen still
+   ends where the screen ends rather than spilling the last control past the
+   bottom edge.
+   740px, not the ~620 a phone like this actually leaves once Safari's bars are
+   up, because a media query answers for the layout viewport and on iOS that is
+   the large one — the screen itself is sized in 100dvh, the small one. So the
+   number here is the height of the tallest phone whose dynamic viewport gets
+   tight (an 8 Plus at 736), rounded up, rather than the room being competed
+   for. The 844s and up are left alone: they have air to spare either way. */
+@media (max-height:740px) {
+  .audio-chapter h1 { font-size:clamp(32px,8.5vw,42px); }
+  .audio-now { padding:18px 0 14px; }
+  .audio-timeline { margin-top:24px; }
+  .audio-transport { margin-bottom:14px; }
+  .audio-transport button { min-height:56px; }
+  .audio-transport .audio-toggle { width:66px; height:66px; min-height:66px; }
+  .audio-chapters { min-height:46px; }
 }
 
 @media (prefers-reduced-motion:reduce) {

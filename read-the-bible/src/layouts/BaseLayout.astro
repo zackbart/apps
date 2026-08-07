@@ -5,6 +5,10 @@ import lexendWoff2 from "@fontsource-variable/lexend/files/lexend-latin-wght-nor
 import crimsonWoff2 from "@fontsource-variable/crimson-pro/files/crimson-pro-latin-wght-normal.woff2?url";
 import NotifySheet from "../components/NotifySheet.astro";
 import OnboardingSheet from "../components/OnboardingSheet.astro";
+// Read at build time and handed to the pre-paint script below, which cannot
+// import: the surfaces stay defined once, in the module the rest of the app
+// reads them from.
+import { THEME_COLORS } from "../client/shared";
 
 interface Props {
   title: string;
@@ -47,7 +51,7 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
         credentials: "same-origin",
       }).catch(() => null);
     </script>}
-    <script is:inline>
+    <script is:inline define:vars={{ surfaces: THEME_COLORS }}>
       // Every device-local preference is applied before first paint, so the
       // page never flashes the wrong surface, face, size, spacing, or weight.
       // Anything stored can be edited by hand, so nothing here is trusted:
@@ -62,6 +66,17 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
         }
         const theme = read("read-the-bible-theme");
         if (["paper", "sepia", "night"].includes(theme)) root.dataset.theme = theme;
+
+        // The browser paints its own chrome from theme-color the moment the
+        // head is parsed, so a value corrected later by a module is a white
+        // bar over a dark page until that module lands — and a page that
+        // never loads that module keeps the white bar for good. Resolve the
+        // surface here instead: pinned if the reader chose one, otherwise the
+        // system, matching what light-dark() is about to do. `surfaces` is
+        // THEME_COLORS, handed in above.
+        const surface = root.dataset.theme
+          || (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper");
+        document.getElementById("theme-color")?.setAttribute("content", surfaces[surface]);
 
         const scale = (key, property, min, max, step, fallback, unit) => {
           const stored = read(key);
@@ -150,8 +165,9 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
         });
       }
       // The surface, the reading face, and the text settings all live in the
-      // Aa sheet on the dock (src/client/prefs.ts), which also keeps the
-      // theme-color meta in step.
+      // Aa sheet on the dock (src/client/prefs.ts). The theme-color meta is
+      // set above, before first paint, and kept in step afterwards by
+      // client/chrome.ts and that sheet.
       (() => {
         const bar = document.getElementById("install-bar");
         const copy = document.getElementById("install-copy");
