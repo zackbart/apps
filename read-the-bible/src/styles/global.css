@@ -527,22 +527,23 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
    --------------------------------------------------------------------------- */
 
 /* Listening is a screen, not a document.
-   It is exactly the height of what the reader can see — the dynamic viewport,
-   less the header and the top safe area — rather than at least that tall, so
-   nothing is left over to scroll and nothing slides under the thumb and
-   springs back. (The dynamic viewport, not the corrected one the dock stands
-   off by: --viewport-bottom answers for where a browser paints fixed
-   elements, and this is in flow.) The flexible row drops its 220px floor and
-   keeps only the automatic one, so a short phone — or the error line
-   appearing — takes the room out of the air around the chapter rather than
-   off the bottom of the screen, until there is no air left: there the row
-   stops at its content, the grid runs past the screen, and listening goes
-   back to being a document. A scroll is kinder than laying the transport over
-   the chapter — and the grid works that out from the viewport the screen is
-   actually sized in, which a height media query cannot: on iOS those answer
-   for the large viewport while 100dvh is the small one. */
+   The height is a screen's worth — the dynamic viewport, less the header and
+   the top safe area — and what changed is the flexible row: it drops its
+   220px floor for the automatic one. That floor was what made "at least a
+   screen" mean "more than a screen" on a phone, and something to drag. Now a
+   short phone, or the error line appearing, takes the room out of the air
+   around the chapter, the row fills whatever is left over on a tall one, and
+   there is nothing above or below to scroll to or bounce against.
+   Where even the air runs out the row stops at its content and listening goes
+   back to being a document, bottom padding and all — which is why this stays
+   min-height rather than becoming height. The grid works that out from the
+   viewport the screen is actually sized in, which a height media query
+   cannot: on iOS those answer for the large viewport while 100dvh is the
+   small one. (The dynamic viewport, too, not the corrected one the dock
+   stands off by: --viewport-bottom answers for where a browser paints fixed
+   elements, and this is in flow.) */
 .audio-player {
-  height:calc(100dvh - var(--head) - env(safe-area-inset-top));
+  min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
   padding:0 0 max(22px,env(safe-area-inset-bottom));
   display:grid; grid-template-rows:64px 1fr auto auto auto;
   animation:audio-enter .38s cubic-bezier(.2,.9,.3,1) both;
