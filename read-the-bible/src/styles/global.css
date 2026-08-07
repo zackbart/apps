@@ -129,13 +129,23 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 .topbar[data-scrolled] { border-bottom-color:var(--rule); }
 .topbar[data-hidden] { transform:translateY(calc(-100% - 4px)); }
 .topbar .col { display:flex; align-items:center; gap:14px; height:var(--head); max-width:44em; }
+/* A tap on a nav link is answered by the page changing, so the platform's grey
+   box on press is noise — it flashes a rectangle around the word and then the
+   word is gone. Ink does the acknowledging instead. Keyboard focus keeps the
+   ring from :focus-visible. */
+.wordmark,.tabs a { -webkit-tap-highlight-color:transparent; }
 .wordmark { font-size:15px; font-weight:600; letter-spacing:-.015em; text-decoration:none; white-space:nowrap; }
+.wordmark:active { color:var(--muted); }
 .tabs { display:flex; align-items:center; gap:4px; margin-left:auto; }
 .tabs a {
   position:relative; display:flex; align-items:center; height:44px; padding:0 9px;
   color:var(--faint); font-size:14px; text-decoration:none; white-space:nowrap;
+  transition:color .15s linear;
 }
+/* The press answers instantly and the ink returns on the way out — a fade
+   into the pressed state would be half-finished by the time the tap ends. */
 .tabs a:hover { color:var(--muted); }
+.tabs a:active,.tabs a[aria-current="page"]:active { color:var(--muted); transition-duration:0s; }
 .tabs a[aria-current="page"] { color:var(--ink); }
 .tabs a[aria-current="page"]::after {
   content:""; position:absolute; left:9px; right:9px; bottom:11px; height:1.5px; background:var(--ink);
@@ -334,13 +344,40 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 #delivery-section { margin-top:0; }
 .preference-block { margin-top:18px; }
 .preference-block + .preference-block { margin-top:26px; }
-.preference-block-title {
-  margin:0 0 9px; padding:0 4px; font-size:15px; font-weight:600;
-  line-height:20px; letter-spacing:-.01em;
+.preference-block-title,.disclosure-name {
+  font-size:15px; font-weight:600; line-height:20px; letter-spacing:-.01em;
 }
+.preference-block-title { margin:0 0 9px; padding:0 4px; }
 .preference-choice + .preference-choice { margin-top:20px; }
 .preference-section .sheet-actions { margin-top:12px; }
 .preference-section .profile-message:empty { min-height:0; margin-top:0; }
+
+/* A block that keeps its shelf folded away until asked. It borrows the
+   heading weight of .preference-block-title above, so a closed disclosure
+   reads as another block rather than as a control. */
+.preference-disclosure > summary { padding:4px; }
+.disclosure-name { margin:0; flex:1 1 auto; min-width:0; }
+.disclosure-name small {
+  display:block; color:var(--faint); font-size:12px; font-weight:400;
+  line-height:18px; letter-spacing:0;
+}
+.preference-disclosure > summary:hover .disclosure-name small { color:var(--muted); }
+.disclosure-body { padding-top:9px; }
+/* Height animation where the browser can interpolate to a keyword; elsewhere
+   the panel simply appears, which is the old behaviour. */
+@supports (interpolate-size:allow-keywords) {
+  .preference-disclosure { interpolate-size:allow-keywords; }
+  .preference-disclosure::details-content {
+    height:0; overflow:hidden; opacity:0;
+    transition:height .28s cubic-bezier(.3,.9,.3,1),opacity .2s linear,content-visibility .28s allow-discrete;
+  }
+  .preference-disclosure[open]::details-content { height:auto; opacity:1; }
+  /* Said again here because the blanket reduced-motion rule at the foot of
+     this file cannot reach a pseudo-element. */
+  @media (prefers-reduced-motion:reduce) {
+    .preference-disclosure::details-content { transition:none; }
+  }
+}
 
 /* Offline editions are books on a shelf, not switches: each row names the
    edition, its footprint, and the one concrete action available now. */
@@ -448,11 +485,14 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 
 .list-item { border-top:1px solid var(--rule); }
 .list-item:last-of-type { border-bottom:1px solid var(--rule); }
-.list-item summary {
-  display:flex; align-items:center; gap:12px; min-height:62px; padding:8px 4px;
-  list-style:none; cursor:pointer;
+/* Both disclosures on the site — the ten lists here and the offline shelf in
+   preferences — fold the same way: no native marker, a caret that turns. */
+.list-item summary,.preference-disclosure > summary {
+  display:flex; align-items:center; gap:12px; list-style:none; cursor:pointer;
 }
-.list-item summary::-webkit-details-marker { display:none; }
+.list-item summary::-webkit-details-marker,
+.preference-disclosure > summary::-webkit-details-marker { display:none; }
+.list-item summary { min-height:62px; padding:8px 4px; }
 .list-item summary:hover { color:var(--ink); }
 .list-name { flex:1 1 auto; min-width:0; font-size:16px; }
 .list-name small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
@@ -465,7 +505,7 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
   transform:translateY(-2px) rotate(45deg); transition:transform .2s ease;
 }
-.list-item[open] .list-caret { transform:translateY(1px) rotate(-135deg); }
+details[open] .list-caret { transform:translateY(1px) rotate(-135deg); }
 .book-list {
   display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr));
   gap:0 20px; margin:0 0 16px; padding:0 4px 0 38px; list-style:none;

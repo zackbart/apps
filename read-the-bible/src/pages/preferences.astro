@@ -109,12 +109,22 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
          and remove offline text too. -->
     <section class="preference-section" id="offline-section" hidden>
       <p class="group-label">Offline reading</p>
-      <div class="preference-block">
-        <h2 class="preference-block-title">Downloaded versions</h2>
-        <div class="group offline-editions" id="offline-editions"></div>
-        <p class="group-note">Downloaded text stays on this device and keeps the daily reading available without a connection.</p>
-        <p class="profile-message" id="offline-message" aria-live="polite"></p>
-      </div>
+      <!-- Nine editions is a long shelf to leave open on a page nobody came
+           here to scroll. Closed, the summary says what is on the device. -->
+      <details class="preference-block preference-disclosure" id="offline-details">
+        <summary>
+          <h2 class="disclosure-name">Downloaded versions<small id="offline-summary">Nothing downloaded yet</small></h2>
+          <span class="list-caret" aria-hidden="true"></span>
+        </summary>
+        <div class="disclosure-body">
+          <div class="group offline-editions" id="offline-editions"></div>
+          <p class="group-note">Downloaded text stays on this device and keeps the daily reading available without a connection.</p>
+        </div>
+      </details>
+      <!-- Outside the fold: a download runs for minutes and the reader may
+           well close the shelf while it does. Progress and failure have to
+           keep speaking from somewhere that stays in the page. -->
+      <p class="profile-message" id="offline-message" aria-live="polite"></p>
     </section>
 
     <div id="profile-rest" hidden>
@@ -217,11 +227,32 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const offlineSection = byId<HTMLElement>("offline-section");
   const offlineEditions = byId<HTMLElement>("offline-editions");
   const offlineMessage = byId<HTMLElement>("offline-message");
+  const offlineSummary = byId<HTMLElement>("offline-summary");
 
   let activeTranslation: TranslationPreference | null = null;
   let offlineManifest: OfflineManifest | null = null;
   let offlineInstalled: InstalledEdition[] = [];
   let offlineBusy: TranslationPreference | null = null;
+
+  /* What the closed row has to say for itself: which editions are on the
+     device, what they cost, and whether any of them has fallen behind. */
+  const offlineSummaryLine = (): string => {
+    // Read the shelf's order, not IndexedDB's, and only of editions the app
+    // still offers — a store written by an older build outlives its list.
+    const shelved = TRANSLATION_IDS
+      .map((id) => offlineInstalled.find((edition) => edition.id === id))
+      .filter((edition): edition is InstalledEdition => Boolean(edition));
+    if (!shelved.length) return "Nothing downloaded yet";
+    const bytes = shelved.reduce((total, edition) => total + edition.expandedBytes, 0);
+    const stale = shelved.some((edition) => {
+      const available = offlineManifest?.editions.find((candidate) => candidate.id === edition.id);
+      return available ? available.hash !== edition.hash : false;
+    });
+    const which = shelved.length > 3
+      ? `${shelved.length} versions`
+      : shelved.map((edition) => TRANSLATIONS[edition.id].shortName).join(", ");
+    return `${which} · ${formatMegabytes(bytes)}${stale ? " · update available" : ""}`;
+  };
 
   const renderOfflineEditions = (): void => {
     if (!standalone()) return;
@@ -243,6 +274,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         <button class="offline-edition-action" type="button" data-offline-edition="${id}"${busy || (!installed && !available) ? " disabled" : ""}>${label}</button>
       </div>`;
     }).join("");
+    offlineSummary.textContent = offlineSummaryLine();
   };
 
   const refreshOfflineEditions = async (): Promise<void> => {
