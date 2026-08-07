@@ -532,14 +532,19 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
    nothing is left over to scroll and nothing slides under the thumb and
    springs back. (The dynamic viewport, not the corrected one the dock stands
    off by: --viewport-bottom answers for where a browser paints fixed
-   elements, and this is in flow.) The one flexible row is minmax(0,1fr)
-   rather than a 220px floor, so a short phone — or the error line appearing —
-   takes the room out of the air around the chapter instead of off the bottom
-   of the screen. */
+   elements, and this is in flow.) The flexible row drops its 220px floor and
+   keeps only the automatic one, so a short phone — or the error line
+   appearing — takes the room out of the air around the chapter rather than
+   off the bottom of the screen, until there is no air left: there the row
+   stops at its content, the grid runs past the screen, and listening goes
+   back to being a document. A scroll is kinder than laying the transport over
+   the chapter — and the grid works that out from the viewport the screen is
+   actually sized in, which a height media query cannot: on iOS those answer
+   for the large viewport while 100dvh is the small one. */
 .audio-player {
   height:calc(100dvh - var(--head) - env(safe-area-inset-top));
   padding:0 0 max(22px,env(safe-area-inset-bottom));
-  display:grid; grid-template-rows:64px minmax(0,1fr) auto auto auto;
+  display:grid; grid-template-rows:64px 1fr auto auto auto;
   animation:audio-enter .38s cubic-bezier(.2,.9,.3,1) both;
 }
 @keyframes audio-enter { from { opacity:0; transform:translateY(10px); } }
@@ -1040,17 +1045,6 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
   .audio-transport button { min-height:56px; }
   .audio-transport .audio-toggle { width:66px; height:66px; min-height:66px; }
   .audio-chapters { min-height:46px; }
-}
-/* Shorter than the transport can be drawn in at any spacing — a phone on its
-   side, or the error line arriving on a screen with no air left to take it out
-   of. Listening goes back to being a document there: a scroll is kinder than
-   laying the transport over the chapter. Where it still fits, the min-height
-   holds it to exactly the screen and nothing scrolls. */
-@media (max-height:600px) {
-  .audio-player {
-    height:auto;
-    min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
-  }
 }
 
 @media (prefers-reduced-motion:reduce) {

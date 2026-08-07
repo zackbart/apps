@@ -34,7 +34,11 @@ const progress = document.getElementById("reading-progress");
 // and the system can change while the page is open — so every page, not just
 // the one carrying the surface picker, keeps the tint in step. Picking a
 // surface is the other way it changes, and prefs.ts owns that.
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncThemeColor);
+// Held in a const rather than listened to in passing: a query list is only
+// guaranteed to outlive the statement that made it if something still refers
+// to it.
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+systemDark.addEventListener("change", syncThemeColor);
 
 // ---------------------------------------------------------------------------
 // Where the bottom of the screen actually is
