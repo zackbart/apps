@@ -41,8 +41,8 @@ const database = (): DatabaseSync => {
   return value;
 };
 
-const rows = <T extends object>(value: DatabaseSync, sql: string): T[] =>
-  value.prepare(sql).all() as T[];
+const rows = <T extends object>(value: DatabaseSync, sql: string, ...parameters: unknown[]): T[] =>
+  value.prepare(sql).all(...parameters as []) as T[];
 
 type LegacyProgress = {
   reader_id: string;
@@ -294,6 +294,167 @@ describe("reading-plan migration", () => {
     }
   });
 
+  it("removes retired plan state while restoring only a complete Horner plan", () => {
+    const db = database();
+    try {
+      const files = migrationFiles();
+      const cleanupIndex = files.findIndex((file) => file.startsWith("0020_"));
+      expect(cleanupIndex).toBeGreaterThan(0);
+      applyMigrations(db, cleanupIndex);
+      db.exec(`
+        INSERT INTO readers (id, created_at) VALUES
+          ('restored', '2025-01-01'), ('damaged', '2025-01-01'), ('history', '2025-01-01');
+        INSERT INTO progress (reader_id, list_id, position, anchor_date) VALUES
+          ('restored', 1, 2, '2026-08-01'),
+          ('restored', 2, 4, '2026-08-01'),
+          ('restored', 3, 6, '2026-08-01'),
+          ('restored', 4, 8, '2026-08-01'),
+          ('restored', 5, 10, '2026-08-01'),
+          ('restored', 6, 12, '2026-08-01'),
+          ('restored', 7, 14, '2026-08-01'),
+          ('restored', 8, 16, '2026-08-01'),
+          ('restored', 9, 18, '2026-08-01'),
+          ('restored', 10, 20, '2026-08-01');
+        INSERT INTO progress (reader_id, list_id, position, anchor_date)
+        VALUES ('damaged', 1, 7, '2026-08-01');
+        INSERT INTO progress (reader_id, list_id, position, anchor_date) VALUES
+          ('history', 1, 3, '2026-08-01'),
+          ('history', 6, 5, '2026-08-01');
+
+        UPDATE reader_plans SET status = 'paused'
+        WHERE reader_id IN ('restored', 'damaged') AND plan_id = 'horner';
+        INSERT INTO reader_plans (reader_id, plan_id, status, started_on) VALUES
+          ('restored', 'gospels', 'active', '2026-07-01'),
+          ('damaged', 'psalms', 'active', '2026-07-01'),
+          ('history', 'gospels', 'paused', '2026-01-01');
+        INSERT INTO reader_plans (
+          reader_id, plan_id, status, started_on, completed_on
+        ) VALUES ('history', 'psalms', 'finished', '2025-01-01', '2025-05-30');
+        INSERT INTO reader_plan_progress (reader_id, plan_id, track_id, position)
+        VALUES
+          ('restored', 'gospels', 'gospels', 30),
+          ('damaged', 'psalms', 'psalms', 40),
+          ('history', 'gospels', 'gospels', 20),
+          ('history', 'psalms', 'psalms', 10);
+        UPDATE readers SET active_plan_id = 'gospels', plan_revision = 4,
+          plan_write_token = 'stale', plan_switch_epoch = 2 WHERE id = 'restored';
+        UPDATE readers SET active_plan_id = 'psalms', plan_revision = 8,
+          plan_write_token = 'stale', plan_switch_epoch = 3 WHERE id = 'damaged';
+
+        INSERT INTO delivery_claims (
+          surface, destination_id, delivery_date, reader_id, plan_id, plan_revision
+        ) VALUES ('email', 'retired@example.com', '2026-08-07', 'restored', 'gospels', 4);
+        INSERT INTO plan_restart_receipts (
+          reader_id, request_id, plan_id, expected_revision, resulting_revision, committed_on
+        ) VALUES ('restored', 'restart', 'gospels', 3, 4, '2026-08-07');
+        INSERT INTO plan_finish_receipts (
+          reader_id, request_id, plan_id, expected_revision, resulting_revision, completed_on
+        ) VALUES ('damaged', 'finish', 'psalms', 7, 8, '2026-08-07');
+      `);
+      const malformedReaders = [
+        "extra-track", "bad-position", "bad-plan-anchor", "invalid-plan-anchor",
+        "bad-track-anchor", "future-track-anchor",
+        "fractional-count", "fractional-day", "invalid-start", "finished-horner",
+        "null-plan-anchor", "null-track-anchor", "bad-status", "bad-completion",
+      ];
+      const insertLegacy = db.prepare(`
+        INSERT INTO progress (reader_id, list_id, position, anchor_date)
+        VALUES (?, ?, 0, '2026-08-01')
+      `);
+      for (const readerId of malformedReaders) {
+        db.prepare("INSERT INTO readers (id, created_at) VALUES (?, '2025-01-01')").run(readerId);
+        for (let listId = 1; listId <= 10; listId += 1) insertLegacy.run(readerId, listId);
+        db.prepare("UPDATE reader_plans SET status = 'paused' WHERE reader_id = ? AND plan_id = 'horner'")
+          .run(readerId);
+        db.prepare(`INSERT INTO reader_plans (reader_id, plan_id, status, started_on)
+          VALUES (?, 'gospels', 'active', '2026-07-01')`).run(readerId);
+        db.prepare("UPDATE readers SET active_plan_id = 'gospels' WHERE id = ?").run(readerId);
+      }
+      db.exec(`
+        INSERT INTO reader_plan_progress (
+          reader_id, plan_id, track_id, position, anchor_date, completed_count
+        ) VALUES ('extra-track', 'horner', 'unknown', 0, '2026-08-01', 0);
+        UPDATE reader_plan_progress SET position = 89
+          WHERE reader_id = 'bad-position' AND plan_id = 'horner' AND track_id = 'gospels';
+        UPDATE reader_plans SET anchor_date = '2999-01-01'
+          WHERE reader_id = 'bad-plan-anchor' AND plan_id = 'horner';
+        UPDATE reader_plans SET anchor_date = 'not-a-date'
+          WHERE reader_id = 'invalid-plan-anchor' AND plan_id = 'horner';
+        UPDATE reader_plan_progress SET anchor_date = 'not-a-date'
+          WHERE reader_id = 'bad-track-anchor' AND plan_id = 'horner' AND track_id = 'law';
+        UPDATE reader_plan_progress SET anchor_date = '2999-01-01'
+          WHERE reader_id = 'future-track-anchor' AND plan_id = 'horner' AND track_id = 'law';
+        UPDATE reader_plan_progress SET completed_count = 1.5
+          WHERE reader_id = 'fractional-count' AND plan_id = 'horner' AND track_id = 'acts';
+        UPDATE reader_plans SET day_position = 1.5
+          WHERE reader_id = 'fractional-day' AND plan_id = 'horner';
+        UPDATE reader_plans SET started_on = 'not-a-date'
+          WHERE reader_id = 'invalid-start' AND plan_id = 'horner';
+        UPDATE reader_plans SET status = 'finished', completed_on = '2026-08-01'
+          WHERE reader_id = 'finished-horner' AND plan_id = 'horner';
+        UPDATE reader_plans SET anchor_date = NULL
+          WHERE reader_id = 'null-plan-anchor' AND plan_id = 'horner';
+        UPDATE reader_plan_progress SET anchor_date = NULL
+          WHERE reader_id = 'null-track-anchor' AND plan_id = 'horner' AND track_id = 'psalms';
+        PRAGMA ignore_check_constraints = ON;
+        UPDATE reader_plans SET status = 'bogus'
+          WHERE reader_id = 'bad-status' AND plan_id = 'horner';
+        UPDATE reader_plans SET completed_on = '2026-08-01'
+          WHERE reader_id = 'bad-completion' AND plan_id = 'horner';
+        PRAGMA ignore_check_constraints = OFF;
+      `);
+      applyMigrations(db, files.length, cleanupIndex);
+
+      expect(rows(db, `
+        SELECT id, active_plan_id, plan_revision, plan_write_token, plan_switch_epoch
+        FROM readers WHERE id IN ('restored', 'damaged') ORDER BY id
+      `)).toEqual([
+        { id: "damaged", active_plan_id: null, plan_revision: 9, plan_write_token: null, plan_switch_epoch: 4 },
+        { id: "restored", active_plan_id: null, plan_revision: 5, plan_write_token: null, plan_switch_epoch: 3 },
+      ]);
+      expect(rows(db, `
+        SELECT id, active_plan_id FROM readers
+        WHERE id IN (${malformedReaders.map(() => "?").join(", ")}) ORDER BY id
+      `, ...malformedReaders)).toEqual([...malformedReaders].sort().map((id) => ({ id, active_plan_id: null })));
+      expect(rows(db, `SELECT plan_id FROM reader_plans WHERE plan_id IN ('gospels', 'psalms')`)).toEqual([]);
+      expect(rows(db, `SELECT plan_id FROM reader_plan_progress WHERE plan_id IN ('gospels', 'psalms')`)).toEqual([]);
+      expect(rows(db, `SELECT plan_id FROM delivery_claims WHERE plan_id IN ('gospels', 'psalms')`)).toEqual([]);
+      expect(rows(db, `SELECT plan_id FROM plan_restart_receipts WHERE plan_id IN ('gospels', 'psalms')`)).toEqual([]);
+      expect(rows(db, `SELECT plan_id FROM plan_finish_receipts WHERE plan_id IN ('gospels', 'psalms')`)).toEqual([]);
+      expect(rows(db, `
+        SELECT reader_id FROM reader_plans
+        WHERE plan_id = 'horner' AND reader_id <> 'history'
+      `)).toEqual([]);
+      expect(rows(db, `SELECT reader_id FROM progress WHERE reader_id <> 'history'`)).toEqual([]);
+      expect(rows(db, `
+        SELECT track_id FROM reader_plan_progress
+        WHERE reader_id = 'history' AND plan_id = 'horner'
+          AND track_id IN ('gospels', 'psalms') ORDER BY track_id
+      `)).toEqual([{ track_id: "gospels" }, { track_id: "psalms" }]);
+      expect(rows(db, `
+        SELECT r.id FROM readers r
+        LEFT JOIN reader_plans rp
+          ON rp.reader_id = r.id AND rp.plan_id = r.active_plan_id AND rp.status = 'active'
+        WHERE r.active_plan_id IS NOT NULL AND rp.reader_id IS NULL
+      `)).toEqual([]);
+      expect(rows(db, `
+        SELECT reader_id FROM reader_plans WHERE status = 'active'
+        GROUP BY reader_id HAVING COUNT(*) <> 1
+      `)).toEqual([]);
+      expect(rows(db, "PRAGMA foreign_key_check")).toEqual([]);
+
+      // The SQL is data-idempotent as well as ledger-idempotent.
+      db.exec(readFileSync(join(MIGRATIONS, files[cleanupIndex]), "utf8"));
+      expect(rows(db, `SELECT id, active_plan_id, plan_revision FROM readers
+        WHERE id IN ('restored', 'damaged') ORDER BY id`)).toEqual([
+        { id: "damaged", active_plan_id: null, plan_revision: 9 },
+        { id: "restored", active_plan_id: null, plan_revision: 5 },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("backfills representative pre-feature readers without changing legacy state", () => {
     const db = database();
     try {
@@ -382,19 +543,19 @@ describe("reading-plan migration", () => {
           reader_id, plan_id, status, started_on, completed_on
         ) VALUES
           ('veteran', 'chronological', 'paused', '2026-01-01', NULL),
-          ('veteran', 'gospels', 'finished', '2025-01-01', '2025-03-30');
+          ('veteran', 'historical', 'finished', '2025-01-01', '2025-03-30');
       `);
       expect(rows(db, `
         SELECT plan_id, status, started_on, completed_on FROM reader_plans
         WHERE reader_id = 'veteran' ORDER BY plan_id
       `)).toEqual([
         { plan_id: "chronological", status: "paused", started_on: "2026-01-01", completed_on: null },
-        { plan_id: "gospels", status: "finished", started_on: "2025-01-01", completed_on: "2025-03-30" },
+        { plan_id: "historical", status: "finished", started_on: "2025-01-01", completed_on: "2025-03-30" },
         { plan_id: "horner", status: "active", started_on: "2024-01-02", completed_on: null },
       ]);
       expect(() => db.exec(`
         INSERT INTO reader_plans (reader_id, plan_id, status, started_on)
-        VALUES ('veteran', 'psalms', 'active', '2026-08-07');
+        VALUES ('veteran', 'parallel', 'active', '2026-08-07');
       `)).toThrow(/UNIQUE constraint failed/);
       expect(() => db.exec(`
         INSERT INTO reader_plans (reader_id, plan_id, status, started_on)

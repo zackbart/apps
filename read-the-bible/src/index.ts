@@ -1796,11 +1796,11 @@ const switchGuard = (hasActive: boolean): string => hasActive
         AND r.time_zone = ? AND r.plan_write_token = ?
     )`
   : `EXISTS (
+      -- The token proves readerState observed no active row. Do not repeat that
+      -- mutable condition here: creating the target parent must not invalidate
+      -- the guarded track and legacy-progress inserts later in the same batch.
       SELECT 1 FROM readers r WHERE r.id = ? AND r.active_plan_id IS NULL
         AND r.plan_revision = ? AND r.time_zone = ? AND r.plan_write_token = ?
-        AND NOT EXISTS (
-          SELECT 1 FROM reader_plans rp WHERE rp.reader_id = r.id AND rp.status = 'active'
-        )
     )`;
 
 const switchGuardValues = (
@@ -2970,7 +2970,10 @@ async function restoreProfile(request: Request, env: RequestEnv, id: string): Pr
   // Remove the old generation before announcing the new one. Another open
   // tab reloads on that storage event and may immediately write fresh data;
   // a later whole-cache delete would race with and erase that snapshot.
-  try { await caches.delete("reading-data-v1"); } catch {}
+  try { await Promise.all([
+    caches.delete("reading-data-v1"),
+    caches.delete("reading-data-v2"),
+  ]); } catch {}
   try {
     localStorage.setItem("read-the-bible-cache-scope", crypto.randomUUID());
     localStorage.removeItem("read-the-bible-time-zone");

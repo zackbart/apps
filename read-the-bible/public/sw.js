@@ -8,7 +8,7 @@
 // and cannot mix a new release into the active worker's shell.
 const SHELL_CACHE = "shell-__SHELL_VERSION__";
 const SHELL_VERSION = SHELL_CACHE.slice("shell-".length);
-const READING_CACHE = "reading-data-v1";
+const READING_CACHE = "reading-data-v2";
 const FONT_CACHE = "fonts-v1";
 const OFFLINE_AUDIO_CACHE = "audio-offline-v1";
 const OFFLINE_AUDIO_ASSET_VERSION = "__AUDIO_ASSET_VERSION__";

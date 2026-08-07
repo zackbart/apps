@@ -76,3 +76,19 @@ between the old and new local dates in one guarded batch; this preserves the
 reading day while keeping stored anchors at or before the new local today.
 Delivery, push, Kindle, offline reading, audio, and visible plan selection
 remain on their prior contracts until their dedicated rollouts.
+
+## Retired preview plans
+
+Migration `0020_remove_retired_reading_plans.sql` removes the preview-only
+standalone `gospels` and `psalms` plans. Paused and finished rows are deleted.
+An active reader returns to the plan picker (`active_plan_id = NULL`). Any
+dormant Horner parent, its cascaded plan progress, and legacy Horner progress
+are removed for that reader, so both public plans can subsequently start
+through the normal clean Day 1 path.
+This deliberately avoids guessing whether hypothetical preview-only state is
+safe across reader-local timezone boundaries; preview had no persisted retired
+plan rows when the migration shipped. The transition increments the plan
+revision and switch epoch, clears any write token, and deletes retired-plan
+delivery and mutation receipts. The identically named `gospels` and `psalms`
+tracks inside Horner remain part of the catalog and are unaffected for every
+reader outside this retired-active reset.

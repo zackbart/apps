@@ -56,13 +56,13 @@ test("reading-ready telemetry is once-per-load across network and device paths",
     swControlled: true,
   });
 
-  await page.evaluate(() => caches.delete("reading-data-v1"));
+  await page.evaluate(() => caches.delete("reading-data-v2"));
   await page.reload();
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await expect.poll(() => events.length).toBe(3);
   expect(events[2]).toMatchObject({ source: "network", swControlled: true });
   await expect.poll(() => page.evaluate(async () =>
-    (await (await caches.open("reading-data-v1")).keys()).length)).toBeGreaterThan(0);
+    (await (await caches.open("reading-data-v2")).keys()).length)).toBeGreaterThan(0);
 
   await page.evaluate(async () => {
     const registrations = await navigator.serviceWorker.getRegistrations();
@@ -314,7 +314,7 @@ test("an installed reader can download a version and generate a later day offlin
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    await caches.delete("reading-data-v1");
+    await caches.delete("reading-data-v2");
   }, expected);
 
   await context.setOffline(true);

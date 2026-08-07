@@ -114,6 +114,18 @@ describe("reading snapshot dates", () => {
 });
 
 describe("reader-scoped snapshots", () => {
+  it.each(["gospels", "psalms"])("does not render a cached retired %s plan", async (retiredPlanId) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-05T18:00:00Z"));
+    const { readCachedToday, readingCacheScope } = await import("../src/client/reading-cache");
+    const stored = snapshot("2026-08-05");
+    stored.plan = { ...stored.plan!, id: retiredPlanId };
+    stored.readings = stored.readings.map((reading) => ({ ...reading, planId: retiredPlanId }));
+    await cache.put(snapshotKey(readingCacheScope(), stored.date, stored), new Response(JSON.stringify(stored)));
+
+    expect(await readCachedToday()).toBeNull();
+  });
+
   it("reads only an exact current-date snapshot", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-05T18:00:00Z"));
@@ -256,9 +268,9 @@ describe("tomorrow prefetch", () => {
     await writeReadingSnapshot(snapshot("2026-08-06"));
     cache.delete = async () => false;
     const switched = snapshot("2026-08-05");
-    switched.plan = { ...switched.plan!, id: "gospels", shortName: "Gospels" };
+    switched.plan = { ...switched.plan!, id: "bible-in-a-year", shortName: "Bible in a Year" };
     switched.planRevision = 2;
-    switched.readings = switched.readings.map((reading) => ({ ...reading, planId: "gospels" }));
+    switched.readings = switched.readings.map((reading) => ({ ...reading, planId: "bible-in-a-year" }));
     await writeReadingSnapshot(switched);
     const tomorrow = { ...switched, date: "2026-08-06", dateLabel: "2026-08-06" };
     const fetch = vi.fn(async () => new Response(JSON.stringify(readingsPayload(tomorrow)), { status: 200 }));

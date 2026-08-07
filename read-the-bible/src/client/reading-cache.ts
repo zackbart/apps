@@ -5,8 +5,9 @@ import {
   type ReadingsPayload,
 } from "./shared";
 import { sendReadingReadyTelemetry, type ReadingSource } from "./rum";
+import { planById } from "../plan";
 
-const CACHE_NAME = "reading-data-v1";
+const CACHE_NAME = "reading-data-v2";
 const TIME_ZONE_KEY = "read-the-bible-time-zone";
 const LEGACY_PLAN_STATE_KEY = "read-the-bible-plan-state";
 const PLAN_STATE_PREFIX = "read-the-bible-plan-state-v2/";
@@ -142,7 +143,11 @@ const validSnapshot = (value: unknown, expectedDate: string): value is Bootstrap
     && data.date === expectedDate
     && Array.isArray(data.readings)
     && data.profile
-    && (plan === null || (typeof plan === "object" && typeof plan.id === "string"))
+    && (plan === null || (
+      typeof plan === "object"
+      && typeof plan.id === "string"
+      && planById(plan.id) !== undefined
+    ))
     && typeof data.planRevision === "number"
     && Number.isInteger(data.planRevision)
     && data.planRevision >= 0

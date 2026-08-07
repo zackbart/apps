@@ -216,14 +216,14 @@ test("requires confirmation, downloads all ten, and serves network-independent G
   });
 
   await page.evaluate(async () => {
-    const cache = await caches.open("reading-data-v1");
+    const cache = await caches.open("reading-data-v2");
     await cache.put("/__reading-test", new Response("snapshot"));
   });
   await page.locator("#offline-audio-secondary").click();
   await expect(page.locator("#offline-audio-summary")).toHaveText("Listen without a connection");
   expect(await page.evaluate(async () => ({
     audio: await caches.has("audio-offline-v1"),
-    reading: await (await caches.open("reading-data-v1")).match("/__reading-test").then(Boolean),
+    reading: await (await caches.open("reading-data-v2")).match("/__reading-test").then(Boolean),
   }))).toEqual({ audio: false, reading: true });
 });
 

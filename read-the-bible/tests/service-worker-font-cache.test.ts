@@ -197,6 +197,8 @@ describe("service-worker font cache", () => {
       return assetResponse(request, servedVersion);
     };
     const caches = new MemoryCacheStorage(fetcher);
+    await (await caches.open("reading-data-v1")).put("/__retired-snapshot", new Response("retired"));
+    await (await caches.open("reading-data-v2")).put("/__current-snapshot", new Response("current"));
     const first = loadWorker(builtWorker(
       "one", ["/"], ["/_astro/lexend.same.woff2"],
       ["/_astro/lexend.same.woff2", "/_astro/lora-latin.same.woff2", "/_astro/cardo-latin.old.woff2"],
@@ -226,6 +228,8 @@ describe("service-worker font cache", () => {
     ]);
     expect(await caches.keys()).toEqual(expect.arrayContaining(["fonts-v1", "shell-two"]));
     expect(await caches.keys()).not.toContain("shell-one");
+    expect(await caches.keys()).not.toContain("reading-data-v1");
+    expect(await caches.keys()).toContain("reading-data-v2");
     expect(second.claims()).toBe(1);
   });
 

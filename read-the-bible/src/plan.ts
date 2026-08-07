@@ -236,15 +236,6 @@ const entriesForBooks = (bookCodes: readonly string[]): PlanDayEntry[] =>
     }));
   });
 
-const labeledEntriesForBooks = (bookCodes: readonly string[]): PlanDayEntry[] =>
-  entriesForBooks(bookCodes).map((entry) => {
-    const chapter = entry.chapters[0];
-    return {
-      chapters: entry.chapters,
-      label: `${chapter.bookName} ${chapter.chapter}`,
-    };
-  });
-
 const canonicalChapters = (): readonly WholeChapterReference[] =>
   BIBLE_BOOKS.flatMap((book) => Array.from(
     { length: book.chapters },
@@ -286,62 +277,6 @@ export const HORNER_PLAN: HornerPlan = {
   })),
 };
 
-export const GOSPELS_PLAN: FinitePlan = {
-  id: "gospels",
-  name: "The Gospels in 89 Days",
-  shortName: "The Gospels",
-  kind: "finite",
-  totalDays: 89,
-  dailyLoad: "1 chapter",
-  duration: "89 days",
-  shape: "Start to finish, once",
-  blurb: "Matthew through John, one chapter a day. A first plan, or a shorter season between longer ones.",
-  method: [
-    "Four accounts of the same three years, read straight through at one chapter a day.",
-    "It is a small daily commitment for readers continuing this retired preview plan.",
-  ],
-  attribution: "Curated for Read the Bible",
-  tracks: [{
-    id: "gospels",
-    name: "Gospels",
-    summary: "Matthew, Mark, Luke, John",
-    kind: "finite",
-    entries: labeledEntriesForBooks(["MAT", "MRK", "LUK", "JHN"]),
-  }],
-};
-
-export const PSALMS_PLAN: RepeatingPlan = {
-  id: "psalms",
-  name: "Psalms & Proverbs, Daily",
-  shortName: "Psalms & Proverbs",
-  kind: "repeat",
-  dailyLoad: "2 chapters",
-  duration: "Never ends",
-  shape: "2 lists, cycling",
-  blurb: "A psalm and a chapter of Proverbs, every day. Psalms runs 150 days and Proverbs 31, so the pairing changes all year.",
-  method: [
-    "Two lists, cycling at their own lengths — the same idea as the ten lists, at a tenth of the daily reading.",
-    "Proverbs comes back around every month; the Psalms take five. A pairing repeats once every 4,650 days.",
-  ],
-  attribution: "Curated for Read the Bible",
-  tracks: [
-    {
-      id: "psalms",
-      name: "Psalms",
-      summary: "Psalms",
-      kind: "repeat",
-      entries: labeledEntriesForBooks(["PSA"]),
-    },
-    {
-      id: "proverbs",
-      name: "Proverbs",
-      summary: "Proverbs",
-      kind: "repeat",
-      entries: labeledEntriesForBooks(["PRO"]),
-    },
-  ],
-};
-
 export const BIBLE_IN_A_YEAR_PLAN: FinitePlan = {
   id: "bible-in-a-year",
   name: "Bible in a Year",
@@ -369,12 +304,8 @@ const publicRepeatingCount = PLAN_CATALOG.filter(({ kind }) => kind === "repeat"
 const publicFiniteCount = PLAN_CATALOG.length - publicRepeatingCount;
 export const PLAN_CATALOG_SUMMARY = `${PLAN_CATALOG.length === 2 ? "Two" : PLAN_CATALOG.length} curated plans. ${publicRepeatingCount === 1 ? "One cycles" : `${publicRepeatingCount} cycle`} indefinitely; ${publicFiniteCount === 1 ? "one has" : `${publicFiniteCount} have`} a last day.`;
 
-/** Hidden schedules retained only so readers who selected them on preview keep working. */
-const LEGACY_PLAN_CATALOG: readonly ReadingPlan[] = [GOSPELS_PLAN, PSALMS_PLAN];
-const READABLE_PLAN_CATALOG: readonly ReadingPlan[] = [...PLAN_CATALOG, ...LEGACY_PLAN_CATALOG];
-
 export const planById = (id: string): ReadingPlan | undefined =>
-  READABLE_PLAN_CATALOG.find((plan) => plan.id === id);
+  PLAN_CATALOG.find((plan) => plan.id === id);
 
 export const publishedPlanById = (id: string): ReadingPlan | undefined =>
   PLAN_CATALOG.find((plan) => plan.id === id);
@@ -528,5 +459,3 @@ const deepFreeze = <T>(value: T): T => {
 
 deepFreeze(BIBLE_BOOKS);
 deepFreeze(PLAN_CATALOG);
-deepFreeze(LEGACY_PLAN_CATALOG);
-deepFreeze(READABLE_PLAN_CATALOG);

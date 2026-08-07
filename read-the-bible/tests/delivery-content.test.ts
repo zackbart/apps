@@ -37,8 +37,8 @@ describe("plan-aware delivery content", () => {
   });
 
   it("builds a completion note that explains the paused state", () => {
-    const email = completionEmail("The Gospels in 89 Days", "https://readthebible.nyc/r/reader");
-    expect(email.subject).toBe("You finished The Gospels in 89 Days");
+    const email = completionEmail("Bible in a Year", "https://readthebible.nyc/r/reader");
+    expect(email.subject).toBe("You finished Bible in a Year");
     expect(email.text).toContain("paused until you choose another plan");
   });
 });

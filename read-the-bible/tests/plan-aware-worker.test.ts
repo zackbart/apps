@@ -179,9 +179,9 @@ class SQLiteDatabase {
   }
 }
 
-const applySchema = (db: DatabaseSync): void => {
+const applySchema = (db: DatabaseSync, through = Number.POSITIVE_INFINITY): void => {
   const migrations = join(ROOT, "migrations");
-  for (const file of readdirSync(migrations).filter((name) => /^\d+_.+\.sql$/.test(name)).sort()) {
+  for (const file of readdirSync(migrations).filter((name) => /^\d+_.+\.sql$/.test(name)).sort().slice(0, through)) {
     db.exec(`BEGIN IMMEDIATE;\n${readFileSync(join(migrations, file), "utf8")}\nCOMMIT;`);
   }
 };
@@ -332,6 +332,102 @@ describe("plan-aware Worker APIs", () => {
     expect(profileBody.lists[0]).toMatchObject({
       id: 1, trackId: "gospels", name: "Gospels", position: 0,
     });
+  });
+
+  it("boots after 0019→0020 and can start either public plan from clean state", async () => {
+    DB.db.close();
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec("PRAGMA foreign_keys = ON");
+    applySchema(sqlite, 19);
+    seedVerses(sqlite);
+    const readers = {
+      restored: "10000000-0000-4000-8000-000000000001",
+      extraTrack: "10000000-0000-4000-8000-000000000002",
+      badPosition: "10000000-0000-4000-8000-000000000003",
+      badPlanAnchor: "10000000-0000-4000-8000-000000000004",
+      badTrackAnchor: "10000000-0000-4000-8000-000000000005",
+      badCount: "10000000-0000-4000-8000-000000000006",
+      badPlanClock: "10000000-0000-4000-8000-000000000007",
+      badPlanShape: "10000000-0000-4000-8000-000000000008",
+    } as const;
+    const insertReaderState = sqlite.prepare(`
+      INSERT INTO readers (id, created_at, translation_preference) VALUES (?, '2025-01-01', 'esv')
+    `);
+    const insertLegacy = sqlite.prepare(`
+      INSERT INTO progress (reader_id, list_id, position, anchor_date, completed_count)
+      VALUES (?, ?, 0, '2026-01-10', 0)
+    `);
+    for (const readerId of Object.values(readers)) {
+      insertReaderState.run(readerId);
+      for (let listId = 1; listId <= 10; listId += 1) insertLegacy.run(readerId, listId);
+      sqlite.prepare("UPDATE reader_plans SET status = 'paused' WHERE reader_id = ? AND plan_id = 'horner'")
+        .run(readerId);
+      sqlite.prepare(`INSERT INTO reader_plans (reader_id, plan_id, status, started_on)
+        VALUES (?, 'gospels', 'active', '2026-01-01')`).run(readerId);
+      sqlite.prepare("UPDATE readers SET active_plan_id = 'gospels' WHERE id = ?").run(readerId);
+    }
+    sqlite.exec(`
+      INSERT INTO reader_plan_progress (
+        reader_id, plan_id, track_id, position, anchor_date, completed_count
+      ) VALUES ('${readers.extraTrack}', 'horner', 'unknown', 0, '2026-01-10', 0);
+      UPDATE reader_plan_progress SET position = 89
+        WHERE reader_id = '${readers.badPosition}' AND plan_id = 'horner' AND track_id = 'gospels';
+      UPDATE reader_plans SET anchor_date = '2999-01-01'
+        WHERE reader_id = '${readers.badPlanAnchor}' AND plan_id = 'horner';
+      UPDATE reader_plan_progress SET anchor_date = '2999-01-01'
+        WHERE reader_id = '${readers.badTrackAnchor}' AND plan_id = 'horner' AND track_id = 'law';
+      UPDATE reader_plan_progress SET completed_count = 1.5
+        WHERE reader_id = '${readers.badCount}' AND plan_id = 'horner' AND track_id = 'acts';
+      UPDATE reader_plans SET day_position = 1.5
+        WHERE reader_id = '${readers.badPlanClock}' AND plan_id = 'horner';
+      UPDATE reader_plans SET status = 'finished', completed_on = '2026-01-10'
+        WHERE reader_id = '${readers.badPlanShape}' AND plan_id = 'horner';
+    `);
+    const cleanup = readFileSync(join(ROOT, "migrations/0020_remove_retired_reading_plans.sql"), "utf8");
+    sqlite.exec(`BEGIN IMMEDIATE;\n${cleanup}\nCOMMIT;`);
+    DB = new SQLiteDatabase(sqlite);
+
+    for (const [shape, readerId] of Object.entries(readers)) {
+      const response = await request("/api/bootstrap", DB, {
+        headers: { cookie: `read_the_bible_reader=${readerId}` },
+      });
+      expect(response.status, shape).toBe(200);
+      const body = await response.json() as Record<string, any>;
+      expect(body, shape).toMatchObject({ plan: null, planRevision: 11, readings: [] });
+      expect(all(sqlite, "SELECT plan_id FROM reader_plans WHERE reader_id = ?", readerId)).toEqual([]);
+
+      const changePlan = (payload: Record<string, unknown>): Promise<Response> => request(
+        "/api/profile/plan",
+        DB,
+        {
+          method: "PUT",
+          headers: {
+            cookie: `read_the_bible_reader=${readerId}`,
+            origin: ORIGIN,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        },
+      );
+      let changed = await changePlan({
+        planId: "horner", expectedPlanId: null, revision: body.planRevision,
+      });
+      expect(changed.status, `${shape}: Horner`).toBe(200);
+      let changedBody = await changed.json() as Record<string, any>;
+      expect(changedBody, shape).toMatchObject({ plan: { id: "horner", day: 1 }, planRevision: 12 });
+      expect(all(sqlite, `SELECT position FROM reader_plan_progress
+        WHERE reader_id = ? AND plan_id = 'horner'`, readerId)).toEqual(
+        Array.from({ length: 10 }, () => ({ position: 0 })),
+      );
+
+      changed = await changePlan({
+        planId: "bible-in-a-year", expectedPlanId: "horner", revision: changedBody.planRevision,
+      });
+      expect(changed.status, `${shape}: Bible in a Year`).toBe(200);
+      expect(await changed.json(), shape).toMatchObject({
+        plan: { id: "bible-in-a-year", day: 1 }, planRevision: 13,
+      });
+    }
   });
 
   it("restores a no-email reader without losing its plan or treating it as new", async () => {
@@ -788,25 +884,6 @@ describe("plan-aware Worker APIs", () => {
     expect(await response.json()).toMatchObject({ code: "unknown_plan", details: { planId: "gospels" } });
   });
 
-  it.each(["gospels", "psalms"])(
-    "keeps a stored hidden %s reader readable without publishing or reselecting it",
-    async (legacyPlanId) => {
-      insertReader(DB, legacyPlanId);
-      const body = await bootstrap(DB);
-      expect(body.plan).toMatchObject({ id: legacyPlanId, status: "active", day: 1 });
-      expect(body.readings.length).toBeGreaterThan(0);
-      expect(body.readings.every((reading: Record<string, unknown>) => reading.planId === legacyPlanId)).toBe(true);
-      expect(body.planStates.map(({ id }: { id: string }) => id)).toEqual(["horner", "bible-in-a-year"]);
-      expect(body.history).toEqual([]);
-
-      const rejected = await mutation("/api/profile/plan", DB, {
-        planId: legacyPlanId, expectedPlanId: legacyPlanId, revision: body.planRevision,
-      });
-      expect(rejected.status).toBe(404);
-      expect(await rejected.json()).toMatchObject({ code: "unknown_plan", details: { planId: legacyPlanId } });
-    },
-  );
-
   it("uses revision CAS so concurrent switches, write-vs-switch, and ABA stale requests lose cleanly", async () => {
     insertReader(DB);
     let body = await bootstrap(DB);
@@ -1220,7 +1297,7 @@ describe("plan-aware Worker APIs", () => {
     expect(crossOrigin.status).toBe(403);
     expect(await crossOrigin.json()).toMatchObject({ code: "cross_origin" });
     expect((await mutation("/api/profile/plan", DB, {
-      planId: "bible-in-a-year", expectedPlanId: "psalms", revision: body.planRevision,
+      planId: "bible-in-a-year", expectedPlanId: "unknown-plan", revision: body.planRevision,
     })).status).toBe(409);
 
     DB.db.prepare(`
@@ -1304,29 +1381,18 @@ describe("plan-aware Worker APIs", () => {
     expect(await stale.json()).toMatchObject({ code: "stale_plan_state" });
   });
 
-  it.each([
-    ["gospels", "active"],
-    ["gospels", "finished"],
-    ["psalms", "active"],
-    ["psalms", "finished"],
-  ] as const)("rejects restart of hidden %s in %s state without writes", async (legacyPlanId, shape) => {
-    insertReader(DB, legacyPlanId);
+  it.each(["gospels", "psalms"])("does not resolve retired plan %s on restart", async (retiredPlanId) => {
+    insertReader(DB);
     const body = await bootstrap(DB);
-    if (shape === "finished") {
-      DB.db.prepare(`UPDATE reader_plans SET status = 'finished', completed_on = ?,
-        day_position = CASE WHEN plan_id = 'gospels' THEN 88 ELSE day_position END
-        WHERE reader_id = ? AND plan_id = ?`).run(body.date, READER_ID, legacyPlanId);
-      DB.db.prepare("UPDATE readers SET active_plan_id = NULL WHERE id = ?").run(READER_ID);
-    }
     const before = planStateSnapshot(DB);
     const response = await mutation("/api/profile/plan/restart", DB, {
-      planId: legacyPlanId,
+      planId: retiredPlanId,
       revision: body.planRevision,
       requestId: "71717171-7171-4717-8717-717171717171",
     });
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({
-      code: "unknown_plan", details: { planId: legacyPlanId },
+      code: "unknown_plan", details: { planId: retiredPlanId },
     });
     expect(planStateSnapshot(DB)).toEqual(before);
     expect(all(DB.db, "SELECT * FROM plan_restart_receipts WHERE reader_id = ?", READER_ID)).toEqual([]);
