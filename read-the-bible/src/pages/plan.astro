@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
+import PlanFlow from "../components/PlanFlow.astro";
 ---
 <BaseLayout title="Your plan — Read the Bible" description="Your reading plan and your place in it.">
   <Masthead current="today" />
@@ -45,11 +46,13 @@ import Masthead from "../components/Masthead.astro";
       <section><p class="group-label">Reading something else</p><div class="group"><button class="row" id="change-plan" type="button"><span class="row-name">Change plan<small>Your place here is kept</small></span><span class="row-value">›</span></button></div><p class="group-note" id="change-note" hidden>The plan catalog is coming in the next update.</p></section>
     </div>
   </main>
+  <PlanFlow />
 </BaseLayout>
 
 <script>
   import { byId, escapeHtml, jsonBody, type Profile } from "../client/shared";
   import { invalidateReadingSnapshots } from "../client/reading-cache";
+  import { openPlanCatalog } from "../client/plan-flow";
   const loading = byId<HTMLElement>("plan-loading"), content = byId<HTMLElement>("plan-content");
   const title = byId<HTMLElement>("plan-title"), facts = byId<HTMLElement>("plan-facts");
   const back = byId<HTMLButtonElement>("day-back"), forward = byId<HTMLButtonElement>("day-forward");
@@ -85,6 +88,6 @@ import Masthead from "../components/Masthead.astro";
   tracksForm.addEventListener("submit",event=>{ event.preventDefault(); if(!profile?.plan||busy)return; const selects = trackFields.querySelectorAll("select") as NodeListOf<HTMLSelectElement>; const positions=Object.fromEntries(Array.from(selects).map(s=>[s.dataset.trackId!,Number(s.value)])); busy=true; tracksMessage.textContent="Saving…"; render(); void fetch("/api/profile/positions",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({planId:profile.plan.id,revision:profile.planRevision,positions})}).then(async r=>{const data=await jsonBody<{error?:string}>(r); if(!r.ok){if(r.status===409){await load("Your plan changed elsewhere. This page has been refreshed.");tracksMessage.textContent="Your plan changed elsewhere. Starting chapters were refreshed.";} else tracksMessage.textContent=data.error||"Starting chapters could not be saved.";return;} await invalidateReadingSnapshots(true); await load(); tracksMessage.textContent="Starting chapters saved.";}).catch(()=>{tracksMessage.textContent="Starting chapters could not be saved. Check your connection and try again.";}).finally(()=>{busy=false;render();}); });
   restartOpen.addEventListener("click",()=>{restartRequestId=crypto.randomUUID();restartConfirm.hidden=false; restartCancel.focus();}); restartCancel.addEventListener("click",()=>{restartRequestId=null;restartConfirm.hidden=true;restartOpen.focus();});
   restartButton.addEventListener("click",()=>{if(!profile?.plan||busy)return;restartRequestId??=crypto.randomUUID();busy=true;restartButton.disabled=true;void fetch("/api/profile/plan/restart",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({planId:profile.plan.id,revision:profile.planRevision,requestId:restartRequestId})}).then(async r=>{const data=await jsonBody<{error?:string}>(r);if(!r.ok){if(r.status===409){restartRequestId=null;await load("Your plan changed elsewhere. This page has been refreshed.");}else dayMessage.textContent=data.error||"The plan could not be restarted.";return;}restartRequestId=null;await invalidateReadingSnapshots(true);restartConfirm.hidden=true;await load("Your plan restarted at day one.");}).catch(()=>{dayMessage.textContent="The plan could not be restarted. Check your connection and try again.";}).finally(()=>{busy=false;restartButton.disabled=false;render();});});
-  byId<HTMLButtonElement>("change-plan").addEventListener("click",()=>{byId<HTMLElement>("change-note").hidden=false;});
+  byId<HTMLButtonElement>("change-plan").addEventListener("click",()=>{void openPlanCatalog("plan");});
   void load().catch(()=>{loading.textContent="Your plan could not be loaded. Check your connection and refresh.";});
 </script>

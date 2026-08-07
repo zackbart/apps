@@ -50,6 +50,11 @@ export type ActivePlanMetadata = {
   totalDays: number | null;
   tracks: PlanTrackMetadata[];
 };
+export type CatalogPlan = Omit<ActivePlanMetadata, "status" | "startedOn" | "dayPosition" | "day"> & {
+  state: "active" | "paused" | "finished" | "new";
+  day: number | null;
+  completedOn: string | null;
+};
 export type FontPreference = "lexend" | "crimson-pro" | "lora" | "eb-garamond" | "cardo";
 export type { TranslationPreference };
 export type Translation = TranslationDetails;
@@ -70,6 +75,7 @@ export type Profile = {
   deliveryHour: number;
   plan: ActivePlanMetadata | null;
   planRevision: number;
+  planStates: CatalogPlan[];
   rewindAvailable: number;
   lists: ProfileList[];
 };

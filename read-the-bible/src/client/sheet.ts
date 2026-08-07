@@ -53,6 +53,23 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
   let open = false;
   let closeTimer = 0;
   let restoreFocus: HTMLElement | null = null;
+  const backgroundInert = new Map<HTMLElement, boolean>();
+
+  const setBackgroundInert = (inert: boolean): void => {
+    if (inert) {
+      backgroundInert.clear();
+      for (const sibling of Array.from(root.parentElement?.children ?? [])) {
+        if (!(sibling instanceof HTMLElement) || sibling === root) continue;
+        backgroundInert.set(sibling, sibling.inert);
+        sibling.inert = true;
+      }
+      return;
+    }
+    for (const [sibling, wasInert] of backgroundInert) {
+      if (sibling.isConnected) sibling.inert = wasInert;
+    }
+    backgroundInert.clear();
+  };
 
   const setProgress = (fraction: number): void => {
     root.style.setProperty("--sheet-progress", String(Math.min(1, Math.max(0, fraction))));
@@ -69,6 +86,7 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     open = true;
     clearTimeout(closeTimer);
     restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setBackgroundInert(true);
     root.hidden = false;
     // The sheet is laid out at its resting position before the state flips, or
     // the browser has nothing to animate from.
@@ -87,6 +105,7 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     scrim.style.opacity = "";
     document.documentElement.style.removeProperty("--sheet-pull");
     root.removeAttribute("data-dragging");
+    setBackgroundInert(false);
     const finish = (): void => {
       root.hidden = true;
       delete root.dataset.state;

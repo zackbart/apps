@@ -86,6 +86,7 @@ class SQLiteSession {
   }
 
   async batch<T>(statements: SQLiteStatement[]): Promise<D1Result<T>[]> {
+    this.owner.batchCalls += 1;
     if (this.owner.beforeBatchIn !== null) {
       this.owner.beforeBatchIn -= 1;
       if (this.owner.beforeBatchIn === 0) {
@@ -150,6 +151,7 @@ class SQLiteDatabase {
   beforeRunContaining: string | null = null;
   beforeRun: (() => void) | null = null;
   readonly batchChanges: number[][] = [];
+  batchCalls = 0;
 
   constructor(readonly db: DatabaseSync) {}
 
@@ -320,6 +322,11 @@ describe("plan-aware Worker APIs", () => {
     expect(profileResponse.status).toBe(200);
     const profileBody = await profileResponse.json() as Record<string, any>;
     expect(profileBody).toMatchObject({ plan: { id: "horner", day: 1 }, planRevision: 1 });
+    expect(profileBody.planStates).toMatchObject([
+      { id: "horner", state: "active", day: 1 },
+      { id: "gospels", state: "new", day: null },
+      { id: "psalms", state: "new", day: null },
+    ]);
     expect(profileBody.lists).toHaveLength(10);
     expect(profileBody.lists[0]).toMatchObject({
       id: 1, trackId: "gospels", name: "Gospels", position: 0,
@@ -731,7 +738,16 @@ describe("plan-aware Worker APIs", () => {
       headers: { cookie: `read_the_bible_reader=${READER_ID}` },
     });
     expect(profileResponse.status).toBe(200);
-    expect(await profileResponse.json()).toMatchObject({ plan: null, planRevision: body.planRevision, lists: [] });
+    expect(await profileResponse.json()).toMatchObject({
+      plan: null,
+      planRevision: body.planRevision,
+      lists: [],
+      planStates: [
+        { id: "horner", state: "new", day: null, completedOn: null },
+        { id: "gospels", state: "finished", day: 89, completedOn: body.date },
+        { id: "psalms", state: "new", day: null, completedOn: null },
+      ],
+    });
     expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
       .toEqual({ active_plan_id: null });
     expect(get(DB.db, `
@@ -1061,6 +1077,65 @@ describe("plan-aware Worker APIs", () => {
       plan: { id: "gospels", dayPosition: 1, day: 2 },
       readings: [{ position: 1, reference: "Matthew 2" }],
     });
+  });
+
+  it("rejects malformed known dormant plan rows while omitting unknown retired plans", async () => {
+    insertReader(DB);
+    await bootstrap(DB);
+    DB.db.exec("PRAGMA ignore_check_constraints = ON");
+    DB.db.prepare(`
+      INSERT INTO reader_plans (
+        reader_id, plan_id, status, started_on, day_position, anchor_date, completed_on
+      ) VALUES (?, 'retired-plan', 'corrupt', '2026-01-15', -9, NULL, NULL)
+    `).run(READER_ID);
+    let response = await request("/api/profile", DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json() as Record<string, any>).planStates).toHaveLength(3);
+
+    DB.db.prepare(`
+      INSERT INTO reader_plans (
+        reader_id, plan_id, status, started_on, day_position, anchor_date, completed_on
+      ) VALUES (?, 'gospels', 'paused', '2026-01-15', 2, '2026-01-15', NULL)
+    `).run(READER_ID);
+    const malformedRows = [
+      "status = 'paused', day_position = -2, anchor_date = '2026-01-15', completed_on = NULL",
+      "status = 'paused', day_position = 1.5, anchor_date = '2026-01-15', completed_on = NULL",
+      "status = 'paused', day_position = 2, anchor_date = NULL, completed_on = NULL",
+      "status = 'finished', day_position = 88, anchor_date = '2026-01-15', completed_on = NULL",
+      "status = 'finished', day_position = 87, anchor_date = '2026-01-15', completed_on = '2026-01-15'",
+      "status = 'corrupt', day_position = 2, anchor_date = '2026-01-15', completed_on = NULL",
+    ];
+    for (const update of malformedRows) {
+      DB.db.exec(`UPDATE reader_plans SET ${update} WHERE reader_id = '${READER_ID}' AND plan_id = 'gospels'`);
+      response = await request("/api/profile", DB, {
+        headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "malformed_progress",
+        details: { planId: "gospels" },
+      });
+    }
+  });
+
+  it("returns the committed switch without a fallible post-commit D1 refresh", async () => {
+    insertReader(DB);
+    const before = await bootstrap(DB);
+    const callsBefore = DB.batchCalls;
+    const response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: before.planRevision,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      plan: { id: "gospels", day: 1 },
+      planRevision: before.planRevision + 1,
+    });
+    expect(DB.batchCalls - callsBefore).toBe(3);
+    expect(get(DB.db, "SELECT active_plan_id, plan_revision FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ active_plan_id: "gospels", plan_revision: before.planRevision + 1 });
   });
 
   it("rejects future plan and track anchors instead of clamping them to today", async () => {

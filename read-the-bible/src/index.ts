@@ -5,6 +5,7 @@ import { kindleDocument } from "./kindle";
 import { calendarDaysBetween, selectPlanDay, selectTrackEntry } from "./plan-engine";
 import {
   HORNER_PLAN,
+  PLAN_CATALOG,
   planById,
   type PlanTrack,
   type ReadingPlan,
@@ -379,10 +380,7 @@ const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translati
                     FROM readers WHERE id = ?`;
 const PLAN_ROWS_SQL = `SELECT plan_id, status, started_on, day_position, anchor_date, completed_on
                        FROM reader_plans
-                       WHERE reader_id = ? AND (
-                         status = 'active'
-                         OR plan_id = (SELECT active_plan_id FROM readers WHERE id = ?)
-                       )
+                       WHERE reader_id = ?
                        ORDER BY plan_id`;
 const ACTIVE_PROGRESS_SQL = `SELECT track_id, position, anchor_date, completed_count
                              FROM reader_plan_progress
@@ -395,6 +393,7 @@ const LEGACY_PROGRESS_SQL = `SELECT list_id, position, anchor_date, completed_co
 type ReaderState = {
   profile: ReaderProfile;
   active: ActivePlanState | null;
+  planRows: ReaderPlanRow[];
   today: string;
 };
 
@@ -408,7 +407,7 @@ type RawReaderState = {
 const loadRawReaderState = async (db: D1Executor, id: string): Promise<RawReaderState> => {
   const [profileResult, plansResult, progressResult, legacyResult] = await db.batch([
     db.prepare(READER_SQL).bind(id),
-    db.prepare(PLAN_ROWS_SQL).bind(id, id),
+    db.prepare(PLAN_ROWS_SQL).bind(id),
     db.prepare(ACTIVE_PROGRESS_SQL).bind(id, id),
     db.prepare(LEGACY_PROGRESS_SQL).bind(id),
   ]);
@@ -423,15 +422,48 @@ const loadRawReaderState = async (db: D1Executor, id: string): Promise<RawReader
 const validStoredPosition = (track: PlanTrack, value: number): boolean =>
   Number.isInteger(value) && value >= 0 && value < track.entries.length;
 
-const validAnchorDate = (value: string, today: string): boolean => {
+const validIsoDate = (value: string): boolean => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match || value > today) return false;
+  if (!match) return false;
   const normalized = new Date(Date.UTC(
     Number(match[1]),
     Number(match[2]) - 1,
     Number(match[3]),
   )).toISOString().slice(0, 10);
   return normalized === value;
+};
+
+const validAnchorDate = (value: string, today: string): boolean =>
+  value <= today && validIsoDate(value);
+
+const validateCatalogPlanRows = (planRows: readonly ReaderPlanRow[], today: string): void => {
+  for (const row of planRows) {
+    const plan = planById(row.plan_id);
+    if (!plan) continue;
+    const validStatus = row.status === "active" || row.status === "paused" || row.status === "finished";
+    const validDay = Number.isInteger(row.day_position)
+      && row.day_position >= 0
+      && (plan.kind === "repeat" || row.day_position < plan.totalDays);
+    // SQLite's date('now') in the expand migration can be ahead of a reader's
+    // local date around midnight; format is invariant, ordering is not.
+    const validStartedOn = validIsoDate(row.started_on);
+    const validDormantAnchor = row.status === "active"
+      || (row.anchor_date !== null && validAnchorDate(row.anchor_date, today));
+    const validCompletion = row.status === "finished"
+      ? plan.kind === "finite"
+        && row.day_position === plan.totalDays - 1
+        && row.completed_on !== null
+        && validAnchorDate(row.completed_on, today)
+      : row.completed_on === null;
+    if (!validStatus || !validDay || !validStartedOn || !validDormantAnchor || !validCompletion) {
+      throw new PlanStateError(
+        "malformed_progress",
+        "A saved reading plan contains invalid catalog state.",
+        409,
+        { planId: row.plan_id, status: row.status },
+      );
+    }
+  }
 };
 
 async function repairActivePlanState(
@@ -710,13 +742,14 @@ async function readerState(db: D1Executor, id: string): Promise<ReaderState> {
   }
   if (!raw.profile) throw new Error("Reader profile disappeared during plan repair");
   const today = localDate(raw.profile.time_zone ?? DEFAULT_TIME_ZONE);
-  if (raw.profile.active_plan_id === null) return { profile: raw.profile, active: null, today };
+  validateCatalogPlanRows(raw.planRows, today);
+  if (raw.profile.active_plan_id === null) return { profile: raw.profile, active: null, planRows: raw.planRows, today };
   const plan = planById(raw.profile.active_plan_id);
   const row = raw.planRows.find(({ plan_id, status }) => plan_id === raw.profile!.active_plan_id && status === "active");
   if (!plan || !row) {
     throw new PlanStateError("inconsistent_plan_state", "The active reading plan could not be loaded after repair.");
   }
-  return { profile: raw.profile, active: { plan, row, progress: raw.progress }, today };
+  return { profile: raw.profile, active: { plan, row, progress: raw.progress }, planRows: raw.planRows, today };
 }
 
 const selectionsFromProgress = (
@@ -974,6 +1007,7 @@ function profilePayload(
   kindleAddresses: string[],
   active: ActivePlanState | null,
   today: string,
+  planRows: readonly ReaderPlanRow[] = [],
 ): Record<string, unknown> {
   const progressByTrack = new Map(active?.progress.map((row) => [row.track_id, row]) ?? []);
   return {
@@ -992,6 +1026,34 @@ function profilePayload(
     date: today,
     plan: active ? activePlanPayload(active, today) : null,
     planRevision: profile.plan_revision,
+    planStates: PLAN_CATALOG.map((plan) => {
+      const row = planRows.find(({ plan_id }) => plan_id === plan.id);
+      const status = row?.status ?? "new";
+      const day = !row ? null : row.status === "active"
+        ? planDayPosition(active!, today) + 1
+        : row.day_position + 1;
+      return {
+        id: plan.id,
+        name: plan.name,
+        shortName: plan.shortName,
+        kind: plan.kind,
+        dailyLoad: plan.dailyLoad,
+        duration: plan.duration,
+        shape: plan.shape,
+        blurb: plan.blurb,
+        method: plan.method,
+        attribution: plan.attribution,
+        source: plan.source ?? null,
+        totalDays: plan.kind === "finite" ? plan.totalDays : null,
+        tracks: plan.tracks.map((track) => ({
+          id: track.id, name: track.name, summary: track.summary,
+          kind: track.kind, length: track.entries.length,
+        })),
+        state: status,
+        day,
+        completedOn: row?.completed_on ?? null,
+      };
+    }),
     rewindAvailable: active ? rewindAvailable(active.progress, today) : 0,
     lists: active?.plan.tracks.map((track) => {
       const progress = progressByTrack.get(track.id)!;
@@ -1041,6 +1103,7 @@ async function getProfile(request: Request, env: RequestEnv): Promise<Response> 
     addresses.results.map(({ email }) => email),
     state.active,
     state.today,
+    state.planRows,
   ), {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
@@ -1843,11 +1906,39 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
   if (results.at(-1)?.meta.changes !== 1) {
     return planError("stale_plan_state", "The active plan changed before this switch was saved.", 409);
   }
-  const updated = await readerState(env.DB, reader.id);
+  const committedActive: ActivePlanState | null = targetPlan ? {
+    plan: targetPlan,
+    row: targetRow ? {
+      ...targetRow,
+      status: "active",
+      anchor_date: today,
+      completed_on: null,
+    } : {
+      plan_id: targetPlan.id,
+      status: "active",
+      started_on: today,
+      day_position: 0,
+      anchor_date: today,
+      completed_on: null,
+    },
+    progress: targetRow
+      ? resumedTracks.map(({ track, position, anchorDate, completedCount }) => ({
+        track_id: track.id,
+        position,
+        anchor_date: anchorDate,
+        completed_count: completedCount,
+      }))
+      : targetPlan.tracks.map((track) => ({
+        track_id: track.id,
+        position: 0,
+        anchor_date: today,
+        completed_count: 0,
+      })),
+  } : null;
   return json({
     ok: true,
-    date: updated.today,
-    plan: updated.active ? activePlanPayload(updated.active, updated.today) : null,
+    date: today,
+    plan: committedActive ? activePlanPayload(committedActive, today) : null,
     planRevision: revision + 1,
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
