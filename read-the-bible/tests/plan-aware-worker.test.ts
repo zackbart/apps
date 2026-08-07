@@ -1,0 +1,1120 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
+import { selectTrackEntry } from "../src/plan-engine";
+import { HORNER_PLAN, PLAN_CATALOG } from "../src/plan";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const READER_ID = "74747474-7474-4747-8747-747474747474";
+const ORIGIN = "https://preview.readthebible.nyc";
+const TRACK_IDS = HORNER_PLAN.tracks.map(({ id }) => id);
+
+const meta = (changes = 0): D1Meta => ({
+  changed_db: changes > 0,
+  changes,
+  duration: 0.1,
+  last_row_id: 0,
+  rows_read: changes > 0 ? 0 : 1,
+  rows_written: changes,
+  size_after: 1,
+  served_by: "sqlite-test",
+  served_by_primary: true,
+  served_by_region: "WNAM",
+} as D1Meta);
+
+class SQLiteStatement {
+  constructor(
+    readonly owner: SQLiteDatabase,
+    readonly sql: string,
+    readonly values: unknown[] = [],
+  ) {}
+
+  bind(...values: unknown[]): SQLiteStatement {
+    return new SQLiteStatement(this.owner, this.sql, values);
+  }
+
+  async first<T>(): Promise<T | null> {
+    const row = this.owner.statement(this).get(...this.values as []) as T | undefined;
+    this.owner.markRead();
+    return row ?? null;
+  }
+
+  async all<T>(): Promise<D1Result<T>> {
+    const results = this.owner.statement(this).all(...this.values as []) as T[];
+    this.owner.markRead();
+    return { success: true, results, meta: meta() } as D1Result<T>;
+  }
+
+  async run<T>(): Promise<D1Result<T>> {
+    const result = this.owner.statement(this).run(...this.values as []);
+    this.owner.markWrite();
+    return { success: true, results: [], meta: meta(Number(result.changes)) } as D1Result<T>;
+  }
+
+  async raw<T>(): Promise<T[]> {
+    return (await this.all<T>()).results;
+  }
+}
+
+class SQLiteSession {
+  private bookmark: string | null = null;
+
+  constructor(readonly owner: SQLiteDatabase, readonly constraint: string) {}
+
+  prepare(sql: string): SQLiteStatement {
+    return new SQLiteStatement(this.owner, sql);
+  }
+
+  async batch<T>(statements: SQLiteStatement[]): Promise<D1Result<T>[]> {
+    if (this.owner.beforeBatchIn !== null) {
+      this.owner.beforeBatchIn -= 1;
+      if (this.owner.beforeBatchIn === 0) {
+        this.owner.beforeBatchIn = null;
+        const beforeBatch = this.owner.beforeBatch;
+        this.owner.beforeBatch = null;
+        beforeBatch?.();
+      }
+    }
+    this.owner.db.exec("BEGIN IMMEDIATE");
+    const results: D1Result<T>[] = [];
+    try {
+      for (const [index, statement] of statements.entries()) {
+        if (
+          this.owner.failBatchAt === index
+          || (this.owner.failSqlContaining && statement.sql.includes(this.owner.failSqlContaining))
+        ) {
+          this.owner.failBatchAt = null;
+          this.owner.failSqlContaining = null;
+          throw new Error("injected batch failure");
+        }
+        const normalized = statement.sql.trim();
+        if (/^(SELECT|PRAGMA|EXPLAIN)/i.test(normalized)) {
+          const rows = this.owner.statement(statement).all(...statement.values as []) as T[];
+          results.push({ success: true, results: rows, meta: meta() } as D1Result<T>);
+        } else {
+          const result = this.owner.statement(statement).run(...statement.values as []);
+          results.push({ success: true, results: [], meta: meta(Number(result.changes)) } as D1Result<T>);
+        }
+      }
+      this.owner.db.exec("COMMIT");
+      this.owner.batchChanges.push(results.map(({ meta }) => meta.changes));
+      this.owner.markWrite();
+      this.bookmark = `bookmark-${this.owner.version}`;
+      return results;
+    } catch (error) {
+      this.owner.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  getBookmark(): string | null {
+    return this.bookmark ?? `bookmark-${this.owner.version}`;
+  }
+}
+
+class SQLiteDatabase {
+  readonly constraints: string[] = [];
+  version = 0;
+  failBatchAt: number | null = null;
+  failSqlContaining: string | null = null;
+  beforeBatch: (() => void) | null = null;
+  beforeBatchIn: number | null = null;
+  readonly batchChanges: number[][] = [];
+
+  constructor(readonly db: DatabaseSync) {}
+
+  withSession(constraint = "first-unconstrained"): SQLiteSession {
+    this.constraints.push(constraint);
+    return new SQLiteSession(this, constraint);
+  }
+
+  statement(value: SQLiteStatement): StatementSync {
+    return this.db.prepare(value.sql);
+  }
+
+  markRead(): void {}
+
+  markWrite(): void {
+    this.version += 1;
+  }
+}
+
+const applySchema = (db: DatabaseSync): void => {
+  const migrations = join(ROOT, "migrations");
+  for (const file of readdirSync(migrations).filter((name) => /^\d+_.+\.sql$/.test(name)).sort()) {
+    db.exec(`BEGIN IMMEDIATE;\n${readFileSync(join(migrations, file), "utf8")}\nCOMMIT;`);
+  }
+};
+
+const seedVerses = (db: DatabaseSync): void => {
+  const insert = db.prepare(
+    "INSERT OR IGNORE INTO verses (translation, book_code, chapter, verse, text) VALUES ('esv', ?, ?, 1, ?)",
+  );
+  for (const plan of PLAN_CATALOG) {
+    for (const track of plan.tracks) {
+      for (const entry of track.entries) {
+        for (const chapter of entry.chapters) {
+          insert.run(chapter.bookCode, chapter.chapter, `${chapter.bookName} ${chapter.chapter}`);
+        }
+      }
+    }
+  }
+};
+
+const database = (): SQLiteDatabase => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  applySchema(db);
+  seedVerses(db);
+  return new SQLiteDatabase(db);
+};
+
+const env = (DB: SQLiteDatabase) => ({
+  DB,
+  ASSETS: { fetch: async () => new Response("asset") },
+  AUDIO: {},
+});
+
+const request = (
+  path: string,
+  DB: SQLiteDatabase,
+  init: RequestInit = {},
+): Promise<Response> => worker.fetch(new Request(`${ORIGIN}${path}`, init), env(DB) as never, {} as never);
+
+const mutation = (
+  path: string,
+  DB: SQLiteDatabase,
+  body: unknown,
+  origin = ORIGIN,
+): Promise<Response> => request(path, DB, {
+  method: "PUT",
+  headers: {
+    cookie: `read_the_bible_reader=${READER_ID}`,
+    origin,
+    "content-type": "application/json",
+  },
+  body: JSON.stringify(body),
+});
+
+const get = <T extends object>(db: DatabaseSync, sql: string, ...values: unknown[]): T =>
+  db.prepare(sql).get(...values as []) as T;
+const all = <T extends object>(db: DatabaseSync, sql: string, ...values: unknown[]): T[] =>
+  db.prepare(sql).all(...values as []) as T[];
+const addDays = (date: string, amount: number): string => {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + amount)).toISOString().slice(0, 10);
+};
+
+const planStateSnapshot = (DB: SQLiteDatabase): Record<string, unknown> => ({
+  reader: get(DB.db, `
+    SELECT active_plan_id, plan_revision, plan_write_token, plan_switch_epoch
+    FROM readers WHERE id = ?
+  `, READER_ID),
+  plans: all(DB.db, `
+    SELECT plan_id, status, started_on, day_position, anchor_date, completed_on
+    FROM reader_plans WHERE reader_id = ? ORDER BY plan_id
+  `, READER_ID),
+  progress: all(DB.db, `
+    SELECT plan_id, track_id, position, anchor_date, completed_count
+    FROM reader_plan_progress WHERE reader_id = ? ORDER BY plan_id, track_id
+  `, READER_ID),
+  legacy: all(DB.db, `
+    SELECT list_id, position, anchor_date, completed_count
+    FROM progress WHERE reader_id = ? ORDER BY list_id
+  `, READER_ID),
+});
+
+const insertReader = (DB: SQLiteDatabase, activePlanId = "horner"): void => {
+  DB.db.prepare(
+    `INSERT INTO readers (
+       id, emails_enabled, font_preference, translation_preference, active_plan_id
+     ) VALUES (?, 0, 'crimson-pro', 'esv', ?)`,
+  ).run(READER_ID, activePlanId);
+};
+
+const bootstrap = async (DB: SQLiteDatabase): Promise<Record<string, any>> => {
+  const response = await request("/api/bootstrap", DB, {
+    headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+  });
+  expect(response.status).toBe(200);
+  return response.json() as Promise<Record<string, any>>;
+};
+
+describe("plan-aware Worker APIs", () => {
+  let DB: SQLiteDatabase;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-15T20:00:00Z"));
+    DB = database();
+  });
+
+  afterEach(() => {
+    DB.db.close();
+    vi.useRealTimers();
+  });
+
+  it("bootstraps a new reader with additive Horner plan and stable-track metadata", async () => {
+    const response = await request("/api/bootstrap", DB);
+    expect(response.status).toBe(200);
+    const body = await response.json() as Record<string, any>;
+    const reader = get<{ id: string; active_plan_id: string; plan_revision: number }>(
+      DB.db,
+      "SELECT id, active_plan_id, plan_revision FROM readers",
+    );
+
+    expect(body.plan).toMatchObject({ id: "horner", kind: "repeat", status: "active", dayPosition: 0, day: 1 });
+    expect(body.planRevision).toBe(1);
+    expect(body.readings).toHaveLength(10);
+    expect(body.readings[0]).toMatchObject({ listId: 1, planId: "horner", trackId: "gospels" });
+    expect(reader).toMatchObject({ active_plan_id: "horner", plan_revision: 1 });
+    expect(all(DB.db, "SELECT plan_id, status FROM reader_plans WHERE reader_id = ?", reader.id))
+      .toEqual([{ plan_id: "horner", status: "active" }]);
+    expect(get(DB.db, `
+      SELECT started_on FROM reader_plans WHERE reader_id = ? AND plan_id = 'horner'
+    `, reader.id)).toEqual({ started_on: body.date });
+    expect(all(DB.db, "SELECT track_id FROM reader_plan_progress WHERE reader_id = ?", reader.id)).toHaveLength(10);
+    expect(all(DB.db, "SELECT list_id FROM progress WHERE reader_id = ?", reader.id)).toHaveLength(10);
+
+    const profileResponse = await request("/api/profile", DB, {
+      headers: { cookie: `read_the_bible_reader=${reader.id}` },
+    });
+    expect(profileResponse.status).toBe(200);
+    const profileBody = await profileResponse.json() as Record<string, any>;
+    expect(profileBody).toMatchObject({ plan: { id: "horner", day: 1 }, planRevision: 1 });
+    expect(profileBody.lists).toHaveLength(10);
+    expect(profileBody.lists[0]).toMatchObject({
+      id: 1, trackId: "gospels", name: "Gospels", position: 0,
+    });
+  });
+
+  it("creates the reader and Pacific started_on correction in one retry-safe batch", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    DB.failBatchAt = 1;
+    const failed = await request("/api/bootstrap", DB);
+    expect(failed.status).toBe(500);
+    expect(get(DB.db, "SELECT COUNT(*) AS count FROM readers")).toEqual({ count: 0 });
+    expect(get(DB.db, "SELECT COUNT(*) AS count FROM reader_plans")).toEqual({ count: 0 });
+
+    const retried = await request("/api/bootstrap", DB);
+    expect(retried.status).toBe(200);
+    const body = await retried.json() as Record<string, any>;
+    expect(get(DB.db, `
+      SELECT rp.started_on, r.plan_write_token
+      FROM readers r JOIN reader_plans rp ON rp.reader_id = r.id
+      WHERE rp.plan_id = 'horner'
+    `)).toEqual({ started_on: body.date, plan_write_token: null });
+    logged.mockRestore();
+  });
+
+  it("repairs only the known active catalog plan and leaves Horner absent", async () => {
+    insertReader(DB, "gospels");
+    const body = await bootstrap(DB);
+
+    expect(body.plan).toMatchObject({ id: "gospels", kind: "finite", day: 1, totalDays: 89 });
+    expect(body.readings).toHaveLength(1);
+    expect(body.readings[0]).toMatchObject({ planId: "gospels", trackId: "gospels", listId: 1 });
+    expect(all(DB.db, "SELECT plan_id, status FROM reader_plans WHERE reader_id = ?", READER_ID))
+      .toEqual([{ plan_id: "gospels", status: "active" }]);
+    expect(all(DB.db, "SELECT * FROM progress WHERE reader_id = ?", READER_ID)).toEqual([]);
+    expect(all(DB.db, "SELECT plan_id FROM reader_plan_progress WHERE reader_id = ?", READER_ID))
+      .toEqual([{ plan_id: "gospels" }]);
+  });
+
+  it("reconstructs a missing Horner plan row from intact nonuniform legacy clocks", async () => {
+    insertReader(DB);
+    await bootstrap(DB);
+    DB.db.prepare(`
+      UPDATE progress SET
+        position = CASE list_id WHEN 2 THEN 3 ELSE 0 END,
+        anchor_date = CASE
+          WHEN list_id = 1 THEN '2026-01-05'
+          WHEN list_id = 2 THEN '2026-01-08'
+          ELSE '2026-01-03'
+        END,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE reader_id = ?
+    `).run(READER_ID);
+    // This reproduces a partial migration/repair: the active pointer and old
+    // Worker table survive, while the plan row (and FK-cascaded new rows) do not.
+    DB.db.prepare(`
+      DELETE FROM reader_plans WHERE reader_id = ? AND plan_id = 'horner'
+    `).run(READER_ID);
+    expect(all(DB.db, `
+      SELECT plan_id FROM reader_plan_progress WHERE reader_id = ?
+    `, READER_ID)).toEqual([]);
+
+    const body = await bootstrap(DB);
+    expect(body).toMatchObject({
+      plan: { id: "horner", dayPosition: 7, day: 8 },
+      rewindAvailable: 7,
+    });
+    expect((body.readings as Record<string, any>[]).find(({ trackId }) => trackId === "gospels"))
+      .toMatchObject({ position: 10, reference: "Matthew 11" });
+    expect((body.readings as Record<string, any>[]).find(({ trackId }) => trackId === "law"))
+      .toMatchObject({ position: 10, reference: "Genesis 11" });
+    expect(get(DB.db, `
+      SELECT status, day_position, anchor_date FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual({ status: "active", day_position: 0, anchor_date: "2026-01-08" });
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' AND track_id = 'gospels'
+    `, READER_ID)).toEqual({ position: 0, anchor_date: "2026-01-05" });
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' AND track_id = 'law'
+    `, READER_ID)).toEqual({ position: 3, anchor_date: "2026-01-08" });
+    expect(all(DB.db, `
+      SELECT track_id FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toHaveLength(10);
+  });
+
+  it("reconstructs a missing non-Horner track from the active plan's effective day", async () => {
+    insertReader(DB, "gospels");
+    DB.db.prepare(`
+      INSERT INTO reader_plans (
+        reader_id, plan_id, status, started_on, day_position, anchor_date
+      ) VALUES (?, 'gospels', 'active', '2026-01-01', 7, '2026-01-12')
+    `).run(READER_ID);
+
+    const body = await bootstrap(DB);
+    expect(body.plan).toMatchObject({ id: "gospels", dayPosition: 10, day: 11 });
+    expect(body.readings[0]).toMatchObject({
+      planId: "gospels", trackId: "gospels", position: 10, reference: "Matthew 11",
+    });
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'gospels' AND track_id = 'gospels'
+    `, READER_ID)).toEqual({ position: 0, anchor_date: "2026-01-05" });
+  });
+
+  it("rebuilds null non-Horner plan and track anchors from one canonical day", async () => {
+    insertReader(DB, "gospels");
+    DB.db.prepare(`
+      INSERT INTO reader_plans (
+        reader_id, plan_id, status, started_on, day_position, anchor_date
+      ) VALUES (?, 'gospels', 'active', '2026-01-01', 7, NULL)
+    `).run(READER_ID);
+    DB.db.prepare(`
+      INSERT INTO reader_plan_progress (
+        reader_id, plan_id, track_id, position, anchor_date
+      ) VALUES (?, 'gospels', 'gospels', 42, NULL)
+    `).run(READER_ID);
+
+    const body = await bootstrap(DB);
+    expect(body).toMatchObject({
+      plan: { id: "gospels", dayPosition: 7, day: 8 },
+      readings: [{ trackId: "gospels", position: 7, reference: "Matthew 8" }],
+      rewindAvailable: 7,
+    });
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'gospels' AND track_id = 'gospels'
+    `, READER_ID)).toEqual({ position: 0, anchor_date: "2026-01-08" });
+  });
+
+  it("rebuilds a valid independent finite track when only the plan anchor is null", async () => {
+    insertReader(DB, "gospels");
+    DB.db.prepare(`
+      INSERT INTO reader_plans (
+        reader_id, plan_id, status, started_on, day_position, anchor_date
+      ) VALUES (?, 'gospels', 'active', '2026-01-01', 7, NULL)
+    `).run(READER_ID);
+    DB.db.prepare(`
+      INSERT INTO reader_plan_progress (
+        reader_id, plan_id, track_id, position, anchor_date
+      ) VALUES (?, 'gospels', 'gospels', 20, '2026-01-15')
+    `).run(READER_ID);
+
+    const body = await bootstrap(DB);
+    expect(body).toMatchObject({
+      plan: { id: "gospels", dayPosition: 7, day: 8 },
+      readings: [{ trackId: "gospels", position: 7, reference: "Matthew 8" }],
+      rewindAvailable: 7,
+    });
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'gospels' AND track_id = 'gospels'
+    `, READER_ID)).toEqual({ position: 0, anchor_date: "2026-01-08" });
+  });
+
+  it("anchors plan days to the reader's local ISO date across leap and DST boundaries", async () => {
+    vi.setSystemTime(new Date("2028-02-29T07:30:00Z")); // Feb 28, 23:30 Pacific
+    insertReader(DB, "gospels");
+    let body = await bootstrap(DB);
+    expect(body).toMatchObject({ date: "2028-02-28", plan: { day: 1 } });
+    expect(body.readings[0]).toMatchObject({ reference: "Matthew 1", position: 0 });
+
+    vi.setSystemTime(new Date("2028-02-29T08:30:00Z")); // Feb 29, 00:30 Pacific
+    body = await bootstrap(DB);
+    expect(body).toMatchObject({ date: "2028-02-29", plan: { day: 2 } });
+    expect(body.readings[0]).toMatchObject({ reference: "Matthew 2", position: 1 });
+
+    vi.setSystemTime(new Date("2028-03-12T09:30:00Z")); // 01:30 before spring-forward
+    const beforeJump = await bootstrap(DB);
+    vi.setSystemTime(new Date("2028-03-12T10:30:00Z")); // 03:30 after spring-forward
+    const afterJump = await bootstrap(DB);
+    expect(afterJump.date).toBe(beforeJump.date);
+    expect(afterJump.plan.day).toBe(beforeJump.plan.day);
+    expect(afterJump.readings[0].position).toBe(beforeJump.readings[0].position);
+  });
+
+  it("rebases a thawed Horner Day 412 clock when a timezone change crosses local dates", async () => {
+    vi.setSystemTime(new Date("2026-01-01T10:30:00Z"));
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    const today = body.date as string;
+    const day412 = HORNER_PLAN.tracks.map((track) => selectTrackEntry(track, 0, 411));
+    for (const [index, track] of HORNER_PLAN.tracks.entries()) {
+      const selected = day412[index];
+      if (selected.status !== "active") throw new Error("Horner unexpectedly completed");
+      DB.db.prepare(`
+        UPDATE progress SET position = ?, anchor_date = ?
+        WHERE reader_id = ? AND list_id = ?
+      `).run(selected.position, today, READER_ID, track.legacyListId);
+    }
+    DB.db.prepare(`
+      UPDATE reader_plans SET day_position = 411, anchor_date = ?
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `).run(today, READER_ID);
+    body = await bootstrap(DB);
+    let response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "horner", expectedPlanId: "gospels", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(body).toMatchObject({ date: "2026-01-01", plan: { day: 412 } });
+    body = await bootstrap(DB);
+    expect(body).toMatchObject({ date: "2026-01-01", plan: { day: 412 }, rewindAvailable: 411 });
+
+    response = await mutation("/api/profile/schedule", DB, {
+      timeZone: "Pacific/Kiritimati",
+      deliveryHour: 7,
+    });
+    expect(response.status).toBe(200);
+    let after = await bootstrap(DB);
+    expect(after).toMatchObject({ date: "2026-01-02", plan: { day: 412 }, rewindAvailable: 411 });
+    for (const reading of after.readings as Record<string, any>[]) {
+      const index = HORNER_PLAN.tracks.findIndex(({ id }) => id === reading.trackId);
+      expect(reading.position).toBe((day412[index] as { position: number }).position);
+    }
+    expect(get(DB.db, `
+      SELECT day_position, anchor_date FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual({ day_position: 411, anchor_date: "2026-01-02" });
+
+    response = await mutation("/api/profile/schedule", DB, {
+      timeZone: "Etc/GMT+12",
+      deliveryHour: 7,
+    });
+    expect(response.status).toBe(200);
+    after = await bootstrap(DB);
+    expect(after).toMatchObject({ date: "2025-12-31", plan: { day: 412 }, rewindAvailable: 411 });
+    expect(get(DB.db, `
+      SELECT day_position, anchor_date FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual({ day_position: 411, anchor_date: "2025-12-31" });
+  });
+
+  it("freezes Horner day 412, leaves it dormant for 47 days, and resumes day 412/tomorrow 413", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    const today = body.date as string;
+    const hornerStartedOn = get<{ started_on: string }>(DB.db, `
+      SELECT started_on FROM reader_plans WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID).started_on;
+    const day412 = HORNER_PLAN.tracks.map((track) => selectTrackEntry(track, 0, 411));
+    for (const [index, track] of HORNER_PLAN.tracks.entries()) {
+      const selection = day412[index];
+      if (selection.status !== "active") throw new Error("Horner unexpectedly completed");
+      DB.db.prepare(
+        "UPDATE reader_plan_progress SET position = ?, anchor_date = ? WHERE reader_id = ? AND plan_id = 'horner' AND track_id = ?",
+      ).run(selection.position, today, READER_ID, track.id);
+      DB.db.prepare(
+        "UPDATE progress SET position = ?, anchor_date = ? WHERE reader_id = ? AND list_id = ?",
+      ).run(selection.position, today, READER_ID, track.legacyListId);
+    }
+    DB.db.prepare(
+      "UPDATE reader_plans SET day_position = 411, anchor_date = ? WHERE reader_id = ? AND plan_id = 'horner'",
+    ).run(today, READER_ID);
+    // Legacy progress writes advance the OCC revision. Refresh the same
+    // primary snapshot a real client would hold before requesting a switch.
+    body = await bootstrap(DB);
+    expect(body.plan).toMatchObject({ id: "horner", day: 412, dayPosition: 411 });
+
+    let response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(body.plan).toMatchObject({ id: "gospels", day: 1, dayPosition: 0 });
+    expect(get(DB.db, `
+      SELECT started_on, anchor_date FROM reader_plans WHERE reader_id = ? AND plan_id = 'gospels'
+    `, READER_ID)).toEqual({ started_on: today, anchor_date: today });
+    const frozenHorner = all<{ track_id: string; position: number; anchor_date: string }>(DB.db, `
+      SELECT track_id, position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' ORDER BY track_id
+    `, READER_ID);
+    expect(get(DB.db, `
+      SELECT status, day_position, anchor_date, started_on FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toMatchObject({
+      status: "paused", day_position: 411, anchor_date: today, started_on: hornerStartedOn,
+    });
+
+    vi.setSystemTime(new Date("2026-03-03T20:00:00Z"));
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "horner", expectedPlanId: "gospels", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(body.plan).toMatchObject({ id: "horner", day: 412, dayPosition: 411 });
+    expect(all(DB.db, `
+      SELECT DISTINCT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual([{ position: 0, anchor_date: "2025-01-16" }]);
+    expect(get(DB.db, `
+      SELECT status, day_position FROM reader_plans WHERE reader_id = ? AND plan_id = 'gospels'
+    `, READER_ID)).toEqual({ status: "paused", day_position: 47 });
+
+    const bootstrapped = await bootstrap(DB);
+    expect(bootstrapped).toMatchObject({
+      plan: { id: "horner", day: 412 },
+      rewindAvailable: 411,
+    });
+    const frozenByTrack = new Map(frozenHorner.map((row) => [row.track_id, row.position]));
+    for (const reading of bootstrapped.readings as Record<string, any>[]) {
+      expect(reading.position).toBe(frozenByTrack.get(reading.trackId));
+    }
+    const tomorrow = addDays(bootstrapped.date, 1);
+    const tomorrowResponse = await request(`/api/readings?date=${tomorrow}`, DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    const tomorrowBody = await tomorrowResponse.json() as Record<string, any>;
+    expect(tomorrowBody.plan).toMatchObject({ id: "horner", day: 413 });
+
+    response = await mutation("/api/profile/progress", DB, {
+      planId: "horner", revision: bootstrapped.planRevision, days: -1,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(body).toMatchObject({
+      plan: { id: "horner", dayPosition: 410, day: 411 },
+      rewindAvailable: 410,
+    });
+
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      plan: { id: "gospels", dayPosition: 47, day: 48 },
+    });
+  });
+
+  it("keeps finite position/day clocks coherent, bounds Day 1…N, and explicitly finishes", async () => {
+    insertReader(DB, "gospels");
+    let body = await bootstrap(DB);
+    expect(body).toMatchObject({
+      plan: { id: "gospels", dayPosition: 0, day: 1 },
+      readings: [{ trackId: "gospels", position: 0, reference: "Matthew 1" }],
+    });
+    let response = await mutation("/api/profile/positions", DB, {
+      planId: "gospels", revision: body.planRevision, positions: { gospels: 5 },
+    });
+    expect(response.status).toBe(200);
+    body = await bootstrap(DB);
+    expect(body).toMatchObject({
+      plan: { id: "gospels", dayPosition: 5, day: 6 },
+      readings: [{ trackId: "gospels", position: 5, reference: "Matthew 6" }],
+      rewindAvailable: 5,
+    });
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'gospels' AND track_id = 'gospels'
+    `, READER_ID)).toEqual({ position: 0, anchor_date: "2026-01-10" });
+
+    response = await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: 83,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(body).toMatchObject({
+      plan: { id: "gospels", dayPosition: 88, day: 89, status: "active" },
+      readings: [{ trackId: "gospels", position: 88, reference: "John 21" }],
+    });
+
+    response = await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: 1,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "plan_boundary" });
+    let unchanged = await bootstrap(DB);
+    expect(unchanged.plan).toMatchObject({ dayPosition: 88, day: 89 });
+
+    response = await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: unchanged.planRevision, days: -88,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(body).toMatchObject({
+      plan: { dayPosition: 0, day: 1 },
+      readings: [{ position: 0, reference: "Matthew 1" }],
+    });
+    response = await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: -1,
+    });
+    expect(response.status).toBe(400);
+
+    response = await mutation("/api/profile/positions", DB, { positions: [0] });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "invalid_progress" });
+
+    vi.setSystemTime(new Date("2026-04-14T20:00:00Z"));
+    body = await bootstrap(DB);
+    expect(body).toMatchObject({ plan: { id: "gospels", status: "complete" }, readings: [] });
+    expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ active_plan_id: "gospels" });
+    response = await mutation("/api/profile/plan", DB, {
+      planId: null, expectedPlanId: "gospels", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ plan: null });
+    body = await bootstrap(DB);
+    expect(body).toMatchObject({ plan: null, readings: [], rewindAvailable: 0 });
+    const profileResponse = await request("/api/profile", DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    expect(profileResponse.status).toBe(200);
+    expect(await profileResponse.json()).toMatchObject({ plan: null, planRevision: body.planRevision, lists: [] });
+    expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ active_plan_id: null });
+    expect(get(DB.db, `
+      SELECT status, completed_on FROM reader_plans WHERE reader_id = ? AND plan_id = 'gospels'
+    `, READER_ID)).toMatchObject({ status: "finished", completed_on: body.date });
+
+    const preference = await mutation("/api/profile/preferences", DB, { fontPreference: "lexend" });
+    expect(preference.status).toBe(200);
+    expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ active_plan_id: null });
+
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "psalms", expectedPlanId: null, revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ plan: { id: "psalms", day: 1, dayPosition: 0 } });
+  });
+
+  it("uses revision CAS so concurrent switches, write-vs-switch, and ABA stale requests lose cleanly", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    const originalRevision = body.planRevision as number;
+    const first = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: originalRevision,
+    });
+    expect(first.status).toBe(200);
+    const losingConcurrent = await mutation("/api/profile/plan", DB, {
+      planId: "psalms", expectedPlanId: "horner", revision: originalRevision,
+    });
+    expect(losingConcurrent.status).toBe(409);
+    expect(await losingConcurrent.json()).toMatchObject({ code: "stale_plan_state" });
+
+    body = await first.json() as Record<string, any>;
+    const write = await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: 1,
+    });
+    expect(write.status).toBe(200);
+    const switchLoses = await mutation("/api/profile/plan", DB, {
+      planId: "horner", expectedPlanId: "gospels", revision: body.planRevision,
+    });
+    expect(switchLoses.status).toBe(409);
+
+    body = await bootstrap(DB);
+    const back = await mutation("/api/profile/plan", DB, {
+      planId: "horner", expectedPlanId: "gospels", revision: body.planRevision,
+    });
+    expect(back.status).toBe(200);
+    const staleAfterAba = await mutation("/api/profile/plan", DB, {
+      planId: "psalms", expectedPlanId: "horner", revision: originalRevision,
+    });
+    expect(staleAfterAba.status).toBe(409);
+    expect(all(DB.db, "SELECT plan_id FROM reader_plans WHERE reader_id = ? AND status = 'active'", READER_ID))
+      .toEqual([{ plan_id: "horner" }]);
+  });
+
+  it("rolls back an injected mid-switch SQL failure and makes a committed retry idempotent", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    insertReader(DB);
+    const body = await bootstrap(DB);
+    const before = planStateSnapshot(DB);
+    DB.failSqlContaining = "INSERT INTO reader_plan_progress";
+    let response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(response.status).toBe(500);
+    expect(planStateSnapshot(DB)).toEqual(before);
+
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    const committed = planStateSnapshot(DB);
+    const retry = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ ok: true, idempotent: true, plan: { id: "gospels" } });
+    expect(planStateSnapshot(DB)).toEqual(committed);
+    expect(all(DB.db, "SELECT plan_id FROM reader_plans WHERE reader_id = ? AND status = 'active'", READER_ID))
+      .toEqual([{ plan_id: "gospels" }]);
+    logged.mockRestore();
+  });
+
+  it("mirrors rollback-Worker Horner writes only while Horner is active", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    const positions = Object.fromEntries(TRACK_IDS.map((trackId, index) => [trackId, index + 1]));
+    let response = await mutation("/api/profile/positions", DB, {
+      planId: "horner", revision: body.planRevision, positions,
+    });
+    expect(response.status).toBe(200);
+    expect(all(DB.db, `
+      SELECT list_id, position FROM progress WHERE reader_id = ? ORDER BY list_id
+    `, READER_ID)).toEqual(TRACK_IDS.map((_, index) => ({ list_id: index + 1, position: index + 1 })));
+    expect(all(DB.db, `
+      SELECT track_id, position FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' ORDER BY track_id
+    `, READER_ID).map(({ track_id, position }) => [track_id, position]).sort())
+      .toEqual(TRACK_IDS.map((trackId, index) => [trackId, index + 1]).sort());
+
+    body = await bootstrap(DB);
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    const switched = await response.json() as Record<string, any>;
+    const frozen = get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' AND track_id = 'gospels'
+    `, READER_ID);
+    DB.db.prepare(
+      "UPDATE progress SET position = 44, anchor_date = '2025-01-01' WHERE reader_id = ? AND list_id = 1",
+    ).run(READER_ID);
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' AND track_id = 'gospels'
+    `, READER_ID)).toEqual(frozen);
+
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "horner", expectedPlanId: "gospels", revision: switched.planRevision,
+    });
+    expect(response.status).toBe(200);
+    const resumedRevision = get<{ plan_revision: number }>(
+      DB.db,
+      "SELECT plan_revision FROM readers WHERE id = ?",
+      READER_ID,
+    ).plan_revision;
+    DB.db.prepare(`
+      UPDATE progress SET position = 55, anchor_date = '2026-01-15'
+      WHERE reader_id = ? AND list_id = 1
+    `).run(READER_ID);
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' AND track_id = 'gospels'
+    `, READER_ID)).toEqual({ position: 55, anchor_date: "2026-01-15" });
+    expect(get(DB.db, "SELECT plan_revision FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ plan_revision: resumedRevision + 1 });
+    const afterRollbackWrite = await bootstrap(DB);
+    expect((afterRollbackWrite.readings as Record<string, any>[]).find(({ trackId }) => trackId === "gospels"))
+      .toMatchObject({ position: 55 });
+    expect((await mutation("/api/profile/positions", DB, {
+      positions: TRACK_IDS.map(() => 0),
+    })).status).toBe(409);
+    expect((await mutation("/api/profile/progress", DB, { days: 1 })).status).toBe(409);
+  });
+
+  it("canonicalizes the plan clock after an old Worker advances thawed Horner Day 412", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    const today = body.date as string;
+    const day412 = HORNER_PLAN.tracks.map((track) => selectTrackEntry(track, 0, 411));
+    for (const [index, track] of HORNER_PLAN.tracks.entries()) {
+      const selected = day412[index];
+      if (selected.status !== "active") throw new Error("Horner unexpectedly completed");
+      DB.db.prepare(`
+        UPDATE progress SET position = ?, anchor_date = ?
+        WHERE reader_id = ? AND list_id = ?
+      `).run(selected.position, today, READER_ID, track.legacyListId);
+    }
+    DB.db.prepare(`
+      UPDATE reader_plans SET day_position = 411, anchor_date = ?
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `).run(today, READER_ID);
+    body = await bootstrap(DB);
+
+    let response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "horner", expectedPlanId: "gospels", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(body).toMatchObject({ plan: { id: "horner", day: 412 } });
+    body = await bootstrap(DB);
+    expect(body).toMatchObject({ plan: { id: "horner", day: 412 }, rewindAvailable: 411 });
+
+    const originAnchor = get<{ anchor_date: string }>(DB.db, `
+      SELECT anchor_date FROM progress
+      WHERE reader_id = ? AND list_id = 1
+    `, READER_ID).anchor_date;
+    DB.db.prepare(`
+      UPDATE progress SET anchor_date = date(anchor_date, '-1 day'),
+        updated_at = CURRENT_TIMESTAMP
+      WHERE reader_id = ?
+    `).run(READER_ID);
+    const advancedAnchor = addDays(originAnchor, -1);
+    expect(get(DB.db, `
+      SELECT day_position, anchor_date FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual({ day_position: 0, anchor_date: advancedAnchor });
+    expect(all(DB.db, `
+      SELECT DISTINCT position, anchor_date FROM progress WHERE reader_id = ?
+    `, READER_ID)).toEqual([{ position: 0, anchor_date: advancedAnchor }]);
+    expect(all(DB.db, `
+      SELECT DISTINCT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual([{ position: 0, anchor_date: advancedAnchor }]);
+
+    const advanced = await bootstrap(DB);
+    expect(advanced).toMatchObject({
+      plan: { id: "horner", dayPosition: 412, day: 413 },
+      rewindAvailable: 412,
+    });
+    for (const reading of advanced.readings as Record<string, any>[]) {
+      const track = HORNER_PLAN.tracks.find(({ id }) => id === reading.trackId)!;
+      const selected = selectTrackEntry(track, 0, 412);
+      if (selected.status !== "active") throw new Error("Horner unexpectedly completed");
+      expect(reading.position).toBe(selected.position);
+    }
+  });
+
+  it("shifts Horner's plan and track clocks exactly once in either direction", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    let response = await mutation("/api/profile/progress", DB, {
+      planId: "horner", revision: body.planRevision, days: 3,
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(get(DB.db, `
+      SELECT day_position, anchor_date FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual({ day_position: 3, anchor_date: "2026-01-15" });
+    expect(all(DB.db, `
+      SELECT DISTINCT anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual([{ anchor_date: "2026-01-12" }]);
+    expect(all(DB.db, `
+      SELECT DISTINCT anchor_date FROM progress WHERE reader_id = ?
+    `, READER_ID)).toEqual([{ anchor_date: "2026-01-12" }]);
+
+    response = await mutation("/api/profile/progress", DB, {
+      planId: "horner", revision: body.planRevision, days: -2,
+    });
+    expect(response.status).toBe(200);
+    expect(get(DB.db, `
+      SELECT day_position, anchor_date FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual({ day_position: 1, anchor_date: "2026-01-15" });
+    expect(all(DB.db, `
+      SELECT DISTINCT anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner'
+    `, READER_ID)).toEqual([{ anchor_date: "2026-01-14" }]);
+  });
+
+  it("makes every switch write a no-op after a snapshot-interleaved legacy update", async () => {
+    insertReader(DB);
+    const body = await bootstrap(DB);
+    const beforeRevision = body.planRevision as number;
+    DB.beforeBatchIn = 3; // reader snapshot, target preflight, then token-acquisition batch
+    DB.beforeBatch = () => {
+      DB.db.prepare(`
+        UPDATE progress SET position = 12, anchor_date = '2026-01-10'
+        WHERE reader_id = ? AND list_id = 1
+      `).run(READER_ID);
+    };
+
+    const response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: beforeRevision,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "stale_plan_state" });
+    expect(DB.batchChanges.at(-1)?.every((changes) => changes === 0)).toBe(true);
+    expect(get(DB.db, `
+      SELECT active_plan_id, plan_revision, plan_write_token
+      FROM readers WHERE id = ?
+    `, READER_ID)).toEqual({
+      active_plan_id: "horner", plan_revision: beforeRevision + 1, plan_write_token: null,
+    });
+    expect(get(DB.db, `
+      SELECT position, anchor_date FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' AND track_id = 'gospels'
+    `, READER_ID)).toEqual({ position: 12, anchor_date: "2026-01-10" });
+    expect(all(DB.db, "SELECT plan_id FROM reader_plans WHERE reader_id = ? AND status = 'active'", READER_ID))
+      .toEqual([{ plan_id: "horner" }]);
+    expect(all(DB.db, "SELECT plan_id FROM reader_plans WHERE reader_id = ? AND plan_id = 'gospels'", READER_ID))
+      .toEqual([]);
+  });
+
+  it("makes every switch write a no-op after a snapshot-interleaved legacy delete", async () => {
+    insertReader(DB);
+    const body = await bootstrap(DB);
+    const beforeRevision = body.planRevision as number;
+    DB.beforeBatchIn = 3;
+    DB.beforeBatch = () => {
+      DB.db.prepare("DELETE FROM progress WHERE reader_id = ? AND list_id = 1").run(READER_ID);
+    };
+
+    const response = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: beforeRevision,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "stale_plan_state" });
+    expect(DB.batchChanges.at(-1)?.every((changes) => changes === 0)).toBe(true);
+    expect(get(DB.db, `
+      SELECT active_plan_id, plan_revision, plan_write_token
+      FROM readers WHERE id = ?
+    `, READER_ID)).toEqual({
+      active_plan_id: "horner", plan_revision: beforeRevision + 1, plan_write_token: null,
+    });
+    expect(all(DB.db, "SELECT * FROM progress WHERE reader_id = ? AND list_id = 1", READER_ID)).toEqual([]);
+    expect(all(DB.db, `
+      SELECT * FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'horner' AND track_id = 'gospels'
+    `, READER_ID)).toEqual([]);
+    expect(all(DB.db, "SELECT plan_id FROM reader_plans WHERE reader_id = ? AND plan_id = 'gospels'", READER_ID))
+      .toEqual([]);
+  });
+
+  it("advances the authoritative non-Horner plan through the preview debug route", async () => {
+    insertReader(DB, "gospels");
+    const before = await bootstrap(DB);
+    expect(before.plan).toMatchObject({ day: 1 });
+    const response = await worker.fetch(new Request(`${ORIGIN}/api/debug/advance-day`, {
+      method: "POST",
+      headers: {
+        cookie: `read_the_bible_reader=${READER_ID}`,
+        origin: ORIGIN,
+      },
+    }), { ...env(DB), DEBUG_TOOLS: "1" } as never, {} as never);
+    expect(response.status).toBe(200);
+    const after = await bootstrap(DB);
+    expect(after).toMatchObject({
+      plan: { id: "gospels", dayPosition: 1, day: 2 },
+      readings: [{ position: 1, reference: "Matthew 2" }],
+    });
+  });
+
+  it("rejects future plan and track anchors instead of clamping them to today", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    DB.db.prepare(`
+      UPDATE reader_plans SET anchor_date = '2099-01-01'
+      WHERE reader_id = ? AND plan_id = 'gospels'
+    `).run(READER_ID);
+    let response = await request("/api/bootstrap", DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "malformed_progress" });
+
+    DB.db.prepare(`
+      UPDATE reader_plans SET anchor_date = '2026-01-15'
+      WHERE reader_id = ? AND plan_id = 'gospels'
+    `).run(READER_ID);
+    DB.db.prepare(`
+      UPDATE reader_plan_progress SET anchor_date = '2099-01-01'
+      WHERE reader_id = ? AND plan_id = 'gospels' AND track_id = 'gospels'
+    `).run(READER_ID);
+    response = await request("/api/bootstrap", DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "malformed_progress" });
+  });
+
+  it("returns structured 400/403/404/409 errors and does not guess corrupt stored status", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    expect((await mutation("/api/profile/plan", DB, {
+      planId: "unknown", expectedPlanId: "horner", revision: body.planRevision,
+    })).status).toBe(404);
+    expect((await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: -1,
+    })).status).toBe(400);
+    const crossOrigin = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    }, "https://evil.example");
+    expect(crossOrigin.status).toBe(403);
+    expect(await crossOrigin.json()).toMatchObject({ code: "cross_origin" });
+    expect((await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "psalms", revision: body.planRevision,
+    })).status).toBe(409);
+
+    DB.db.prepare(`
+      INSERT INTO reader_plans (
+        reader_id, plan_id, status, started_on, day_position, anchor_date, completed_on
+      ) VALUES (?, 'gospels', 'finished', '2025-01-01', 88, '2025-03-30', '2025-03-30')
+    `).run(READER_ID);
+    const finished = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(finished.status).toBe(409);
+    expect(await finished.json()).toMatchObject({ code: "plan_already_finished" });
+
+    DB.db.exec("PRAGMA foreign_keys = OFF");
+    DB.db.prepare(
+      "UPDATE reader_plans SET status = 'paused' WHERE reader_id = ? AND plan_id = 'horner'",
+    ).run(READER_ID);
+    const corrupt = await request("/api/bootstrap", DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    expect(corrupt.status).toBe(409);
+    expect(await corrupt.json()).toMatchObject({ code: "inconsistent_plan_state" });
+    expect(get(DB.db, "SELECT status FROM reader_plans WHERE reader_id = ? AND plan_id = 'horner'", READER_ID))
+      .toEqual({ status: "paused" });
+
+    DB.db.prepare("UPDATE reader_plans SET status = 'active' WHERE reader_id = ? AND plan_id = 'horner'")
+      .run(READER_ID);
+    DB.db.prepare("UPDATE readers SET active_plan_id = 'retired-plan' WHERE id = ?").run(READER_ID);
+    const unknownStored = await request("/api/bootstrap", DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    expect(unknownStored.status).toBe(409);
+    expect(await unknownStored.json()).toMatchObject({ code: "unknown_active_plan" });
+
+    DB.db.prepare("UPDATE readers SET active_plan_id = 'horner' WHERE id = ?").run(READER_ID);
+    DB.db.prepare(`
+      UPDATE reader_plan_progress SET position = 999
+      WHERE reader_id = ? AND plan_id = 'horner' AND track_id = 'gospels'
+    `).run(READER_ID);
+    const malformed = await request("/api/bootstrap", DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    expect(malformed.status).toBe(409);
+    expect(await malformed.json()).toMatchObject({ code: "malformed_progress" });
+  });
+});

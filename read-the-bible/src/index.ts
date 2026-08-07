@@ -2,8 +2,13 @@ import { readingEmail, type EmailContentPreference, type FontPreference } from "
 import { audioForTranslation, type AudioChapter } from "./audio";
 import { audioCorpusStatus, serveAudio } from "./audio-storage";
 import { kindleDocument } from "./kindle";
-import { calendarDaysBetween, selectPlanDay } from "./plan-engine";
-import { HORNER_PLAN, type PlanTrack } from "./plan";
+import { calendarDaysBetween, selectPlanDay, selectTrackEntry } from "./plan-engine";
+import {
+  HORNER_PLAN,
+  planById,
+  type PlanTrack,
+  type ReadingPlan,
+} from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
 import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./translations";
 import { recordReadingReady, type RumEnv } from "./rum";
@@ -61,6 +66,29 @@ type ProgressRow = {
   list_id: number;
   position: number;
   anchor_date: string | null;
+  completed_count?: number;
+};
+
+type PlanProgressRow = {
+  track_id: string;
+  position: number;
+  anchor_date: string | null;
+  completed_count: number;
+};
+
+type ReaderPlanRow = {
+  plan_id: string;
+  status: "active" | "paused" | "finished";
+  started_on: string;
+  day_position: number;
+  anchor_date: string | null;
+  completed_on: string | null;
+};
+
+type ActivePlanState = {
+  plan: ReadingPlan;
+  row: ReaderPlanRow;
+  progress: PlanProgressRow[];
 };
 
 type VerseRow = {
@@ -79,6 +107,10 @@ type ReaderProfile = {
   kindle_sender_confirmed: number;
   time_zone: string;
   delivery_hour: number;
+  active_plan_id: string | null;
+  plan_revision: number;
+  plan_write_token: string | null;
+  plan_switch_epoch: number;
 };
 
 type EmailReader = {
@@ -117,6 +149,9 @@ type Reading = {
   listId: number;
   listName: string;
   listLength: number;
+  planId: string;
+  trackId: string;
+  trackName: string;
   position: number;
   reference: string;
   bookCode: string;
@@ -127,7 +162,6 @@ type Reading = {
 
 const READER_COOKIE = "read_the_bible_reader";
 const DEFAULT_TIME_ZONE = "America/Los_Angeles";
-const DEFAULT_DELIVERY_HOUR = 5;
 // The furthest-ahead zone on earth (UTC+14). Its date is the widest possible
 // "today", which the delivery query uses to pre-filter before the exact
 // per-reader test runs in JS.
@@ -256,34 +290,80 @@ const addCalendarDays = (date: string, amount: number): string => {
   return new Date(Date.UTC(year, month - 1, day + amount)).toISOString().slice(0, 10);
 };
 
-async function ensureReader(db: D1Executor, id: string, today = localDate()): Promise<D1Result[]> {
+const signedCalendarDaysBetween = (from: string, to: string): number => {
+  const [fromYear, fromMonth, fromDay] = from.split("-").map(Number);
+  const [toYear, toMonth, toDay] = to.split("-").map(Number);
+  return Math.round(
+    (Date.UTC(toYear, toMonth - 1, toDay) - Date.UTC(fromYear, fromMonth - 1, fromDay))
+      / 86_400_000,
+  );
+};
+
+class PlanStateError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status = 409,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "PlanStateError";
+  }
+}
+
+const planError = (
+  code: string,
+  message: string,
+  status = 409,
+  details?: Record<string, unknown>,
+): Response => json({ error: message, code, ...(details ? { details } : {}) }, { status });
+
+const responseForPlanError = (error: unknown): Response | null => error instanceof PlanStateError
+  ? planError(error.code, error.message, error.status, error.details)
+  : null;
+
+const planErrorResponse = (error: unknown): Response => {
+  const response = responseForPlanError(error);
+  if (response) return response;
+  throw error;
+};
+
+async function ensureReader(db: D1Executor, id: string): Promise<D1Result[]> {
+  // The reader insert's migration trigger creates only the default Horner plan.
+  // Existing readers on another plan are intentionally left alone; active-plan
+  // repair below never fabricates Horner state for them.
+  const creationToken = `reader-create:${crypto.randomUUID()}`;
+  const today = localDate(DEFAULT_TIME_ZONE);
   return db.batch([
     db.prepare(
-      "INSERT OR IGNORE INTO readers (id, emails_enabled, font_preference, translation_preference) VALUES (?, 0, ?, ?)",
-    ).bind(id, DEFAULT_FONT, DEFAULT_TRANSLATION),
-    ...HORNER_PLAN.tracks.map((track) => db.prepare(
-      "INSERT OR IGNORE INTO progress (reader_id, list_id, anchor_date) VALUES (?, ?, ?)",
-    ).bind(id, legacyListId(track), today)),
-    db.prepare("UPDATE progress SET anchor_date = ? WHERE reader_id = ? AND anchor_date IS NULL").bind(today, id),
+      `INSERT OR IGNORE INTO readers (
+         id, emails_enabled, font_preference, translation_preference, plan_write_token
+       ) VALUES (?, 0, ?, ?, ?)`,
+    ).bind(id, DEFAULT_FONT, DEFAULT_TRANSLATION, creationToken),
+    // 0014 derives started_on from a UTC timestamp. The request-specific token
+    // makes this local-date correction part of the same atomic creation batch
+    // and harmless when the reader already exists.
+    db.prepare(
+      `UPDATE reader_plans SET started_on = ?
+       WHERE reader_id = ? AND plan_id = 'horner'
+         AND EXISTS (
+           SELECT 1 FROM readers r WHERE r.id = ? AND r.plan_write_token = ?
+         )`,
+    ).bind(today, id, id, creationToken),
+    db.prepare(
+      "UPDATE readers SET plan_write_token = NULL WHERE id = ? AND plan_write_token = ?",
+    ).bind(id, creationToken),
   ]);
 }
 
-async function loadProgress(db: D1Executor, id: string, today = localDate()): Promise<ProgressRow[]> {
-  const query = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
-  let rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
-  if (rows.length < HORNER_PLAN.tracks.length || rows.some((row) => row.anchor_date === null)) {
-    await ensureReader(db, id, today);
-    rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
-  }
-  return rows;
-}
-
-// Every list starts together, but using the least elapsed list keeps the
+// Every track starts together, but using the least elapsed track keeps the
 // boundary honest for older or repaired profiles whose anchors may differ.
-// No adjustment may put even one list before the point the reader chose.
-const rewindAvailable = (progress: ProgressRow[], today: string): number => Math.max(0, Math.min(
-  ...progress.map((row) => calendarDaysBetween(row.anchor_date ?? today, today)),
-));
+// No adjustment may put even one track before the point the reader chose.
+const rewindAvailable = (progress: readonly PlanProgressRow[], today: string): number => progress.length === 0
+  ? 0
+  : Math.max(0, Math.min(
+    ...progress.map((row) => calendarDaysBetween(row.anchor_date ?? today, today)),
+  ));
 
 const legacyListId = (track: PlanTrack): number => {
   if (track.legacyListId === undefined) throw new Error(`Horner track ${track.id} has no legacy list ID`);
@@ -296,7 +376,38 @@ const hornerTrackByLegacyId = (id: number): PlanTrack => {
   return track;
 };
 
-const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses" | "audio">[] => {
+async function ensureLegacyHornerProgress(
+  db: D1Executor,
+  id: string,
+  today = localDate(),
+): Promise<void> {
+  await ensureReader(db, id);
+  await db.batch([
+    ...HORNER_PLAN.tracks.map((track) => db.prepare(
+      "INSERT OR IGNORE INTO progress (reader_id, list_id, anchor_date) VALUES (?, ?, ?)",
+    ).bind(id, legacyListId(track), today)),
+    db.prepare("UPDATE progress SET anchor_date = ? WHERE reader_id = ? AND anchor_date IS NULL").bind(today, id),
+  ]);
+}
+
+async function loadLegacyHornerProgress(
+  db: D1Executor,
+  id: string,
+  today = localDate(),
+): Promise<ProgressRow[]> {
+  const query = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
+  let rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
+  if (rows.length < HORNER_PLAN.tracks.length || rows.some((row) => row.anchor_date === null)) {
+    await ensureLegacyHornerProgress(db, id, today);
+    rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
+  }
+  return rows;
+}
+
+const legacyHornerSelections = (
+  progress: readonly ProgressRow[],
+  today: string,
+): Omit<Reading, "verses" | "audio">[] => {
   const selection = selectPlanDay(HORNER_PLAN, progress.map((row) => ({
     trackId: hornerTrackByLegacyId(row.list_id).id,
     position: row.position,
@@ -309,6 +420,9 @@ const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Re
       listId: legacyListId(track),
       listName: track.name,
       listLength: track.entries.length,
+      planId: HORNER_PLAN.id,
+      trackId: track.id,
+      trackName: track.name,
       position,
       reference: `${chapter.bookName} ${chapter.chapter}`,
       bookCode: chapter.bookCode,
@@ -317,8 +431,427 @@ const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Re
   });
 };
 
-async function readingSelections(db: D1Executor, id: string, today = localDate()): Promise<Omit<Reading, "verses" | "audio">[]> {
-  return selectionsFromProgress(await loadProgress(db, id, today), today);
+const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translation_preference,
+                           kindle_enabled, kindle_sender_confirmed, email_content_preference,
+                           time_zone, delivery_hour, active_plan_id, plan_revision,
+                           plan_write_token, plan_switch_epoch
+                    FROM readers WHERE id = ?`;
+const PLAN_ROWS_SQL = `SELECT plan_id, status, started_on, day_position, anchor_date, completed_on
+                       FROM reader_plans
+                       WHERE reader_id = ? AND (
+                         status = 'active'
+                         OR plan_id = (SELECT active_plan_id FROM readers WHERE id = ?)
+                       )
+                       ORDER BY plan_id`;
+const ACTIVE_PROGRESS_SQL = `SELECT track_id, position, anchor_date, completed_count
+                             FROM reader_plan_progress
+                             WHERE reader_id = ?
+                               AND plan_id = (SELECT active_plan_id FROM readers WHERE id = ?)
+                             ORDER BY track_id`;
+const LEGACY_PROGRESS_SQL = `SELECT list_id, position, anchor_date, completed_count
+                             FROM progress WHERE reader_id = ? ORDER BY list_id`;
+
+type ReaderState = {
+  profile: ReaderProfile;
+  active: ActivePlanState | null;
+  today: string;
+};
+
+type RawReaderState = {
+  profile: ReaderProfile | null;
+  planRows: ReaderPlanRow[];
+  progress: PlanProgressRow[];
+  legacy: ProgressRow[];
+};
+
+const loadRawReaderState = async (db: D1Executor, id: string): Promise<RawReaderState> => {
+  const [profileResult, plansResult, progressResult, legacyResult] = await db.batch([
+    db.prepare(READER_SQL).bind(id),
+    db.prepare(PLAN_ROWS_SQL).bind(id, id),
+    db.prepare(ACTIVE_PROGRESS_SQL).bind(id, id),
+    db.prepare(LEGACY_PROGRESS_SQL).bind(id),
+  ]);
+  return {
+    profile: (profileResult.results[0] as ReaderProfile | undefined) ?? null,
+    planRows: plansResult.results as ReaderPlanRow[],
+    progress: progressResult.results as PlanProgressRow[],
+    legacy: legacyResult.results as ProgressRow[],
+  };
+};
+
+const validStoredPosition = (track: PlanTrack, value: number): boolean =>
+  Number.isInteger(value) && value >= 0 && value < track.entries.length;
+
+const validAnchorDate = (value: string, today: string): boolean => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match || value > today) return false;
+  const normalized = new Date(Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+  )).toISOString().slice(0, 10);
+  return normalized === value;
+};
+
+async function repairActivePlanState(
+  db: D1Executor,
+  id: string,
+  today: string,
+  state: RawReaderState,
+): Promise<boolean> {
+  const activePlanId = state.profile?.active_plan_id ?? null;
+  const activeRows = state.planRows.filter(({ status }) => status === "active");
+  if (activePlanId === null) {
+    if (activeRows.length > 0) {
+      throw new PlanStateError(
+        "inconsistent_plan_state",
+        "This profile has an active plan row but no active plan pointer.",
+      );
+    }
+    return false;
+  }
+
+  const plan = planById(activePlanId);
+  if (!plan) {
+    throw new PlanStateError(
+      "unknown_active_plan",
+      "This profile refers to a reading plan that is not in the published catalog.",
+      409,
+      { planId: activePlanId },
+    );
+  }
+  if (activeRows.some(({ plan_id }) => plan_id !== activePlanId)) {
+    throw new PlanStateError(
+      "inconsistent_plan_state",
+      "This profile has conflicting active reading plans.",
+    );
+  }
+
+  const pointerRow = state.planRows.find(({ plan_id }) => plan_id === activePlanId);
+  if (pointerRow && pointerRow.status !== "active") {
+    throw new PlanStateError(
+      "inconsistent_plan_state",
+      "The active plan pointer refers to a plan that is not active.",
+      409,
+      { planId: activePlanId, status: pointerRow.status },
+    );
+  }
+  if (
+    pointerRow
+    && (
+      !Number.isInteger(pointerRow.day_position)
+      || pointerRow.day_position < 0
+      || (pointerRow.anchor_date !== null && !validAnchorDate(pointerRow.anchor_date, today))
+    )
+  ) {
+    throw new PlanStateError(
+      "malformed_progress",
+      "The active plan contains an invalid day position or anchor.",
+      409,
+      { planId: activePlanId },
+    );
+  }
+  const progressByTrack = new Map<string, PlanProgressRow>();
+  for (const row of state.progress) {
+    if (progressByTrack.has(row.track_id) || !plan.tracks.some(({ id: trackId }) => trackId === row.track_id)) {
+      throw new PlanStateError(
+        "malformed_progress",
+        "The active plan contains progress for an unknown or duplicate track.",
+        409,
+        { planId: plan.id, trackId: row.track_id },
+      );
+    }
+    progressByTrack.set(row.track_id, row);
+  }
+
+  const legacyById = new Map(state.legacy.map((row) => [row.list_id, row]));
+  // A missing Horner plan row can coexist with complete legacy progress after
+  // a partial migration/repair. Reconstruct the same origin-based plan clock
+  // as 0014: the latest track anchor is the minimum elapsed reading day.
+  // Missing or null legacy tracks repair at today, so a partial legacy set
+  // never invents elapsed plan history for newly created tracks.
+  const missingPlanAnchor = !pointerRow && plan.id === HORNER_PLAN.id
+    ? plan.tracks.reduce((latest, track) => {
+      const storedAnchor = track.legacyListId === undefined
+        ? null
+        : legacyById.get(track.legacyListId)?.anchor_date ?? null;
+      if (storedAnchor !== null && !validAnchorDate(storedAnchor, today)) {
+        throw new PlanStateError(
+          "malformed_progress",
+          "The active plan contains an invalid legacy track anchor.",
+          409,
+          { planId: plan.id, trackId: track.id },
+        );
+      }
+      const legacyAnchor = storedAnchor ?? today;
+      return legacyAnchor > latest ? legacyAnchor : latest;
+    }, "0000-00-00")
+    : today;
+  const effectivePlanDay = pointerRow
+    ? pointerRow.day_position + calendarDaysBetween(pointerRow.anchor_date ?? today, today)
+    : calendarDaysBetween(missingPlanAnchor, today);
+  const planAnchorMissing = pointerRow?.anchor_date === null;
+  const statements: D1PreparedStatement[] = [];
+  const revision = state.profile!.plan_revision;
+  const timeZone = state.profile!.time_zone;
+  const writeToken = crypto.randomUUID();
+  const activeGuard = `EXISTS (
+    SELECT 1 FROM readers r
+    JOIN reader_plans rp ON rp.reader_id = r.id AND rp.plan_id = r.active_plan_id
+    WHERE r.id = ? AND r.active_plan_id = ? AND r.plan_revision = ?
+      AND r.time_zone = ? AND r.plan_write_token = ? AND rp.status = 'active'
+  )`;
+  if (!pointerRow) {
+    statements.push(db.prepare(
+      `INSERT INTO reader_plans (
+         reader_id, plan_id, status, started_on, day_position, anchor_date, completed_on, updated_at
+       )
+       SELECT ?, ?, 'active', ?, 0, ?, NULL, CURRENT_TIMESTAMP
+       WHERE EXISTS (
+         SELECT 1 FROM readers r WHERE r.id = ? AND r.active_plan_id = ?
+           AND r.plan_revision = ? AND r.time_zone = ? AND r.plan_write_token = ?
+       ) AND NOT EXISTS (
+         SELECT 1 FROM reader_plans WHERE reader_id = ? AND status = 'active'
+       )`,
+    ).bind(id, plan.id, today, missingPlanAnchor, id, plan.id, revision, timeZone, writeToken, id));
+  } else if (pointerRow.anchor_date === null) {
+    statements.push(db.prepare(
+      `UPDATE reader_plans SET anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND plan_id = ? AND ${activeGuard}`,
+    ).bind(today, id, plan.id, id, plan.id, revision, timeZone, writeToken));
+  }
+
+  for (const track of plan.tracks) {
+    const current = progressByTrack.get(track.id);
+    const legacy = track.legacyListId === undefined ? undefined : legacyById.get(track.legacyListId);
+    const anchoredCurrent = current?.anchor_date === null ? undefined : current;
+    const anchoredLegacy = legacy?.anchor_date === null ? undefined : legacy;
+    // A null non-Horner track is missing state, not a usable position with a
+    // separately invented anchor. Rebuild catalog day one plus the plan's
+    // effective elapsed clock so metadata, reading, and rewind stay coherent.
+    // Legacy Horner rows with null anchors keep their chosen position and the
+    // deployed Worker's historical "anchor it today" behavior.
+    const unanchoredLegacy = plan.id === HORNER_PLAN.id ? legacy : undefined;
+    const storedPosition = anchoredCurrent?.position
+      ?? anchoredLegacy?.position
+      ?? unanchoredLegacy?.position
+      ?? 0;
+    if (!validStoredPosition(track, storedPosition)) {
+      throw new PlanStateError(
+        "malformed_progress",
+        "The active plan contains an invalid track position.",
+        409,
+        { planId: plan.id, trackId: track.id, position: storedPosition },
+      );
+    }
+    const storedAnchor = anchoredCurrent?.anchor_date
+      ?? anchoredLegacy?.anchor_date
+      ?? (unanchoredLegacy ? today : addCalendarDays(today, -effectivePlanDay));
+    const completedCount = anchoredCurrent?.completed_count
+      ?? anchoredLegacy?.completed_count
+      ?? unanchoredLegacy?.completed_count
+      ?? 0;
+    if (!validAnchorDate(storedAnchor, today) || !Number.isInteger(completedCount) || completedCount < 0) {
+      throw new PlanStateError(
+        "malformed_progress",
+        "The active plan contains an invalid track anchor or completion count.",
+        409,
+        { planId: plan.id, trackId: track.id },
+      );
+    }
+    // A missing plan anchor makes the plan day the only canonical clock. A
+    // finite track restarts from catalog day one at that elapsed day; a repeat
+    // track derives an origin that preserves its current selected chapter.
+    // Both forms then share one anchor and rewind boundary with the plan row.
+    const storedSelection = planAnchorMissing
+      ? selectTrackEntry(track, storedPosition, calendarDaysBetween(storedAnchor, today))
+      : null;
+    const sourcePosition = planAnchorMissing
+      ? track.kind === "finite"
+        ? 0
+        : originPosition(
+          track,
+          storedSelection?.status === "active" ? storedSelection.position : track.entries.length - 1,
+          effectivePlanDay,
+        )
+      : storedPosition;
+    const sourceAnchor = planAnchorMissing
+      ? addCalendarDays(today, -effectivePlanDay)
+      : storedAnchor;
+
+    // Keep the rollback table complete for active Horner readers. Its trigger
+    // may mirror the write, and the idempotent plan-table upsert below then
+    // establishes the catalog-defined source of truth without a feedback loop.
+    if (plan.id === HORNER_PLAN.id && track.legacyListId !== undefined && !legacy) {
+      statements.push(db.prepare(
+        `INSERT INTO progress (reader_id, list_id, position, anchor_date, completed_count)
+         SELECT ?, ?, ?, ?, ? WHERE ${activeGuard}`,
+      ).bind(
+        id, track.legacyListId, sourcePosition, sourceAnchor, completedCount,
+        id, plan.id, revision, timeZone, writeToken,
+      ));
+    } else if (
+      plan.id === HORNER_PLAN.id
+      && track.legacyListId !== undefined
+      && (legacy?.anchor_date === null || planAnchorMissing)
+    ) {
+      statements.push(db.prepare(
+        `UPDATE progress SET position = ?, anchor_date = ?, completed_count = ?,
+           updated_at = CURRENT_TIMESTAMP
+         WHERE reader_id = ? AND list_id = ? AND ${activeGuard}`,
+      ).bind(
+        sourcePosition, sourceAnchor, completedCount, id, track.legacyListId,
+        id, plan.id, revision, timeZone, writeToken,
+      ));
+    }
+
+    if (!current || current.anchor_date === null || planAnchorMissing) {
+      statements.push(db.prepare(
+        `INSERT INTO reader_plan_progress (
+           reader_id, plan_id, track_id, position, anchor_date, completed_count, updated_at
+         ) SELECT ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP WHERE ${activeGuard}
+         ON CONFLICT (reader_id, plan_id, track_id) DO UPDATE SET
+           position = excluded.position,
+           anchor_date = excluded.anchor_date,
+           completed_count = excluded.completed_count,
+           updated_at = excluded.updated_at`,
+      ).bind(
+        id, plan.id, track.id, sourcePosition, sourceAnchor, completedCount,
+        id, plan.id, revision, timeZone, writeToken,
+      ));
+    }
+  }
+
+  if (statements.length === 0) return false;
+  statements.unshift(db.prepare(
+    `UPDATE readers SET plan_write_token = ?
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token IS NULL`,
+  ).bind(writeToken, id, plan.id, revision, timeZone));
+  // CAS is deliberately last. If another request changed plan state after our
+  // coherent read, every earlier statement's guard is false and this changes
+  // zero rows, so the stale batch commits no partial writes.
+  statements.push(db.prepare(
+    `UPDATE readers SET plan_revision = plan_revision + 1, plan_write_token = NULL
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token = ?
+       AND EXISTS (
+         SELECT 1 FROM reader_plans rp
+         WHERE rp.reader_id = readers.id AND rp.plan_id = readers.active_plan_id
+           AND rp.status = 'active'
+       )`,
+  ).bind(id, plan.id, revision, timeZone, writeToken));
+  const results = await db.batch(statements);
+  if (results.at(-1)?.meta.changes !== 1) {
+    throw new PlanStateError("stale_plan_state", "The reading plan changed while its state was being repaired.");
+  }
+  return true;
+}
+
+async function readerState(db: D1Executor, id: string): Promise<ReaderState> {
+  let raw = await loadRawReaderState(db, id);
+  if (!raw.profile) {
+    await ensureReader(db, id);
+    raw = await loadRawReaderState(db, id);
+  }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (!raw.profile) throw new Error("Reader insert did not produce a profile row");
+    const today = localDate(raw.profile.time_zone ?? DEFAULT_TIME_ZONE);
+    try {
+      if (await repairActivePlanState(db, id, today, raw)) raw = await loadRawReaderState(db, id);
+      break;
+    } catch (error) {
+      if (!(error instanceof PlanStateError) || error.code !== "stale_plan_state" || attempt === 1) throw error;
+      raw = await loadRawReaderState(db, id);
+    }
+  }
+  if (!raw.profile) throw new Error("Reader profile disappeared during plan repair");
+  const today = localDate(raw.profile.time_zone ?? DEFAULT_TIME_ZONE);
+  if (raw.profile.active_plan_id === null) return { profile: raw.profile, active: null, today };
+  const plan = planById(raw.profile.active_plan_id);
+  const row = raw.planRows.find(({ plan_id, status }) => plan_id === raw.profile!.active_plan_id && status === "active");
+  if (!plan || !row) {
+    throw new PlanStateError("inconsistent_plan_state", "The active reading plan could not be loaded after repair.");
+  }
+  return { profile: raw.profile, active: { plan, row, progress: raw.progress }, today };
+}
+
+const selectionsFromProgress = (
+  active: ActivePlanState,
+  today: string,
+): Omit<Reading, "verses" | "audio">[] => {
+  const selection = selectPlanDay(active.plan, active.progress.map((row) => ({
+    trackId: row.track_id,
+    position: row.position,
+    anchorDate: row.anchor_date ?? today,
+  })), today);
+  return selection.entries.flatMap(({ entry, position, trackIndex }) => {
+    const track = active.plan.tracks[trackIndex];
+    const listId = track.legacyListId ?? trackIndex + 1;
+    return entry.chapters.map((chapter) => ({
+      listId,
+      listName: track.name,
+      listLength: track.entries.length,
+      planId: active.plan.id,
+      trackId: track.id,
+      trackName: track.name,
+      position,
+      reference: `${chapter.bookName} ${chapter.chapter}`,
+      bookCode: chapter.bookCode,
+      chapter: chapter.chapter,
+    }));
+  });
+};
+
+const planDayPosition = (active: ActivePlanState, today: string): number =>
+  active.row.day_position + calendarDaysBetween(active.row.anchor_date ?? today, today);
+
+const originPosition = (track: PlanTrack, materializedPosition: number, elapsedDays: number): number =>
+  track.kind === "repeat"
+    ? ((materializedPosition - elapsedDays) % track.entries.length + track.entries.length) % track.entries.length
+    : materializedPosition - elapsedDays;
+
+const activePlanPayload = (active: ActivePlanState, today: string): Record<string, unknown> => {
+  const selection = selectPlanDay(active.plan, active.progress.map((row) => ({
+    trackId: row.track_id,
+    position: row.position,
+    anchorDate: row.anchor_date ?? today,
+  })), today);
+  const dayPosition = planDayPosition(active, today);
+  return {
+    id: active.plan.id,
+    name: active.plan.name,
+    shortName: active.plan.shortName,
+    kind: active.plan.kind,
+    dailyLoad: active.plan.dailyLoad,
+    duration: active.plan.duration,
+    shape: active.plan.shape,
+    blurb: active.plan.blurb,
+    method: active.plan.method,
+    attribution: active.plan.attribution,
+    source: active.plan.source ?? null,
+    status: selection.status,
+    dayPosition,
+    day: dayPosition + 1,
+    totalDays: active.plan.kind === "finite" ? active.plan.totalDays : null,
+    tracks: active.plan.tracks.map((track) => ({
+      id: track.id,
+      name: track.name,
+      summary: track.summary,
+      kind: track.kind,
+      length: track.entries.length,
+    })),
+  };
+};
+
+// Delivery, previews, push, and offline anchoring stay on the deployed Horner
+// contract in this issue. Only request/profile APIs cut over to active plans.
+async function readingSelections(
+  db: D1Executor,
+  id: string,
+  today = localDate(),
+): Promise<Omit<Reading, "verses" | "audio">[]> {
+  return legacyHornerSelections(await loadLegacyHornerProgress(db, id, today), today);
 }
 
 async function attachVerses(
@@ -353,87 +886,39 @@ async function readingsForReader(
   return attachVerses(db, await readingSelections(db, id, today), translation);
 }
 
-const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translation_preference,
-                           kindle_enabled, kindle_sender_confirmed, email_content_preference,
-                           time_zone, delivery_hour
-                    FROM readers WHERE id = ?`;
-const PROGRESS_SQL = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
-
 async function readerRow(db: D1Executor, id: string): Promise<ReaderProfile | null> {
   return db.prepare(READER_SQL).bind(id).first<ReaderProfile>();
 }
 
-async function readerState(
-  db: D1Executor,
-  id: string,
-): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[]; today: string }> {
-  const load = async (): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[] }> => {
-    // These independent reads share one D1 round trip on the latency-critical
-    // Home Screen path. The ten chapter lookups remain a second batched trip.
-    const [profileResult, progressResult] = await db.batch([
-      db.prepare(READER_SQL).bind(id),
-      db.prepare(PROGRESS_SQL).bind(id),
-    ]);
-    return {
-      profile: (profileResult.results[0] as ReaderProfile | undefined) ?? null,
-      progress: progressResult.results as ProgressRow[],
-    };
-  };
-
-  let state = await load();
-  const today = localDate(state.profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  if (!state.profile || state.progress.length < HORNER_PLAN.tracks.length || state.progress.some((row) => row.anchor_date === null)) {
-    await ensureReader(db, id, today);
-    state = await load();
-  }
-  return { ...state, today };
-}
-
-const defaultReaderProfile = (id: string): ReaderProfile => ({
-  id,
-  email: null,
-  emails_enabled: 0,
-  font_preference: DEFAULT_FONT,
-  translation_preference: DEFAULT_TRANSLATION,
-  email_content_preference: "link",
-  kindle_enabled: 0,
-  kindle_sender_confirmed: 0,
-  time_zone: DEFAULT_TIME_ZONE,
-  delivery_hour: DEFAULT_DELIVERY_HOUR,
-});
-
-const defaultProgress = (today: string): ProgressRow[] => HORNER_PLAN.tracks.map((track) => ({
-  list_id: legacyListId(track),
-  position: 0,
-  anchor_date: today,
-}));
-
 async function bootstrapReaderState(
   db: D1Executor,
   reader: { id: string; isNew: boolean },
-): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[]; today: string }> {
+): Promise<ReaderState> {
   if (!reader.isNew) return readerState(db, reader.id);
 
   // With no valid reader cookie the database is known not to contain this
   // freshly generated UUID. Create the complete default state in one batch,
   // then use the same known defaults in memory instead of probing and reading
   // them back. Existing-cookie readers retain the full repair path above.
-  const today = localDate(DEFAULT_TIME_ZONE);
-  const [readerInsert] = await ensureReader(db, reader.id, today);
+  const [readerInsert] = await ensureReader(db, reader.id);
   // UUID collisions are fantastically unlikely, but INSERT OR IGNORE gives us
   // a cheap, authoritative signal. If the supposedly fresh id already existed,
   // never replace its real preferences with defaults in the response.
   if (readerInsert.meta.changes !== 1) return readerState(db, reader.id);
-  return {
-    profile: defaultReaderProfile(reader.id),
-    progress: defaultProgress(today),
-    today,
-  };
+  // The migration trigger created the plan row. Catalog repair now creates the
+  // exact active tracks (and Horner rollback rows) before any payload is built.
+  return readerState(db, reader.id);
 }
 
 async function getReadings(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
-  const { profile, progress, today } = await readerState(env.DB, reader.id);
+  let state: ReaderState;
+  try {
+    state = await readerState(env.DB, reader.id);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
+  const { profile, active, today } = state;
   // Preparing the next day removes the network from tomorrow's Home Screen
   // launch. Keep the window deliberately narrow so this cannot become an
   // arbitrary historical-reading endpoint or create unbounded device caches.
@@ -450,13 +935,15 @@ async function getReadings(request: Request, env: RequestEnv): Promise<Response>
     : profile?.translation_preference ?? DEFAULT_TRANSLATION;
   // Repairs anchor the reader on the actual current day, never the future day
   // merely being prefetched.
-  const readings = await attachVerses(env.DB, selectionsFromProgress(progress, date), translation);
+  const readings = await attachVerses(env.DB, active ? selectionsFromProgress(active, date) : [], translation);
   return json({
     date,
     dateLabel: dateLabel(date),
-    rewindAvailable: rewindAvailable(progress, date),
+    rewindAvailable: active ? rewindAvailable(active.progress, date) : 0,
     translation: TRANSLATIONS[translation],
     readings,
+    plan: active ? activePlanPayload(active, date) : null,
+    planRevision: profile.plan_revision,
   }, {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
@@ -489,74 +976,176 @@ const kindleSender = (env: RequestEnv): string | null => env.KINDLE_EMAIL_FROM ?
 
 function profilePayload(
   env: RequestEnv,
-  profile: ReaderProfile | null,
+  profile: ReaderProfile,
   kindleAddresses: string[],
-  selections: Omit<Reading, "verses" | "audio">[],
+  active: ActivePlanState | null,
   today: string,
 ): Record<string, unknown> {
+  const progressByTrack = new Map(active?.progress.map((row) => [row.track_id, row]) ?? []);
   return {
-    email: profile?.email ?? null,
-    emailsEnabled: profile?.emails_enabled === 1,
-    emailContentPreference: profile?.email_content_preference ?? "link",
-    fontPreference: profile?.font_preference ?? DEFAULT_FONT,
-    translationPreference: profile?.translation_preference ?? DEFAULT_TRANSLATION,
+    email: profile.email,
+    emailsEnabled: profile.emails_enabled === 1,
+    emailContentPreference: profile.email_content_preference,
+    fontPreference: profile.font_preference,
+    translationPreference: profile.translation_preference,
     kindleAddresses,
-    kindleEnabled: profile?.kindle_enabled === 1,
-    kindleSenderConfirmed: profile?.kindle_sender_confirmed === 1,
+    kindleEnabled: profile.kindle_enabled === 1,
+    kindleSenderConfirmed: profile.kindle_sender_confirmed === 1,
     kindleSender: kindleSender(env),
-    timeZone: profile?.time_zone ?? DEFAULT_TIME_ZONE,
-    deliveryHour: profile?.delivery_hour ?? DEFAULT_DELIVERY_HOUR,
+    timeZone: profile.time_zone,
+    deliveryHour: profile.delivery_hour,
     translations: TRANSLATION_IDS.map((translation) => TRANSLATIONS[translation]),
     date: today,
-    lists: HORNER_PLAN.tracks.map((track, index) => ({
-      id: legacyListId(track),
-      name: track.name,
-      position: selections[index].position,
-      options: track.entries.map((entry, position) => ({
-        position,
-        reference: `${entry.chapters[0].bookName} ${entry.chapters[0].chapter}`,
-      })),
-    })),
+    plan: active ? activePlanPayload(active, today) : null,
+    planRevision: profile.plan_revision,
+    lists: active?.plan.tracks.map((track) => {
+      const progress = progressByTrack.get(track.id)!;
+      const selection = selectTrackEntry(
+        track,
+        progress.position,
+        calendarDaysBetween(progress.anchor_date ?? today, today),
+      );
+      return {
+        id: track.legacyListId ?? track.id,
+        trackId: track.id,
+        name: track.name,
+        position: selection.status === "active" ? selection.position : track.entries.length - 1,
+        options: track.entries.map((entry, position) => ({
+          position,
+          reference: entry.label ?? entry.chapters
+            .map((chapter) => `${chapter.bookName} ${chapter.chapter}`)
+            .join(", "),
+        })),
+      };
+    }) ?? [],
   };
 }
 
-const bootstrapProfile = (profile: ReaderProfile | null): Record<string, unknown> => ({
-  email: profile?.email ?? null,
-  fontPreference: profile?.font_preference ?? DEFAULT_FONT,
-  translationPreference: profile?.translation_preference ?? DEFAULT_TRANSLATION,
-  timeZone: profile?.time_zone ?? DEFAULT_TIME_ZONE,
-  deliveryHour: profile?.delivery_hour ?? DEFAULT_DELIVERY_HOUR,
+const bootstrapProfile = (profile: ReaderProfile): Record<string, unknown> => ({
+  email: profile.email,
+  fontPreference: profile.font_preference,
+  translationPreference: profile.translation_preference,
+  timeZone: profile.time_zone,
+  deliveryHour: profile.delivery_hour,
 });
 
 async function getProfile(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
-  const profile = await readerRow(env.DB, reader.id);
-  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const [selections, addresses] = await Promise.all([
-    readingSelections(env.DB, reader.id, today),
-    env.DB.prepare(
-      "SELECT email FROM kindle_addresses WHERE reader_id = ? ORDER BY sort_order, created_at, email",
-    ).bind(reader.id).all<{ email: string }>(),
-  ]);
-  return json(profilePayload(env, profile, addresses.results.map(({ email }) => email), selections, today), {
+  let state: ReaderState;
+  try {
+    state = await readerState(env.DB, reader.id);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
+  const addresses = await env.DB.prepare(
+    "SELECT email FROM kindle_addresses WHERE reader_id = ? ORDER BY sort_order, created_at, email",
+  ).bind(reader.id).all<{ email: string }>();
+  return json(profilePayload(
+    env,
+    state.profile,
+    addresses.results.map(({ email }) => email),
+    state.active,
+    state.today,
+  ), {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
 }
 
 async function getBootstrap(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
-  const { profile, progress, today } = await bootstrapReaderState(env.DB, reader);
-  const selections = selectionsFromProgress(progress, today);
-  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
+  let state: ReaderState;
+  try {
+    state = await bootstrapReaderState(env.DB, reader);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
+  const { profile, active, today } = state;
+  const selections = active ? selectionsFromProgress(active, today) : [];
+  const translation = profile.translation_preference;
   const readings = await attachVerses(env.DB, selections, translation);
   return json({
     date: today,
     dateLabel: dateLabel(today),
-    rewindAvailable: rewindAvailable(progress, today),
+    rewindAvailable: active ? rewindAvailable(active.progress, today) : 0,
     translation: TRANSLATIONS[translation],
     readings,
+    plan: active ? activePlanPayload(active, today) : null,
+    planRevision: profile.plan_revision,
     profile: bootstrapProfile(profile),
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
+}
+
+// A timezone change can move the reader's local date across a calendar
+// boundary even though no reading day elapsed. Shift every stored clock by
+// the same signed amount so active and paused plans keep their selections and
+// no legitimate anchor becomes future-dated in the new zone.
+async function rebaseReaderTimeZone(
+  db: D1Executor,
+  id: string,
+  timeZone: string,
+): Promise<void> {
+  const state = await readerState(db, id);
+  const previousTimeZone = state.profile.time_zone;
+  if (timeZone === previousTimeZone) return;
+
+  const previousToday = localDate(previousTimeZone);
+  const nextToday = localDate(timeZone);
+  const modifier = `${signedCalendarDaysBetween(previousToday, nextToday)} days`;
+  const revision = state.profile.plan_revision;
+  const activePlanId = state.profile.active_plan_id;
+  const writeToken = crypto.randomUUID();
+  const tokenGuard = `EXISTS (
+    SELECT 1 FROM readers r
+    WHERE r.id = ? AND r.active_plan_id IS ? AND r.plan_revision = ?
+      AND r.time_zone = ? AND r.plan_write_token = ?
+  )`;
+  const statements = [
+    db.prepare(
+      `UPDATE readers SET plan_write_token = ?
+       WHERE id = ? AND active_plan_id IS ? AND plan_revision = ? AND time_zone = ?
+         AND plan_write_token IS NULL`,
+    ).bind(writeToken, id, activePlanId, revision, previousTimeZone),
+    db.prepare(
+      `UPDATE reader_plan_progress
+       SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND anchor_date IS NOT NULL AND ${tokenGuard}`,
+    ).bind(
+      modifier, id,
+      id, activePlanId, revision, previousTimeZone, writeToken,
+    ),
+    db.prepare(
+      `UPDATE reader_plans
+       SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND anchor_date IS NOT NULL AND ${tokenGuard}`,
+    ).bind(
+      modifier, id,
+      id, activePlanId, revision, previousTimeZone, writeToken,
+    ),
+    // Keep the rollback table on the same local-calendar clock. For active
+    // Horner, the 0014 bridge mirrors these values while plan_write_token
+    // suppresses an extra revision bump.
+    db.prepare(
+      `UPDATE progress
+       SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND anchor_date IS NOT NULL AND ${tokenGuard}`,
+    ).bind(
+      modifier, id,
+      id, activePlanId, revision, previousTimeZone, writeToken,
+    ),
+    db.prepare(
+      `UPDATE readers
+       SET time_zone = ?, plan_revision = plan_revision + 1, plan_write_token = NULL
+       WHERE id = ? AND active_plan_id IS ? AND plan_revision = ? AND time_zone = ?
+         AND plan_write_token = ?`,
+    ).bind(timeZone, id, activePlanId, revision, previousTimeZone, writeToken),
+  ];
+  const results = await db.batch(statements);
+  if (results.at(-1)?.meta.changes !== 1) {
+    throw new PlanStateError(
+      "stale_plan_state",
+      "The reading plan changed while its time zone was being updated.",
+    );
+  }
 }
 
 async function saveProfile(request: Request, env: RequestEnv): Promise<Response> {
@@ -578,9 +1167,14 @@ async function saveProfile(request: Request, env: RequestEnv): Promise<Response>
     // delivery time they pick later already means what they expect. Adding an
     // email saves the profile, but does not turn on delivery.
     const timeZone = normalizeTimeZone(payload.timeZone) ?? DEFAULT_TIME_ZONE;
+    try {
+      await rebaseReaderTimeZone(env.DB, current.id, timeZone);
+    } catch (error) {
+      return planErrorResponse(error);
+    }
     await env.DB.prepare(
-      "UPDATE readers SET email = ?, emails_enabled = 0, time_zone = ? WHERE id = ?",
-    ).bind(email, timeZone, current.id).run();
+      "UPDATE readers SET email = ?, emails_enabled = 0 WHERE id = ?",
+    ).bind(email, current.id).run();
   }
 
   return json({ ok: true, existing: Boolean(existing) }, {
@@ -589,76 +1183,583 @@ async function saveProfile(request: Request, env: RequestEnv): Promise<Response>
 }
 
 async function savePositions(request: Request, env: RequestEnv): Promise<Response> {
-  let payload: { positions?: unknown };
+  let payload: { positions?: unknown; planId?: unknown; revision?: unknown };
   try {
-    payload = await request.json<{ positions?: unknown }>();
+    payload = await request.json<{ positions?: unknown; planId?: unknown; revision?: unknown }>();
   } catch {
-    return json({ error: "The rotation could not be read." }, { status: 400 });
+    return planError("invalid_progress", "The rotation could not be read.", 400);
   }
-  if (!Array.isArray(payload.positions) || payload.positions.length !== HORNER_PLAN.tracks.length) {
-    return json({ error: "Choose one chapter for every list." }, { status: 400 });
-  }
-  const positions = payload.positions.map(Number);
-  const valid = positions.every((position, index) =>
-    Number.isInteger(position) && position >= 0 && position < HORNER_PLAN.tracks[index].entries.length,
-  );
-  if (!valid) return json({ error: "One or more chapter selections are invalid." }, { status: 400 });
-
   const reader = readerId(request);
-  const profile = await readerRow(env.DB, reader.id);
-  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  await ensureReader(env.DB, reader.id, today);
-  await env.DB.batch(positions.map((position, index) => env.DB.prepare(
-    "UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP WHERE reader_id = ? AND list_id = ?",
-  ).bind(position, today, reader.id, legacyListId(HORNER_PLAN.tracks[index]))));
-  return json({ ok: true, date: today });
+  let state: ReaderState;
+  try {
+    state = await readerState(env.DB, reader.id);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
+  if (!state.active) return planError("no_active_plan", "Choose a reading plan before setting progress.", 409);
+
+  const { active, profile, today } = state;
+  const positionsValue = payload.positions;
+  const legacyArray = Array.isArray(positionsValue);
+  let positions: number[];
+  if (legacyArray) {
+    if (active.plan.id !== HORNER_PLAN.id || positionsValue.length !== active.plan.tracks.length) {
+      return planError("invalid_progress", "Choose one chapter for every active track.", 400);
+    }
+    if (profile.plan_switch_epoch !== 0) {
+      return planError(
+        "plan_revision_required",
+        "Reload this profile before saving progress after a plan switch.",
+        409,
+      );
+    }
+    positions = positionsValue.map(Number);
+  } else if (typeof positionsValue === "object" && positionsValue !== null) {
+    if (payload.planId !== active.plan.id || payload.revision !== profile.plan_revision) {
+      return planError("stale_plan_state", "The reading plan changed before this progress was saved.", 409, {
+        planId: active.plan.id,
+        revision: profile.plan_revision,
+      });
+    }
+    const keyed = positionsValue as Record<string, unknown>;
+    const expected = active.plan.tracks.map(({ id }) => id).sort();
+    if (Object.keys(keyed).sort().join("\0") !== expected.join("\0")) {
+      return planError("invalid_progress", "Provide one position for every active track.", 400);
+    }
+    positions = active.plan.tracks.map(({ id }) => Number(keyed[id]));
+  } else {
+    return planError("invalid_progress", "Choose one chapter for every active track.", 400);
+  }
+  const valid = positions.every((position, index) =>
+    Number.isInteger(position) && position >= 0 && position < active.plan.tracks[index].entries.length,
+  );
+  if (!valid) return planError("invalid_progress", "One or more chapter selections are invalid.", 400);
+  if (active.plan.kind === "finite" && positions.some((position) => position !== positions[0])) {
+    return planError(
+      "invalid_progress",
+      "Every track in a finite plan must start on the same plan day.",
+      400,
+    );
+  }
+  const finiteDay = active.plan.kind === "finite" ? positions[0] : 0;
+  const trackPositions = active.plan.kind === "finite"
+    ? positions.map(() => 0)
+    : positions;
+  const trackAnchor = active.plan.kind === "finite"
+    ? addCalendarDays(today, -finiteDay)
+    : today;
+
+  const revision = profile.plan_revision;
+  const writeToken = crypto.randomUUID();
+  const guard = `EXISTS (
+    SELECT 1 FROM readers r
+    JOIN reader_plans rp ON rp.reader_id = r.id AND rp.plan_id = r.active_plan_id
+    WHERE r.id = ? AND r.active_plan_id = ? AND r.plan_revision = ?
+      AND r.time_zone = ? AND r.plan_write_token = ? AND rp.status = 'active'
+  )`;
+  const statements: D1PreparedStatement[] = [env.DB.prepare(
+    `UPDATE readers SET plan_write_token = ?
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token IS NULL`,
+  ).bind(writeToken, reader.id, active.plan.id, revision, profile.time_zone)];
+  statements.push(...active.plan.tracks.map((track, index) => env.DB.prepare(
+    `UPDATE reader_plan_progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND ${guard}`,
+  ).bind(
+    trackPositions[index], trackAnchor, reader.id, active.plan.id, track.id,
+    reader.id, active.plan.id, revision, profile.time_zone, writeToken,
+  )));
+  if (active.plan.id === HORNER_PLAN.id) {
+    statements.push(...active.plan.tracks.map((track, index) => env.DB.prepare(
+      `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND list_id = ? AND ${guard}`,
+    ).bind(
+      positions[index], today, reader.id, legacyListId(track),
+      reader.id, active.plan.id, revision, profile.time_zone, writeToken,
+    )));
+  }
+  statements.push(env.DB.prepare(
+    `UPDATE reader_plans SET day_position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE reader_id = ? AND plan_id = ? AND status = 'active' AND ${guard}`,
+  ).bind(
+    finiteDay, today, reader.id, active.plan.id,
+    reader.id, active.plan.id, revision, profile.time_zone, writeToken,
+  ));
+  statements.push(env.DB.prepare(
+    `UPDATE readers SET plan_revision = plan_revision + 1, plan_write_token = NULL
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token = ?
+       AND EXISTS (
+         SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+           AND rp.plan_id = readers.active_plan_id AND rp.status = 'active'
+       )`,
+  ).bind(reader.id, active.plan.id, revision, profile.time_zone, writeToken));
+  const results = await env.DB.batch(statements);
+  if (results.at(-1)?.meta.changes !== 1) {
+    return planError("stale_plan_state", "The reading plan changed before this progress was saved.", 409);
+  }
+  return json({ ok: true, date: today, planId: active.plan.id, planRevision: revision + 1 });
 }
 
-// Move the virtual clock behind all ten lists. A negative value means "I
+// Move the virtual clock behind every active track. A negative value means "I
 // missed this many days" and moves the anchor forward; a positive value moves
 // it back. Because anchors never move past today, the reader can return to the
 // starting chapters they chose but cannot cycle into chapters before them.
 async function adjustProgress(request: Request, env: RequestEnv): Promise<Response> {
-  let payload: { days?: unknown };
+  let payload: { days?: unknown; planId?: unknown; revision?: unknown };
   try {
-    payload = await request.json<{ days?: unknown }>();
+    payload = await request.json<{ days?: unknown; planId?: unknown; revision?: unknown }>();
   } catch {
-    return json({ error: "The adjustment could not be read." }, { status: 400 });
+    return planError("invalid_progress", "The adjustment could not be read.", 400);
   }
   const days = Number(payload.days);
   if (!Number.isInteger(days) || days === 0 || Math.abs(days) > 3650) {
-    return json({ error: "Choose between 1 and 3,650 days." }, { status: 400 });
+    return planError("invalid_progress", "Choose between 1 and 3,650 days.", 400);
   }
 
   const reader = readerId(request);
-  const profile = await readerRow(env.DB, reader.id);
-  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const progress = await loadProgress(env.DB, reader.id, today);
-  const available = rewindAvailable(progress, today);
+  let state: ReaderState;
+  try {
+    state = await readerState(env.DB, reader.id);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
+  if (!state.active) return planError("no_active_plan", "Choose a reading plan before adjusting progress.", 409);
+  const { profile, active, today } = state;
+  const legacyAdjustment = payload.planId === undefined && payload.revision === undefined;
+  if (legacyAdjustment && active.plan.id !== HORNER_PLAN.id) {
+    return planError("invalid_progress", "Plan-aware adjustments require the active plan ID and revision.", 400);
+  }
+  if (legacyAdjustment && profile.plan_switch_epoch !== 0) {
+    return planError(
+      "plan_revision_required",
+      "Reload this profile before adjusting progress after a plan switch.",
+      409,
+    );
+  }
+  if (!legacyAdjustment && (payload.planId === undefined || payload.revision === undefined)) {
+    return planError("invalid_progress", "Provide both the active plan ID and revision.", 400);
+  }
+  if (
+    (payload.planId !== undefined && payload.planId !== active.plan.id)
+    || (payload.revision !== undefined && payload.revision !== profile.plan_revision)
+  ) {
+    return planError("stale_plan_state", "The reading plan changed before this adjustment was saved.", 409, {
+      planId: active.plan.id,
+      revision: profile.plan_revision,
+    });
+  }
+  const available = rewindAvailable(active.progress, today);
   if (days < -available) {
-    return json({
-      error: available === 0
+    return planError("rewind_before_start", available === 0
         ? "You are already at your starting point."
-        : `You can move back ${available} more ${available === 1 ? "day" : "days"}.`,
+        : `You can move back ${available} more ${available === 1 ? "day" : "days"}.`, 400, {
       rewindAvailable: available,
-    }, { status: 400 });
+    });
+  }
+  const currentPlanDay = planDayPosition(active, today);
+  const nextPlanDay = currentPlanDay + days;
+  if (
+    active.plan.kind === "finite"
+    && (nextPlanDay < 0 || nextPlanDay >= active.plan.totalDays)
+  ) {
+    return planError(
+      "plan_boundary",
+      `This plan can only be adjusted between day 1 and day ${active.plan.totalDays}.`,
+      400,
+      { day: currentPlanDay + 1, totalDays: active.plan.totalDays },
+    );
   }
 
   const anchorDelta = -days;
   const modifier = `${anchorDelta >= 0 ? "+" : ""}${anchorDelta} days`;
-  await env.DB.prepare(
-    "UPDATE progress SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP WHERE reader_id = ?",
-  ).bind(modifier, reader.id).run();
+  const revision = profile.plan_revision;
+  const writeToken = crypto.randomUUID();
+  const guard = `EXISTS (
+    SELECT 1 FROM readers r JOIN reader_plans rp
+      ON rp.reader_id = r.id AND rp.plan_id = r.active_plan_id
+    WHERE r.id = ? AND r.active_plan_id = ? AND r.plan_revision = ?
+      AND r.time_zone = ? AND r.plan_write_token = ? AND rp.status = 'active'
+  )`;
+  const statements: D1PreparedStatement[] = [env.DB.prepare(
+    `UPDATE readers SET plan_write_token = ?
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token IS NULL`,
+  ).bind(writeToken, reader.id, active.plan.id, revision, profile.time_zone), env.DB.prepare(
+    `UPDATE reader_plan_progress
+     SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP
+     WHERE reader_id = ? AND plan_id = ? AND ${guard}`,
+  ).bind(
+    modifier, reader.id, active.plan.id,
+    reader.id, active.plan.id, revision, profile.time_zone, writeToken,
+  )];
+  if (active.plan.id === HORNER_PLAN.id) {
+    statements.push(env.DB.prepare(
+      `UPDATE progress SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND ${guard}`,
+    ).bind(modifier, reader.id, reader.id, active.plan.id, revision, profile.time_zone, writeToken));
+  }
+  // Materialize the plan clock independently from the track origins. This
+  // keeps finite metadata and selection on one bounded day while preserving
+  // the elapsed track anchors used for rewind.
+  statements.push(env.DB.prepare(
+    `UPDATE reader_plans
+     SET day_position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE reader_id = ? AND plan_id = ? AND status = 'active' AND ${guard}`,
+  ).bind(
+    nextPlanDay, today, reader.id, active.plan.id,
+    reader.id, active.plan.id, revision, profile.time_zone, writeToken,
+  ));
+  statements.push(env.DB.prepare(
+    `UPDATE readers SET plan_revision = plan_revision + 1, plan_write_token = NULL
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token = ?
+       AND EXISTS (
+         SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+           AND rp.plan_id = readers.active_plan_id AND rp.status = 'active'
+       )`,
+  ).bind(reader.id, active.plan.id, revision, profile.time_zone, writeToken));
+  const results = await env.DB.batch(statements);
+  if (results.at(-1)?.meta.changes !== 1) {
+    return planError("stale_plan_state", "The reading plan changed before this adjustment was saved.", 409);
+  }
 
-  const updatedProgress = await loadProgress(env.DB, reader.id, today);
-  const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
-  const readings = await attachVerses(env.DB, selectionsFromProgress(updatedProgress, today), translation);
+  const updatedState = await readerState(env.DB, reader.id);
+  if (!updatedState.active || updatedState.active.plan.id !== active.plan.id) {
+    return planError("stale_plan_state", "The reading plan changed before this adjustment was saved.", 409);
+  }
+  const translation = updatedState.profile.translation_preference;
+  const readings = await attachVerses(env.DB, selectionsFromProgress(updatedState.active, today), translation);
   return json({
     date: today,
     dateLabel: dateLabel(today),
-    rewindAvailable: rewindAvailable(updatedProgress, today),
+    rewindAvailable: rewindAvailable(updatedState.active.progress, today),
     translation: TRANSLATIONS[translation],
     readings,
+    plan: activePlanPayload(updatedState.active, today),
+    planRevision: revision + 1,
+  }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
+}
+
+const switchGuard = (hasActive: boolean): string => hasActive
+  ? `EXISTS (
+      SELECT 1 FROM readers r
+      WHERE r.id = ? AND r.active_plan_id = ? AND r.plan_revision = ?
+        AND r.time_zone = ? AND r.plan_write_token = ?
+    )`
+  : `EXISTS (
+      SELECT 1 FROM readers r WHERE r.id = ? AND r.active_plan_id IS NULL
+        AND r.plan_revision = ? AND r.time_zone = ? AND r.plan_write_token = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM reader_plans rp WHERE rp.reader_id = r.id AND rp.status = 'active'
+        )
+    )`;
+
+const switchGuardValues = (
+  id: string,
+  profile: ReaderProfile,
+  active: ActivePlanState | null,
+  writeToken: string,
+): unknown[] => active
+  ? [id, active.plan.id, profile.plan_revision, profile.time_zone, writeToken]
+  : [id, profile.plan_revision, profile.time_zone, writeToken];
+
+async function switchPlan(request: Request, env: RequestEnv): Promise<Response> {
+  let payload: { planId?: unknown; expectedPlanId?: unknown; revision?: unknown };
+  try {
+    payload = await request.json<{ planId?: unknown; expectedPlanId?: unknown; revision?: unknown }>();
+  } catch {
+    return planError("invalid_plan_switch", "The requested plan switch could not be read.", 400);
+  }
+  if (!("planId" in payload) || !("expectedPlanId" in payload)) {
+    return planError("invalid_plan_switch", "Provide the current and requested plan IDs.", 400);
+  }
+  const targetId = payload.planId;
+  const expectedPlanId = payload.expectedPlanId;
+  const revision = Number(payload.revision);
+  if (
+    (targetId !== null && (typeof targetId !== "string" || targetId.trim().length === 0))
+    || (expectedPlanId !== null && typeof expectedPlanId !== "string")
+    || !Number.isInteger(revision)
+    || revision < 0
+  ) {
+    return planError("invalid_plan_switch", "Provide valid plan IDs and a nonnegative revision.", 400);
+  }
+
+  const targetPlan = targetId === null ? null : planById(targetId);
+  if (targetId !== null && !targetPlan) {
+    return planError("unknown_plan", "That reading plan is not in the published catalog.", 404, { planId: targetId });
+  }
+
+  const reader = readerId(request);
+  let state: ReaderState;
+  try {
+    state = await readerState(env.DB, reader.id);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
+  const { profile, active, today } = state;
+  const currentId = active?.plan.id ?? null;
+  if (targetId === currentId) {
+    if (expectedPlanId !== currentId && revision + 1 === profile.plan_revision) {
+      return json({
+        ok: true,
+        idempotent: true,
+        date: today,
+        plan: active ? activePlanPayload(active, today) : null,
+        planRevision: profile.plan_revision,
+      }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
+    }
+    return planError("plan_already_active", targetId === null
+      ? "There is already no active reading plan."
+      : "That reading plan is already active.", 409);
+  }
+  if (expectedPlanId !== currentId || revision !== profile.plan_revision) {
+    return planError("stale_plan_state", "The active plan changed before this switch was saved.", 409, {
+      planId: currentId,
+      revision: profile.plan_revision,
+    });
+  }
+
+  let targetRow: ReaderPlanRow | undefined;
+  let targetProgress: PlanProgressRow[] = [];
+  if (targetPlan) {
+    const [targetRowResult, targetProgressResult] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT plan_id, status, started_on, day_position, anchor_date, completed_on
+         FROM reader_plans WHERE reader_id = ? AND plan_id = ?`,
+      ).bind(reader.id, targetPlan.id),
+      env.DB.prepare(
+        `SELECT track_id, position, anchor_date, completed_count
+         FROM reader_plan_progress WHERE reader_id = ? AND plan_id = ? ORDER BY track_id`,
+      ).bind(reader.id, targetPlan.id),
+    ]);
+    targetRow = targetRowResult.results[0] as ReaderPlanRow | undefined;
+    targetProgress = targetProgressResult.results as PlanProgressRow[];
+  }
+  if (targetRow && targetRow.status !== "paused") {
+    return planError(
+      targetRow.status === "finished" ? "plan_already_finished" : "inconsistent_plan_state",
+      targetRow.status === "finished"
+        ? "A finished finite plan cannot be resumed."
+        : "The requested plan is already active without matching the profile pointer.",
+      409,
+      { planId: targetRow.plan_id, status: targetRow.status },
+    );
+  }
+  if (targetRow && targetPlan) {
+    const rowsByTrack = new Map(targetProgress.map((row) => [row.track_id, row]));
+    const malformed = targetRow.anchor_date === null
+      || !validAnchorDate(targetRow.anchor_date, today)
+      || !Number.isInteger(targetRow.day_position)
+      || targetRow.day_position < 0
+      || targetProgress.length !== targetPlan.tracks.length
+      || targetProgress.some((row) => !targetPlan.tracks.some(({ id }) => id === row.track_id))
+      || targetPlan.tracks.some((track) => {
+        const row = rowsByTrack.get(track.id);
+        return !row
+          || row.anchor_date === null
+          || !validAnchorDate(row.anchor_date, today)
+          || !validStoredPosition(track, row.position)
+          || !validStoredPosition(track, originPosition(track, row.position, targetRow.day_position))
+          || !Number.isInteger(row.completed_count)
+          || row.completed_count < 0;
+      });
+    if (malformed) {
+      return planError("malformed_progress", "The paused plan has incomplete or invalid track progress.", 409, {
+        planId: targetPlan.id,
+      });
+    }
+  } else if (!targetRow && targetProgress.length > 0) {
+    return planError("inconsistent_plan_state", "The requested plan has progress without a plan row.", 409, {
+      planId: targetPlan?.id,
+    });
+  }
+
+  let outgoingComplete = false;
+  if (active) {
+    const currentSelection = selectPlanDay(active.plan, active.progress.map((row) => ({
+      trackId: row.track_id,
+      position: row.position,
+      anchorDate: row.anchor_date ?? today,
+    })), today);
+    outgoingComplete = currentSelection.status === "complete";
+  }
+  if (targetId === null && (!active || active.plan.kind !== "finite" || !outgoingComplete)) {
+    return planError(
+      "plan_not_complete",
+      "Only a completed finite plan can leave the profile without an active plan.",
+      409,
+    );
+  }
+
+  const writeToken = crypto.randomUUID();
+  const guard = switchGuard(Boolean(active));
+  const guardValues = switchGuardValues(reader.id, profile, active, writeToken);
+  const outgoingGuard = active
+    ? `${guard} AND EXISTS (
+        SELECT 1 FROM reader_plans current_plan
+        WHERE current_plan.reader_id = ? AND current_plan.plan_id = ?
+          AND current_plan.status = 'active'
+      )`
+    : guard;
+  const outgoingGuardValues = active
+    ? [...guardValues, reader.id, active.plan.id]
+    : guardValues;
+  const statements: D1PreparedStatement[] = [env.DB.prepare(
+    `UPDATE readers SET plan_write_token = ?
+     WHERE id = ? AND active_plan_id IS ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token IS NULL`,
+  ).bind(writeToken, reader.id, currentId, revision, profile.time_zone)];
+  if (active) {
+    const progressByTrack = new Map(active.progress.map((row) => [row.track_id, row]));
+    const materialized = active.plan.tracks.map((track) => {
+      const row = progressByTrack.get(track.id)!;
+      const selected = selectTrackEntry(
+        track,
+        row.position,
+        calendarDaysBetween(row.anchor_date ?? today, today),
+      );
+      return {
+        track,
+        position: selected.status === "active" ? selected.position : track.entries.length - 1,
+        completedCount: row.completed_count,
+      };
+    });
+    for (const item of materialized) {
+      statements.push(env.DB.prepare(
+        `UPDATE reader_plan_progress
+         SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND ${outgoingGuard}`,
+      ).bind(
+        item.position, today, reader.id, active.plan.id, item.track.id,
+        ...outgoingGuardValues,
+      ));
+    }
+    if (active.plan.id === HORNER_PLAN.id) {
+      for (const item of materialized) {
+        statements.push(env.DB.prepare(
+          `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE reader_id = ? AND list_id = ? AND ${outgoingGuard}`,
+        ).bind(item.position, today, reader.id, legacyListId(item.track), ...outgoingGuardValues));
+      }
+    }
+    const dayPosition = active.plan.kind === "finite" && outgoingComplete
+      ? active.plan.totalDays - 1
+      : planDayPosition(active, today);
+    statements.push(env.DB.prepare(
+      `UPDATE reader_plans SET status = ?, day_position = ?, anchor_date = ?, completed_on = ?,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND plan_id = ? AND status = 'active' AND ${outgoingGuard}`,
+    ).bind(
+      outgoingComplete ? "finished" : "paused",
+      dayPosition,
+      today,
+      outgoingComplete ? today : null,
+      reader.id,
+      active.plan.id,
+      ...outgoingGuardValues,
+    ));
+  }
+
+  const resumedTracks = targetPlan && targetRow
+    ? targetPlan.tracks.map((track) => {
+      const row = targetProgress.find(({ track_id }) => track_id === track.id)!;
+      return {
+        track,
+        position: originPosition(track, row.position, targetRow.day_position),
+        anchorDate: addCalendarDays(today, -targetRow.day_position),
+        completedCount: row.completed_count,
+      };
+    })
+    : [];
+  if (targetPlan && targetRow) {
+    for (const resumed of resumedTracks) {
+      statements.push(env.DB.prepare(
+        `UPDATE reader_plan_progress
+         SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND ${guard}`,
+      ).bind(
+        resumed.position, resumed.anchorDate,
+        reader.id, targetPlan.id, resumed.track.id,
+        ...guardValues,
+      ));
+    }
+    statements.push(env.DB.prepare(
+      `UPDATE reader_plans SET status = 'active', anchor_date = ?, completed_on = NULL,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND plan_id = ? AND status = 'paused' AND ${guard}`,
+    ).bind(today, reader.id, targetPlan.id, ...guardValues));
+  } else if (targetPlan) {
+    statements.push(env.DB.prepare(
+      `INSERT INTO reader_plans (
+         reader_id, plan_id, status, started_on, day_position, anchor_date, completed_on, updated_at
+       ) SELECT ?, ?, 'active', ?, 0, ?, NULL, CURRENT_TIMESTAMP WHERE ${guard}`,
+    ).bind(reader.id, targetPlan.id, today, today, ...guardValues));
+    for (const track of targetPlan.tracks) {
+      statements.push(env.DB.prepare(
+        `INSERT INTO reader_plan_progress (
+           reader_id, plan_id, track_id, position, anchor_date, completed_count, updated_at
+         ) SELECT ?, ?, ?, 0, ?, 0, CURRENT_TIMESTAMP WHERE ${guard}`,
+      ).bind(reader.id, targetPlan.id, track.id, today, ...guardValues));
+    }
+  }
+
+  if (targetPlan?.id === HORNER_PLAN.id) {
+    for (const track of HORNER_PLAN.tracks) {
+      const resumed = resumedTracks.find((item) => item.track.id === track.id);
+      const position = resumed?.position ?? 0;
+      const anchorDate = resumed?.anchorDate ?? today;
+      const completedCount = resumed?.completedCount ?? 0;
+      statements.push(env.DB.prepare(
+        `INSERT INTO progress (reader_id, list_id, position, anchor_date, completed_count, updated_at)
+         SELECT ?, ?, ?, ?, ?, CURRENT_TIMESTAMP WHERE ${guard}
+         ON CONFLICT (reader_id, list_id) DO UPDATE SET
+           position = excluded.position, anchor_date = excluded.anchor_date,
+           completed_count = excluded.completed_count, updated_at = excluded.updated_at`,
+      ).bind(
+        reader.id, legacyListId(track), position, anchorDate, completedCount,
+        ...guardValues,
+      ));
+    }
+  }
+
+  // Pointer/revision CAS is last. Every preceding write is guarded by this
+  // same expected tuple, and D1 rolls back the whole batch on a SQL failure.
+  const targetActiveCheck = targetPlan
+    ? `EXISTS (
+         SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+           AND rp.plan_id = ? AND rp.status = 'active'
+       )`
+    : `NOT EXISTS (
+         SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id AND rp.status = 'active'
+       )`;
+  statements.push(env.DB.prepare(
+    `UPDATE readers SET active_plan_id = ?, plan_revision = plan_revision + 1,
+       plan_switch_epoch = plan_switch_epoch + 1, plan_write_token = NULL
+     WHERE id = ? AND active_plan_id IS ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token = ?
+       AND ${targetActiveCheck}`,
+  ).bind(
+    targetPlan?.id ?? null,
+    reader.id,
+    currentId,
+    revision,
+    profile.time_zone,
+    writeToken,
+    ...(targetPlan ? [targetPlan.id] : []),
+  ));
+
+  const results = await env.DB.batch(statements);
+  if (results.at(-1)?.meta.changes !== 1) {
+    return planError("stale_plan_state", "The active plan changed before this switch was saved.", 409);
+  }
+  const updated = await readerState(env.DB, reader.id);
+  return json({
+    ok: true,
+    date: updated.today,
+    plan: updated.active ? activePlanPayload(updated.active, updated.today) : null,
+    planRevision: revision + 1,
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
@@ -703,9 +1804,14 @@ async function saveSchedule(request: Request, env: RequestEnv): Promise<Response
 
   const reader = readerId(request);
   await ensureReader(env.DB, reader.id);
+  try {
+    await rebaseReaderTimeZone(env.DB, reader.id, timeZone);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
   await env.DB.prepare(
-    "UPDATE readers SET time_zone = ?, delivery_hour = ? WHERE id = ?",
-  ).bind(timeZone, deliveryHour, reader.id).run();
+    "UPDATE readers SET delivery_hour = ? WHERE id = ?",
+  ).bind(deliveryHour, reader.id).run();
   return json({ ok: true, timeZone, deliveryHour });
 }
 
@@ -766,10 +1872,15 @@ async function saveEmailSettings(request: Request, env: RequestEnv): Promise<Res
   await ensureReader(env.DB, reader.id);
   const profile = await env.DB.prepare("SELECT email FROM readers WHERE id = ?").bind(reader.id).first<{ email: string | null }>();
   if (!profile?.email) return json({ error: "Add your email before turning on delivery." }, { status: 400 });
+  try {
+    await rebaseReaderTimeZone(env.DB, reader.id, timeZone);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
   await env.DB.prepare(
-    `UPDATE readers SET emails_enabled = ?, email_content_preference = ?, time_zone = ?, delivery_hour = ?
+    `UPDATE readers SET emails_enabled = ?, email_content_preference = ?, delivery_hour = ?
      WHERE id = ?`,
-  ).bind(Number(payload.enabled), payload.contentPreference, timeZone, deliveryHour, reader.id).run();
+  ).bind(Number(payload.enabled), payload.contentPreference, deliveryHour, reader.id).run();
   return json({
     ok: true,
     emailsEnabled: payload.enabled,
@@ -1341,14 +2452,28 @@ async function debugInfo(env: RequestEnv): Promise<Response> {
   });
 }
 
-// Pulls every anchor of the current reader back one day, so the next load of
-// the reading page shows what tomorrow would have shown. Presses stack.
+// Use the same revision-guarded active-plan adjustment as the profile API so
+// preview debugging exercises the new authoritative state instead of only the
+// legacy Horner rollback table. Presses stack.
 async function debugAdvanceDay(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
-  await env.DB.prepare(
-    "UPDATE progress SET anchor_date = date(anchor_date, '-1 day') WHERE reader_id = ? AND anchor_date IS NOT NULL",
-  ).bind(reader.id).run();
-  return json({ ok: true });
+  let state: ReaderState;
+  try {
+    state = await readerState(env.DB, reader.id);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
+  if (!state.active) return planError("no_active_plan", "Choose a reading plan before advancing the day.", 409);
+  const adjusted = new Request(request.url, {
+    method: "PUT",
+    headers: request.headers,
+    body: JSON.stringify({
+      days: 1,
+      planId: state.active.plan.id,
+      revision: state.profile.plan_revision,
+    }),
+  });
+  return adjustProgress(adjusted, env);
 }
 
 // Clears the per-day idempotency markers so a delivery can be rehearsed again
@@ -1466,6 +2591,10 @@ export default {
     if (request.method === "PUT" && url.pathname === "/api/profile/progress") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return session("primary", adjustProgress);
+    }
+    if (request.method === "PUT" && url.pathname === "/api/profile/plan") {
+      if (!sameOrigin(request)) return planError("cross_origin", "Cross-origin request rejected", 403);
+      return session("primary", switchPlan);
     }
 
     if (request.method === "PUT" && url.pathname === "/api/profile/preferences") {

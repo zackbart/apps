@@ -63,6 +63,17 @@ describe("reading-plan migration", () => {
         WHERE name = 'active_plan_id'
       `)[0];
       expect(activePlan).toEqual({ notnull: 0, dflt_value: "'horner'" });
+      expect(rows<{ notnull: number; dflt_value: string }>(db, `
+        SELECT "notnull", dflt_value FROM pragma_table_info('readers')
+        WHERE name = 'plan_revision'
+      `)).toEqual([{ notnull: 1, dflt_value: "0" }]);
+      expect(rows<{ name: string; notnull: number; dflt_value: string | null }>(db, `
+        SELECT name, "notnull", dflt_value FROM pragma_table_info('readers')
+        WHERE name IN ('plan_write_token', 'plan_switch_epoch') ORDER BY name
+      `)).toEqual([
+        { name: "plan_switch_epoch", notnull: 1, dflt_value: "0" },
+        { name: "plan_write_token", notnull: 0, dflt_value: null },
+      ]);
       expect(rows<{ type: string; name: string }>(db, `
         SELECT type, name FROM sqlite_master
         WHERE name IN (
@@ -70,12 +81,17 @@ describe("reading-plan migration", () => {
           'reader_plans_active_reader', 'readers_active_plan',
           'readers_active_plan_email_delivery',
           'readers_default_horner_plan', 'progress_insert_horner_plan',
-          'progress_update_horner_plan', 'progress_delete_horner_plan'
+          'progress_update_horner_plan', 'progress_delete_horner_plan',
+          'progress_insert_plan_revision', 'progress_update_plan_revision',
+          'progress_delete_plan_revision'
         ) ORDER BY name
       `)).toEqual([
         { type: "trigger", name: "progress_delete_horner_plan" },
+        { type: "trigger", name: "progress_delete_plan_revision" },
         { type: "trigger", name: "progress_insert_horner_plan" },
+        { type: "trigger", name: "progress_insert_plan_revision" },
         { type: "trigger", name: "progress_update_horner_plan" },
+        { type: "trigger", name: "progress_update_plan_revision" },
         { type: "table", name: "reader_plan_progress" },
         { type: "table", name: "reader_plans" },
         { type: "index", name: "reader_plans_active_reader" },
@@ -93,8 +109,8 @@ describe("reading-plan migration", () => {
         ) VALUES ('gap-reader', 1, 12, 4, '2026-07-01', '2026-08-07 09:31:00');
       `);
       expect(rows(db, `
-        SELECT id, active_plan_id FROM readers WHERE id = 'gap-reader'
-      `)).toEqual([{ id: "gap-reader", active_plan_id: "horner" }]);
+        SELECT id, active_plan_id, plan_revision FROM readers WHERE id = 'gap-reader'
+      `)).toEqual([{ id: "gap-reader", active_plan_id: "horner", plan_revision: 1 }]);
       expect(rows(db, `
         SELECT reader_id, plan_id, status, started_on, day_position, anchor_date, completed_on
         FROM reader_plans WHERE reader_id = 'gap-reader'
@@ -139,6 +155,25 @@ describe("reading-plan migration", () => {
         SELECT day_position, anchor_date FROM reader_plans
         WHERE reader_id = 'gap-reader' AND plan_id = 'horner'
       `)).toEqual([{ day_position: 0, anchor_date: "2026-07-02" }]);
+      expect(rows(db, "SELECT plan_revision FROM readers WHERE id = 'gap-reader'"))
+        .toEqual([{ plan_revision: 2 }]);
+
+      // A new-Worker batch holds a request token while it mirrors its own
+      // legacy write, so the batch's final CAS remains the single revision
+      // and the Worker-owned split plan clock is not overwritten.
+      db.exec(`
+        UPDATE reader_plans SET day_position = 7, anchor_date = '2026-08-07'
+        WHERE reader_id = 'gap-reader' AND plan_id = 'horner';
+        UPDATE readers SET plan_write_token = 'request-1' WHERE id = 'gap-reader';
+        UPDATE progress SET position = 14 WHERE reader_id = 'gap-reader' AND list_id = 1;
+      `);
+      expect(rows(db, "SELECT plan_revision FROM readers WHERE id = 'gap-reader'"))
+        .toEqual([{ plan_revision: 2 }]);
+      expect(rows(db, `
+        SELECT day_position, anchor_date FROM reader_plans
+        WHERE reader_id = 'gap-reader' AND plan_id = 'horner'
+      `)).toEqual([{ day_position: 7, anchor_date: "2026-08-07" }]);
+      db.exec("UPDATE readers SET plan_write_token = NULL WHERE id = 'gap-reader'");
 
       db.exec("DELETE FROM progress WHERE reader_id = 'gap-reader' AND list_id = 1");
       expect(rows(db, `
@@ -148,6 +183,48 @@ describe("reading-plan migration", () => {
         SELECT anchor_date FROM reader_plans
         WHERE reader_id = 'gap-reader' AND plan_id = 'horner'
       `)).toEqual([{ anchor_date: null }]);
+      expect(rows(db, "SELECT plan_revision FROM readers WHERE id = 'gap-reader'"))
+        .toEqual([{ plan_revision: 3 }]);
+
+      db.exec(`
+        UPDATE reader_plans SET status = 'paused'
+        WHERE reader_id = 'gap-reader' AND plan_id = 'horner';
+        UPDATE readers SET active_plan_id = NULL WHERE id = 'gap-reader';
+        INSERT INTO progress (reader_id, list_id, position, anchor_date)
+        VALUES ('gap-reader', 2, 7, '2026-08-07');
+        UPDATE progress SET position = 8 WHERE reader_id = 'gap-reader' AND list_id = 2;
+        DELETE FROM progress WHERE reader_id = 'gap-reader' AND list_id = 2;
+      `);
+      expect(rows(db, "SELECT plan_revision FROM readers WHERE id = 'gap-reader'"))
+        .toEqual([{ plan_revision: 3 }]);
+
+      // Rollback safety wins over distinguishing an old deployed Worker from
+      // a stale old tab: while Horner is active, the bridge remains
+      // authoritative even after A -> B -> A.
+      db.exec(`
+        UPDATE reader_plans SET status = 'active'
+        WHERE reader_id = 'gap-reader' AND plan_id = 'horner';
+        UPDATE reader_plans SET day_position = 411, anchor_date = '2026-08-07'
+        WHERE reader_id = 'gap-reader' AND plan_id = 'horner';
+        UPDATE readers SET active_plan_id = 'horner', plan_switch_epoch = 1
+        WHERE id = 'gap-reader';
+        INSERT INTO progress (reader_id, list_id, position, anchor_date)
+        VALUES ('gap-reader', 2, 41, '2025-01-01');
+      `);
+      expect(rows(db, `
+        SELECT track_id, position, anchor_date FROM reader_plan_progress
+        WHERE reader_id = 'gap-reader' AND plan_id = 'horner' AND track_id = 'law'
+      `)).toEqual([{ track_id: "law", position: 41, anchor_date: "2025-01-01" }]);
+      expect(rows(db, `
+        SELECT day_position, anchor_date FROM reader_plans
+        WHERE reader_id = 'gap-reader' AND plan_id = 'horner'
+      `)).toEqual([{ day_position: 0, anchor_date: "2025-01-01" }]);
+      expect(rows(db, "SELECT plan_revision FROM readers WHERE id = 'gap-reader'"))
+        .toEqual([{ plan_revision: 4 }]);
+      expect(() => db.exec("UPDATE readers SET plan_write_token = '' WHERE id = 'gap-reader'"))
+        .toThrow(/CHECK constraint failed/);
+      expect(() => db.exec("UPDATE readers SET plan_switch_epoch = -1 WHERE id = 'gap-reader'"))
+        .toThrow(/CHECK constraint failed/);
       expect(rows(db, "PRAGMA foreign_key_check")).toEqual([]);
     } finally {
       db.close();
@@ -188,14 +265,14 @@ describe("reading-plan migration", () => {
         SELECT reader_id, list_id, position, completed_count, anchor_date, updated_at
         FROM progress ORDER BY reader_id, list_id
       `);
-      applyMigrations(db, 14, 13);
+      applyMigrations(db, 15, 13);
 
       expect(rows(db, `
-        SELECT id, active_plan_id FROM readers ORDER BY id
+        SELECT id, active_plan_id, plan_revision FROM readers ORDER BY id
       `)).toEqual([
-        { id: "no-progress", active_plan_id: "horner" },
-        { id: "partial", active_plan_id: "horner" },
-        { id: "veteran", active_plan_id: "horner" },
+        { id: "no-progress", active_plan_id: "horner", plan_revision: 0 },
+        { id: "partial", active_plan_id: "horner", plan_revision: 0 },
+        { id: "veteran", active_plan_id: "horner", plan_revision: 0 },
       ]);
       expect(rows(db, `
         SELECT reader_id, plan_id, status, started_on, day_position, anchor_date, completed_on
@@ -394,10 +471,12 @@ describe("reading-plan migration", () => {
           reader_id, list_id, position, completed_count, anchor_date, updated_at
         ) VALUES ('wrangler-veteran', 3, 41, 8, '2026-05-06', '2026-08-07 12:00:00');
       `);
-      copyFileSync(join(MIGRATIONS, files[13]), join(migrations, files[13]));
-      expect(apply(preFeaturePersistence)).toContain("0014_reading_plan_state.sql");
+      for (const file of files.slice(13)) copyFileSync(join(MIGRATIONS, file), join(migrations, file));
+      const expandedApply = apply(preFeaturePersistence);
+      expect(expandedApply).toContain("0014_reading_plan_state.sql");
+      expect(expandedApply).toContain("0015_plan_revision.sql");
       const backfill = execute(preFeaturePersistence, `
-        SELECT r.active_plan_id, rp.status, rp.anchor_date, rpp.track_id,
+        SELECT r.active_plan_id, r.plan_revision, rp.status, rp.anchor_date, rpp.track_id,
           rpp.position, rpp.completed_count, rpp.anchor_date AS track_anchor
         FROM readers r
         JOIN reader_plans rp ON rp.reader_id = r.id AND rp.plan_id = 'horner'
@@ -409,7 +488,9 @@ describe("reading-plan migration", () => {
       }
       expect(apply(preFeaturePersistence)).toContain("No migrations to apply");
 
-      expect(apply(freshPersistence)).toContain("0014_reading_plan_state.sql");
+      const freshApply = apply(freshPersistence);
+      expect(freshApply).toContain("0014_reading_plan_state.sql");
+      expect(freshApply).toContain("0015_plan_revision.sql");
       execute(freshPersistence, "INSERT INTO readers (id) VALUES ('wrangler-fresh')");
       const fresh = execute(freshPersistence, `
         SELECT r.active_plan_id, rp.plan_id, rp.status

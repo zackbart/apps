@@ -11,6 +11,9 @@ export type Reading = {
   listId: number;
   listName: string;
   listLength?: number;
+  planId?: string;
+  trackId?: string;
+  trackName?: string;
   position?: number;
   reference: string;
   bookCode: string;
@@ -19,7 +22,33 @@ export type Reading = {
   audio: AudioChapter | null;
 };
 export type ListOption = { position: number; reference: string };
-export type ProfileList = { id: number; name: string; position: number; options: ListOption[] };
+export type ProfileList = { id: number | string; trackId: string; name: string; position: number; options: ListOption[] };
+export type PlanTrackMetadata = {
+  id: string;
+  name: string;
+  summary: string;
+  kind: "repeat" | "finite";
+  length: number;
+};
+export type ActivePlanMetadata = {
+  id: string;
+  name: string;
+  shortName: string;
+  kind: "repeat" | "finite";
+  dailyLoad: string;
+  duration: string;
+  shape: string;
+  blurb: string;
+  method: readonly string[];
+  attribution: string;
+  source: string | null;
+  status: "active" | "complete";
+  /** Zero-based persisted/virtual position; `day` is the one-based display value. */
+  dayPosition: number;
+  day: number;
+  totalDays: number | null;
+  tracks: PlanTrackMetadata[];
+};
 export type FontPreference = "lexend" | "crimson-pro" | "lora" | "eb-garamond" | "cardo";
 export type { TranslationPreference };
 export type Translation = TranslationDetails;
@@ -38,6 +67,8 @@ export type Profile = {
   kindleSender: string | null;
   timeZone: string;
   deliveryHour: number;
+  plan: ActivePlanMetadata | null;
+  planRevision: number;
   lists: ProfileList[];
 };
 
@@ -54,6 +85,10 @@ export type ReadingsPayload = {
   rewindAvailable: number;
   translation: Translation;
   readings: Reading[];
+  // Optional only because the unchanged Horner offline snapshot builder still
+  // produces the pre-plan-aware shape in this rollout.
+  plan?: ActivePlanMetadata | null;
+  planRevision?: number;
 };
 export type Bootstrap = ReadingsPayload & { profile: BootstrapProfile };
 
