@@ -5,6 +5,7 @@ const dist = new URL("../dist/", import.meta.url);
 const astro = new URL("_astro/", dist);
 const serviceWorker = new URL("sw.js", dist);
 const sourceRoot = new URL("../src/", import.meta.url);
+const audioSource = new URL("audio.ts", sourceRoot);
 
 const emitted = await readdir(astro);
 const assets = emitted
@@ -75,6 +76,9 @@ await addSourceEntries(sourceRoot, "source");
 releaseEntries.push({ url: "source/public/sw.js", contents: await readFile(serviceWorker) });
 
 const source = await readFile(serviceWorker, "utf8");
+const audioSourceText = await readFile(audioSource, "utf8");
+const audioVersion = audioSourceText.match(/export const AUDIO_ASSET_VERSION = "([^"]+)";/)?.[1];
+if (!audioVersion) throw new Error("AUDIO_ASSET_VERSION is missing from src/audio.ts");
 const injectArray = (input, marker, urls) => {
   const markerAt = input.indexOf(marker);
   if (markerAt < 0) throw new Error(`Service-worker marker is missing: ${marker}`);
@@ -88,8 +92,14 @@ const shellVersion = releaseVersion(releaseEntries);
 let withManifest = injectArray(source, "/* __PRECACHE_MANIFEST__ */", shellUrls);
 withManifest = injectArray(withManifest, "/* __CORE_FONT_MANIFEST__ */", coreFonts);
 withManifest = injectArray(withManifest, "/* __FONT_MANIFEST__ */", fonts);
-const output = withManifest.replace("__SHELL_VERSION__", shellVersion);
-if (output === withManifest) throw new Error("Service-worker shell version token is missing");
+if (!withManifest.includes("__SHELL_VERSION__")) throw new Error("Service-worker shell version token is missing");
+if (!withManifest.includes("__AUDIO_ASSET_VERSION__")) throw new Error("Service-worker audio version token is missing");
+const output = withManifest
+  .replace("__SHELL_VERSION__", shellVersion)
+  .replace("__AUDIO_ASSET_VERSION__", audioVersion);
+if (output.includes("__SHELL_VERSION__") || output.includes("__AUDIO_ASSET_VERSION__")) {
+  throw new Error("Service-worker build tokens were not fully replaced");
+}
 await writeFile(serviceWorker, output);
 
 // Astro emits the same placeholder on every BaseLayout page. Replacing it
