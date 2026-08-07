@@ -69,6 +69,10 @@ html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:1
 * { box-sizing:border-box; }
 html {
   font-size:16px;
+  /* Keep the browser canvas on the chosen surface during overscroll and while
+     the body is still being laid out; this complements the pre-paint chrome
+     color instead of letting a dark or sepia page flash through white. */
+  background:var(--paper);
   /* The page moves in one direction: down the reading and back up. No pinch,
      no double-tap-to-zoom, and no sideways drift — nothing here is ever wider
      than the column, so a horizontal pan could only ever be the page sliding
