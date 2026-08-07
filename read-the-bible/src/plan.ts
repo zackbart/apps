@@ -236,6 +236,15 @@ const entriesForBooks = (bookCodes: readonly string[]): PlanDayEntry[] =>
     }));
   });
 
+const labeledEntriesForBooks = (bookCodes: readonly string[]): PlanDayEntry[] =>
+  entriesForBooks(bookCodes).map((entry) => {
+    const chapter = entry.chapters[0];
+    return {
+      chapters: entry.chapters,
+      label: `${chapter.bookName} ${chapter.chapter}`,
+    };
+  });
+
 export const HORNER_PLAN: HornerPlan = {
   id: "horner",
   name: "Grant Horner’s Ten Lists",
@@ -258,7 +267,31 @@ export const HORNER_PLAN: HornerPlan = {
   })),
 };
 
-export const PLAN_CATALOG: readonly ReadingPlan[] = [HORNER_PLAN];
+export const GOSPELS_PLAN: FinitePlan = {
+  id: "gospels",
+  name: "The Gospels in 89 Days",
+  shortName: "The Gospels",
+  kind: "finite",
+  totalDays: 89,
+  dailyLoad: "1 chapter",
+  duration: "89 days",
+  shape: "Start to finish, once",
+  blurb: "Matthew through John, one chapter a day. A first plan, or a shorter season between longer ones.",
+  method: [
+    "Four accounts of the same three years, read straight through at one chapter a day.",
+    "It is the smallest daily commitment of the four plans, and the one most people finish.",
+  ],
+  attribution: "Curated for Read the Bible",
+  tracks: [{
+    id: "gospels",
+    name: "Gospels",
+    summary: "Matthew, Mark, Luke, John",
+    kind: "finite",
+    entries: labeledEntriesForBooks(["MAT", "MRK", "LUK", "JHN"]),
+  }],
+};
+
+export const PLAN_CATALOG: readonly ReadingPlan[] = [HORNER_PLAN, GOSPELS_PLAN];
 
 export const planById = (id: string): ReadingPlan | undefined =>
   PLAN_CATALOG.find((plan) => plan.id === id);
@@ -289,6 +322,7 @@ export const planScheduleFingerprint = (plan: ReadingPlan): string => {
 
 export const PUBLISHED_PLAN_SCHEDULES: Readonly<Record<string, string>> = Object.freeze({
   horner: "e562f140",
+  gospels: "8bef401f",
 });
 
 export class PlanCatalogValidationError extends Error {

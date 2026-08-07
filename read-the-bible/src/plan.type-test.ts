@@ -1,4 +1,4 @@
-import { HORNER_PLAN } from "./plan";
+import { GOSPELS_PLAN, HORNER_PLAN } from "./plan";
 
 // This function is never called. Keeping it in the normal tsc input makes the
 // public declaration's immutability part of `npm run check`: if a future
@@ -17,3 +17,12 @@ const assertReadonlyHornerSurface = (): void => {
 };
 
 void assertReadonlyHornerSurface;
+
+const assertReadonlyFiniteSurface = (): void => {
+  // @ts-expect-error a finite plan's published schedule is readonly
+  GOSPELS_PLAN.tracks[0].entries.push({ chapters: [] });
+  // @ts-expect-error a finite plan's published duration is readonly
+  GOSPELS_PLAN.totalDays = 90;
+};
+
+void assertReadonlyFiniteSurface;

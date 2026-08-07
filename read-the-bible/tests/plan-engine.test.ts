@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   BIBLE_BOOKS,
+  GOSPELS_PLAN,
   HORNER_PLAN,
   PLAN_CATALOG,
   PUBLISHED_PLAN_SCHEDULES,
@@ -93,10 +94,9 @@ const expectCatalogError = (plans: readonly ReadingPlan[], ...parts: string[]): 
 };
 
 describe("published Horner catalog", () => {
-  it("contains only the complete Horner plan with stable track identities", () => {
-    expect(PLAN_CATALOG).toHaveLength(1);
+  it("contains the complete Horner plan with stable track identities", () => {
+    expect(PLAN_CATALOG).toContain(HORNER_PLAN);
     expect(planById("horner")).toBe(HORNER_PLAN);
-    expect(planById("chronological")).toBeUndefined();
     expect(HORNER_PLAN.tracks.map(({ id }) => id)).toEqual([
       "gospels", "law", "paul-hebrews", "letters", "wisdom",
       "psalms", "proverbs", "history", "prophets", "acts",
@@ -163,6 +163,103 @@ describe("published Horner catalog", () => {
     expect(BIBLE_BOOKS.reduce((sum, { chapters }) => sum + chapters, 0)).toBe(1189);
     expect(BIBLE_BOOKS.find(({ code }) => code === "GEN")?.chapters).toBe(50);
     expect(BIBLE_BOOKS.find(({ code }) => code === "REV")?.chapters).toBe(22);
+  });
+});
+
+describe("published Gospels catalog", () => {
+  const gospelBooks = [
+    { bookCode: "MAT", bookName: "Matthew", chapters: 28 },
+    { bookCode: "MRK", bookName: "Mark", chapters: 16 },
+    { bookCode: "LUK", bookName: "Luke", chapters: 24 },
+    { bookCode: "JHN", bookName: "John", chapters: 21 },
+  ] as const;
+  const expectedChapters = gospelBooks.flatMap(({ bookCode, bookName, chapters }) =>
+    Array.from({ length: chapters }, (_, index) => ({ bookCode, bookName, chapter: index + 1 })));
+
+  it("matches the approved Ledger metadata exactly", () => {
+    expect(PLAN_CATALOG).toContain(GOSPELS_PLAN);
+    expect(planById("gospels")).toBe(GOSPELS_PLAN);
+    expect(GOSPELS_PLAN).toMatchObject({
+      id: "gospels",
+      name: "The Gospels in 89 Days",
+      shortName: "The Gospels",
+      kind: "finite",
+      totalDays: 89,
+      dailyLoad: "1 chapter",
+      duration: "89 days",
+      shape: "Start to finish, once",
+      blurb: "Matthew through John, one chapter a day. A first plan, or a shorter season between longer ones.",
+      method: [
+        "Four accounts of the same three years, read straight through at one chapter a day.",
+        "It is the smallest daily commitment of the four plans, and the one most people finish.",
+      ],
+      attribution: "Curated for Read the Bible",
+    });
+    expect(GOSPELS_PLAN.tracks.map(({ id, name, summary, kind }) => ({ id, name, summary, kind }))).toEqual([{
+      id: "gospels",
+      name: "Gospels",
+      summary: "Matthew, Mark, Luke, John",
+      kind: "finite",
+    }]);
+  });
+
+  it("contains every Gospel chapter exactly once in canonical order", () => {
+    expect(GOSPELS_PLAN.tracks).toHaveLength(1);
+    expect(GOSPELS_PLAN.tracks[0].legacyListId).toBeUndefined();
+    const entries = GOSPELS_PLAN.tracks[0].entries;
+    expect(entries).toHaveLength(89);
+    expect(entries.every(({ chapters }) => chapters.length === 1)).toBe(true);
+    expect(entries.flatMap(({ chapters }) => chapters)).toEqual(expectedChapters);
+    expect(entries.map(({ label }) => label)).toEqual(expectedChapters.map(
+      ({ bookName, chapter }) => `${bookName} ${chapter}`,
+    ));
+    expect(new Set(entries.flatMap(({ chapters }) => chapters.map(
+      ({ bookCode, chapter }) => `${bookCode}.${chapter}`,
+    ))).size).toBe(89);
+  });
+
+  it("pins its published schedule and finite boundaries", () => {
+    expect(planScheduleFingerprint(GOSPELS_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES.gospels);
+    expect([
+      0, 27, 28, 43, 44, 67, 68, 88,
+    ].map((index) => GOSPELS_PLAN.tracks[0].entries[index].chapters)).toEqual([
+      [wholeChapter("MAT", 1)],
+      [wholeChapter("MAT", 28)],
+      [wholeChapter("MRK", 1)],
+      [wholeChapter("MRK", 16)],
+      [wholeChapter("LUK", 1)],
+      [wholeChapter("LUK", 24)],
+      [wholeChapter("JHN", 1)],
+      [wholeChapter("JHN", 21)],
+    ]);
+
+    const progress = [{ trackId: "gospels", position: 0, anchorDate: "2026-01-01" }];
+    expect(selectPlanDay(GOSPELS_PLAN, progress, "2026-01-01")).toMatchObject({
+      status: "active",
+      isFinalDay: false,
+      entries: [{ position: 0, entry: { label: "Matthew 1" } }],
+    });
+    expect(selectPlanDay(GOSPELS_PLAN, progress, "2026-03-30")).toMatchObject({
+      status: "active",
+      isFinalDay: true,
+      entries: [{ position: 88, entry: { label: "John 21" } }],
+    });
+    expect(selectPlanDay(GOSPELS_PLAN, progress, "2026-03-31")).toEqual({
+      planId: "gospels",
+      status: "complete",
+      entries: [],
+      completedTrackIds: ["gospels"],
+      isFinalDay: false,
+    });
+  });
+
+  it("is deeply immutable at runtime", () => {
+    expect(Object.isFrozen(GOSPELS_PLAN)).toBe(true);
+    expect(Object.isFrozen(GOSPELS_PLAN.method)).toBe(true);
+    expect(Object.isFrozen(GOSPELS_PLAN.tracks[0])).toBe(true);
+    expect(Object.isFrozen(GOSPELS_PLAN.tracks[0].entries)).toBe(true);
+    expect(Object.isFrozen(GOSPELS_PLAN.tracks[0].entries[0])).toBe(true);
+    expect(Object.isFrozen(GOSPELS_PLAN.tracks[0].entries[0].chapters[0])).toBe(true);
   });
 });
 
