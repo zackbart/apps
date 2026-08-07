@@ -22,10 +22,17 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   <main class="page col" id="today">
     <div class="page-head">
-      <span id="chapter-list">Loading…</span>
+      <span id="chapter-list">Today</span>
       <span class="spacer"></span>
-      <button class="page-date" id="today-date" type="button" aria-haspopup="dialog" aria-label="Adjust your reading place" disabled></button>
+      <span class="page-date" id="today-date"></span>
     </div>
+
+    <button class="ledger" id="plan-ledger" type="button" aria-haspopup="dialog" disabled>
+      <span class="ledger-name" id="ledger-name">Loading plan…</span>
+      <span class="ledger-place" id="ledger-place"></span>
+      <span class="ledger-caret" aria-hidden="true"></span>
+      <svg class="ledger-fill" aria-hidden="true" viewBox="0 0 100 1" preserveAspectRatio="none"><line id="ledger-progress" x1="0" y1="0.5" x2="0" y2="0.5" /></svg>
+    </button>
 
     <div id="reading-view">
       <!-- Reading and listening are two views of the same day, so the switch
@@ -57,7 +64,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
         <div class="colophon">
           <p id="translation-note"></p>
-          <p>The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="/about">explained here</a>.</p>
+          <p id="plan-note"></p>
         </div>
       </div>
     </div>
@@ -136,7 +143,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     <button class="dock-type" id="dock-type" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Type and surface">Aa</button>
   </nav>
 
-  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s ten" metaId="day-sheet-meta">
+  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s reading" metaId="day-sheet-meta">
     <div id="day-list"></div>
   </Sheet>
 
@@ -160,13 +167,14 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     </section>
   </Sheet>
 
-  <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
+  <Sheet id="place-sheet" label="Your reading plan and place" title="Your plan">
+    <p class="place-plan" id="place-plan"></p>
     <p class="place-copy">Missed a day? Move today’s reading back. Tomorrow will continue from the new place.</p>
     <div class="place-turner" aria-label="Progress adjustment">
       <button class="place-arrow" id="place-back" type="button" aria-label="Move one day back">←</button>
       <div class="place-folio">
         <strong id="place-shift">Today</strong>
-        <span>across all ten lists</span>
+        <span id="place-context">in your reading plan</span>
       </div>
       <button class="place-arrow" id="place-forward" type="button" aria-label="Move one day forward">→</button>
     </div>
@@ -201,7 +209,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
     detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending,
     type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload,
-    type Translation, type TranslationPreference,
+    type TranslationPreference,
   } from "../client/shared";
   import {
     invalidateReadingSnapshots, markReadingReady, prefetchTomorrow, readCachedToday,
@@ -224,13 +232,18 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const chapterSub = byId<HTMLElement>("chapter-sub");
   const chapterText = byId<HTMLElement>("chapter-text");
   const readingEnd = byId<HTMLElement>("reading-end");
-  const todayDate = byId<HTMLButtonElement>("today-date");
+  const todayDate = byId<HTMLElement>("today-date");
   const welcome = byId<HTMLElement>("welcome");
   const emailForm = byId<HTMLFormElement>("email-form");
   const profileEmail = byId<HTMLInputElement>("profile-email");
   const welcomeMessage = byId<HTMLElement>("welcome-message");
   const translationNote = byId<HTMLElement>("translation-note");
   const chapterListen = byId<HTMLButtonElement>("chapter-listen");
+  const planLedger = byId<HTMLButtonElement>("plan-ledger");
+  const ledgerName = byId<HTMLElement>("ledger-name");
+  const ledgerPlace = byId<HTMLElement>("ledger-place");
+  const ledgerProgress = document.querySelector<SVGLineElement>("#ledger-progress")!;
+  const planNote = byId<HTMLElement>("plan-note");
 
   const dock = byId<HTMLElement>("dock");
   const dockPrev = byId<HTMLButtonElement>("dock-prev");
@@ -240,6 +253,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const dockCount = byId<HTMLElement>("dock-count");
   const dayList = byId<HTMLElement>("day-list");
   const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
+  const daySheetTitle = byId<HTMLElement>("day-sheet").querySelector<HTMLElement>(".sheet-title h2")!;
   const placeBack = byId<HTMLButtonElement>("place-back");
   const placeForward = byId<HTMLButtonElement>("place-forward");
   const placeShift = byId<HTMLElement>("place-shift");
@@ -247,6 +261,8 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const placeMessage = byId<HTMLElement>("place-message");
   const placeSave = byId<HTMLButtonElement>("place-save");
   const placeCancel = byId<HTMLButtonElement>("place-cancel");
+  const placePlan = byId<HTMLElement>("place-plan");
+  const placeContext = byId<HTMLElement>("place-context");
   const offlineOfferCopy = byId<HTMLElement>("offline-offer-copy");
   const offlineOfferMeter = byId<HTMLElement>("offline-offer-meter");
   const offlineOfferFill = byId<HTMLElement>("offline-offer-fill");
@@ -255,7 +271,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const offlineOfferDismiss = byId<HTMLButtonElement>("offline-offer-dismiss");
 
   let readings: Reading[] = [];
-  let translation: Translation | null = null;
   let current = 0;
   let availableToRewind = 0;
   let placeDraft = 0;
@@ -359,16 +374,21 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
 
   const renderDayList = (): void => {
+    const plan = visiblePayload?.plan;
+    const hornerTen = plan?.id === "horner" && readings.length === 10;
+    daySheetTitle.textContent = hornerTen ? "Today’s ten" : "Today’s reading";
     dayList.innerHTML = readings.map((reading, index) => `
       <button class="sheet-row" type="button" data-index="${index}" aria-current="${index === current}">
-        <span class="number">${pad(reading.listId)}</span>
+        <span class="number">${pad(index + 1)}</span>
         <span>
           <span class="reference">${escapeHtml(reading.reference)}</span>
-          <span class="list-name">${escapeHtml(reading.listName)}</span>
+          <span class="list-name">${escapeHtml(plan?.kind === "finite" ? `Day ${plan.day}` : reading.trackName || reading.listName)}</span>
         </span>
         <span class="mark" aria-hidden="true">${index === current ? "●" : ""}</span>
       </button>`).join("");
-    daySheetMeta.textContent = readings.length ? `${current + 1} of ${readings.length}` : "";
+    daySheetMeta.textContent = readings.length
+      ? plan?.kind === "finite" ? `Day ${plan.day}` : `${current + 1} of ${readings.length}`
+      : "";
   };
 
   dayList.addEventListener("click", (event) => {
@@ -391,18 +411,24 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   function renderPlaceDraft(): void {
     const amount = Math.abs(placeDraft);
+    const plan = visiblePayload?.plan;
+    const forwardLimit = plan?.kind === "finite" && plan.totalDays !== null
+      ? Math.max(0, plan.totalDays - plan.day)
+      : 3650;
     placeShift.textContent = placeDraft === 0
       ? "Today"
       : `${amount} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
     placeBack.disabled = placeSaving || placeDraft <= -availableToRewind;
-    placeForward.disabled = placeSaving || placeDraft >= 3650;
+    placeForward.disabled = placeSaving || placeDraft >= forwardLimit;
     placeSave.disabled = placeSaving || placeDraft === 0;
     placeSave.textContent = placeSaving
       ? "Moving…"
       : placeDraft === 0
         ? "No change"
         : `Move ${placeDraft < 0 ? "back" : "forward"} ${amount} ${amount === 1 ? "day" : "days"}`;
-    placeBoundary.textContent = placeDraft <= -availableToRewind
+    placeBoundary.textContent = placeDraft >= forwardLimit && forwardLimit === 0
+      ? plan?.kind === "finite" ? "This is the final day." : "You cannot move past today."
+      : placeDraft <= -availableToRewind
       ? availableToRewind === 0
         ? "You’re at your starting point."
         : "This is your starting point."
@@ -416,10 +442,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     renderPlaceDraft();
   }
 
-  todayDate.addEventListener("click", () => {
+  const openPlanPlace = (): void => {
     resetPlaceDraft();
     placeSheet?.open();
-  });
+  };
+  planLedger.addEventListener("click", openPlanPlace);
   placeBack.addEventListener("click", () => {
     placeDraft -= 1;
     renderPlaceDraft();
@@ -477,9 +504,10 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     current = Math.min(Math.max(index, 0), readings.length - 1);
     const reading = readings[current];
 
-    chapterList.textContent = `List ${pad(reading.listId)} · ${reading.listName}`;
+    chapterList.textContent = "Today";
     chapterReference.textContent = reading.reference;
-    chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${translation ? ` · ${translation.name}` : ""}`;
+    const context = reading.trackName || reading.listName;
+    chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${context ? ` · ${context}` : ""}${visiblePayload?.translation ? ` · ${visiblePayload.translation.name}` : ""}`;
     chapterListen.disabled = !reading.audio;
     chapterListen.hidden = !reading.audio;
     chapterText.innerHTML = reading.verses.map((verse) =>
@@ -557,7 +585,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   function renderReadings(data: ReadingsPayload): void {
     todayDate.textContent = data.dateLabel;
-    todayDate.disabled = false;
     availableToRewind = Number.isInteger(data.rewindAvailable) ? data.rewindAvailable : 0;
     // Old offline snapshots may predate translation-aware audio metadata.
     // Enforce the same rule in the client so an unsupported recording never
@@ -567,7 +594,29 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       audio: reading.audio?.translation === data.translation.id ? reading.audio : null,
     }));
     visiblePayload = { ...data, readings };
-    translation = data.translation;
+    const plan = data.plan;
+    if (plan) {
+      const finite = plan.kind === "finite" && plan.totalDays !== null;
+      const progress = finite ? Math.min(1, Math.max(0, plan.day / plan.totalDays!)) : 0;
+      ledgerName.textContent = plan.name;
+      ledgerPlace.textContent = finite ? `Day ${plan.day} · ${plan.totalDays}` : `Day ${plan.day.toLocaleString()} · cycling`;
+      ledgerProgress.setAttribute("x2", String(progress * 100));
+      planLedger.disabled = false;
+      planLedger.setAttribute("aria-label", `${plan.name}, ${finite ? `day ${plan.day} of ${plan.totalDays}` : `day ${plan.day}, cycling`}. Open your plan and reading place.`);
+      placePlan.textContent = plan.name;
+      placeContext.textContent = finite ? `of ${plan.totalDays} days` : `across ${plan.tracks.length} ${plan.tracks.length === 1 ? "list" : "lists"}`;
+      planNote.innerHTML = plan.attribution
+        ? plan.id === "horner"
+          ? `The ten lists are Professor Grant Horner’s Bible-Reading System${plan.source ? `, <a href="${escapeHtml(plan.source)}" rel="external">explained here</a>` : ""}.`
+          : `${escapeHtml(plan.name)} · ${escapeHtml(plan.attribution)}.`
+        : "";
+    } else {
+      planLedger.disabled = true;
+      ledgerName.textContent = "Reading plan";
+      ledgerPlace.textContent = "";
+      ledgerProgress.setAttribute("x2", "0");
+      planNote.textContent = "";
+    }
     readingEnd.hidden = readings.length === 0;
     dock.hidden = readings.length === 0;
     // A translation change re-renders in place; the open chapter stays open.

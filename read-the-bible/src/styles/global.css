@@ -179,6 +179,29 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 }
 .page-date:hover { color:var(--ink); background:var(--hair); }
 .page-date:disabled { cursor:wait; }
+.page-date:not(button) { min-height:0; margin:0; padding:0; }
+.page-date:not(button)::after { display:none; }
+.ledger {
+  position:relative; display:flex; align-items:baseline; gap:12px;
+  width:100%; margin:14px 0 0; padding:0 2px 9px;
+  border:0; border-bottom:1px solid var(--rule); background:none;
+  color:inherit; text-align:left; cursor:pointer;
+}
+.ledger-fill { position:absolute; left:0; bottom:-1px; width:100%; height:1px; overflow:visible; }
+.ledger-fill line { stroke:var(--ink); stroke-width:1px; vector-effect:non-scaling-stroke; }
+.ledger:hover { color:var(--ink); }
+.ledger:hover .ledger-place { color:var(--muted); }
+.ledger:disabled { cursor:wait; }
+.ledger-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.ledger-place {
+  flex:none; margin-left:auto; color:var(--faint); font-size:12px;
+  font-variant-numeric:tabular-nums; letter-spacing:.02em;
+}
+.ledger-caret {
+  flex:none; align-self:center; width:6px; height:6px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:rotate(-45deg);
+}
 .page-title { margin:22px 0 8px; font-size:26px; font-weight:600; line-height:1.2; letter-spacing:-.025em; }
 .lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
 .status { padding:60px 0; color:var(--muted); }
@@ -606,7 +629,8 @@ details[open] .list-caret { transform:translateY(1px) rotate(-135deg); }
 }
 @keyframes audio-enter { from { opacity:0; transform:translateY(10px); } }
 .page:has(.audio-player:not([hidden])) #reading-view { display:none; }
-.page:has(.audio-player:not([hidden])) > .page-head { display:none; }
+.page:has(.audio-player:not([hidden])) > .page-head,
+.page:has(.audio-player:not([hidden])) > .ledger { display:none; }
 body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
 /* Belt to the height's braces: no rubber-band, and no pull-to-refresh, on a
    screen the reader is only ever tapping. */
@@ -834,6 +858,7 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .sheet-foot--stack .text-button { align-self:center; padding:0 12px; }
 .sheet-body p { margin:0 0 20px; }
 .sheet-body p:last-child { margin-bottom:0; }
+.place-plan { color:var(--ink); font-size:18px; font-weight:600; line-height:24px; }
 .sheet-eyebrow {
   margin:0 0 20px; color:var(--faint); font-size:11px; font-weight:400;
   letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;

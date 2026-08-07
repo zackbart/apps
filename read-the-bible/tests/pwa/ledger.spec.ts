@@ -1,0 +1,111 @@
+import { expect, test, type Page } from "@playwright/test";
+
+test.use({ serviceWorkers: "block" });
+
+type PlanKind = "repeat" | "finite";
+
+const payload = (kind: PlanKind, day: number, totalDays: number | null, count: number) => ({
+  date: "2026-08-07",
+  dateLabel: "August 7, 2026",
+  rewindAvailable: Math.max(0, day - 1),
+  translation: {
+    id: "bsb", shortName: "BSB", name: "Berean Standard Bible",
+    note: "Public domain.", href: "https://berean.bible/",
+  },
+  readings: Array.from({ length: count }, (_, index) => ({
+    listId: index === 0 ? 42 : index + 10,
+    listName: kind === "repeat" ? `List ${index + 1}` : "Chronological reading",
+    trackName: kind === "repeat" ? `List ${index + 1}` : "Chronological reading",
+    reference: index === count - 1 && day === totalDays ? "Revelation 22" : `Genesis ${index + 1}`,
+    bookCode: index === count - 1 && day === totalDays ? "REV" : "GEN",
+    chapter: index + 1,
+    verses: [{ verse: 1, text: "Test verse." }],
+    audio: null,
+  })),
+  plan: {
+    id: kind === "repeat" ? "horner" : "chronological",
+    name: kind === "repeat" ? "Professor Grant Horner’s Bible-Reading System" : "The Bible in a Year, Chronologically",
+    shortName: kind === "repeat" ? "Horner" : "Chronological",
+    kind,
+    dailyLoad: `${count} chapters`, duration: kind === "repeat" ? "Ongoing" : "365 days",
+    shape: "Test shape", blurb: "Test plan", method: [],
+    attribution: kind === "repeat" ? "Professor Grant Horner" : "Curated for Read the Bible",
+    source: kind === "repeat" ? "/about" : null,
+    status: "active", dayPosition: day - 1, day, totalDays,
+    tracks: Array.from({ length: count }, (_, index) => ({
+      id: `track-${index}`, name: `List ${index + 1}`, summary: "", kind, length: totalDays ?? 89,
+    })),
+  },
+  planRevision: 1,
+  profile: {
+    email: "reader@example.com", fontPreference: "crimson-pro", translationPreference: "bsb",
+    timeZone: "America/Los_Angeles", deliveryHour: 6,
+  },
+});
+
+const install = async (page: Page, data: ReturnType<typeof payload>) => {
+  await page.route("**/api/bootstrap", (route) => route.fulfill({ json: data }));
+  await page.route("**/api/readings**", (route) => route.fulfill({ json: data }));
+  await page.route("**/api/debug/info", (route) => route.fulfill({ status: 404, body: "Not found" }));
+  await page.route("**/api/telemetry/reading-ready", (route) => route.fulfill({ status: 204 }));
+};
+
+const capture = async (page: Page, name: string, theme: "paper" | "sepia" | "night") => {
+  if (!process.env.LEDGER_SCREENSHOTS) return;
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+  await page.screenshot({ path: `/tmp/brs-issue-81-screenshots/${name}-${theme}-320.png`, fullPage: true });
+};
+
+test("repeating Ledger is unfilled and opens the unified plan/place sheet", async ({ page }) => {
+  await install(page, payload("repeat", 47, null, 10));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+
+  const ledger = page.getByRole("button", { name: /Horner.*day 47.*cycling.*plan.*place/i });
+  await expect(ledger).toBeVisible();
+  await expect(page.locator("#chapter-list")).toHaveText("Today");
+  await expect(page.locator("#ledger-place")).toHaveText("Day 47 · cycling");
+  await expect(page.locator("#ledger-progress")).toHaveAttribute("x2", "0");
+  await capture(page, "horner", "paper");
+  await ledger.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Your reading plan and place" })).toBeVisible();
+  await expect(page.locator("#place-plan")).toContainText("Horner");
+  await expect(page.locator("#place-sheet .sheet")).toHaveCSS("transition-duration", "0s");
+});
+
+for (const day of [47, 364, 365]) {
+  test(`finite Ledger renders exact progress on day ${day}`, async ({ page }) => {
+    const count = day === 365 ? 1 : 3;
+    await install(page, payload("finite", day, 365, count));
+    await page.goto("/");
+
+    const ledger = page.locator("#plan-ledger");
+    await expect(ledger).toHaveAttribute("aria-label", new RegExp(`day ${day} of 365`, "i"));
+    await expect(page.locator("#ledger-place")).toHaveText(`Day ${day} · 365`);
+    const progress = Number(await page.locator("#ledger-progress").getAttribute("x2"));
+    expect(progress).toBeCloseTo(day / 365 * 100, 4);
+    await capture(page, `finite-day-${day}`, day === 47 ? "sepia" : day === 364 ? "night" : "paper");
+
+    await page.locator("#dock-where").click();
+    await expect(page.getByRole("dialog", { name: "Today’s chapters" })).toBeVisible();
+    await expect(page.locator("#day-sheet .sheet-title h2")).toHaveText("Today’s reading");
+    await expect(page.locator("#day-list .sheet-row")).toHaveCount(count);
+    await expect(page.locator("#day-sheet-meta")).toHaveText(`Day ${day}`);
+    if (count === 1) {
+      await expect(page.locator("#dock-prev")).toBeDisabled();
+      await expect(page.locator("#dock-next")).toBeDisabled();
+    }
+  });
+}
+
+test("day sheet numbers rows by ordinal for a two-chapter day", async ({ page }) => {
+  await install(page, payload("finite", 20, 365, 2));
+  await page.goto("/");
+  await page.locator("#dock-where").click();
+  await expect(page.locator("#day-list .number")).toHaveText(["01", "02"]);
+  await page.locator("#day-list .sheet-row").nth(1).click();
+  await expect(page.locator("#dock-count")).toHaveText("2/2");
+  await expect(page.locator("#chapter-sub")).toHaveText("Chapter 2 of 2 · Chronological reading · Berean Standard Bible");
+});
