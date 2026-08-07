@@ -179,6 +179,19 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     </div>
   </Sheet>
 
+  <Sheet id="offline-sheet" label="Download this Bible version">
+    <h2 class="step-title">Read without a connection</h2>
+    <p class="offline-offer-copy" id="offline-offer-copy"></p>
+    <div class="offline-meter" id="offline-offer-meter" hidden>
+      <span id="offline-offer-fill"></span>
+    </div>
+    <p class="profile-message" id="offline-offer-message" aria-live="polite"></p>
+    <div slot="foot" class="sheet-foot sheet-foot--stack">
+      <button class="action" id="offline-offer-action" type="button">Download version</button>
+      <button class="text-button" id="offline-offer-dismiss" type="button">Not now</button>
+    </div>
+  </Sheet>
+
   <TypeSheet />
 </BaseLayout>
 
@@ -187,7 +200,8 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     FONT_SAVED_EVENT, ONBOARDING_CLOSED_EVENT, PREFERENCES_EVENT, READER_IDENTITY_CHANGED_EVENT,
     TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
     detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending,
-    type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload, type Translation,
+    type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload,
+    type Translation, type TranslationPreference,
   } from "../client/shared";
   import {
     invalidateReadingSnapshots, markReadingReady, prefetchTomorrow, readCachedToday,
@@ -198,6 +212,12 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   import { createOfflineAudioDownloads } from "../client/offline-audio";
   import { revealChrome } from "../client/chrome";
   import { startOnboarding } from "../client/onboarding";
+  import {
+    buildOfflineToday, downloadEdition, formatMegabytes, installedEditions, loadOfflineManifest,
+    markOfflineOffered, offlineOffered, rememberOfflineAnchor,
+    type OfflineEditionManifest,
+  } from "../client/offline-bible";
+  import { standalone } from "../client/push";
 
   const chapterList = byId<HTMLElement>("chapter-list");
   const chapterReference = byId<HTMLElement>("chapter-reference");
@@ -227,6 +247,12 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const placeMessage = byId<HTMLElement>("place-message");
   const placeSave = byId<HTMLButtonElement>("place-save");
   const placeCancel = byId<HTMLButtonElement>("place-cancel");
+  const offlineOfferCopy = byId<HTMLElement>("offline-offer-copy");
+  const offlineOfferMeter = byId<HTMLElement>("offline-offer-meter");
+  const offlineOfferFill = byId<HTMLElement>("offline-offer-fill");
+  const offlineOfferMessage = byId<HTMLElement>("offline-offer-message");
+  const offlineOfferAction = byId<HTMLButtonElement>("offline-offer-action");
+  const offlineOfferDismiss = byId<HTMLButtonElement>("offline-offer-dismiss");
 
   let readings: Reading[] = [];
   let translation: Translation | null = null;
@@ -239,6 +265,85 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   let visiblePayload: ReadingsPayload | null = null;
   let readingAudio: ReturnType<typeof createReadingAudio> | null = null;
   let offlineAudio: ReturnType<typeof createOfflineAudioDownloads> | null = null;
+  let offlineOfferEdition: OfflineEditionManifest | null = null;
+  let offlineOfferTranslation: TranslationPreference | null = null;
+  let offlineOfferRequest = 0;
+  let latestBootstrap: Bootstrap | null = null;
+
+  const offlineSheet = createSheet("offline-sheet", { onClose: markOfflineOffered });
+  offlineOfferDismiss.addEventListener("click", () => offlineSheet?.close());
+  offlineOfferAction.addEventListener("click", () => {
+    if (!offlineOfferEdition || offlineOfferAction.disabled) return;
+    if (activeProfile?.translationPreference !== offlineOfferEdition.id) {
+      offlineOfferTranslation = null;
+      if (latestBootstrap) offerOffline(latestBootstrap);
+      return;
+    }
+    offlineOfferAction.disabled = true;
+    offlineOfferDismiss.hidden = true;
+    offlineOfferMeter.hidden = false;
+    offlineOfferMessage.textContent = "Starting download…";
+    void downloadEdition(offlineOfferEdition, (received, total) => {
+      const fraction = total > 0 ? Math.min(1, received / total) : 0;
+      offlineOfferFill.style.transform = `scaleX(${fraction})`;
+      offlineOfferAction.textContent = `${Math.round(fraction * 100)}%`;
+      offlineOfferMessage.textContent = `Saving ${formatMegabytes(received)} of ${formatMegabytes(total)}…`;
+    }).then(() => {
+      markOfflineOffered();
+      offlineOfferFill.style.transform = "scaleX(1)";
+      offlineOfferAction.textContent = "Ready offline";
+      offlineOfferMessage.textContent = "Downloaded. Today’s reading will keep working without a connection.";
+      setTimeout(() => offlineSheet?.close(), 1100);
+    }).catch((error) => {
+      offlineOfferAction.disabled = false;
+      offlineOfferDismiss.hidden = false;
+      offlineOfferAction.textContent = "Try again";
+      offlineOfferMessage.textContent = error instanceof Error ? error.message : "The download did not finish. Try again.";
+    });
+  });
+
+  const offerOffline = (data: Bootstrap): void => {
+    if (!standalone() || offlineOffered()) return;
+    if (!("DecompressionStream" in globalThis)) {
+      markOfflineOffered();
+      return;
+    }
+    const wantedTranslation = data.profile.translationPreference;
+    if (offlineOfferTranslation === wantedTranslation) return;
+    offlineOfferTranslation = wantedTranslation;
+    offlineOfferEdition = null;
+    const request = ++offlineOfferRequest;
+    void Promise.all([loadOfflineManifest(), installedEditions()]).then(([manifest, installed]) => {
+      if (request !== offlineOfferRequest || activeProfile?.translationPreference !== wantedTranslation) return;
+      const edition = manifest.editions.find(({ id }) => id === wantedTranslation);
+      if (!edition) {
+        markOfflineOffered();
+        return;
+      }
+      if (installed.some(({ id, hash }) => id === edition.id && hash === edition.hash)) {
+        markOfflineOffered();
+        return;
+      }
+      offlineOfferEdition = edition;
+      offlineOfferCopy.textContent = `Download the ${data.translation.name} so every day’s ten chapters are ready offline. ${formatMegabytes(edition.compressedBytes)}.`;
+      const open = () => setTimeout(() => {
+        if (
+          request === offlineOfferRequest
+          && activeProfile?.translationPreference === edition.id
+          && !offlineOffered()
+        ) offlineSheet?.open();
+      }, 650);
+      if (onboardingPending()) {
+        addEventListener(ONBOARDING_CLOSED_EVENT, open, { once: true });
+      } else {
+        open();
+      }
+    }).catch(() => {
+      // A failed manifest request changes nothing; the offer remains open for
+      // the next installed launch and Preferences remains the manual path.
+      if (request === offlineOfferRequest) offlineOfferTranslation = null;
+    });
+  };
 
   const pad = (value: number): string => String(value).padStart(2, "0");
 
@@ -348,7 +453,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       renderReadings(data);
       if (activeProfile) {
         await invalidateReadingSnapshots(true);
-        await writeReadingSnapshot(snapshotWithProfile(data, activeProfile));
+        const snapshot = snapshotWithProfile(data, activeProfile);
+        await writeReadingSnapshot(snapshot);
+        await rememberOfflineAnchor(snapshot, readingCacheScope());
       }
       placeSheet?.close();
       scrollTo({ top: 0, behavior: "auto" });
@@ -504,7 +611,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       // succeeded. Never let a failed save poison the authoritative snapshot.
       if (!translation && activeProfile) {
         await invalidateReadingSnapshots(true);
-        await writeReadingSnapshot(snapshotWithProfile(data, activeProfile));
+        const snapshot = snapshotWithProfile(data, activeProfile);
+        await writeReadingSnapshot(snapshot);
+        await rememberOfflineAnchor(snapshot, readingCacheScope());
       }
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
@@ -609,6 +718,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       await invalidateReadingSnapshots(true);
       const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
       await writeReadingSnapshot(snapshot);
+      await rememberOfflineAnchor(snapshot, readingCacheScope());
       prefetchTomorrow(snapshot);
     })();
   });
@@ -628,6 +738,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       await invalidateReadingSnapshots(true);
       const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
       await writeReadingSnapshot(snapshot);
+      await rememberOfflineAnchor(snapshot, readingCacheScope());
       prefetchTomorrow(snapshot);
     })();
   });
@@ -662,6 +773,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   let initialBootstrap = true;
 
   const renderBootstrap = (data: Bootstrap, source: "device" | "network"): void => {
+    latestBootstrap = data;
     const signature = bootstrapSignature(data);
     if (signature !== renderedSignature) {
       renderReadings(data);
@@ -672,6 +784,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       readingReady = true;
       markReadingReady(source);
     }
+    offerOffline(data);
   };
 
   async function bootstrap(allowDevice = true): Promise<void> {
@@ -694,9 +807,18 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       if (readingCacheScope() !== scope) return;
       renderBootstrap(data, "network");
       await writeReadingSnapshot(data, scope);
+      await rememberOfflineAnchor(data, scope);
       prefetchTomorrow(data);
     } catch {
-      if (!readingReady) renderReadingsError();
+      if (!readingReady) {
+        const offline = await buildOfflineToday(scope);
+        if (offline && readingCacheScope() === scope) {
+          renderBootstrap(offline, "device");
+          await writeReadingSnapshot(offline, scope);
+        } else {
+          renderReadingsError();
+        }
+      }
     }
   }
 

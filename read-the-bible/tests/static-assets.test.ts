@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { serveHashedAsset } from "../src/index";
 
 const request = new Request("https://readthebible.test/_astro/app.hash.js");
+const corpusRequest = new Request("https://readthebible.test/offline/corpora/esv.hash.json.gz");
 
 describe("hashed asset cache gateway", () => {
   test("keeps successful content immutable at the browser and CDN", async () => {
@@ -46,6 +47,19 @@ describe("hashed asset cache gateway", () => {
     expect(response.headers.get("cdn-cache-control")).toBe("no-store");
     expect(response.headers.get("retry-after")).toBe("1");
     expect(response.headers.has("expires")).toBe(false);
+  });
+
+  test("applies the same success-only cache contract to Bible corpora", async () => {
+    const success = await serveHashedAsset(corpusRequest, {
+      fetch: async () => new Response("compressed Bible"),
+    } as Fetcher);
+    const missing = await serveHashedAsset(corpusRequest, {
+      fetch: async () => new Response(null, { status: 404 }),
+    } as Fetcher);
+
+    expect(success.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(missing.status).toBe(503);
+    expect(missing.headers.get("cache-control")).toBe("no-store");
   });
 
   test("keeps a conditional 304 immutable", async () => {

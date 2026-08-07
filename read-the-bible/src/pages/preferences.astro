@@ -104,6 +104,19 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       </section>
     </section>
 
+    <!-- A complete edition belongs to this installed device, not to an email
+         profile. Keep it outside profile-rest so an anonymous reader can use
+         and remove offline text too. -->
+    <section class="preference-section" id="offline-section" hidden>
+      <p class="group-label">Offline reading</p>
+      <div class="preference-block">
+        <h2 class="preference-block-title">Downloaded versions</h2>
+        <div class="group offline-editions" id="offline-editions"></div>
+        <p class="group-note">Downloaded text stays on this device and keeps the daily reading available without a connection.</p>
+        <p class="profile-message" id="offline-message" aria-live="polite"></p>
+      </div>
+    </section>
+
     <div id="profile-rest" hidden>
       <!-- The same compact choices used during onboarding. -->
       <section class="preference-section">
@@ -162,6 +175,11 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     currentSubscription, disablePush, enablePush, markOffered, pushState, registerSubscription, standalone,
   } from "../client/push";
   import { invalidateReadingSnapshots } from "../client/reading-cache";
+  import {
+    downloadEdition, formatMegabytes, installedEditions, loadOfflineManifest, removeEdition,
+    type InstalledEdition, type OfflineManifest,
+  } from "../client/offline-bible";
+  import { TRANSLATIONS, TRANSLATION_IDS } from "../translations";
 
   const profileCopy = byId<HTMLElement>("profile-copy");
   const signedOut = byId<HTMLElement>("signed-out");
@@ -196,6 +214,78 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const rotationForm = byId<HTMLFormElement>("rotation-form");
   const rotationFields = byId<HTMLElement>("rotation-fields");
   const rotationMessage = byId<HTMLElement>("rotation-message");
+  const offlineSection = byId<HTMLElement>("offline-section");
+  const offlineEditions = byId<HTMLElement>("offline-editions");
+  const offlineMessage = byId<HTMLElement>("offline-message");
+
+  let activeTranslation: TranslationPreference | null = null;
+  let offlineManifest: OfflineManifest | null = null;
+  let offlineInstalled: InstalledEdition[] = [];
+  let offlineBusy: TranslationPreference | null = null;
+
+  const renderOfflineEditions = (): void => {
+    if (!standalone()) return;
+    offlineSection.hidden = false;
+    offlineEditions.innerHTML = TRANSLATION_IDS.map((id) => {
+      const translation = TRANSLATIONS[id];
+      const available = offlineManifest?.editions.find((edition) => edition.id === id);
+      const installed = offlineInstalled.find((edition) => edition.id === id);
+      const current = installed && available ? installed.hash === available.hash : Boolean(installed);
+      const busy = offlineBusy === id;
+      const detail = installed
+        ? `${current ? "Downloaded" : "Update available"} · ${formatMegabytes(installed.expandedBytes)}`
+        : available
+          ? `${formatMegabytes(available.compressedBytes)} download`
+          : "Connect to download";
+      const label = busy ? "Working…" : installed && current ? "Remove" : installed ? "Update" : "Download";
+      return `<div class="row offline-edition-row">
+        <span class="row-name">${escapeHtml(translation.name)}${id === activeTranslation ? "<small>Current reading version</small>" : ""}<small>${escapeHtml(detail)}</small></span>
+        <button class="offline-edition-action" type="button" data-offline-edition="${id}"${busy || (!installed && !available) ? " disabled" : ""}>${label}</button>
+      </div>`;
+    }).join("");
+  };
+
+  const refreshOfflineEditions = async (): Promise<void> => {
+    if (!standalone()) return;
+    offlineSection.hidden = false;
+    const [manifest, installed] = await Promise.all([
+      loadOfflineManifest().catch(() => null),
+      installedEditions(),
+    ]);
+    offlineManifest = manifest;
+    offlineInstalled = installed;
+    renderOfflineEditions();
+  };
+
+  offlineEditions.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-offline-edition]");
+    const id = button?.dataset.offlineEdition as TranslationPreference | undefined;
+    if (!button || !id || offlineBusy) return;
+    const installed = offlineInstalled.find((edition) => edition.id === id);
+    const available = offlineManifest?.editions.find((edition) => edition.id === id);
+    const current = installed && available ? installed.hash === available.hash : Boolean(installed);
+    offlineBusy = id;
+    offlineMessage.textContent = installed && current ? `Removing ${TRANSLATIONS[id].shortName}…` : `Starting ${TRANSLATIONS[id].shortName} download…`;
+    renderOfflineEditions();
+    const work = installed && current
+      ? removeEdition(id)
+      : available
+        ? downloadEdition(available, (received, total) => {
+          offlineMessage.textContent = `Downloading ${TRANSLATIONS[id].shortName} · ${Math.round(received / total * 100)}%`;
+        })
+        : Promise.reject(new Error("Connect to download this version."));
+    void work.then(async () => {
+      offlineMessage.textContent = installed && current
+        ? `${TRANSLATIONS[id].shortName} removed from this device.`
+        : `${TRANSLATIONS[id].shortName} is ready offline.`;
+      offlineInstalled = await installedEditions();
+    }).catch((error) => {
+      offlineMessage.textContent = error instanceof Error ? error.message : "That could not be changed. Try again.";
+    }).finally(() => {
+      offlineBusy = null;
+      renderOfflineEditions();
+    });
+  });
 
   // A switch is a button, not a checkbox: it reads its own state and says so.
   const isOn = (row: HTMLElement): boolean => row.getAttribute("aria-checked") === "true";
@@ -294,6 +384,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
   function renderProfile(profile: Profile): void {
     hasKindleSender = Boolean(profile.kindleSender);
+    activeTranslation = profile.translationPreference;
+    renderOfflineEditions();
     if (!profile.email) {
       profileCopy.textContent = "You have not saved a profile yet.";
       signedOut.hidden = false;
@@ -392,7 +484,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     if (input) input.checked = true;
   };
 
-  const saveReadingPreference = async (body: PreferenceSync, saved: string): Promise<void> => {
+  const saveReadingPreference = async (body: PreferenceSync, saved: string): Promise<boolean> => {
     readingMessage.textContent = "Saving…";
     try {
       const response = await saveProfilePreference(body);
@@ -401,18 +493,23 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         await invalidateReadingSnapshots(true);
       }
       if (response.ok && body.translationPreference) {
+        activeTranslation = body.translationPreference;
+        renderOfflineEditions();
         dispatchEvent(new Event(TRANSLATION_CHANGED_EVENT));
       }
+      return response.ok;
     } catch {
       readingMessage.textContent = "That could not be saved.";
+      return false;
     }
   };
 
   translationOptions.addEventListener("change", (event) => {
     const value = (event.target as HTMLInputElement).value as TranslationPreference;
     syncChipNote(translationOptions, translationNote);
-    announcePreferences({ translationPreference: value });
-    void saveReadingPreference({ translationPreference: value }, "Version saved.");
+    void saveReadingPreference({ translationPreference: value }, "Version saved.").then((saved) => {
+      if (saved) announcePreferences({ translationPreference: value });
+    });
   });
 
   fontOptions.addEventListener("change", (event) => {
@@ -426,8 +523,10 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   addEventListener(PREFERENCES_EVENT, (event) => {
     const detail = (event as CustomEvent<PreferenceSync>).detail;
     if (detail?.translationPreference) {
+      activeTranslation = detail.translationPreference;
       checkChoice(translationOptions, detail.translationPreference);
       syncChipNote(translationOptions, translationNote);
+      renderOfflineEditions();
     }
     if (detail?.fontPreference) checkChoice(fontOptions, detail.fontPreference);
   });
@@ -638,5 +737,6 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   // Not awaited: navigator.serviceWorker.ready waits for the registration that
   // happens on load, and the profile should not queue behind it.
   void renderNotifications();
+  void refreshOfflineEditions();
   await loadProfile();
 </script>
