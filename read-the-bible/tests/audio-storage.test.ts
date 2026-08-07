@@ -58,6 +58,9 @@ describe("R2 audio routes", () => {
       expect(audioRequestFromPath(`/api/audio/${edition}/JHN/003.mp3`)).toEqual({
         key: `${edition}/JHN/003.mp3`,
       });
+      expect(audioRequestFromPath(`/api/audio/2026-08-32k/${edition}/JHN/003.mp3`)).toEqual({
+        key: `${edition}/JHN/003.mp3`,
+      });
     }
   });
 
