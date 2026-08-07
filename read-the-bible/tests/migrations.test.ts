@@ -53,6 +53,37 @@ type LegacyProgress = {
 };
 
 describe("reading-plan migration", () => {
+  it("converts legacy in-flight claims to terminal attempted leases", () => {
+    const db = database();
+    try {
+      const files = migrationFiles();
+      const leaseIndex = files.findIndex((file) => file.startsWith("0017_"));
+      expect(leaseIndex).toBeGreaterThan(0);
+      applyMigrations(db, leaseIndex);
+      db.exec(`
+        INSERT INTO readers (id) VALUES ('leased-reader');
+        INSERT INTO delivery_claims (
+          surface, destination_id, delivery_date, reader_id, plan_id, plan_revision,
+          status, claimed_at
+        ) VALUES (
+          'email', 'leased-reader', '2026-08-07', 'leased-reader', 'horner', 3,
+          'claimed', '2026-08-07 12:00:00'
+        );
+      `);
+      applyMigrations(db, files.length, leaseIndex);
+      expect(rows(db, `
+        SELECT status, claimed_at, lease_expires_at, finished_at FROM delivery_claims
+      `)).toEqual([{
+        status: "attempted",
+        claimed_at: "2026-08-07 12:00:00",
+        lease_expires_at: "2026-08-07 12:10:00",
+        finished_at: null,
+      }]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("builds a fresh schema and mirrors old-Worker Horner writes", () => {
     const db = database();
     try {
@@ -73,6 +104,21 @@ describe("reading-plan migration", () => {
       `)).toEqual([
         { name: "plan_switch_epoch", notnull: 1, dflt_value: "0" },
         { name: "plan_write_token", notnull: 0, dflt_value: null },
+      ]);
+      expect(rows(db, `
+        SELECT name FROM pragma_table_info('reader_plans')
+        WHERE name = 'completion_notified_on'
+      `)).toEqual([{ name: "completion_notified_on" }]);
+      expect(rows(db, `
+        SELECT name FROM sqlite_master
+        WHERE type = 'index' AND name = 'reader_plans_completion_delivery'
+      `)).toEqual([{ name: "reader_plans_completion_delivery" }]);
+      expect(rows(db, `
+        SELECT name FROM sqlite_master
+        WHERE name IN ('delivery_claims', 'delivery_claims_reader_inflight') ORDER BY name
+      `)).toEqual([
+        { name: "delivery_claims" },
+        { name: "delivery_claims_reader_inflight" },
       ]);
       expect(rows<{ type: string; name: string }>(db, `
         SELECT type, name FROM sqlite_master

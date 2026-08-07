@@ -6,6 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { selectTrackEntry } from "../src/plan-engine";
 import { HORNER_PLAN, PLAN_CATALOG } from "../src/plan";
+import { sendPush } from "../src/push";
+
+vi.mock("../src/push", async () => ({
+  ...await vi.importActual<typeof import("../src/push")>("../src/push"),
+  sendPush: vi.fn(async () => ({ ok: true as const })),
+}));
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const READER_ID = "74747474-7474-4747-8747-747474747474";
@@ -49,6 +55,17 @@ class SQLiteStatement {
   }
 
   async run<T>(): Promise<D1Result<T>> {
+    if (this.owner.failRunContaining && this.sql.includes(this.owner.failRunContaining)) {
+      this.owner.failRunTimes -= 1;
+      if (this.owner.failRunTimes === 0) this.owner.failRunContaining = null;
+      throw new Error("injected run failure");
+    }
+    if (this.owner.beforeRunContaining && this.sql.includes(this.owner.beforeRunContaining)) {
+      this.owner.beforeRunContaining = null;
+      const beforeRun = this.owner.beforeRun;
+      this.owner.beforeRun = null;
+      beforeRun?.();
+    }
     const result = this.owner.statement(this).run(...this.values as []);
     this.owner.markWrite();
     return { success: true, results: [], meta: meta(Number(result.changes)) } as D1Result<T>;
@@ -82,6 +99,12 @@ class SQLiteSession {
     const results: D1Result<T>[] = [];
     try {
       for (const [index, statement] of statements.entries()) {
+        if (this.owner.beforeRunContaining && statement.sql.includes(this.owner.beforeRunContaining)) {
+          this.owner.beforeRunContaining = null;
+          const beforeRun = this.owner.beforeRun;
+          this.owner.beforeRun = null;
+          beforeRun?.();
+        }
         if (
           this.owner.failBatchAt === index
           || (this.owner.failSqlContaining && statement.sql.includes(this.owner.failSqlContaining))
@@ -120,8 +143,12 @@ class SQLiteDatabase {
   version = 0;
   failBatchAt: number | null = null;
   failSqlContaining: string | null = null;
+  failRunContaining: string | null = null;
+  failRunTimes = 0;
   beforeBatch: (() => void) | null = null;
   beforeBatchIn: number | null = null;
+  beforeRunContaining: string | null = null;
+  beforeRun: (() => void) | null = null;
   readonly batchChanges: number[][] = [];
 
   constructor(readonly db: DatabaseSync) {}
@@ -129,6 +156,14 @@ class SQLiteDatabase {
   withSession(constraint = "first-unconstrained"): SQLiteSession {
     this.constraints.push(constraint);
     return new SQLiteSession(this, constraint);
+  }
+
+  prepare(sql: string): SQLiteStatement {
+    return new SQLiteStatement(this, sql);
+  }
+
+  batch<T>(statements: SQLiteStatement[]): Promise<D1Result<T>[]> {
+    return new SQLiteSession(this, "scheduled-test").batch<T>(statements);
   }
 
   statement(value: SQLiteStatement): StatementSync {
@@ -1116,5 +1151,426 @@ describe("plan-aware Worker APIs", () => {
     });
     expect(malformed.status).toBe(409);
     expect(await malformed.json()).toMatchObject({ code: "malformed_progress" });
+  });
+});
+
+describe("plan-aware scheduled delivery", () => {
+  let DB: SQLiteDatabase;
+  let messages: Array<{ to: string; subject: string; text: string; html: string; attachments?: unknown[] }>;
+  let emailSend: () => Promise<void>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-15T20:00:00Z"));
+    DB = database();
+    messages = [];
+    emailSend = async () => undefined;
+    vi.mocked(sendPush).mockReset().mockResolvedValue({ ok: true });
+  });
+
+  afterEach(() => {
+    DB.db.close();
+    vi.useRealTimers();
+  });
+
+  const enableEmail = (): void => {
+    DB.db.prepare(`
+      UPDATE readers SET email = 'reader@example.com', emails_enabled = 1,
+        delivery_hour = 7, time_zone = 'America/Los_Angeles'
+      WHERE id = ?
+    `).run(READER_ID);
+  };
+
+  const deliver = async (scheduledTime: number): Promise<void> => {
+    await worker.scheduled({ scheduledTime } as ScheduledController, {
+      ...env(DB),
+      EMAIL_FROM: "from@readthebible.nyc",
+      APP_URL: "https://readthebible.nyc",
+      EMAIL: {
+        send: async (message: { to: string; subject: string; text: string; html: string; attachments?: unknown[] }) => {
+          messages.push(message);
+          await emailSend();
+          return { messageId: String(messages.length) };
+        },
+      },
+    } as never);
+  };
+
+  const deliverPush = async (scheduledTime: number): Promise<void> => {
+    await worker.scheduled({ scheduledTime } as ScheduledController, {
+      ...env(DB),
+      VAPID_PUBLIC_KEY: "public",
+      VAPID_PRIVATE_KEY: "private",
+    } as never);
+  };
+
+  const gate = (): { entered: Promise<void>; release: () => void; wait: () => Promise<void> } => {
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => { enter = resolve; });
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    return { entered, release, wait: async () => { enter(); await released; } };
+  };
+
+  it("keeps repeating Horner delivery and follows a switched finite plan", async () => {
+    insertReader(DB);
+    await bootstrap(DB);
+    enableEmail();
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toHaveLength(1);
+    expect(messages[0].text).toContain("Grant Horner’s Ten Lists · Day 1");
+    expect(messages[0].text).toContain("Gospels  Matthew 1");
+
+    DB.db.prepare("UPDATE readers SET active_plan_id = 'gospels', last_emailed_on = NULL WHERE id = ?").run(READER_ID);
+    DB.db.prepare("UPDATE reader_plans SET status = 'paused' WHERE reader_id = ? AND plan_id = 'horner'").run(READER_ID);
+    DB.db.prepare(`
+      INSERT INTO reader_plans (reader_id, plan_id, status, started_on, day_position, anchor_date)
+      VALUES (?, 'gospels', 'active', '2026-01-15', 0, '2026-01-15')
+    `).run(READER_ID);
+    DB.db.prepare(`
+      INSERT INTO reader_plan_progress (reader_id, plan_id, track_id, position, anchor_date)
+      VALUES (?, 'gospels', 'gospels', 0, '2026-01-15')
+    `).run(READER_ID);
+    await deliver(Date.parse("2026-01-16T16:00:00Z"));
+    expect(messages).toHaveLength(2);
+    expect(messages[1].text).toContain("The Gospels in 89 Days · Day 2 of 89");
+    expect(messages[1].text).not.toContain("Today's ten");
+  });
+
+  it("delivers the finite final day, then finishes and claims one completion email", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    enableEmail();
+    DB.db.prepare(`
+      UPDATE reader_plan_progress SET position = 0, anchor_date = '2025-10-19'
+      WHERE reader_id = ? AND plan_id = 'gospels'
+    `).run(READER_ID);
+    DB.db.prepare(`
+      UPDATE reader_plans SET day_position = 88, anchor_date = '2026-01-15'
+      WHERE reader_id = ? AND plan_id = 'gospels'
+    `).run(READER_ID);
+
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toHaveLength(1);
+    expect(messages[0].text).toContain("Day 89 of 89");
+    expect(messages[0].text).toContain("John 21");
+
+    await deliver(Date.parse("2026-01-16T16:00:00Z"));
+    await deliver(Date.parse("2026-01-16T17:00:00Z"));
+    expect(messages).toHaveLength(2);
+    expect(messages[1].subject).toBe("You finished The Gospels in 89 Days");
+    expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID)).toEqual({ active_plan_id: null });
+    expect(get(DB.db, `
+      SELECT status, completed_on, completion_notified_on FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'gospels'
+    `, READER_ID)).toEqual({ status: "finished", completed_on: "2026-01-16", completion_notified_on: "2026-01-16" });
+  });
+
+  it("durably claims email before concurrent cron provider calls", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    enableEmail();
+    const blocked = gate();
+    emailSend = blocked.wait;
+
+    const first = deliver(Date.parse("2026-01-15T16:00:00Z"));
+    await blocked.entered;
+    const second = deliver(Date.parse("2026-01-15T16:00:00Z"));
+    await vi.waitFor(() => expect(get(DB.db, `
+      SELECT COUNT(*) AS count FROM delivery_claims WHERE surface = 'email'
+    `)).toEqual({ count: 1 }));
+    blocked.release();
+    await Promise.all([first, second]);
+
+    expect(messages).toHaveLength(1);
+    expect(get(DB.db, `
+      SELECT plan_id, status FROM delivery_claims WHERE surface = 'email'
+    `)).toEqual({ plan_id: "gospels", status: "sent" });
+  });
+
+  it("blocks a plan switch from claim through the provider decision", async () => {
+    insertReader(DB);
+    const body = await bootstrap(DB);
+    enableEmail();
+    const blocked = gate();
+    emailSend = blocked.wait;
+
+    const sending = deliver(Date.parse("2026-01-15T16:00:00Z"));
+    await blocked.entered;
+    const switched = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(switched.status).toBe(409);
+    expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ active_plan_id: "horner" });
+    blocked.release();
+    await sending;
+    expect(messages).toHaveLength(1);
+    expect(messages[0].text).toContain("Grant Horner’s Ten Lists");
+  });
+
+  it("rejects a stale snapshot when a pause lands immediately before its claim", async () => {
+    insertReader(DB);
+    await bootstrap(DB);
+    enableEmail();
+    DB.beforeRunContaining = "INSERT INTO delivery_claims";
+    DB.beforeRun = () => {
+      DB.db.prepare("UPDATE reader_plans SET status = 'paused' WHERE reader_id = ? AND plan_id = 'horner'").run(READER_ID);
+      DB.db.prepare("UPDATE readers SET active_plan_id = NULL, plan_revision = plan_revision + 1 WHERE id = ?").run(READER_ID);
+    };
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toEqual([]);
+    expect(all(DB.db, "SELECT * FROM delivery_claims")).toEqual([]);
+  });
+
+  it("reclaims one expired pre-send reservation across concurrent crons", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    enableEmail();
+    DB.failSqlContaining = "UPDATE delivery_claims SET status = 'attempted'";
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toEqual([]);
+    expect(get(DB.db, `
+      SELECT status FROM delivery_claims WHERE surface = 'email'
+    `)).toEqual({ status: "reserved" });
+    expect(get(DB.db, "SELECT last_emailed_on FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ last_emailed_on: null });
+
+    await deliver(Date.parse("2026-01-15T17:00:00Z"));
+    expect(messages).toEqual([]);
+    DB.db.prepare("UPDATE delivery_claims SET lease_expires_at = '2000-01-01 00:00:00'").run();
+    const blocked = gate();
+    emailSend = blocked.wait;
+    const first = deliver(Date.parse("2026-01-15T18:00:00Z"));
+    await blocked.entered;
+    const second = deliver(Date.parse("2026-01-15T18:00:00Z"));
+    blocked.release();
+    await Promise.all([first, second]);
+
+    expect(messages).toHaveLength(1);
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'email'"))
+      .toEqual({ status: "sent" });
+    logged.mockRestore();
+  });
+
+  it("expires abandoned attempt locks without retrying an ambiguous send", async () => {
+    insertReader(DB);
+    const body = await bootstrap(DB);
+    enableEmail();
+    DB.failRunContaining = "UPDATE delivery_claims SET status = ?";
+    DB.failRunTimes = 2;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toHaveLength(1);
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'email'"))
+      .toEqual({ status: "attempted" });
+    await deliver(Date.parse("2026-01-15T17:00:00Z"));
+    expect(messages).toHaveLength(1);
+
+    const blockedSwitch = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(blockedSwitch.status).toBe(409);
+    DB.db.prepare("UPDATE delivery_claims SET lease_expires_at = '2000-01-01 00:00:00'").run();
+    const switched = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(switched.status).toBe(200);
+    expect(messages).toHaveLength(1);
+    logged.mockRestore();
+  });
+
+  it("reset delivery markers clears terminal same-day claims before another run", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    enableEmail();
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toHaveLength(1);
+
+    const reset = await worker.fetch(new Request(`${ORIGIN}/api/debug/reset-deliveries`, {
+      method: "POST",
+    }), { ...env(DB), DEBUG_TOOLS: "1" } as never, {} as never);
+    expect(reset.status).toBe(200);
+    expect(all(DB.db, "SELECT * FROM delivery_claims WHERE surface = 'email'")).toEqual([]);
+    await deliver(Date.parse("2026-01-15T17:00:00Z"));
+    expect(messages).toHaveLength(2);
+  });
+
+  it("reset delivery markers preserves a live provider attempt", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    enableEmail();
+    const blocked = gate();
+    emailSend = blocked.wait;
+    const sending = deliver(Date.parse("2026-01-15T16:00:00Z"));
+    await blocked.entered;
+
+    const reset = await worker.fetch(new Request(`${ORIGIN}/api/debug/reset-deliveries`, {
+      method: "POST",
+    }), { ...env(DB), DEBUG_TOOLS: "1" } as never, {} as never);
+    expect(reset.status).toBe(200);
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'email'"))
+      .toEqual({ status: "attempted" });
+    expect(get(DB.db, "SELECT last_emailed_on FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ last_emailed_on: "2026-01-15" });
+    blocked.release();
+    await sending;
+    await deliver(Date.parse("2026-01-15T17:00:00Z"));
+    expect(messages).toHaveLength(1);
+  });
+
+  it("claims Kindle per destination across concurrent crons and renders the active plan", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    DB.db.prepare(`
+      UPDATE readers SET kindle_enabled = 1, kindle_sender_confirmed = 1,
+        delivery_hour = 7, time_zone = 'America/Los_Angeles' WHERE id = ?
+    `).run(READER_ID);
+    DB.db.prepare("INSERT INTO kindle_addresses (reader_id, email) VALUES (?, 'reader@kindle.com')").run(READER_ID);
+    const blocked = gate();
+    emailSend = blocked.wait;
+
+    const first = deliver(Date.parse("2026-01-15T16:00:00Z"));
+    await blocked.entered;
+    const second = deliver(Date.parse("2026-01-15T16:00:00Z"));
+    blocked.release();
+    await Promise.all([first, second]);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0].attachments).toHaveLength(1);
+    const attachment = messages[0].attachments![0] as { content: ArrayBuffer };
+    expect(new TextDecoder().decode(attachment.content)).toContain("The Gospels in 89 Days · Day 1 of 89");
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'kindle'"))
+      .toEqual({ status: "sent" });
+  });
+
+  it("claims push per subscription across concurrent crons and uses active-plan copy", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    DB.db.prepare(`
+      INSERT INTO push_subscriptions (id, reader_id, endpoint, p256dh, auth)
+      VALUES ('device-1', ?, 'https://push.example/device-1', 'key', 'auth')
+    `).run(READER_ID);
+    const blocked = gate();
+    vi.mocked(sendPush).mockImplementation(async () => { await blocked.wait(); return { ok: true }; });
+
+    const first = deliverPush(Date.parse("2026-01-15T16:00:00Z"));
+    await blocked.entered;
+    const second = deliverPush(Date.parse("2026-01-15T16:00:00Z"));
+    blocked.release();
+    await Promise.all([first, second]);
+
+    expect(sendPush).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendPush).mock.calls[0][1]).toMatchObject({
+      title: "The Gospels in 89 Days is ready",
+      body: "Matthew 1",
+    });
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'push'"))
+      .toEqual({ status: "sent" });
+  });
+
+  it("does not retry ambiguous Kindle or push provider failures", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    DB.db.prepare(`
+      UPDATE readers SET kindle_enabled = 1, kindle_sender_confirmed = 1,
+        delivery_hour = 7, time_zone = 'America/Los_Angeles' WHERE id = ?
+    `).run(READER_ID);
+    DB.db.prepare("INSERT INTO kindle_addresses (reader_id, email) VALUES (?, 'reader@kindle.com')").run(READER_ID);
+    emailSend = async () => { throw new Error("Kindle outcome unknown"); };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    await deliver(Date.parse("2026-01-15T17:00:00Z"));
+    expect(messages).toHaveLength(1);
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'kindle'"))
+      .toEqual({ status: "failed" });
+
+    DB.db.prepare(`
+      INSERT INTO push_subscriptions (id, reader_id, endpoint, p256dh, auth)
+      VALUES ('device-1', ?, 'https://push.example/device-1', 'key', 'auth')
+    `).run(READER_ID);
+    vi.mocked(sendPush).mockRejectedValue(new Error("Push outcome unknown"));
+    await deliverPush(Date.parse("2026-01-15T16:00:00Z"));
+    await deliverPush(Date.parse("2026-01-15T17:00:00Z"));
+    expect(sendPush).toHaveBeenCalledTimes(1);
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'push'"))
+      .toEqual({ status: "failed" });
+    logged.mockRestore();
+  });
+
+  it("does not retry an ambiguous provider failure after its durable claim", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    enableEmail();
+    emailSend = async () => { throw new Error("provider outcome unknown"); };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    await deliver(Date.parse("2026-01-15T17:00:00Z"));
+    expect(messages).toHaveLength(1);
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'email'"))
+      .toEqual({ status: "failed" });
+    expect(get(DB.db, "SELECT last_emailed_on FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ last_emailed_on: "2026-01-15" });
+    logged.mockRestore();
+  });
+
+  it("skips stale completion after a replacement plan becomes active", async () => {
+    insertReader(DB);
+    await bootstrap(DB);
+    enableEmail();
+    DB.db.prepare(`
+      INSERT INTO reader_plans (
+        reader_id, plan_id, status, started_on, day_position, anchor_date, completed_on
+      ) VALUES (?, 'gospels', 'finished', '2025-01-01', 88, '2025-03-30', '2025-03-30')
+    `).run(READER_ID);
+    DB.db.prepare("UPDATE readers SET last_emailed_on = '2026-01-15' WHERE id = ?").run(READER_ID);
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toEqual([]);
+    expect(get(DB.db, `
+      SELECT completion_notified_on FROM reader_plans WHERE reader_id = ? AND plan_id = 'gospels'
+    `, READER_ID)).toEqual({ completion_notified_on: null });
+  });
+
+  it("records completion before provider failure and never retries it", async () => {
+    insertReader(DB, "gospels");
+    await bootstrap(DB);
+    enableEmail();
+    DB.db.prepare("UPDATE reader_plans SET status = 'finished', completed_on = '2026-01-14' WHERE reader_id = ? AND plan_id = 'gospels'").run(READER_ID);
+    DB.db.prepare("UPDATE readers SET active_plan_id = NULL, plan_revision = plan_revision + 1 WHERE id = ?").run(READER_ID);
+    emailSend = async () => { throw new Error("completion provider outcome unknown"); };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    await deliver(Date.parse("2026-01-15T17:00:00Z"));
+    expect(messages).toHaveLength(1);
+    expect(get(DB.db, `
+      SELECT completion_notified_on FROM reader_plans WHERE reader_id = ? AND plan_id = 'gospels'
+    `, READER_ID)).toEqual({ completion_notified_on: "2026-01-15" });
+    expect(get(DB.db, "SELECT status FROM delivery_claims WHERE surface = 'completion'"))
+      .toEqual({ status: "failed" });
+    logged.mockRestore();
+  });
+
+  it("does not deliver a paused plan", async () => {
+    insertReader(DB);
+    await bootstrap(DB);
+    enableEmail();
+    DB.db.prepare("UPDATE reader_plans SET status = 'paused' WHERE reader_id = ? AND plan_id = 'horner'").run(READER_ID);
+    DB.db.prepare("UPDATE readers SET active_plan_id = NULL WHERE id = ?").run(READER_ID);
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toEqual([]);
+  });
+
+  it("does not deliver when the reader has no plan history", async () => {
+    insertReader(DB);
+    await bootstrap(DB);
+    enableEmail();
+    DB.db.prepare("DELETE FROM reader_plan_progress WHERE reader_id = ?").run(READER_ID);
+    DB.db.prepare("DELETE FROM reader_plans WHERE reader_id = ?").run(READER_ID);
+    DB.db.prepare("UPDATE readers SET active_plan_id = NULL WHERE id = ?").run(READER_ID);
+    await deliver(Date.parse("2026-01-15T16:00:00Z"));
+    expect(messages).toEqual([]);
   });
 });

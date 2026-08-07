@@ -1,4 +1,4 @@
-import { readingEmail, type EmailContentPreference, type FontPreference } from "./email";
+import { completionEmail, readingEmail, type EmailContentPreference, type FontPreference } from "./email";
 import { audioForTranslation, type AudioChapter } from "./audio";
 import { audioCorpusStatus, serveAudio } from "./audio-storage";
 import { kindleDocument } from "./kindle";
@@ -123,6 +123,8 @@ type EmailReader = {
   delivery_hour: number;
   last_emailed_on: string | null;
 };
+
+type CompletionReader = EmailReader & { reader_id: string; plan_id: string; plan_revision: number };
 
 type KindleTarget = {
   id: string;
@@ -368,67 +370,6 @@ const rewindAvailable = (progress: readonly PlanProgressRow[], today: string): n
 const legacyListId = (track: PlanTrack): number => {
   if (track.legacyListId === undefined) throw new Error(`Horner track ${track.id} has no legacy list ID`);
   return track.legacyListId;
-};
-
-const hornerTrackByLegacyId = (id: number): PlanTrack => {
-  const track = HORNER_PLAN.tracks.find((candidate) => candidate.legacyListId === id);
-  if (!track) throw new Error(`Unknown Horner list ID ${id}`);
-  return track;
-};
-
-async function ensureLegacyHornerProgress(
-  db: D1Executor,
-  id: string,
-  today = localDate(),
-): Promise<void> {
-  await ensureReader(db, id);
-  await db.batch([
-    ...HORNER_PLAN.tracks.map((track) => db.prepare(
-      "INSERT OR IGNORE INTO progress (reader_id, list_id, anchor_date) VALUES (?, ?, ?)",
-    ).bind(id, legacyListId(track), today)),
-    db.prepare("UPDATE progress SET anchor_date = ? WHERE reader_id = ? AND anchor_date IS NULL").bind(today, id),
-  ]);
-}
-
-async function loadLegacyHornerProgress(
-  db: D1Executor,
-  id: string,
-  today = localDate(),
-): Promise<ProgressRow[]> {
-  const query = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
-  let rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
-  if (rows.length < HORNER_PLAN.tracks.length || rows.some((row) => row.anchor_date === null)) {
-    await ensureLegacyHornerProgress(db, id, today);
-    rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
-  }
-  return rows;
-}
-
-const legacyHornerSelections = (
-  progress: readonly ProgressRow[],
-  today: string,
-): Omit<Reading, "verses" | "audio">[] => {
-  const selection = selectPlanDay(HORNER_PLAN, progress.map((row) => ({
-    trackId: hornerTrackByLegacyId(row.list_id).id,
-    position: row.position,
-    anchorDate: row.anchor_date ?? today,
-  })), today);
-  if (selection.status === "complete") throw new Error("The repeating Horner plan unexpectedly completed");
-  return selection.entries.flatMap(({ entry, position, trackIndex }) => {
-    const track = HORNER_PLAN.tracks[trackIndex];
-    return entry.chapters.map((chapter) => ({
-      listId: legacyListId(track),
-      listName: track.name,
-      listLength: track.entries.length,
-      planId: HORNER_PLAN.id,
-      trackId: track.id,
-      trackName: track.name,
-      position,
-      reference: `${chapter.bookName} ${chapter.chapter}`,
-      bookCode: chapter.bookCode,
-      chapter: chapter.chapter,
-    }));
-  });
 };
 
 const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translation_preference,
@@ -726,7 +667,9 @@ async function repairActivePlanState(
   statements.unshift(db.prepare(
     `UPDATE readers SET plan_write_token = ?
      WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
-       AND plan_write_token IS NULL`,
+       AND plan_write_token IS NULL
+       AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+         AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
   ).bind(writeToken, id, plan.id, revision, timeZone));
   // CAS is deliberately last. If another request changed plan state after our
   // coherent read, every earlier statement's guard is false and this changes
@@ -844,14 +787,62 @@ const activePlanPayload = (active: ActivePlanState, today: string): Record<strin
   };
 };
 
-// Delivery, previews, push, and offline anchoring stay on the deployed Horner
-// contract in this issue. Only request/profile APIs cut over to active plans.
-async function readingSelections(
-  db: D1Executor,
-  id: string,
-  today = localDate(),
-): Promise<Omit<Reading, "verses" | "audio">[]> {
-  return legacyHornerSelections(await loadLegacyHornerProgress(db, id, today), today);
+async function finishExhaustedPlan(db: D1Executor, state: ReaderState, today: string): Promise<void> {
+  if (!state.active) return;
+  const { profile, active } = state;
+  const results = await db.batch([
+    db.prepare(
+      `UPDATE reader_plans SET status = 'finished', completed_on = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND plan_id = ? AND status = 'active'
+         AND EXISTS (
+           SELECT 1 FROM readers r WHERE r.id = ? AND r.active_plan_id = ?
+             AND r.plan_revision = ? AND r.plan_write_token IS NULL
+         )`,
+    ).bind(today, profile.id, active.plan.id, profile.id, active.plan.id, profile.plan_revision),
+    db.prepare(
+      `UPDATE readers SET active_plan_id = NULL, plan_revision = plan_revision + 1
+       WHERE id = ? AND active_plan_id = ? AND plan_revision = ?
+         AND plan_write_token IS NULL
+         AND EXISTS (
+           SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+             AND rp.plan_id = ? AND rp.status = 'finished' AND rp.completed_on = ?
+         )`,
+    ).bind(profile.id, active.plan.id, profile.plan_revision, active.plan.id, today),
+  ]);
+  if (results[0].meta.changes !== results[1].meta.changes) {
+    throw new Error(`Could not atomically finish plan ${active.plan.id} for reader ${profile.id}`);
+  }
+}
+
+type DeliveryContext = {
+  planId: string;
+  planRevision: number;
+  planName: string;
+  planDay: number;
+  totalDays: number | null;
+  selections: Omit<Reading, "verses" | "audio">[];
+};
+
+async function deliveryContext(db: D1Executor, id: string, today: string): Promise<DeliveryContext | null> {
+  const state = await readerState(db, id);
+  if (!state.active) return null;
+  const selection = selectPlanDay(state.active.plan, state.active.progress.map((row) => ({
+    trackId: row.track_id,
+    position: row.position,
+    anchorDate: row.anchor_date ?? today,
+  })), today);
+  if (selection.status === "complete") {
+    await finishExhaustedPlan(db, state, today);
+    return null;
+  }
+  return {
+    planId: state.active.plan.id,
+    planRevision: state.profile.plan_revision,
+    planName: state.active.plan.name,
+    planDay: planDayPosition(state.active, today) + 1,
+    totalDays: state.active.plan.kind === "finite" ? state.active.plan.totalDays : null,
+    selections: selectionsFromProgress(state.active, today),
+  };
 }
 
 async function attachVerses(
@@ -877,13 +868,15 @@ async function attachVerses(
   });
 }
 
-async function readingsForReader(
+async function deliveryReadingsForReader(
   db: D1Executor,
   id: string,
-  today = localDate(),
-  translation: TranslationPreference = DEFAULT_TRANSLATION,
-): Promise<Reading[]> {
-  return attachVerses(db, await readingSelections(db, id, today), translation);
+  today: string,
+  translation: TranslationPreference,
+): Promise<(DeliveryContext & { readings: Reading[] }) | null> {
+  const context = await deliveryContext(db, id, today);
+  if (!context) return null;
+  return { ...context, readings: await attachVerses(db, context.selections, translation) };
 }
 
 async function readerRow(db: D1Executor, id: string): Promise<ReaderProfile | null> {
@@ -1103,7 +1096,9 @@ async function rebaseReaderTimeZone(
     db.prepare(
       `UPDATE readers SET plan_write_token = ?
        WHERE id = ? AND active_plan_id IS ? AND plan_revision = ? AND time_zone = ?
-         AND plan_write_token IS NULL`,
+         AND plan_write_token IS NULL
+         AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+           AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
     ).bind(writeToken, id, activePlanId, revision, previousTimeZone),
     db.prepare(
       `UPDATE reader_plan_progress
@@ -1260,7 +1255,9 @@ async function savePositions(request: Request, env: RequestEnv): Promise<Respons
   const statements: D1PreparedStatement[] = [env.DB.prepare(
     `UPDATE readers SET plan_write_token = ?
      WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
-       AND plan_write_token IS NULL`,
+       AND plan_write_token IS NULL
+       AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+         AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
   ).bind(writeToken, reader.id, active.plan.id, revision, profile.time_zone)];
   statements.push(...active.plan.tracks.map((track, index) => env.DB.prepare(
     `UPDATE reader_plan_progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
@@ -1384,7 +1381,9 @@ async function adjustProgress(request: Request, env: RequestEnv): Promise<Respon
   const statements: D1PreparedStatement[] = [env.DB.prepare(
     `UPDATE readers SET plan_write_token = ?
      WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
-       AND plan_write_token IS NULL`,
+       AND plan_write_token IS NULL
+       AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+         AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
   ).bind(writeToken, reader.id, active.plan.id, revision, profile.time_zone), env.DB.prepare(
     `UPDATE reader_plan_progress
      SET anchor_date = date(anchor_date, ?), updated_at = CURRENT_TIMESTAMP
@@ -1609,7 +1608,9 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
   const statements: D1PreparedStatement[] = [env.DB.prepare(
     `UPDATE readers SET plan_write_token = ?
      WHERE id = ? AND active_plan_id IS ? AND plan_revision = ? AND time_zone = ?
-       AND plan_write_token IS NULL`,
+       AND plan_write_token IS NULL
+       AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+         AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
   ).bind(writeToken, reader.id, currentId, revision, profile.time_zone)];
   if (active) {
     const progressByTrack = new Map(active.progress.map((row) => [row.track_id, row]));
@@ -1949,9 +1950,11 @@ async function emailPreview(request: Request, env: RequestEnv): Promise<Response
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
   const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const baseUrl = (env.APP_URL ?? new URL(request.url).origin).replace(/\/$/, "");
+  const delivery = await deliveryReadingsForReader(env.DB, reader.id, today, translation);
+  if (!delivery) return json({ error: "There is no scheduled reading for this profile." }, { status: 409 });
   const content = readingEmail({
     dateLabel: dateLabel(today),
-    readings: await readingsForReader(env.DB, reader.id, today, translation),
+    ...delivery,
     appUrl: `${baseUrl}/r/${reader.id}`,
     fontPreference: profile?.font_preference ?? DEFAULT_FONT,
     translation: TRANSLATIONS[translation],
@@ -1970,16 +1973,23 @@ async function kindleContent(request: Request, env: RequestEnv): Promise<ReturnT
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
   const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
+  const delivery = await deliveryReadingsForReader(env.DB, reader.id, today, translation);
+  if (!delivery) throw new PlanStateError("no_scheduled_reading", "There is no scheduled reading for this profile.", 409);
   return kindleDocument({
     date: today,
     dateLabel: dateLabel(today),
-    readings: await readingsForReader(env.DB, reader.id, today, translation),
+    ...delivery,
     translation: TRANSLATIONS[translation],
   });
 }
 
 async function kindlePreview(request: Request, env: RequestEnv): Promise<Response> {
-  const content = await kindleContent(request, env);
+  let content: ReturnType<typeof kindleDocument>;
+  try {
+    content = await kindleContent(request, env);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
   return new Response(content.html, {
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -2026,7 +2036,12 @@ async function sendKindleTest(request: Request, env: RequestEnv): Promise<Respon
   if (!env.EMAIL || !kindleSender(env)) {
     return json({ error: "Kindle sending is not configured on this Worker yet." }, { status: 503 });
   }
-  const content = await kindleContent(request, env);
+  let content: ReturnType<typeof kindleDocument>;
+  try {
+    content = await kindleContent(request, env);
+  } catch (error) {
+    return planErrorResponse(error);
+  }
   const deliveries = await Promise.allSettled(
     addresses.results.map(({ email }) => sendKindleDocument(env, email, content)),
   );
@@ -2166,6 +2181,154 @@ async function sendPushTest(request: Request, env: RequestEnv): Promise<Response
 }
 
 const DELIVERY_BATCH = 100;
+type DeliverySurface = "email" | "kindle" | "push" | "completion";
+
+const pruneDeliveryClaims = (db: D1Executor): Promise<D1Result> => db.prepare(
+  `DELETE FROM delivery_claims
+   WHERE claimed_at < datetime('now', '-35 days')
+     AND NOT (status IN ('reserved', 'attempted') AND lease_expires_at > CURRENT_TIMESTAMP)`,
+).run();
+
+async function claimDailyDelivery(
+  db: D1Executor,
+  surface: Exclude<DeliverySurface, "completion">,
+  destinationId: string,
+  today: string,
+  readerId: string,
+  context: DeliveryContext,
+): Promise<boolean> {
+  const insert = db.prepare(
+    `INSERT INTO delivery_claims (
+       surface, destination_id, delivery_date, reader_id, plan_id, plan_revision,
+       status, claimed_at, lease_expires_at
+     )
+     SELECT ?, ?, ?, r.id, r.active_plan_id, r.plan_revision,
+            'reserved', CURRENT_TIMESTAMP, datetime('now', '+10 minutes')
+     FROM readers r JOIN reader_plans rp
+       ON rp.reader_id = r.id AND rp.plan_id = r.active_plan_id
+     WHERE r.id = ? AND r.active_plan_id = ? AND r.plan_revision = ?
+       AND r.plan_write_token IS NULL AND rp.status = 'active'
+     ON CONFLICT(surface, destination_id, delivery_date) DO UPDATE SET
+       reader_id = excluded.reader_id, plan_id = excluded.plan_id,
+       plan_revision = excluded.plan_revision, status = 'reserved',
+       claimed_at = CURRENT_TIMESTAMP, lease_expires_at = datetime('now', '+10 minutes'),
+       finished_at = NULL
+     WHERE delivery_claims.status = 'reserved'
+       AND delivery_claims.lease_expires_at <= CURRENT_TIMESTAMP`,
+  ).bind(surface, destinationId, today, readerId, context.planId, context.planRevision);
+  const result = await insert.run();
+  return result.meta.changes === 1;
+}
+
+async function beginDailyDeliveryAttempt(
+  db: D1Executor,
+  surface: Exclude<DeliverySurface, "completion">,
+  destinationId: string,
+  today: string,
+  readerId: string,
+  context: DeliveryContext,
+  markerDestinationId = destinationId,
+): Promise<boolean> {
+  const attempt = db.prepare(
+    `UPDATE delivery_claims SET status = 'attempted', lease_expires_at = datetime('now', '+10 minutes')
+     WHERE surface = ? AND destination_id = ? AND delivery_date = ?
+       AND reader_id = ? AND plan_id = ? AND plan_revision = ?
+       AND status = 'reserved' AND lease_expires_at > CURRENT_TIMESTAMP`,
+  ).bind(surface, destinationId, today, readerId, context.planId, context.planRevision);
+  const attemptGuard = `EXISTS (
+    SELECT 1 FROM delivery_claims dc WHERE dc.surface = ? AND dc.destination_id = ?
+      AND dc.delivery_date = ? AND dc.reader_id = ? AND dc.plan_id = ?
+      AND dc.plan_revision = ? AND dc.status = 'attempted'
+      AND dc.lease_expires_at > CURRENT_TIMESTAMP
+  )`;
+  const marker = surface === "email"
+    ? db.prepare(`UPDATE readers SET last_emailed_on = ? WHERE id = ? AND ${attemptGuard}`).bind(
+      today, readerId, surface, destinationId, today, readerId, context.planId, context.planRevision,
+    )
+    : surface === "kindle"
+      ? db.prepare(
+        `UPDATE kindle_addresses SET last_kindle_emailed_on = ?
+         WHERE reader_id = ? AND email = ? AND ${attemptGuard}`,
+      ).bind(
+        today, readerId, markerDestinationId,
+        surface, destinationId, today, readerId, context.planId, context.planRevision,
+      )
+      : db.prepare(`UPDATE push_subscriptions SET last_pushed_on = ? WHERE id = ? AND ${attemptGuard}`).bind(
+        today, destinationId, surface, destinationId, today, readerId, context.planId, context.planRevision,
+      );
+  const results = await db.batch([attempt, marker]);
+  return results[0].meta.changes === 1 && results[1].meta.changes === 1;
+}
+
+const finishDeliveryClaim = (
+  db: D1Executor,
+  surface: DeliverySurface,
+  destinationId: string,
+  today: string,
+  status: "sent" | "failed",
+): Promise<D1Result> => db.prepare(
+  `UPDATE delivery_claims SET status = ?, finished_at = CURRENT_TIMESTAMP
+   WHERE surface = ? AND destination_id = ? AND delivery_date = ? AND status = 'attempted'`,
+).bind(status, surface, destinationId, today).run();
+
+async function claimCompletion(
+  db: D1Executor,
+  reader: CompletionReader,
+  today: string,
+): Promise<boolean> {
+  const destinationId = `${reader.reader_id}:${reader.plan_id}`;
+  const result = await db.prepare(
+      `INSERT INTO delivery_claims (
+         surface, destination_id, delivery_date, reader_id, plan_id, plan_revision,
+         status, claimed_at, lease_expires_at
+       )
+       SELECT 'completion', ?, ?, r.id, ?, r.plan_revision,
+              'reserved', CURRENT_TIMESTAMP, datetime('now', '+10 minutes') FROM readers r
+       WHERE r.id = ? AND r.active_plan_id IS NULL AND r.plan_revision = ?
+         AND r.plan_write_token IS NULL
+         AND EXISTS (
+           SELECT 1 FROM reader_plans rp WHERE rp.reader_id = r.id AND rp.plan_id = ?
+             AND rp.status = 'finished' AND rp.completion_notified_on IS NULL
+         )
+       ON CONFLICT(surface, destination_id, delivery_date) DO UPDATE SET
+         reader_id = excluded.reader_id, plan_id = excluded.plan_id,
+         plan_revision = excluded.plan_revision, status = 'reserved',
+         claimed_at = CURRENT_TIMESTAMP, lease_expires_at = datetime('now', '+10 minutes'),
+         finished_at = NULL
+       WHERE delivery_claims.status = 'reserved'
+         AND delivery_claims.lease_expires_at <= CURRENT_TIMESTAMP`,
+    ).bind(destinationId, today, reader.plan_id, reader.reader_id, reader.plan_revision, reader.plan_id).run();
+  return result.meta.changes === 1;
+}
+
+async function beginCompletionAttempt(db: D1Executor, reader: CompletionReader, today: string): Promise<boolean> {
+  const destinationId = `${reader.reader_id}:${reader.plan_id}`;
+  const results = await db.batch([
+    db.prepare(
+      `UPDATE delivery_claims SET status = 'attempted', lease_expires_at = datetime('now', '+10 minutes')
+       WHERE surface = 'completion' AND destination_id = ? AND delivery_date = ?
+         AND reader_id = ? AND plan_id = ? AND plan_revision = ?
+         AND status = 'reserved' AND lease_expires_at > CURRENT_TIMESTAMP`,
+    ).bind(destinationId, today, reader.reader_id, reader.plan_id, reader.plan_revision),
+    db.prepare(
+      `UPDATE reader_plans SET completion_notified_on = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND plan_id = ? AND status = 'finished' AND completion_notified_on IS NULL
+         AND EXISTS (
+           SELECT 1 FROM readers r WHERE r.id = ? AND r.active_plan_id IS NULL
+             AND r.plan_revision = ? AND r.plan_write_token IS NULL
+         )
+         AND EXISTS (
+           SELECT 1 FROM delivery_claims dc WHERE dc.surface = 'completion'
+             AND dc.destination_id = ? AND dc.delivery_date = ? AND dc.status = 'attempted'
+             AND dc.lease_expires_at > CURRENT_TIMESTAMP
+         )`,
+    ).bind(
+      today, reader.reader_id, reader.plan_id, reader.reader_id, reader.plan_revision,
+      destinationId, today,
+    ),
+  ]);
+  return results[0].meta.changes === 1 && results[1].meta.changes === 1;
+}
 
 // Fetch due readers in batches, skipping ones already attempted this run so a
 // send failure cannot re-select the same rows and loop forever.
@@ -2208,6 +2371,7 @@ const deliveryDate = (
 };
 
 async function sendDailyReadings(env: RequestEnv, scheduledTime: number): Promise<void> {
+  await pruneDeliveryClaims(env.DB);
   if (!env.EMAIL) {
     console.log("Daily delivery skipped: EMAIL is not configured.");
     return;
@@ -2224,20 +2388,60 @@ async function sendDailyReadings(env: RequestEnv, scheduledTime: number): Promis
       SELECT id, email, font_preference, translation_preference, email_content_preference,
              time_zone, delivery_hour, last_emailed_on FROM readers
       WHERE email IS NOT NULL AND emails_enabled = 1
+        AND active_plan_id IS NOT NULL
         AND (last_emailed_on IS NULL OR last_emailed_on < ?)
       ORDER BY last_emailed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (reader) => {
       const today = deliveryDate(reader, reader.last_emailed_on, scheduledTime);
       if (!today) return;
+      const delivery = await deliveryReadingsForReader(env.DB, reader.id, today, reader.translation_preference);
+      if (!delivery) return;
+      if (!await claimDailyDelivery(env.DB, "email", reader.id, today, reader.id, delivery)) return;
       const content = readingEmail({
         dateLabel: dateLabel(today),
-        readings: await readingsForReader(env.DB, reader.id, today, reader.translation_preference),
+        ...delivery,
         appUrl: `${appUrl}/r/${reader.id}`,
         fontPreference: reader.font_preference,
         translation: TRANSLATIONS[reader.translation_preference],
         contentPreference: reader.email_content_preference,
       });
-      await env.EMAIL!.send({ to: reader.email, from: env.EMAIL_FROM!, ...content });
-      await env.DB.prepare("UPDATE readers SET last_emailed_on = ? WHERE id = ?").bind(today, reader.id).run();
+      if (!await beginDailyDeliveryAttempt(env.DB, "email", reader.id, today, reader.id, delivery)) return;
+      try {
+        await env.EMAIL!.send({ to: reader.email, from: env.EMAIL_FROM!, ...content });
+        await finishDeliveryClaim(env.DB, "email", reader.id, today, "sent");
+      } catch (error) {
+        await finishDeliveryClaim(env.DB, "email", reader.id, today, "failed");
+        throw error;
+      }
+    });
+
+    // Exhaustion is observed on the first due day after the final reading.
+    // Claim before sending: a Worker retry may omit a note after an upstream
+    // failure, but it can never send the completion message twice.
+    await forEachDueReader<CompletionReader>(env.DB, `
+      SELECT r.id || ':' || rp.plan_id AS id, r.id AS reader_id, r.email,
+             r.font_preference, r.translation_preference, r.email_content_preference,
+             r.time_zone, r.delivery_hour, r.last_emailed_on, rp.plan_id, r.plan_revision
+      FROM reader_plans rp JOIN readers r ON r.id = rp.reader_id
+      WHERE rp.status = 'finished' AND rp.completion_notified_on IS NULL
+        AND rp.completed_on <= ?
+        AND r.active_plan_id IS NULL
+        AND r.email IS NOT NULL AND r.emails_enabled = 1
+      ORDER BY rp.completed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (reader) => {
+      const today = deliveryDate(reader, null, scheduledTime);
+      if (!today) return;
+      const plan = planById(reader.plan_id);
+      if (!plan) return;
+      if (!await claimCompletion(env.DB, reader, today)) return;
+      const destinationId = `${reader.reader_id}:${reader.plan_id}`;
+      const content = completionEmail(plan.name, `${appUrl}/r/${reader.reader_id}`);
+      if (!await beginCompletionAttempt(env.DB, reader, today)) return;
+      try {
+        await env.EMAIL!.send({ to: reader.email, from: env.EMAIL_FROM!, ...content });
+        await finishDeliveryClaim(env.DB, "completion", destinationId, today, "sent");
+      } catch (error) {
+        await finishDeliveryClaim(env.DB, "completion", destinationId, today, "failed");
+        throw error;
+      }
     });
   } else {
     console.log("Daily reading email skipped: EMAIL_FROM or a non-localhost APP_URL is not configured.");
@@ -2255,26 +2459,37 @@ async function sendDailyReadings(env: RequestEnv, scheduledTime: number): Promis
            r.translation_preference, r.time_zone, r.delivery_hour, ka.last_kindle_emailed_on
     FROM kindle_addresses ka JOIN readers r ON r.id = ka.reader_id
     WHERE r.kindle_enabled = 1 AND r.kindle_sender_confirmed = 1
+      AND r.active_plan_id IS NOT NULL
       AND (ka.last_kindle_emailed_on IS NULL OR ka.last_kindle_emailed_on < ?)
     ORDER BY ka.last_kindle_emailed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (target) => {
     const today = deliveryDate(target, target.last_kindle_emailed_on, scheduledTime);
     if (!today) return;
+    const delivery = await deliveryReadingsForReader(env.DB, target.reader_id, today, target.translation_preference);
+    if (!delivery) return;
+    if (!await claimDailyDelivery(
+      env.DB, "kindle", target.id, today, target.reader_id, delivery,
+    )) return;
     const contentKey = `${target.reader_id}:${today}:${target.translation_preference}`;
     let content = kindleContents.get(contentKey);
     if (!content) {
-      content = readingsForReader(env.DB, target.reader_id, today, target.translation_preference)
-        .then((readings) => kindleDocument({
+      content = Promise.resolve(kindleDocument({
           date: today,
           dateLabel: dateLabel(today),
-          readings,
+          ...delivery,
           translation: TRANSLATIONS[target.translation_preference],
         }));
       kindleContents.set(contentKey, content);
     }
-    await sendKindleDocument(env, target.kindle_email, await content);
-    await env.DB.prepare(
-      "UPDATE kindle_addresses SET last_kindle_emailed_on = ? WHERE reader_id = ? AND email = ?",
-    ).bind(today, target.reader_id, target.kindle_email).run();
+    if (!await beginDailyDeliveryAttempt(
+      env.DB, "kindle", target.id, today, target.reader_id, delivery, target.kindle_email,
+    )) return;
+    try {
+      await sendKindleDocument(env, target.kindle_email, await content);
+      await finishDeliveryClaim(env.DB, "kindle", target.id, today, "sent");
+    } catch (error) {
+      await finishDeliveryClaim(env.DB, "kindle", target.id, today, "failed");
+      throw error;
+    }
   });
 }
 
@@ -2287,6 +2502,7 @@ const pushBody = (references: string[]): string => references.join(", ");
 // phone that has been thrown away cannot hold up a laptop. Nothing here needs
 // an email address: any reader with a cookie can have notifications.
 async function sendDailyPushes(env: RequestEnv, scheduledTime: number): Promise<void> {
+  await pruneDeliveryClaims(env.DB);
   const keys = vapidKeys(env);
   if (!keys) {
     console.log("Daily push skipped: VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is not configured.");
@@ -2300,30 +2516,46 @@ async function sendDailyPushes(env: RequestEnv, scheduledTime: number): Promise<
            push_subscriptions.p256dh, push_subscriptions.auth, push_subscriptions.last_pushed_on,
            readers.time_zone, readers.delivery_hour
     FROM push_subscriptions JOIN readers ON readers.id = push_subscriptions.reader_id
-    WHERE push_subscriptions.last_pushed_on IS NULL OR push_subscriptions.last_pushed_on < ?
+    WHERE readers.active_plan_id IS NOT NULL
+      AND (push_subscriptions.last_pushed_on IS NULL OR push_subscriptions.last_pushed_on < ?)
     ORDER BY push_subscriptions.last_pushed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (target) => {
     const today = deliveryDate(target, target.last_pushed_on, scheduledTime);
     if (!today) return;
     // Only the references are needed, so the verse text is never fetched.
-    const selections = await readingSelections(env.DB, target.reader_id, today);
-    const result = await sendPush(target, {
-      title: "Today’s reading is ready",
-      body: pushBody(selections.map((selection) => selection.reference)),
-      url: "/",
-      tag: "daily-reading",
-    }, keys, subject);
+    const context = await deliveryContext(env.DB, target.reader_id, today);
+    if (!context) return;
+    if (!await claimDailyDelivery(env.DB, "push", target.id, today, target.reader_id, context)) return;
+    const selections = context.selections;
+    let result: Awaited<ReturnType<typeof sendPush>>;
+    if (!await beginDailyDeliveryAttempt(
+      env.DB, "push", target.id, today, target.reader_id, context,
+    )) return;
+    try {
+      result = await sendPush(target, {
+        title: `${context.planName} is ready`,
+        body: pushBody(selections.map((selection) => selection.reference)),
+        url: "/",
+        tag: "daily-reading",
+      }, keys, subject);
+    } catch (error) {
+      await finishDeliveryClaim(env.DB, "push", target.id, today, "failed");
+      throw error;
+    }
 
     if (!result.ok) {
       // The push service is the authority on whether a subscription still
-      // exists; when it says no, stop carrying the row.
+      // exists; when it says no, stop carrying the row. Other refusals finish
+      // this day's claim as failed: retrying an ambiguous provider outcome
+      // could produce the duplicate notification the claim exists to prevent.
       if (result.gone) {
         await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(target.id).run();
+        await finishDeliveryClaim(env.DB, "push", target.id, today, "failed");
         return;
       }
+      await finishDeliveryClaim(env.DB, "push", target.id, today, "failed");
       throw new Error(`Push refused with ${result.status}: ${result.detail}`);
     }
-    await env.DB.prepare("UPDATE push_subscriptions SET last_pushed_on = ? WHERE id = ?")
-      .bind(today, target.id).run();
+    await finishDeliveryClaim(env.DB, "push", target.id, today, "sent");
   });
 }
 
@@ -2480,9 +2712,33 @@ async function debugAdvanceDay(request: Request, env: RequestEnv): Promise<Respo
 // without waiting for tomorrow.
 async function debugResetDeliveries(env: RequestEnv): Promise<Response> {
   await env.DB.batch([
-    env.DB.prepare("UPDATE readers SET last_emailed_on = NULL, last_kindle_emailed_on = NULL"),
-    env.DB.prepare("UPDATE kindle_addresses SET last_kindle_emailed_on = NULL"),
-    env.DB.prepare("UPDATE push_subscriptions SET last_pushed_on = NULL"),
+    env.DB.prepare(
+      `DELETE FROM delivery_claims WHERE surface IN ('email', 'kindle', 'push')
+       AND NOT (status IN ('reserved', 'attempted') AND lease_expires_at > CURRENT_TIMESTAMP)`,
+    ),
+    env.DB.prepare(
+      `UPDATE readers SET last_emailed_on = NULL, last_kindle_emailed_on = NULL
+       WHERE NOT EXISTS (
+         SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+           AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP
+       )`,
+    ),
+    env.DB.prepare(
+      `UPDATE kindle_addresses SET last_kindle_emailed_on = NULL
+       WHERE NOT EXISTS (
+         SELECT 1 FROM delivery_claims dc WHERE dc.surface = 'kindle'
+           AND dc.destination_id = kindle_addresses.reader_id || ':' || kindle_addresses.email
+           AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP
+       )`,
+    ),
+    env.DB.prepare(
+      `UPDATE push_subscriptions SET last_pushed_on = NULL
+       WHERE NOT EXISTS (
+         SELECT 1 FROM delivery_claims dc WHERE dc.surface = 'push'
+           AND dc.destination_id = push_subscriptions.id
+           AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP
+       )`,
+    ),
   ]);
   return json({ ok: true });
 }
