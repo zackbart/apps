@@ -170,6 +170,13 @@ class FakeSession {
         .map((row) => ({ ...row }));
     } else if (sql.startsWith("SELECT verse, text FROM verses")) {
       results = [{ verse: 1, text: `Verse ${values[1]} ${values[2]}` }];
+    } else if (sql.startsWith("SELECT COUNT(*) AS n FROM readers")) {
+      results = [{ n: sql.includes("emails_enabled = 1")
+        ? [...this.state.readers.values()].filter((row) => row.emails_enabled === 1 && row.email).length
+        : this.state.readers.size }];
+    } else if (sql.startsWith("SELECT COUNT(*) AS n FROM push_subscriptions")
+      || sql.startsWith("SELECT COUNT(*) AS n FROM kindle_addresses")) {
+      results = [{ n: 0 }];
     } else {
       throw new Error(`Fake D1 did not expect SQL: ${sql}`);
     }
@@ -251,6 +258,23 @@ const timing = (response: Response, metric: string): number => {
 };
 
 describe("D1 Sessions request envelope", () => {
+  it("reports the staged BSB corpus through the session-scoped debug environment", async () => {
+    const DB = new FakeDatabase({ readers: new Map(), progress: new Map() });
+    const response = await worker.fetch(
+      new Request("https://preview.readthebible.nyc/api/debug/info"),
+      {
+        ...env(DB),
+        DEBUG_TOOLS: "1",
+        BSB_AUDIO_R2_PREFIX: "issue-43/20260807-32k/bsb/",
+      } as never,
+      {} as never,
+    );
+    const body = await response.json() as { audioCorpus: unknown };
+
+    expect(response.status).toBe(200);
+    expect(body.audioCorpus).toEqual({ bsb: "staged", id: "issue-43-20260807-32k" });
+  });
+
   it("propagates a mutation bookmark and bootstrap reads the mutation", async () => {
     const id = "11111111-1111-4111-8111-111111111111";
     const state: State = {

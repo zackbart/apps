@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { AUDIO_ASSET_VERSION, AUDIO_TRANSLATIONS } from "../src/audio";
 import {
   EDGE_CACHE_AUDIO_TRANSLATIONS,
+  audioCorpusStatus,
   audioRequestFromPath,
   serveAudio,
 } from "../src/audio-storage";
 
 const KEY = "bsb/JHN/003.mp3";
 const URL = `https://readthebible.nyc/api/audio/${AUDIO_ASSET_VERSION}/${KEY}`;
+const STAGED_BSB_PREFIX = "issue-43/20260807-32k/bsb/";
 const UPLOADED = new Date("2026-08-01T12:00:00.000Z");
 
 const objectMetadata = (overrides: Partial<R2Object> = {}): R2Object => ({
@@ -88,6 +90,95 @@ describe("R2 audio routes", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate, s-maxage=86400");
     expect(bucket.get).toHaveBeenCalledWith(KEY, undefined);
+  });
+
+  it("keeps production BSB on the exact canonical object key", async () => {
+    const bucket = bucketWith();
+    const response = await serveAudio(new Request(URL), bucket);
+
+    expect(audioCorpusStatus(undefined)).toEqual({ bsb: "canonical" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-audio-corpus-source")).toBe("canonical");
+    expect(bucket.get).toHaveBeenCalledWith("bsb/JHN/003.mp3", undefined);
+  });
+
+  it("routes only preview BSB through the reviewed staged prefix", async () => {
+    const getBucket = bucketWith();
+    const get = await serveAudio(new Request(URL), getBucket, STAGED_BSB_PREFIX);
+    const legacyBucket = bucketWith();
+    const legacy = await serveAudio(
+      new Request("https://readthebible.nyc/api/audio/bsb/JHN/003.mp3"),
+      legacyBucket,
+      STAGED_BSB_PREFIX,
+    );
+    const headBucket = bucketWith();
+    const head = await serveAudio(new Request(URL, { method: "HEAD" }), headBucket, STAGED_BSB_PREFIX);
+
+    expect(audioCorpusStatus(STAGED_BSB_PREFIX)).toEqual({
+      bsb: "staged",
+      id: "issue-43-20260807-32k",
+    });
+    expect(get.status).toBe(200);
+    expect(legacy.status).toBe(200);
+    expect(head.status).toBe(200);
+    expect(get.headers.get("x-audio-corpus-source")).toBe("staged:issue-43-20260807-32k");
+    expect(head.headers.get("x-audio-corpus-source")).toBe("staged:issue-43-20260807-32k");
+    expect(getBucket.get).toHaveBeenCalledWith(`${STAGED_BSB_PREFIX}JHN/003.mp3`, undefined);
+    expect(legacyBucket.get).toHaveBeenCalledWith(`${STAGED_BSB_PREFIX}JHN/003.mp3`, undefined);
+    expect(headBucket.head).toHaveBeenCalledWith(`${STAGED_BSB_PREFIX}JHN/003.mp3`);
+  });
+
+  it("keeps a staged BSB range failure inside the staged prefix", async () => {
+    const bucket = {
+      get: vi.fn().mockRejectedValue(new Error("R2 unavailable")),
+      head: vi.fn().mockResolvedValue(objectMetadata()),
+    } as unknown as R2Bucket;
+    const response = await serveAudio(
+      new Request(URL, { headers: { range: "bytes=2-5" } }),
+      bucket,
+      STAGED_BSB_PREFIX,
+    );
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("x-audio-corpus-source")).toBe("staged:issue-43-20260807-32k");
+    expect(bucket.get).toHaveBeenCalledWith(`${STAGED_BSB_PREFIX}JHN/003.mp3`, { range: expect.any(Headers) });
+    expect(bucket.head).toHaveBeenCalledWith(`${STAGED_BSB_PREFIX}JHN/003.mp3`);
+  });
+
+  it.each([
+    "",
+    "bsb/",
+    "/issue-43/20260807-32k/bsb/",
+    "issue-43/../bsb/",
+    "issue-43//bsb/",
+    "issue-43/20260807-32k/",
+    "issue-43/20260807-32k/csb/",
+    "csb/issue-43/bsb/",
+    "issue-43\\20260807-32k\\bsb\\",
+    "ISSUE-43/20260807-32k/bsb/",
+  ])("fails a bad BSB prefix closed before R2: %j", async (prefix) => {
+    const bucket = bucketWith();
+    const response = await serveAudio(new Request(URL), bucket, prefix);
+
+    expect(audioCorpusStatus(prefix)).toEqual({ bsb: "invalid" });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("x-audio-corpus-source")).toBe("invalid-configuration");
+    expect(bucket.get).not.toHaveBeenCalled();
+    expect(bucket.head).not.toHaveBeenCalled();
+  });
+
+  it("never applies the BSB prefix to another edition, even when BSB is misconfigured", async () => {
+    const bucket = bucketWith();
+    const response = await serveAudio(
+      new Request(`https://readthebible.nyc/api/audio/${AUDIO_ASSET_VERSION}/esv/JHN/003.mp3`),
+      bucket,
+      "../invalid/bsb/",
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-audio-corpus-source")).toBe("canonical");
+    expect(bucket.get).toHaveBeenCalledWith("esv/JHN/003.mp3", undefined);
   });
 
   it("serves a complete, publicly edge-cacheable object when Range was stripped", async () => {

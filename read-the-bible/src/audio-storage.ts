@@ -23,6 +23,52 @@ type AudioRoute = AudioRequest & {
   translation: AudioTranslation;
 };
 
+type AudioCorpusSource = "canonical" | `staged:${string}`;
+
+type StoredAudioRoute = AudioRoute & {
+  storageKey: string;
+  corpusSource: AudioCorpusSource;
+};
+
+export type AudioCorpusStatus =
+  | { bsb: "canonical" }
+  | { bsb: "staged"; id: string }
+  | { bsb: "invalid" };
+
+type BsbAudioLocation =
+  | { valid: true; prefix: "bsb/"; source: "canonical"; status: { bsb: "canonical" } }
+  | { valid: true; prefix: string; source: `staged:${string}`; status: { bsb: "staged"; id: string } }
+  | { valid: false; status: { bsb: "invalid" } };
+
+// This var is infrastructure configuration, never request input. Keep its
+// grammar intentionally smaller than R2's: a bounded lowercase namespace,
+// followed by exactly `bsb/`. That rules out roots, traversal, empty segments,
+// backslashes, and prefixes that could be mistaken for another edition.
+function bsbAudioLocation(configuredPrefix: string | undefined): BsbAudioLocation {
+  if (configuredPrefix === undefined) {
+    return { valid: true, prefix: "bsb/", source: "canonical", status: { bsb: "canonical" } };
+  }
+  if (configuredPrefix.length > 128) return { valid: false, status: { bsb: "invalid" } };
+  const match = configuredPrefix.match(/^([a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)*)\/bsb\/$/);
+  if (!match) return { valid: false, status: { bsb: "invalid" } };
+  const namespace = match[1];
+  const segments = namespace.split("/");
+  if (segments.some((segment) => (EDGE_CACHE_AUDIO_TRANSLATIONS as readonly string[]).includes(segment))) {
+    return { valid: false, status: { bsb: "invalid" } };
+  }
+  const id = namespace.replaceAll("/", "-");
+  return {
+    valid: true,
+    prefix: configuredPrefix,
+    source: `staged:${id}`,
+    status: { bsb: "staged", id },
+  };
+}
+
+export function audioCorpusStatus(configuredBsbPrefix: string | undefined): AudioCorpusStatus {
+  return bsbAudioLocation(configuredBsbPrefix).status;
+}
+
 function audioRouteFromPath(pathname: string): AudioRoute | null {
   const match = pathname.match(AUDIO_ROUTE);
   if (!match) return null;
@@ -37,13 +83,14 @@ export function audioRequestFromPath(pathname: string): AudioRequest | null {
   return audio ? { key: audio.key } : null;
 }
 
-function unavailable(status: 404 | 405 | 503, message: string): Response {
+function unavailable(status: 404 | 405 | 503, message: string, corpusSource?: string): Response {
   const headers = new Headers({ "cache-control": NO_STORE });
   if (status === 405) headers.set("allow", "GET, HEAD");
+  if (corpusSource) headers.set("x-audio-corpus-source", corpusSource);
   return new Response(message, { status, headers });
 }
 
-function representationHeaders(object: R2Object, translation: AudioTranslation): Headers {
+function representationHeaders(object: R2Object, audio: StoredAudioRoute): Headers {
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   if (!headers.has("content-type")) headers.set("content-type", "audio/mpeg");
@@ -52,7 +99,8 @@ function representationHeaders(object: R2Object, translation: AudioTranslation):
   headers.set("accept-ranges", "bytes");
   headers.set("cache-control", AUDIO_CACHE_CONTROL);
   headers.set("cdn-cache-control", AUDIO_CDN_CACHE_CONTROL);
-  headers.set("cache-tag", `audio,audio-${translation}`);
+  headers.set("cache-tag", `audio,audio-${audio.translation}`);
+  headers.set("x-audio-corpus-source", audio.corpusSource);
   headers.set("x-content-type-options", "nosniff");
   return headers;
 }
@@ -137,15 +185,15 @@ function ifRangeMatches(value: string, object: R2Object): boolean {
   return date !== null && Math.floor(object.uploaded.getTime() / 1000) * 1000 <= date;
 }
 
-function notModified(object: R2Object, translation: AudioTranslation): Response {
-  const headers = representationHeaders(object, translation);
+function notModified(object: R2Object, audio: StoredAudioRoute): Response {
+  const headers = representationHeaders(object, audio);
   headers.delete("content-length");
   headers.delete("content-range");
   return new Response(null, { status: 304, headers });
 }
 
-function preconditionFailed(object: R2Object, translation: AudioTranslation): Response {
-  const headers = representationHeaders(object, translation);
+function preconditionFailed(object: R2Object, audio: StoredAudioRoute): Response {
+  const headers = representationHeaders(object, audio);
   headers.set("cache-control", NO_STORE);
   headers.delete("cdn-cache-control");
   headers.delete("cache-tag");
@@ -154,15 +202,15 @@ function preconditionFailed(object: R2Object, translation: AudioTranslation): Re
   return new Response(null, { status: 412, headers });
 }
 
-function missingPreconditionFailed(): Response {
+function missingPreconditionFailed(audio: StoredAudioRoute): Response {
   return new Response(null, {
     status: 412,
-    headers: { "cache-control": NO_STORE },
+    headers: { "cache-control": NO_STORE, "x-audio-corpus-source": audio.corpusSource },
   });
 }
 
-function completeHead(object: R2Object, translation: AudioTranslation): Response {
-  const headers = representationHeaders(object, translation);
+function completeHead(object: R2Object, audio: StoredAudioRoute): Response {
+  const headers = representationHeaders(object, audio);
   headers.set("content-length", String(object.size));
   return new Response(null, { status: 200, headers });
 }
@@ -179,19 +227,19 @@ function rangeCanBeSatisfied(value: string, size: number): boolean {
     && (end === null || (Number.isSafeInteger(end) && end >= start));
 }
 
-async function rangeFailure(bucket: R2Bucket, key: string, translation: AudioTranslation, requested: string): Promise<Response> {
+async function rangeFailure(bucket: R2Bucket, audio: StoredAudioRoute, requested: string): Promise<Response> {
   let existing: R2Object | null;
   try {
-    existing = await bucket.head(key);
+    existing = await bucket.head(audio.storageKey);
   } catch {
-    return unavailable(503, "Audio storage unavailable");
+    return unavailable(503, "Audio storage unavailable", audio.corpusSource);
   }
-  if (!existing) return unavailable(404, "Audio not found");
+  if (!existing) return unavailable(404, "Audio not found", audio.corpusSource);
   // R2 rejects malformed/unsatisfiable ranges, but it can also throw for an
   // origin failure. Do not turn a valid seek's storage outage into a false 416.
-  if (rangeCanBeSatisfied(requested, existing.size)) return unavailable(503, "Audio storage unavailable");
+  if (rangeCanBeSatisfied(requested, existing.size)) return unavailable(503, "Audio storage unavailable", audio.corpusSource);
 
-  const headers = representationHeaders(existing, translation);
+  const headers = representationHeaders(existing, audio);
   headers.set("cache-control", NO_STORE);
   headers.delete("cdn-cache-control");
   headers.delete("cache-tag");
@@ -200,7 +248,7 @@ async function rangeFailure(bucket: R2Bucket, key: string, translation: AudioTra
   return new Response(null, { status: 416, headers });
 }
 
-async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRoute): Promise<Response> {
+async function fromR2(request: Request, bucket: R2Bucket, audio: StoredAudioRoute): Promise<Response> {
   let metadata: R2Object | null = null;
   let range = request.method === "GET" ? request.headers.get("range") : null;
   // R2's binding accepts one byte range. A syntactically valid multi-range is
@@ -216,20 +264,20 @@ async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRoute): Pr
 
   if (needsMetadata) {
     try {
-      metadata = await bucket.head(audio.key);
+      metadata = await bucket.head(audio.storageKey);
     } catch {
-      return unavailable(503, "Audio storage unavailable");
+      return unavailable(503, "Audio storage unavailable", audio.corpusSource);
     }
     if (!metadata) {
       // If-Match is false when the selected representation does not exist,
       // including for "*". Do not disclose or cache an origin-generated body.
-      if (request.headers.has("if-match")) return missingPreconditionFailed();
-      return unavailable(404, "Audio not found");
+      if (request.headers.has("if-match")) return missingPreconditionFailed(audio);
+      return unavailable(404, "Audio not found", audio.corpusSource);
     }
     const condition = preconditionStatus(request, metadata);
-    if (condition === 304) return notModified(metadata, audio.translation);
-    if (condition === 412) return preconditionFailed(metadata, audio.translation);
-    if (request.method === "HEAD") return completeHead(metadata, audio.translation);
+    if (condition === 304) return notModified(metadata, audio);
+    if (condition === 412) return preconditionFailed(metadata, audio);
+    if (request.method === "HEAD") return completeHead(metadata, audio);
 
     const ifRange = request.headers.get("if-range");
     if (range && ifRange && !ifRangeMatches(ifRange, metadata)) range = null;
@@ -237,15 +285,15 @@ async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRoute): Pr
 
   let object: R2ObjectBody | null;
   try {
-    object = await bucket.get(audio.key, range ? { range: request.headers } : undefined);
+    object = await bucket.get(audio.storageKey, range ? { range: request.headers } : undefined);
   } catch {
     return range
-      ? rangeFailure(bucket, audio.key, audio.translation, range)
-      : unavailable(503, "Audio storage unavailable");
+      ? rangeFailure(bucket, audio, range)
+      : unavailable(503, "Audio storage unavailable", audio.corpusSource);
   }
-  if (!object) return unavailable(404, "Audio not found");
+  if (!object) return unavailable(404, "Audio not found", audio.corpusSource);
 
-  const headers = representationHeaders(object, audio.translation);
+  const headers = representationHeaders(object, audio);
   let status = 200;
   if (range && object.range) {
     // Miniflare exposes all optional R2Range properties through its prototype,
@@ -267,7 +315,11 @@ async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRoute): Pr
   return new Response(object.body, { status, headers });
 }
 
-export async function serveAudio(request: Request, bucket: R2Bucket): Promise<Response> {
+export async function serveAudio(
+  request: Request,
+  bucket: R2Bucket,
+  configuredBsbPrefix?: string,
+): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return unavailable(405, "Method not allowed");
   const url = new URL(request.url);
   // Workers Caching includes the query in its cache key. Accepting arbitrary
@@ -275,5 +327,18 @@ export async function serveAudio(request: Request, bucket: R2Bucket): Promise<Re
   if (url.search) return unavailable(404, "Audio not found");
   const audio = audioRouteFromPath(url.pathname);
   if (!audio) return unavailable(404, "Audio not found");
-  return fromR2(request, bucket, audio);
+  if (audio.translation !== "bsb") {
+    return fromR2(request, bucket, { ...audio, storageKey: audio.key, corpusSource: "canonical" });
+  }
+
+  // Resolve this once before any HEAD/GET fallback can touch R2. An invalid
+  // preview var fails only BSB closed; it can never rewrite another edition.
+  const location = bsbAudioLocation(configuredBsbPrefix);
+  if (!location.valid) return unavailable(503, "Audio storage configuration invalid", "invalid-configuration");
+  const chapterKey = audio.key.slice("bsb/".length);
+  return fromR2(request, bucket, {
+    ...audio,
+    storageKey: `${location.prefix}${chapterKey}`,
+    corpusSource: location.source,
+  });
 }

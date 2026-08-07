@@ -87,6 +87,10 @@
       "vars": {
         "APP_URL": "https://preview.readthebible.nyc",
         "RUM_ENV": "preview",
+        // Preview reads the verified #43 stage without changing production's
+        // canonical `bsb/` keys or any licensed-edition lookup. Remove this
+        // var and redeploy preview for the instant code-level rollback.
+        "BSB_AUDIO_R2_PREFIX": "issue-43/20260807-32k/bsb/",
         // Preview has its own VAPID pair (the private half is a secret on the
         // readthebible-preview Worker), so staging push subscriptions can
         // never be signed for — or broken by — the production keys.
