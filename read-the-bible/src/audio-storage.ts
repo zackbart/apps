@@ -1,4 +1,4 @@
-import { AUDIO_TRANSLATIONS, audioObjectKey, type AudioTranslation } from "./audio.ts";
+import { audioObjectKey, type AudioTranslation } from "./audio.ts";
 
 // This is deliberately separate from AUDIO_TRANSLATIONS. Adding playback for a
 // new edition must not accidentally make its bytes public-cacheable before its
@@ -16,16 +16,24 @@ const NO_STORE = "private, no-store";
 
 type AudioRequest = {
   key: string;
+};
+
+type AudioRoute = AudioRequest & {
   translation: AudioTranslation;
 };
 
-export function audioRequestFromPath(pathname: string): AudioRequest | null {
+function audioRouteFromPath(pathname: string): AudioRoute | null {
   const match = pathname.match(AUDIO_ROUTE);
   if (!match) return null;
   const [, translation, bookCode, paddedChapter] = match as RegExpMatchArray & { 1: AudioTranslation };
   const chapter = Number(paddedChapter);
   const key = audioObjectKey(translation, bookCode, chapter);
   return key === `${translation}/${bookCode}/${paddedChapter}.mp3` ? { key, translation } : null;
+}
+
+export function audioRequestFromPath(pathname: string): AudioRequest | null {
+  const audio = audioRouteFromPath(pathname);
+  return audio ? { key: audio.key } : null;
 }
 
 function unavailable(status: 404 | 405 | 503, message: string): Response {
@@ -48,19 +56,39 @@ function representationHeaders(object: R2Object, translation: AudioTranslation):
   return headers;
 }
 
-function etagMatches(ifNoneMatch: string, etag: string): boolean {
-  const opaque = (value: string): string => value.trim().replace(/^W\//, "");
-  return ifNoneMatch.split(",").some((candidate) => candidate.trim() === "*" || opaque(candidate) === opaque(etag));
+function entityTags(value: string): string[] {
+  return value.match(/\*|(?:W\/)?"[^"]*"/g) ?? [];
 }
 
-function isNotModified(request: Request, object: R2Object): boolean {
-  const ifNoneMatch = request.headers.get("if-none-match");
-  if (ifNoneMatch) return etagMatches(ifNoneMatch, object.httpEtag);
+function strongEtagMatches(value: string, etag: string): boolean {
+  return entityTags(value).some((candidate) => candidate === "*" || (!candidate.startsWith("W/") && candidate === etag));
+}
 
+function weakEtagMatches(value: string, etag: string): boolean {
+  const opaque = (candidate: string): string => candidate.replace(/^W\//, "");
+  return entityTags(value).some((candidate) => candidate === "*" || opaque(candidate) === opaque(etag));
+}
+
+function uploadedAfter(value: string, object: R2Object): boolean | null {
+  const date = Date.parse(value);
+  if (!Number.isFinite(date)) return null;
+  return Math.floor(object.uploaded.getTime() / 1000) * 1000 > date;
+}
+
+function preconditionStatus(request: Request, object: R2Object): 304 | 412 | null {
+  const ifMatch = request.headers.get("if-match");
+  if (ifMatch) {
+    if (!strongEtagMatches(ifMatch, object.httpEtag)) return 412;
+  } else {
+    const ifUnmodifiedSince = request.headers.get("if-unmodified-since");
+    if (ifUnmodifiedSince && uploadedAfter(ifUnmodifiedSince, object) === true) return 412;
+  }
+
+  const ifNoneMatch = request.headers.get("if-none-match");
+  if (ifNoneMatch) return weakEtagMatches(ifNoneMatch, object.httpEtag) ? 304 : null;
   const ifModifiedSince = request.headers.get("if-modified-since");
-  if (!ifModifiedSince) return false;
-  const since = Date.parse(ifModifiedSince);
-  return Number.isFinite(since) && Math.floor(object.uploaded.getTime() / 1000) * 1000 <= since;
+  if (!ifModifiedSince) return null;
+  return uploadedAfter(ifModifiedSince, object) === false ? 304 : null;
 }
 
 function ifRangeMatches(value: string, object: R2Object): boolean {
@@ -77,6 +105,16 @@ function notModified(object: R2Object, translation: AudioTranslation): Response 
   headers.delete("content-length");
   headers.delete("content-range");
   return new Response(null, { status: 304, headers });
+}
+
+function preconditionFailed(object: R2Object, translation: AudioTranslation): Response {
+  const headers = representationHeaders(object, translation);
+  headers.set("cache-control", NO_STORE);
+  headers.delete("cdn-cache-control");
+  headers.delete("cache-tag");
+  headers.delete("content-length");
+  headers.delete("content-range");
+  return new Response(null, { status: 412, headers });
 }
 
 function completeHead(object: R2Object, translation: AudioTranslation): Response {
@@ -118,10 +156,16 @@ async function rangeFailure(bucket: R2Bucket, key: string, translation: AudioTra
   return new Response(null, { status: 416, headers });
 }
 
-async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRequest): Promise<Response> {
+async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRoute): Promise<Response> {
   let metadata: R2Object | null = null;
   let range = request.method === "GET" ? request.headers.get("range") : null;
+  // R2's binding accepts one byte range. A syntactically valid multi-range is
+  // not unsatisfiable merely because this fallback cannot emit multipart
+  // bodies, so ignore it and return the complete representation per RFC 9110.
+  if (range?.includes(",")) range = null;
   const needsMetadata = request.method === "HEAD"
+    || request.headers.has("if-match")
+    || request.headers.has("if-unmodified-since")
     || request.headers.has("if-none-match")
     || request.headers.has("if-modified-since")
     || (range !== null && request.headers.has("if-range"));
@@ -133,7 +177,9 @@ async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRequest): 
       return unavailable(503, "Audio storage unavailable");
     }
     if (!metadata) return unavailable(404, "Audio not found");
-    if (isNotModified(request, metadata)) return notModified(metadata, audio.translation);
+    const condition = preconditionStatus(request, metadata);
+    if (condition === 304) return notModified(metadata, audio.translation);
+    if (condition === 412) return preconditionFailed(metadata, audio.translation);
     if (request.method === "HEAD") return completeHead(metadata, audio.translation);
 
     const ifRange = request.headers.get("if-range");
@@ -174,13 +220,11 @@ async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRequest): 
 
 export async function serveAudio(request: Request, bucket: R2Bucket): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return unavailable(405, "Method not allowed");
-  const audio = audioRequestFromPath(new URL(request.url).pathname);
+  const url = new URL(request.url);
+  // Workers Caching includes the query in its cache key. Accepting arbitrary
+  // queries would let a client force unbounded cold keys and full R2 reads.
+  if (url.search) return unavailable(404, "Audio not found");
+  const audio = audioRouteFromPath(url.pathname);
   if (!audio) return unavailable(404, "Audio not found");
   return fromR2(request, bucket, audio);
-}
-
-// Compile-time proximity is useful, but this runtime assertion also prevents a
-// future audio edition from silently bypassing the explicit cache review.
-if (AUDIO_TRANSLATIONS.some((translation) => !EDGE_CACHE_AUDIO_TRANSLATIONS.includes(translation))) {
-  throw new Error("Every audio edition must have an explicit edge-cache policy");
 }

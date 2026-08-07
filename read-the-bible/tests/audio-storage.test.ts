@@ -52,7 +52,6 @@ describe("R2 audio routes", () => {
     for (const edition of EDGE_CACHE_AUDIO_TRANSLATIONS) {
       expect(audioRequestFromPath(`/api/audio/${edition}/JHN/003.mp3`)).toEqual({
         key: `${edition}/JHN/003.mp3`,
-        translation: edition,
       });
     }
   });
@@ -137,6 +136,18 @@ describe("R2 audio routes", () => {
     expect(bucket.get).not.toHaveBeenCalled();
   });
 
+  it("rejects query-string cache busters without touching R2", async () => {
+    const bucket = bucketWith();
+    const response = await serveAudio(new Request(`${URL}?nonce=unbounded`, {
+      headers: { range: "bytes=0-1" },
+    }), bucket);
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(bucket.get).not.toHaveBeenCalled();
+    expect(bucket.head).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["If-None-Match", { "if-none-match": 'W/"other", W/"etag"' }],
     ["If-Modified-Since", { "if-modified-since": "Sat, 01 Aug 2026 12:00:00 GMT" }],
@@ -149,6 +160,40 @@ describe("R2 audio routes", () => {
     expect(response.headers.get("etag")).toBe('"etag"');
     expect(response.headers.get("content-length")).toBeNull();
     expect(bucket.get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a failed If-Match", { "if-match": '"old"' }],
+    ["a weak If-Match", { "if-match": 'W/"etag"' }],
+    ["a failed If-Unmodified-Since", { "if-unmodified-since": "Fri, 31 Jul 2026 12:00:00 GMT" }],
+  ])("returns an uncacheable 412 for %s", async (_name, headers) => {
+    const bucket = bucketWith();
+    const response = await serveAudio(new Request(URL, { headers }), bucket);
+
+    expect(response.status).toBe(412);
+    expect(response.body).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("etag")).toBe('"etag"');
+    expect(response.headers.get("cdn-cache-control")).toBeNull();
+    expect(bucket.get).not.toHaveBeenCalled();
+  });
+
+  it("applies RFC precondition ordering", async () => {
+    const ifMatchWins = bucketWith();
+    const matched = await serveAudio(new Request(URL, { headers: {
+      "if-match": '"etag"',
+      "if-unmodified-since": "Fri, 31 Jul 2026 12:00:00 GMT",
+    } }), ifMatchWins);
+    expect(matched.status).toBe(200);
+    expect(ifMatchWins.get).toHaveBeenCalledOnce();
+
+    const ifNoneMatchWins = bucketWith();
+    const changed = await serveAudio(new Request(URL, { headers: {
+      "if-none-match": '"other"',
+      "if-modified-since": "Sun, 02 Aug 2026 12:00:00 GMT",
+    } }), ifNoneMatchWins);
+    expect(changed.status).toBe(200);
+    expect(ifNoneMatchWins.get).toHaveBeenCalledOnce();
   });
 
   it("serves the requested range when a strong If-Range validator matches", async () => {
@@ -171,6 +216,47 @@ describe("R2 audio routes", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-range")).toBeNull();
     expect(bucket.get).toHaveBeenCalledWith(KEY, undefined);
+  });
+
+  it.each([
+    ["weak ETag", 'W/"etag"'],
+    ["stale date", "Fri, 31 Jul 2026 12:00:00 GMT"],
+    ["invalid date", "not-a-date"],
+  ])("returns the complete object when a %s If-Range cannot match", async (_name, validator) => {
+    const bucket = bucketWith();
+    const response = await serveAudio(new Request(URL, {
+      headers: { range: "bytes=2-5", "if-range": validator },
+    }), bucket);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-range")).toBeNull();
+    expect(bucket.get).toHaveBeenCalledWith(KEY, undefined);
+  });
+
+  it.each([
+    ["equal date", "Sat, 01 Aug 2026 12:00:00 GMT"],
+    ["newer date", "Sun, 02 Aug 2026 12:00:00 GMT"],
+  ])("serves the range when a %s If-Range matches", async (_name, validator) => {
+    const bucket = bucketWith(objectBody({ offset: 2, length: 4 }));
+    const response = await serveAudio(new Request(URL, {
+      headers: { range: "bytes=2-5", "if-range": validator },
+    }), bucket);
+
+    expect(response.status).toBe(206);
+    expect(bucket.get).toHaveBeenCalledWith(KEY, { range: expect.any(Headers) });
+  });
+
+  it("ignores unsupported multi-range requests instead of returning a false 416", async () => {
+    const bucket = bucketWith();
+    const response = await serveAudio(new Request(URL, {
+      headers: { range: "bytes=0-1,4-5" },
+    }), bucket);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-range")).toBeNull();
+    expect(response.headers.get("content-length")).toBe("10");
+    expect(bucket.get).toHaveBeenCalledWith(KEY, undefined);
+    expect(bucket.head).not.toHaveBeenCalled();
   });
 
   it("reports the object size and disables caching for an unsatisfiable range", async () => {

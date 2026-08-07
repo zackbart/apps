@@ -11,7 +11,7 @@
     "check": "astro check && tsc --noEmit && npm run verify:seed",
     "test:unit": "vitest run",
     "test:pwa": "playwright test",
-    "test:audio": "node --experimental-strip-types --test scripts/audio.test.mjs",
+    "test:audio": "node --experimental-strip-types --test scripts/audio.test.mjs scripts/verify-audio-edge.test.mjs",
     "test:audio-transcode": "node --experimental-strip-types --test scripts/transcode-bsb-audio.test.mjs",
     "verify:seed": "node scripts/verify-seed.mjs",
     "verify:audio": "node --experimental-strip-types scripts/verify-audio-source.mjs",

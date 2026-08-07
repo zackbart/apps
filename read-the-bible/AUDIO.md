@@ -61,22 +61,42 @@ each new PoP remains an accepted cache miss.
 After an approved preview deployment, run the probe from one stable network:
 
 ```sh
-npm run verify:audio:edge -- https://preview.readthebible.nyc
+AUDIO_CACHE_IS_CLEAN=1 \
+  npm run verify:audio:edge -- https://preview.readthebible.nyc
 ```
 
-The probe uses a unique query per edition, verifies a cold `MISS`, then checks
-warm `HIT` behavior for `bytes=0-1`, full playback, overlapping, suffix,
-open-ended, mid-file and unsatisfiable ranges, plus HEAD and ETag validation.
-It prints the Cloudflare PoP, `Cf-Cache-Status`, TTFB, ETag, length, and range
-for every sample. A client can alternate between nearby PoPs even on one
-network, so the probe keeps all intervening valid misses and retries each warm
-shape until it observes a hit. To also prove personalized endpoints remain
-uncacheable, use an existing preview reader rather than creating test readers:
+Run this only against the clean cache created by a newly deployed Worker
+version (the default version-isolated configuration), or after an explicitly
+approved audio-tag purge. `AUDIO_CACHE_IS_CLEAN=1` records that operator
+precondition; the script cannot clean or prove an unseen PoP by itself. Audio
+URLs reject query strings so clients cannot create unbounded cold cache keys.
+
+The probe verifies a canonical-URL cold `MISS`, then checks warm `HIT` behavior
+for `bytes=0-1`, full playback, overlapping, suffix, open-ended, mid-file and
+unsatisfiable ranges, plus HEAD and ETag validation. It consumes every response
+body and separately records headers, first-body-byte, and completion times.
+The two-byte client response cannot itself prove when Cloudflare finishes the
+full origin fill; the subsequent same-PoP `HIT`, lack of a Worker trace, and R2
+operation count are the required proof. A client can alternate between nearby
+PoPs even on one network, so the probe retains all intervening completed
+requests and accepts each warm shape only when it hits the exact cold PoP.
+
+To also prove personalized endpoints remain uncacheable, use existing preview
+readers rather than creating test readers. Two identities exercise cross-reader
+isolation; when only one is available, the script still sends every request
+twice and reports the missing cross-reader check:
 
 ```sh
 READER_COOKIE='read_the_bible_reader=<preview-reader-id>' \
+READER_COOKIE_2='read_the_bible_reader=<second-preview-reader-id>' \
+  AUDIO_CACHE_IS_CLEAN=1 \
   npm run verify:audio:edge -- https://preview.readthebible.nyc
 ```
+
+The personalized pass requires `Cf-Cache-Status: BYPASS` twice per reader for
+bootstrap, readings, profile, email preview, and Kindle preview. A first
+`MISS` is not sufficient evidence: an accidentally cacheable response could
+be stored by that request.
 
 Record R2 Class B operation counts immediately before and after the run in the
 Cloudflare R2 metrics dashboard (allow for metrics delay). The expected shape
