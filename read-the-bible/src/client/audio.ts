@@ -200,10 +200,12 @@ export const audioPlaybackUrl = (
 ): string | null => {
   if (!reading.audio) return null;
   const identity = audioPositionIdentity(reading);
-  // Old device snapshots predate assetUrl. A new shell can still derive the
-  // one current corpus URL, so offline/device-first state never sends it back
-  // to a stale immutable legacy browser entry.
-  return reading.audio.assetUrl ?? (identity ? audioPublicUrl(identity) : reading.audio.url);
+  // Device snapshots can predate assetUrl or carry the immediately previous
+  // corpus namespace. A new shell derives the one current public URL from the
+  // stable R2 identity, so device-first playback and #45 prefetch escape stale
+  // edge/browser entries without waiting for network bootstrap. Keep payload
+  // URLs only as a compatibility fallback for an identity we cannot derive.
+  return identity ? audioPublicUrl(identity) : reading.audio.assetUrl ?? reading.audio.url;
 };
 
 export type AudioPositionStore = { positions: Map<string, number>; changed: boolean };

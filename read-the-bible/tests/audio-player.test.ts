@@ -82,6 +82,16 @@ describe("audio resume identity", () => {
     );
   });
 
+  it("replaces a previous-version device snapshot URL with the current corpus path", () => {
+    const oldVersionAudio = {
+      ...playable,
+      assetUrl: "/api/audio/2026-08-32k/csb/JHN/003.mp3",
+    };
+    expect(audioPlaybackUrl({ bookCode: "JHN", chapter: 3, audio: oldVersionAudio })).toBe(
+      `/api/audio/${AUDIO_ASSET_VERSION}/csb/JHN/003.mp3`,
+    );
+  });
+
   it("prefers a canonical position over a colliding legacy URL", () => {
     const { positions } = parseAudioPositionStore(JSON.stringify({
       "/api/audio/bsb/JHN/003.mp3": 12,

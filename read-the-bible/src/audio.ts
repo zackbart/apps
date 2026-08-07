@@ -17,7 +17,7 @@ export type AudioTranslation = typeof AUDIO_TRANSLATIONS[number];
 // previous unversioned path remains readable for installed clients, but every
 // newly generated URL uses this single bounded corpus namespace. Change it
 // only when bytes in the canonical R2 corpus change.
-export const AUDIO_ASSET_VERSION = "2026-08-32k";
+export const AUDIO_ASSET_VERSION = "2026-08-32k-canonical";
 
 // Where each recording came from, and who reads it. `reader` names a narrator,
 // and only the public-domain BSB recording has one we can credit — the licensed

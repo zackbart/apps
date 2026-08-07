@@ -4,20 +4,24 @@ Chapter audio lives in the private `readthebible-audio` R2 bucket. The bucket
 has no public `r2.dev` hostname. Browsers request same-origin Worker routes:
 
 ```text
-/api/audio/2026-08-32k/<translation>/<USFM book code>/<zero-padded chapter>.mp3
+/api/audio/2026-08-32k-canonical/<translation>/<USFM book code>/<zero-padded chapter>.mp3
 bsb/GEN/001.mp3
 esv/JHN/003.mp3
 ```
 
-`2026-08-32k` is the one hardcoded public identity for the current corpus. It
-changes only when canonical audio bytes change; arbitrary versions and all
-query strings return an uncacheable 404 before R2. The original unversioned
-route remains readable for already-installed clients. API payloads keep it in
-the compatibility `url` field and put the versioned playback path in
-`assetUrl`; new shells prefer `assetUrl`, while old cached shells keep their
-raw-URL resume behavior. This bounds the transition to two cache keys per
-chapter while bypassing any year-long immutable browser entry created by the
-original release.
+`2026-08-32k-canonical` is the one hardcoded public identity for the current
+corpus. Its canonical suffix separates the promoted corpus from the temporary
+preview-staging cache namespace even if a provider purge leaves a stale edge
+shard. It changes only when canonical audio bytes change; arbitrary versions
+and all query strings return an uncacheable 404 before R2. The original
+unversioned route remains readable for already-installed clients, and the
+immediately previous `2026-08-32k` preview namespace remains a bounded alias
+while its installed shells update. API payloads keep the unversioned route in
+the compatibility `url` field and put the current playback path in
+`assetUrl`; new shells derive that current path from the stable object identity
+even when a device snapshot contains an older URL. Old cached shells keep their
+raw or immediately previous versioned path. This bounds the transition to three
+accepted cache keys per chapter while bypassing stale edge or browser entries.
 
 Device resume positions use the stable R2 identity
 `<translation>/<book>/<chapter>.mp3`, not the public URL. The player migrates
@@ -239,10 +243,10 @@ finished, verify the active source before playback:
 ```sh
 curl -fsS https://preview.readthebible.nyc/api/debug/info | jq '.audioCorpus'
 curl -fsSI \
-  https://preview.readthebible.nyc/api/audio/2026-08-32k/bsb/GEN/001.mp3 \
+  https://preview.readthebible.nyc/api/audio/2026-08-32k-canonical/bsb/GEN/001.mp3 \
   | grep -i '^x-audio-corpus-source:'
 curl -fsSI \
-  https://preview.readthebible.nyc/api/audio/2026-08-32k/esv/GEN/001.mp3 \
+  https://preview.readthebible.nyc/api/audio/2026-08-32k-canonical/esv/GEN/001.mp3 \
   | grep -i '^x-audio-corpus-source:'
 ```
 
