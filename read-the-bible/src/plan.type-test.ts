@@ -1,4 +1,4 @@
-import { GOSPELS_PLAN, HORNER_PLAN } from "./plan";
+import { GOSPELS_PLAN, HORNER_PLAN, PSALMS_PLAN } from "./plan";
 
 // This function is never called. Keeping it in the normal tsc input makes the
 // public declaration's immutability part of `npm run check`: if a future
@@ -26,3 +26,14 @@ const assertReadonlyFiniteSurface = (): void => {
 };
 
 void assertReadonlyFiniteSurface;
+
+const assertReadonlyRepeatingSurface = (): void => {
+  // @ts-expect-error repeating plan track order is readonly
+  PSALMS_PLAN.tracks.reverse();
+  // @ts-expect-error repeating plan schedules are readonly
+  PSALMS_PLAN.tracks[0].entries.push({ chapters: [] });
+  // @ts-expect-error stable repeating track IDs cannot be reassigned
+  PSALMS_PLAN.tracks[1].id = "wisdom";
+};
+
+void assertReadonlyRepeatingSurface;

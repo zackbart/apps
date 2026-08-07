@@ -5,6 +5,7 @@ import {
   GOSPELS_PLAN,
   HORNER_PLAN,
   PLAN_CATALOG,
+  PSALMS_PLAN,
   PUBLISHED_PLAN_SCHEDULES,
   PlanCatalogValidationError,
   planById,
@@ -260,6 +261,122 @@ describe("published Gospels catalog", () => {
     expect(Object.isFrozen(GOSPELS_PLAN.tracks[0].entries)).toBe(true);
     expect(Object.isFrozen(GOSPELS_PLAN.tracks[0].entries[0])).toBe(true);
     expect(Object.isFrozen(GOSPELS_PLAN.tracks[0].entries[0].chapters[0])).toBe(true);
+  });
+});
+
+describe("published Psalms and Proverbs catalog", () => {
+  const expectedTracks = [
+    { id: "psalms", name: "Psalms", summary: "Psalms", bookCode: "PSA", bookName: "Psalm", chapters: 150 },
+    { id: "proverbs", name: "Proverbs", summary: "Proverbs", bookCode: "PRO", bookName: "Proverbs", chapters: 31 },
+  ] as const;
+
+  it("matches the approved Ledger metadata exactly", () => {
+    expect(PLAN_CATALOG).toContain(PSALMS_PLAN);
+    expect(planById("psalms")).toBe(PSALMS_PLAN);
+    expect(PSALMS_PLAN).toMatchObject({
+      id: "psalms",
+      name: "Psalms & Proverbs, Daily",
+      shortName: "Psalms & Proverbs",
+      kind: "repeat",
+      dailyLoad: "2 chapters",
+      duration: "Never ends",
+      shape: "2 lists, cycling",
+      blurb: "A psalm and a chapter of Proverbs, every day. Psalms runs 150 days and Proverbs 31, so the pairing changes all year.",
+      method: [
+        "Two lists, cycling at their own lengths — the same idea as the ten lists, at a tenth of the daily reading.",
+        "Proverbs comes back around every month; the Psalms take five. A pairing repeats once every 4,650 days.",
+      ],
+      attribution: "Curated for Read the Bible",
+    });
+  });
+
+  it("contains two independent, complete, labeled chapter cycles", () => {
+    expect(PSALMS_PLAN.tracks.map(({ id, name, summary, kind, legacyListId }) => ({
+      id, name, summary, kind, legacyListId,
+    }))).toEqual(expectedTracks.map(({ id, name, summary }) => ({
+      id,
+      name,
+      summary,
+      kind: "repeat",
+      legacyListId: undefined,
+    })));
+
+    PSALMS_PLAN.tracks.forEach((track, trackIndex) => {
+      const expected = expectedTracks[trackIndex];
+      const expectedChapters = Array.from({ length: expected.chapters }, (_, index) => ({
+        bookCode: expected.bookCode,
+        bookName: expected.bookName,
+        chapter: index + 1,
+      }));
+      expect(track.entries).toHaveLength(expected.chapters);
+      expect(track.entries.every(({ chapters }) => chapters.length === 1)).toBe(true);
+      expect(track.entries.flatMap(({ chapters }) => chapters)).toEqual(expectedChapters);
+      expect(track.entries.map(({ label }) => label)).toEqual(expectedChapters.map(
+        ({ bookName, chapter }) => `${bookName} ${chapter}`,
+      ));
+      expect(new Set(track.entries.flatMap(({ chapters }) => chapters.map(
+        ({ bookCode, chapter }) => `${bookCode}.${chapter}`,
+      ))).size).toBe(expected.chapters);
+    });
+  });
+
+  it("pins its published schedule fingerprint and daily labels", () => {
+    expect(PUBLISHED_PLAN_SCHEDULES.psalms).toBe("b7841dcb");
+    expect(planScheduleFingerprint(PSALMS_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES.psalms);
+    expect(PSALMS_PLAN.tracks[0].entries[0]).toMatchObject({
+      label: "Psalm 1",
+      chapters: [wholeChapter("PSA", 1)],
+    });
+    expect(PSALMS_PLAN.tracks[1].entries[0]).toMatchObject({
+      label: "Proverbs 1",
+      chapters: [wholeChapter("PRO", 1)],
+    });
+  });
+
+  it("wraps Proverbs after day 31 and Psalms after day 150", () => {
+    const progress = PSALMS_PLAN.tracks.map(({ id }) => ({
+      trackId: id,
+      position: 0,
+      anchorDate: "2026-01-01",
+    }));
+    const selectedLabels = (date: string): string[] => {
+      const selected = selectPlanDay(PSALMS_PLAN, progress, date);
+      if (selected.status !== "active") throw new Error(`Repeating plan unexpectedly completed on ${date}`);
+      return selected.entries.map(({ entry }) => entry.label ?? "");
+    };
+
+    expect(selectedLabels("2026-01-01")).toEqual(["Psalm 1", "Proverbs 1"]);
+    expect(selectedLabels("2026-01-31")).toEqual(["Psalm 31", "Proverbs 31"]);
+    expect(selectedLabels("2026-02-01")).toEqual(["Psalm 32", "Proverbs 1"]);
+    expect(selectedLabels("2026-05-30")).toEqual(["Psalm 150", "Proverbs 26"]);
+    expect(selectedLabels("2026-05-31")).toEqual(["Psalm 1", "Proverbs 27"]);
+  });
+
+  it("repeats a pairing only after the 4,650-day combined cycle", () => {
+    const pairAt = (elapsedDays: number): string => PSALMS_PLAN.tracks.map((track) => {
+      const selected = selectTrackEntry(track, 0, elapsedDays);
+      if (selected.status !== "active") throw new Error(`Repeating track ${track.id} unexpectedly completed`);
+      return `${track.id}:${selected.position}`;
+    }).join("|");
+
+    const cycle = Array.from({ length: 4_650 }, (_, elapsedDays) => pairAt(elapsedDays));
+    expect(new Set(cycle).size).toBe(4_650);
+    expect(pairAt(4_649)).toBe("psalms:149|proverbs:30");
+    expect(pairAt(4_650)).toBe("psalms:0|proverbs:0");
+    expect(pairAt(4_650)).toBe(pairAt(0));
+  });
+
+  it("is deeply immutable at runtime", () => {
+    expect(Object.isFrozen(PSALMS_PLAN)).toBe(true);
+    expect(Object.isFrozen(PSALMS_PLAN.method)).toBe(true);
+    expect(Object.isFrozen(PSALMS_PLAN.tracks)).toBe(true);
+    for (const track of PSALMS_PLAN.tracks) {
+      expect(Object.isFrozen(track)).toBe(true);
+      expect(Object.isFrozen(track.entries)).toBe(true);
+      expect(Object.isFrozen(track.entries[0])).toBe(true);
+      expect(Object.isFrozen(track.entries[0].chapters)).toBe(true);
+      expect(Object.isFrozen(track.entries[0].chapters[0])).toBe(true);
+    }
   });
 });
 

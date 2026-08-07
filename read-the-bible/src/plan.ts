@@ -291,7 +291,39 @@ export const GOSPELS_PLAN: FinitePlan = {
   }],
 };
 
-export const PLAN_CATALOG: readonly ReadingPlan[] = [HORNER_PLAN, GOSPELS_PLAN];
+export const PSALMS_PLAN: RepeatingPlan = {
+  id: "psalms",
+  name: "Psalms & Proverbs, Daily",
+  shortName: "Psalms & Proverbs",
+  kind: "repeat",
+  dailyLoad: "2 chapters",
+  duration: "Never ends",
+  shape: "2 lists, cycling",
+  blurb: "A psalm and a chapter of Proverbs, every day. Psalms runs 150 days and Proverbs 31, so the pairing changes all year.",
+  method: [
+    "Two lists, cycling at their own lengths — the same idea as the ten lists, at a tenth of the daily reading.",
+    "Proverbs comes back around every month; the Psalms take five. A pairing repeats once every 4,650 days.",
+  ],
+  attribution: "Curated for Read the Bible",
+  tracks: [
+    {
+      id: "psalms",
+      name: "Psalms",
+      summary: "Psalms",
+      kind: "repeat",
+      entries: labeledEntriesForBooks(["PSA"]),
+    },
+    {
+      id: "proverbs",
+      name: "Proverbs",
+      summary: "Proverbs",
+      kind: "repeat",
+      entries: labeledEntriesForBooks(["PRO"]),
+    },
+  ],
+};
+
+export const PLAN_CATALOG: readonly ReadingPlan[] = [HORNER_PLAN, GOSPELS_PLAN, PSALMS_PLAN];
 
 export const planById = (id: string): ReadingPlan | undefined =>
   PLAN_CATALOG.find((plan) => plan.id === id);
@@ -323,6 +355,7 @@ export const planScheduleFingerprint = (plan: ReadingPlan): string => {
 export const PUBLISHED_PLAN_SCHEDULES: Readonly<Record<string, string>> = Object.freeze({
   horner: "e562f140",
   gospels: "8bef401f",
+  psalms: "b7841dcb",
 });
 
 export class PlanCatalogValidationError extends Error {
