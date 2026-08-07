@@ -58,3 +58,8 @@ npm run deploy             # build + remote migrations + deploy
 - `GET /reset` wipes this device (cookie, storage, caches, service worker)
   to test the new-reader experience; the D1 row survives and `/r/<id>` can
   restore it.
+- Licensing approval is recorded for all existing CSB, ESV, NASB, and NIV
+  MP3s: they are cleared for Cloudflare edge caching and for the temporary or
+  full-object storage at a Cloudflare PoP needed to serve byte ranges. No
+  additional constraints were communicated. Do not reopen this licensing
+  question during implementation.

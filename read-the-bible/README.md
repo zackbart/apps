@@ -149,6 +149,9 @@ and served through the Worker's same-origin range-aware route. The files were
 sourced from the corresponding YouVersion audio editions. CSB 2 Chronicles 7
 is unavailable in that edition and intentionally has no audio.
 
+The recoverable BSB corpus transcode and promotion procedure is documented in
+[`docs/bsb-audio-transcode.md`](docs/bsb-audio-transcode.md).
+
 ## Checking the seeds
 
 A bad seed does not announce itself: a chapter can arrive with two books zipped
