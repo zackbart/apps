@@ -1,0 +1,477 @@
+import { expect, test } from "@playwright/test";
+import { AUDIO_ASSET_VERSION } from "../../src/audio";
+
+const firstReference = (page: import("@playwright/test").Page): Promise<string | null> =>
+  page.locator("#chapter-reference").textContent();
+
+test("reading-ready telemetry is once-per-load across network and device paths", async ({ page }) => {
+  const events: Array<Record<string, unknown>> = [];
+  await page.route("**/api/telemetry/reading-ready", async (route) => {
+    events.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.fulfill({ status: 204 });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => events.length).toBe(1);
+  expect(events[0]).toMatchObject({
+    source: "network",
+    temperature: "cold",
+    swControlled: false,
+  });
+  const pageBuild = await page.locator('meta[name="read-the-bible-build"]').getAttribute("content");
+  expect(pageBuild).toMatch(/^[0-9a-f]{16}$/);
+  expect(events[0].appBuild).toBe(pageBuild);
+  expect(Object.keys(events[0]).sort()).toEqual([
+    "appBuild", "durationMs", "effectiveType", "saveData", "source", "swControlled", "temperature",
+  ]);
+  expect(JSON.stringify(events[0])).not.toContain("@");
+
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => events.length).toBe(2);
+  expect(events[1]).toMatchObject({
+    source: "device",
+    temperature: "warm",
+    swControlled: true,
+  });
+
+  await page.evaluate(() => caches.delete("reading-data-v1"));
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => events.length).toBe(3);
+  expect(events[2]).toMatchObject({ source: "network", swControlled: true });
+  await expect.poll(() => page.evaluate(async () =>
+    (await (await caches.open("reading-data-v1")).keys()).length)).toBeGreaterThan(0);
+
+  await page.evaluate(async () => {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((registration) => registration.unregister()));
+  });
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => events.length).toBe(4);
+  expect(events[3]).toMatchObject({ source: "device", swControlled: false });
+});
+
+test("a rejected beacon and failed fallback cannot break the reading", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "sendBeacon", {
+      configurable: true,
+      value: () => false,
+    });
+  });
+  let rejected = 0;
+  await page.route("**/api/telemetry/reading-ready", async (route) => {
+    rejected += 1;
+    await route.abort("failed");
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => rejected).toBe(1);
+});
+
+test("starts one bootstrap request before the reading module is available", async ({ page }) => {
+  let releaseModule!: () => void;
+  const moduleGate = new Promise<void>((resolve) => { releaseModule = resolve; });
+  let sawBlockedModule!: () => void;
+  const blockedModule = new Promise<void>((resolve) => { sawBlockedModule = resolve; });
+  let sawBootstrap!: () => void;
+  const bootstrapStarted = new Promise<void>((resolve) => { sawBootstrap = resolve; });
+  let bootstrapRequests = 0;
+
+  await page.route(/\/_astro\/index\.astro_astro_type_script_index_0_lang\..+\.js$/, async (route) => {
+    sawBlockedModule();
+    await moduleGate;
+    await route.continue();
+  });
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname !== "/api/bootstrap") return;
+    bootstrapRequests += 1;
+    sawBootstrap();
+  });
+
+  const navigation = page.goto("/");
+  await blockedModule;
+  await bootstrapStarted;
+  expect(bootstrapRequests).toBe(1);
+  releaseModule();
+  await navigation;
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  expect(bootstrapRequests).toBe(1);
+});
+
+test("a failed early bootstrap uses the existing visible error path", async ({ page }) => {
+  let bootstrapRequests = 0;
+  await page.route("**/api/bootstrap", async (route) => {
+    bootstrapRequests += 1;
+    await route.abort();
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-sub")).toHaveText(
+    "Today’s reading could not be loaded. Check your connection and refresh.",
+  );
+  expect(bootstrapRequests).toBe(1);
+});
+
+test("warm and offline launches render real Scripture from the device", async ({ page, context }) => {
+  const cspErrors: string[] = [];
+  page.on("console", (message) => {
+    const text = message.text();
+    if (message.type() === "error" && text.includes("Content Security Policy")
+      && (text.includes("style-src") || text.includes("font-src"))) cspErrors.push(text);
+  });
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    await document.fonts.ready;
+    return document.fonts.check('16px "Crimson Pro Variable"');
+  })).toBe(true);
+  expect(cspErrors).toEqual([]);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+  const onlineReference = await firstReference(page);
+
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  expect(await firstReference(page)).toBe(onlineReference);
+  const readyMs = await page.evaluate(() =>
+    performance.getEntriesByName("navigation-to-reading").at(-1)?.duration ?? Number.POSITIVE_INFINITY);
+  expect(readyMs).toBeLessThan(1_000);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  expect(await firstReference(page)).toBe(onlineReference);
+
+  await page.goto("/about");
+  await expect(page.getByRole("heading", { name: "Ten lists, ten chapters, every day." })).toBeVisible();
+  await expect(page.locator("[data-list-today]:not([hidden])").first()).toBeVisible();
+});
+
+test("optional reading fonts enter the persistent cache and render offline", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  // Ensure this document is controlled before exercising runtime font fetches.
+  await page.reload();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `fonts-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+
+  await page.goto("/preferences");
+  await expect(page.locator("#font-options")).toBeVisible();
+  const optionalFonts = [
+    { value: "lora", family: "Lora Variable", files: ["lora-latin"] },
+    { value: "eb-garamond", family: "EB Garamond Variable", files: ["eb-garamond-latin"] },
+    { value: "cardo", family: "Cardo", files: ["cardo-latin-400", "cardo-latin-700"] },
+  ];
+  for (const font of optionalFonts) {
+    await page.locator(`#font-options input[value="${font.value}"]`).check({ force: true });
+    await expect(page.locator("#reading-message")).toHaveText("Typeface saved.");
+    await page.evaluate(async ({ family }) => {
+      await document.fonts.load(`400 18px "${family}"`);
+      if (family === "Cardo") await document.fonts.load(`700 18px "${family}"`);
+    }, font);
+    await expect.poll(() => page.evaluate(async (files) => {
+      const cache = await caches.open("fonts-v1");
+      const urls = (await cache.keys()).map((request) => request.url);
+      return files.every((file) => urls.some((url) => url.includes(file)));
+    }, font.files)).toBe(true);
+  }
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  const cachedCardoUrl = await page.evaluate(async () => {
+    const urls = (await (await caches.open("fonts-v1")).keys()).map((request) => request.url);
+    return urls.find((url) => url.includes("cardo-latin-400")) ?? null;
+  });
+  expect(cachedCardoUrl).not.toBeNull();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.clearBrowserCache");
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    await document.fonts.ready;
+    return document.fonts.check('400 18px "Cardo"');
+  })).toBe(true);
+  const offlineFontBytes = await page.evaluate(async (url) => {
+    const response = await fetch(url!, { cache: "no-store" });
+    return response.ok ? (await response.arrayBuffer()).byteLength : 0;
+  }, cachedCardoUrl);
+  expect(offlineFontBytes).toBeGreaterThan(0);
+});
+
+test("profile restore bypasses the prior reader snapshot", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: `pwa-${Date.now()}@example.com`,
+        timeZone: "America/Los_Angeles",
+      }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+  const cookie = (await context.cookies()).find((item) => item.name === "read_the_bible_reader");
+  expect(cookie?.value).toBeTruthy();
+
+  const restoredReference = await page.evaluate(async () => {
+    const response = await fetch("/api/profile/progress", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ days: 1 }),
+    });
+    if (!response.ok) throw new Error("Could not move test profile");
+    const data = await response.json() as { readings: Array<{ reference: string }> };
+    return data.readings[0].reference;
+  });
+
+  await page.goto("/reset");
+  await page.waitForURL("**/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  const newReference = await firstReference(page);
+  expect(newReference).not.toBe(restoredReference);
+
+  await page.goto(`/r/${cookie!.value}?to=/preferences`);
+  await expect(page.getByRole("heading", { name: "What you read, and when it arrives." })).toBeVisible();
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+  expect(await firstReference(page)).toBe(restoredReference);
+  expect(page.url()).not.toContain("profile-restored");
+});
+
+test("audio availability follows the saved translation online and offline", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `translation-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+  await page.goto("/preferences");
+  await expect(page.locator("#translation-options")).toBeVisible();
+  const bsbReady = page.evaluate(() => new Promise<void>((resolve) =>
+    addEventListener("read-the-bible:translation-changed", () => resolve(), { once: true })));
+  await page.locator('#translation-options input[value="bsb"]').check({ force: true });
+  await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+  await bsbReady;
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-sub")).toContainText("Berean Standard Bible");
+  await expect(page.locator("#chapter-listen")).toBeVisible();
+  await expect(page.locator("#chapter-listen")).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const listeningReference = await firstReference(page);
+  expect(listeningReference).not.toBeNull();
+  await page.locator("#chapter-listen").click();
+  await expect(page.locator("#audio-player")).toBeVisible();
+  await expect(page.locator("#audio-reference")).toHaveText(listeningReference!);
+  const chooseBox = await page.locator("#audio-chapters").boundingBox();
+  expect(chooseBox).not.toBeNull();
+  expect(chooseBox!.y + chooseBox!.height).toBeLessThanOrEqual(844);
+
+  await page.locator("#audio-chapters").click();
+  await expect(page.locator("#audio-sheet")).toBeVisible();
+  await expect(page.locator("#audio-queue button")).toHaveCount(10);
+  const secondReference = await page.locator("#audio-queue .audio-queue-title strong").nth(1).textContent();
+  expect(secondReference).not.toBeNull();
+  await page.locator("#audio-queue button").nth(1).click();
+  await expect(page.locator("#audio-sheet")).toBeHidden();
+  await expect(page.locator("#audio-reference")).toHaveText(secondReference!);
+  await expect(page.locator("#chapter-reference")).toHaveText(secondReference!);
+  await page.locator("#audio-close").click();
+  await expect(page.locator("#audio-player")).toBeHidden();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+
+  await page.goto("/preferences");
+  await expect(page.locator("#translation-options")).toBeVisible();
+  const kjvReady = page.evaluate(() => new Promise<void>((resolve) =>
+    addEventListener("read-the-bible:translation-changed", () => resolve(), { once: true })));
+  await page.locator('#translation-options input[value="kjv"]').check({ force: true });
+  await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+  await kjvReady;
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+  await expect(page.locator("#chapter-listen")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+  await expect(page.locator("#chapter-listen")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+});
+
+test("the corpus URL transition preserves an old resume position", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+
+  const reading = await page.evaluate(async () => {
+    const response = await fetch("/api/bootstrap");
+    if (!response.ok) throw new Error("Could not read bootstrap payload");
+    const payload = await response.json() as {
+      readings: Array<{
+        bookCode: string;
+        chapter: number;
+        audio: { translation: string; url: string; assetUrl: string } | null;
+      }>;
+    };
+    return payload.readings.find((entry) => entry.audio) ?? null;
+  });
+  expect(reading?.audio).not.toBeNull();
+
+  const chapter = String(reading!.chapter).padStart(3, "0");
+  const stableKey = `${reading!.audio!.translation}/${reading!.bookCode}/${chapter}.mp3`;
+  const legacyUrl = `/api/audio/${stableKey}`;
+  expect(reading!.audio).toMatchObject({
+    url: legacyUrl,
+    assetUrl: `/api/audio/${AUDIO_ASSET_VERSION}/${stableKey}`,
+  });
+
+  await page.evaluate(({ legacyUrl }) => {
+    localStorage.setItem("read-the-bible-audio-positions", JSON.stringify({ [legacyUrl]: 37 }));
+  }, { legacyUrl });
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+
+  const migrated = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("read-the-bible-audio-positions") ?? "{}") as Record<string, number>);
+  expect(migrated).toEqual({ [stableKey]: 37 });
+
+  await page.evaluate(() => {
+    const audio = document.querySelector("#chapter-audio") as HTMLAudioElement;
+    Object.defineProperties(audio, {
+      currentTime: { configurable: true, writable: true, value: 0 },
+      duration: { configurable: true, value: 120 },
+      load: { configurable: true, value: () => {} },
+      play: { configurable: true, value: async () => {} },
+    });
+  });
+  await page.locator("#chapter-listen").click();
+  const restored = await page.evaluate(() => {
+    const audio = document.querySelector("#chapter-audio") as HTMLAudioElement;
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    return { currentTime: audio.currentTime, pathname: new URL(audio.src).pathname };
+  });
+  expect(restored).toEqual({
+    currentTime: 37,
+    pathname: `/api/audio/${AUDIO_ASSET_VERSION}/${stableKey}`,
+  });
+
+  const rejected = await page.evaluate(async ({ stableKey, version }) => {
+    const [unknown, query] = await Promise.all([
+      fetch(`/api/audio/not-${version}/${stableKey}`),
+      fetch(`/api/audio/${version}/${stableKey}?nonce=1`),
+    ]);
+    return [
+      { status: unknown.status, cacheControl: unknown.headers.get("cache-control") },
+      { status: query.status, cacheControl: query.headers.get("cache-control") },
+    ];
+  }, { stableKey, version: AUDIO_ASSET_VERSION });
+  expect(rejected).toEqual([
+    { status: 404, cacheControl: "private, no-store" },
+    { status: 404, cacheControl: "private, no-store" },
+  ]);
+});
+
+test("a new shell upgrades an old device-shaped audio payload", async ({ page }) => {
+  let stableKey = "";
+  await page.route("**/api/bootstrap", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json() as {
+      readings: Array<{
+        bookCode: string;
+        chapter: number;
+        audio: { translation: string; assetUrl?: string } | null;
+      }>;
+    };
+    for (const reading of payload.readings) {
+      if (!reading.audio) continue;
+      if (!stableKey) {
+        stableKey = `${reading.audio.translation}/${reading.bookCode}/${String(reading.chapter).padStart(3, "0")}.mp3`;
+      }
+      delete reading.audio.assetUrl;
+    }
+    await route.fulfill({ response, json: payload });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  expect(stableKey).not.toBe("");
+  await page.evaluate(() => {
+    const audio = document.querySelector("#chapter-audio") as HTMLAudioElement;
+    Object.defineProperties(audio, {
+      load: { configurable: true, value: () => {} },
+      play: { configurable: true, value: async () => {} },
+    });
+  });
+  await page.locator("#chapter-listen").click();
+  await expect.poll(() => page.evaluate(() =>
+    new URL((document.querySelector("#chapter-audio") as HTMLAudioElement).src).pathname)).toBe(
+    `/api/audio/${AUDIO_ASSET_VERSION}/${stableKey}`,
+  );
+});
+
+test("rapid preference taps persist and cache the last choice", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `rapid-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+
+  let translationWrites = 0;
+  await page.route("**/api/profile/preferences", async (route) => {
+    const body = route.request().postDataJSON() as { translationPreference?: string };
+    if (body.translationPreference) {
+      translationWrites += 1;
+      if (translationWrites === 1) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    await route.continue();
+  });
+
+  await page.goto("/preferences");
+  await expect(page.locator("#translation-options")).toBeVisible();
+  await page.locator('#translation-options input[value="kjv"]').check({ force: true });
+  await page.locator('#translation-options input[value="esv"]').check({ force: true });
+  await expect.poll(() => translationWrites).toBe(2);
+  await expect.poll(() => page.evaluate(async () => {
+    const profile = await fetch("/api/profile", { cache: "no-store" }).then((response) => response.json()) as {
+      translationPreference: string;
+    };
+    return profile.translationPreference;
+  })).toBe("esv");
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-sub")).toContainText("English Standard Version");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-sub")).toContainText("English Standard Version");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+});

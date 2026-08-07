@@ -1,12 +1,26 @@
 // Types and helpers shared by the reading page and the profile page.
 
+// Type-only imports: erased at build time, so the client keeps its own copy of
+// nothing while still failing to compile if the payload shape drifts.
+import type { AudioChapter } from "../audio.ts";
+import type { TranslationDetails, TranslationPreference } from "../translations.ts";
+
 export type Verse = { verse: number; text: string };
-export type Reading = { listId: number; listName: string; reference: string; verses: Verse[] };
+export type { AudioChapter };
+export type Reading = {
+  listId: number;
+  listName: string;
+  reference: string;
+  bookCode: string;
+  chapter: number;
+  verses: Verse[];
+  audio: AudioChapter | null;
+};
 export type ListOption = { position: number; reference: string };
 export type ProfileList = { id: number; name: string; position: number; options: ListOption[] };
 export type FontPreference = "lexend" | "crimson-pro" | "lora" | "eb-garamond" | "cardo";
-export type TranslationPreference = "bsb" | "asv" | "csb" | "esv" | "kjv" | "nasb" | "nlt" | "web";
-export type Translation = { id: TranslationPreference; shortName: string; name: string; note: string; href: string };
+export type { TranslationPreference };
+export type Translation = TranslationDetails;
 export type EmailContentPreference = "link" | "full";
 
 export type Profile = {
@@ -16,7 +30,7 @@ export type Profile = {
   fontPreference: FontPreference;
   translationPreference: TranslationPreference;
   translations: Translation[];
-  kindleEmail: string | null;
+  kindleAddresses: string[];
   kindleEnabled: boolean;
   kindleSenderConfirmed: boolean;
   kindleSender: string | null;
@@ -25,13 +39,21 @@ export type Profile = {
   lists: ProfileList[];
 };
 
+// The reading page needs only enough profile state to render the right day,
+// face, and first-visit experience. The much larger lists/options model stays
+// on /preferences, where it is actually used.
+export type BootstrapProfile = Pick<Profile,
+  "email" | "fontPreference" | "translationPreference" | "timeZone" | "deliveryHour"
+>;
+
 export type ReadingsPayload = {
+  date: string;
   dateLabel: string;
   rewindAvailable: number;
   translation: Translation;
   readings: Reading[];
 };
-export type Bootstrap = ReadingsPayload & { profile: Profile };
+export type Bootstrap = ReadingsPayload & { profile: BootstrapProfile };
 
 export const FONTS: FontPreference[] = ["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"];
 export const FALLBACK_TIME_ZONE = "America/Los_Angeles";
@@ -47,6 +69,8 @@ export const THEMES: ThemePreference[] = ["paper", "sepia", "night"];
 export type SurfaceChoice = ThemePreference | "system";
 
 // Mirrors the --paper token of each surface; drives the theme-color meta.
+// BaseLayout reads this at build time and hands it to its pre-paint script,
+// which needs the meta right before the first paint but cannot import.
 export const THEME_COLORS: Record<ThemePreference, string> = {
   paper: "#ffffff",
   sepia: "#f6ecd9",
@@ -70,6 +94,14 @@ export const resolvedTheme = (): ThemePreference => {
   const pinned = document.documentElement.dataset.theme;
   if (isTheme(pinned)) return pinned;
   return matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper";
+};
+
+// The browser's own chrome, told what surface it is sitting above. BaseLayout
+// sets the meta before first paint; this is for the two things that happen
+// after — the reader picking a surface, and the system scheme changing under a
+// reader who has not picked one.
+export const syncThemeColor = (): void => {
+  document.getElementById("theme-color")?.setAttribute("content", THEME_COLORS[resolvedTheme()]);
 };
 
 // What the picker should show: a pinned surface, or "system" when unpinned.
@@ -197,9 +229,14 @@ export const onboardingPending = (): boolean =>
 // which is what makes the walkthrough's preview answer on the tap instead of
 // after the choice has finished saving.
 export const TRANSLATION_CHANGED_EVENT = "read-the-bible:translation-changed";
+export const TRANSLATION_SAVED_EVENT = "read-the-bible:translation-saved";
 
 export const announceTranslation = (translation?: TranslationPreference): void => {
   dispatchEvent(new CustomEvent(TRANSLATION_CHANGED_EVENT, { detail: { translation } }));
+};
+
+export const announceTranslationSaved = (translation: TranslationPreference): void => {
+  dispatchEvent(new CustomEvent(TRANSLATION_SAVED_EVENT, { detail: { translation } }));
 };
 
 // Pages that already hold a profile hand it to the menu so it does not have
@@ -208,10 +245,30 @@ export const PREFERENCES_EVENT = "read-the-bible:preferences";
 // The walkthrough closing, with whatever email it collected. The reading page
 // owns the welcome block, so it is told rather than reached into.
 export const ONBOARDING_CLOSED_EVENT = "read-the-bible:onboarding-closed";
+export const READER_IDENTITY_CHANGED_EVENT = "read-the-bible:reader-identity-changed";
 
 export type PreferenceSync = {
   fontPreference?: FontPreference;
   translationPreference?: TranslationPreference;
+};
+
+// Visual choices apply immediately, but the server writes must arrive in tap
+// order. A shared module queue covers onboarding, Preferences, and the Aa
+// sheet, preventing a slow older PUT from winning after a rapid second tap.
+let preferenceWriteQueue: Promise<void> = Promise.resolve();
+export const saveProfilePreference = (body: PreferenceSync): Promise<Response> => {
+  const write = preferenceWriteQueue.then(() => fetch("/api/profile/preferences", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  preferenceWriteQueue = write.then(() => undefined, () => undefined);
+  return write;
+};
+
+export const FONT_SAVED_EVENT = "read-the-bible:font-saved";
+export const announceFontSaved = (font: FontPreference): void => {
+  dispatchEvent(new CustomEvent(FONT_SAVED_EVENT, { detail: { font } }));
 };
 
 export const announcePreferences = (detail: PreferenceSync): void => {
@@ -239,11 +296,19 @@ export const escapeHtml = (value: unknown): string => String(value)
 export const applyFont = (font: FontPreference): void => {
   document.documentElement.dataset.font = font;
   try { localStorage.setItem(FONT_KEY, font); } catch { /* private mode */ }
+  if ("serviceWorker" in navigator) {
+    // `ready` also covers the first visit, when font previews may have loaded
+    // before the worker controlled the page. The worker validates the logical
+    // name against its current content-hashed font manifest.
+    void navigator.serviceWorker.ready
+      .then((registration) => registration.active?.postMessage({ type: "cache-font", font }))
+      .catch(() => undefined);
+  }
 };
 
 // Error responses are not guaranteed to be JSON (e.g. a gateway error page).
-export const jsonBody = (response: Response): Promise<{ error?: string; existing?: boolean }> =>
-  response.json().catch(() => ({})) as Promise<{ error?: string; existing?: boolean }>;
+export const jsonBody = <T extends object = { error?: string; existing?: boolean }>(response: Response): Promise<T> =>
+  response.json().catch(() => ({})) as Promise<T>;
 
 export const detectedTimeZone = (): string => {
   try {

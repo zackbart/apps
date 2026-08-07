@@ -1,15 +1,14 @@
 ---
-import "@fontsource-variable/lexend";
-import "@fontsource-variable/crimson-pro";
-import "@fontsource-variable/lora";
-import "@fontsource-variable/eb-garamond";
-import "@fontsource/cardo/400.css";
-import "@fontsource/cardo/700.css";
+import "../styles/fonts.css";
 import "../styles/global.css";
 import lexendWoff2 from "@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2?url";
 import crimsonWoff2 from "@fontsource-variable/crimson-pro/files/crimson-pro-latin-wght-normal.woff2?url";
 import NotifySheet from "../components/NotifySheet.astro";
 import OnboardingSheet from "../components/OnboardingSheet.astro";
+// Read at build time and handed to the pre-paint script below, which cannot
+// import: the surfaces stay defined once, in the module the rest of the app
+// reads them from.
+import { THEME_COLORS } from "../client/shared";
 
 interface Props {
   title: string;
@@ -17,23 +16,48 @@ interface Props {
   /** The walkthrough is only ever offered on the reading page, so only the
       reading page carries its markup. */
   onboarding?: boolean;
+  /** Start the personalized reading request before the page module downloads.
+      The Today page consumes this exact promise, so this is an early handoff
+      rather than a second speculative request. */
+  earlyBootstrap?: boolean;
 }
 
-const { title, description, onboarding = false } = Astro.props;
+const { title, description, onboarding = false, earlyBootstrap = false } = Astro.props;
 ---
 <!doctype html>
 <html lang="en" data-font="crimson-pro">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#ffffff" id="theme-color" />
+    <meta name="read-the-bible-build" content="__RTB_BUILD_VERSION__" />
+    <meta
+      name="theme-color"
+      content="#ffffff"
+      id="theme-color"
+      data-paper={THEME_COLORS.paper}
+      data-sepia={THEME_COLORS.sepia}
+      data-night={THEME_COLORS.night}
+    />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href={lexendWoff2} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={crimsonWoff2} as="font" type="font/woff2" crossorigin />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>{title}</title>
+    {earlyBootstrap && <script is:inline>
+      // The main page module takes this promise once and deletes it. Converting
+      // a network failure to null prevents an unhandled rejection while the
+      // module is still downloading; the normal bootstrap error path remains
+      // the authority for what the reader sees.
+      window.__rtbBootstrap = fetch("/api/bootstrap", {
+        cache: "no-store",
+        credentials: "same-origin",
+      }).catch(() => null);
+    </script>}
     <script is:inline>
       // Every device-local preference is applied before first paint, so the
       // page never flashes the wrong surface, face, size, spacing, or weight.
@@ -49,6 +73,19 @@ const { title, description, onboarding = false } = Astro.props;
         }
         const theme = read("read-the-bible-theme");
         if (["paper", "sepia", "night"].includes(theme)) root.dataset.theme = theme;
+
+        // The browser paints its own chrome from theme-color the moment the
+        // head is parsed, so a value corrected later by a module is a white
+        // bar over a dark page until that module lands — and a page that
+        // never loads that module keeps the white bar for good. Resolve the
+        // surface here instead: pinned if the reader chose one, otherwise the
+        // system, matching what light-dark() is about to do. The build stamps
+        // THEME_COLORS onto this meta element's data attributes above.
+        const surface = root.dataset.theme
+          || (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper");
+        const themeColor = document.getElementById("theme-color");
+        const color = themeColor?.dataset[surface];
+        if (color) themeColor.setAttribute("content", color);
 
         const scale = (key, property, min, max, step, fallback, unit) => {
           const stored = read(key);
@@ -71,6 +108,13 @@ const { title, description, onboarding = false } = Astro.props;
       })();
     </script>
     <script is:inline>
+      // A profile restore or content-affecting save in another tab rotates
+      // the device-data scope. Every page must abandon its old reader state,
+      // not just the Today page.
+      addEventListener("storage", (event) => {
+        if (event.key === "read-the-bible-cache-scope") location.reload();
+      });
+
       // The browser offers the install prompt once, and two places want it —
       // the install bar and the walkthrough's last step — so it is caught here
       // and shared. Captured early because the event fires before the modules.
@@ -80,6 +124,22 @@ const { title, description, onboarding = false } = Astro.props;
         window.__rtbInstall.deferred = event;
         dispatchEvent(new Event("read-the-bible:install-ready"));
       });
+
+      // Holding the page at 1×.
+      //
+      // The reading is already sized by the reader, in the Aa sheet, in the
+      // units the design is drawn in — a pinch on top of that is the browser
+      // admitting this is a web page. The viewport meta answers Chrome and an
+      // installed iOS app; `touch-action` in the CSS answers double-tap. What
+      // is left is pinch inside iOS Safari itself, which ignores
+      // `user-scalable=no` and reports the pinch as a gesture event rather
+      // than as something the CSS can refuse. So refuse it here.
+      //
+      // Text still scales: OS-level Larger Text, browser page zoom, and the
+      // reader's own size and leading controls all go on working.
+      for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+        document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+      }
     </script>
   </head>
   <body>
@@ -104,11 +164,19 @@ const { title, description, onboarding = false } = Astro.props;
     </script>
     <script is:inline>
       if ("serviceWorker" in navigator) {
-        addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));
+        addEventListener("load", () => {
+          void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+          // Installed apps are strong candidates for persistent storage in
+          // Safari and Chromium. The request is heuristic and never required:
+          // eviction still falls back to an ordinary online cold launch.
+          const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+          if (installed) void navigator.storage?.persist?.();
+        });
       }
       // The surface, the reading face, and the text settings all live in the
-      // Aa sheet on the dock (src/client/prefs.ts), which also keeps the
-      // theme-color meta in step.
+      // Aa sheet on the dock (src/client/prefs.ts). The theme-color meta is
+      // set above, before first paint, and kept in step afterwards by
+      // client/chrome.ts and that sheet.
       (() => {
         const bar = document.getElementById("install-bar");
         const copy = document.getElementById("install-copy");

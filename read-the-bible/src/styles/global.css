@@ -67,7 +67,18 @@ html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,G
 html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:19px; }
 
 * { box-sizing:border-box; }
-html { font-size:16px; }
+html {
+  font-size:16px;
+  /* The page moves in one direction: down the reading and back up. No pinch,
+     no double-tap-to-zoom, and no sideways drift — nothing here is ever wider
+     than the column, so a horizontal pan could only ever be the page sliding
+     off true. The gesture handler in BaseLayout covers the one case this
+     can't (pinch in iOS Safari), and the text-size-adjust pair stops Safari
+     inflating the reading column on its own when a phone turns landscape. */
+  touch-action:pan-y;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
 /* Installed on a home screen, the native scroll indicator just doubles the
    reading-progress bar — hide it. Safari 18.2+ honors this on iOS; older
    versions ignore it and keep the indicator. */
@@ -89,11 +100,15 @@ a:hover { text-decoration-color:transparent; }
 ::selection { color:var(--paper); background:var(--ink); }
 
 .col { width:100%; max-width:var(--col); margin:0 auto; padding:0 22px; }
-/* Enough room under the last line for the dock, and for the install bar when
-   that is up too — otherwise the colophon ends up underneath them both, which
-   is exactly where it went on a phone. Long-hand, because the narrow override
-   below sets .col's padding as a shorthand and would reset this to nothing. */
-.page { padding-bottom:calc(140px + var(--install-bar,0px) + var(--viewport-bottom)); }
+/* Enough room under the last line for whatever floats over it — the install
+   bar anywhere, the dock on the page that has one — and no more. The dock is
+   52px standing 18px off the bottom, so its footprint is 70px and 92px leaves
+   the same 22px of air under the last line that the colophon has above it; a
+   page without a dock only owes the bar. Long-hand, because the narrow
+   override below sets .col's padding as a shorthand and would reset this to
+   nothing. */
+.page { padding-bottom:calc(40px + var(--install-bar,0px) + var(--viewport-bottom)); }
+body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(--viewport-bottom)); }
 
 /* ---------------------------------------------------------------------------
    Header
@@ -141,7 +156,7 @@ a:hover { text-decoration-color:transparent; }
 .page-date {
   display:inline-flex; align-items:center; gap:7px; min-height:32px; margin:-8px -6px -8px 0;
   padding:0 6px; border:0; border-radius:8px; background:none; cursor:pointer;
-  letter-spacing:inherit; text-transform:inherit; touch-action:manipulation;
+  letter-spacing:inherit; text-transform:inherit; touch-action:pan-y;
 }
 .page-date::after {
   content:""; width:5px; height:5px; margin-top:-3px;
@@ -154,12 +169,27 @@ a:hover { text-decoration-color:transparent; }
 .lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
 .status { padding:60px 0; color:var(--muted); }
 
+/* Listen ⇄ Read. One chip, in both directions: the reading page wears it
+   beside the reference, the player beside "Listening". Quiet on purpose —
+   it changes how the day is taken in, it does not start the day. */
+.mode-switch {
+  display:inline-flex; flex:none; align-items:center; gap:6px; min-height:34px;
+  padding:0 13px 0 11px; border:1px solid var(--rule); border-radius:17px;
+  background:var(--paper); color:var(--ink); font-size:12px; cursor:pointer;
+  touch-action:pan-y; transition:background .15s ease,border-color .15s ease,transform .12s ease;
+}
+.mode-switch svg { flex:none; }
+.mode-switch:hover { background:var(--hair); border-color:var(--field); }
+.mode-switch:active { transform:scale(.97); }
+.mode-switch:disabled { color:var(--faint); cursor:wait; }
+
 /* ---------------------------------------------------------------------------
    The reading
    --------------------------------------------------------------------------- */
 
-.chapter-title { margin:26px 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
-.chapter-sub { margin:0 0 28px; color:var(--faint); font-size:13px; }
+.chapter-head { display:flex; align-items:center; gap:14px; margin:26px 0 6px; }
+.chapter-title { flex:1; min-width:0; margin:0; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+.chapter-sub { margin:0 0 22px; color:var(--faint); font-size:13px; }
 .chapter-text {
   margin:0; font-family:var(--font-reading); font-size:var(--reading-size);
   line-height:var(--reading-leading); font-weight:var(--reading-weight);
@@ -174,9 +204,17 @@ a:hover { text-decoration-color:transparent; }
 
 /* What is left when the chapter runs out. Turning the page belongs to the
    dock, which is always there, so nothing down here repeats it. */
-.reading-end { margin-top:44px; padding-top:22px; border-top:1px solid var(--rule); }
+/* 28 above and 22 below is even to the eye, not on paper: the reading's own
+   leading hangs another 9px or so under its last baseline before this margin
+   starts, and the credits below the rule carry almost none. */
+.reading-end { margin-top:28px; padding-top:22px; border-top:1px solid var(--rule); }
 .reading-end p { margin:0 0 12px; color:var(--muted); font-size:14px; }
-.colophon { margin:32px 0 0; color:var(--faint); font-size:12px; line-height:19px; }
+/* The colophon's separation belongs to the offer above it, not to the rule.
+   A reader who has already saved their place never sees that form, and the
+   margin it earned would otherwise stack onto the rule's own 22px and leave
+   the credits floating in the middle of nowhere. */
+.colophon { margin:0; color:var(--faint); font-size:12px; line-height:19px; }
+.welcome:not([hidden]) + .colophon { margin-top:32px; }
 .colophon p { margin:0 0 8px; }
 .colophon p:last-child { margin-bottom:0; }
 
@@ -200,9 +238,12 @@ a:hover { text-decoration-color:transparent; }
 .text-button:disabled { color:var(--faint); cursor:not-allowed; }
 
 .email-form { display:flex; gap:8px; flex-wrap:wrap; }
+/* 16px, not the 15px the rest of the UI runs at: below 16, iOS zooms the page
+   in on a text field the moment it takes focus, and leaves it there. Same
+   reason for the field in a settings row. */
 .email-form input {
   flex:1 1 220px; min-width:0; height:44px; padding:0 16px;
-  border:1px solid var(--field); border-radius:22px; background:var(--paper); font-size:15px;
+  border:1px solid var(--field); border-radius:22px; background:var(--paper); font-size:16px;
 }
 .email-form input:focus { border-color:var(--ink); outline:none; }
 .email-form input::placeholder { color:var(--faint); }
@@ -242,7 +283,7 @@ a:hover { text-decoration-color:transparent; }
   display:flex; align-items:center; gap:4px; padding:4px;
   border:1px solid var(--rule); border-radius:13px;
 }
-.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; touch-action:manipulation; }
+.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; touch-action:pan-y; }
 .stepper-button:hover:not(:disabled) { background:var(--hair); }
 .stepper-button:disabled { color:var(--hair); cursor:not-allowed; }
 .stepper-value { flex:1 1 auto; text-align:center; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
@@ -315,10 +356,24 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .row-number { flex:0 0 26px; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
 .row input[type="email"], .row input[type="text"] {
   flex:1 1 auto; min-width:0; height:36px; padding:0; border:0; background:none;
-  font-size:15px; text-align:right;
+  font-size:16px; text-align:right;
 }
 .row input:focus { outline:none; }
 .row input::placeholder { color:var(--faint); }
+
+#kindle-addresses:not(:empty) + .kindle-add-row { border-top:1px solid var(--rule); }
+.kindle-address-row .row-name {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.kindle-address-row .row-name small { white-space:normal; }
+.kindle-add-row { gap:10px; }
+.kindle-add-row .row-name { flex:0 0 auto; }
+.kindle-address-action {
+  flex:0 0 auto; padding:6px 0 6px 8px; border:0; background:none;
+  color:var(--muted); font:inherit; font-size:13px; cursor:pointer;
+}
+.kindle-address-action:hover { color:var(--ink); }
+.kindle-address-action:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
 
 /* A bare select that reads as a value rather than a box.
    The select is present and full-size — it is still what a tap opens and what
@@ -429,7 +484,7 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
   height:40px; border:0; border-radius:20px; background:none; cursor:pointer;
   /* No double-tap-zoom arbitration: a second tap on the same control —
      paging twice, toggling Aa — must land as a tap, immediately. */
-  touch-action:manipulation;
+  touch-action:pan-y;
 }
 /* The targets never give. On a screen too narrow for the whole dock the flex
    shrink would otherwise be spread across every child, taking the arrows down
@@ -462,6 +517,188 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
 .dock-divider { width:1px; height:24px; margin:0 4px; background:var(--rule); }
 .dock-type { width:44px; font-size:14px; }
 .dock-type[aria-expanded="true"] { background:var(--ink); color:var(--paper); }
+
+/* ---------------------------------------------------------------------------
+   Listening mode
+
+   Audio is not miniature reading chrome. It is the day's ten chapters in a
+   different form, so it takes over the reading column and makes the active
+   chapter and transport the largest things on the page.
+   --------------------------------------------------------------------------- */
+
+/* Listening is a screen, not a document.
+   The height is a screen's worth — the dynamic viewport, less the header and
+   the top safe area — and what changed is the flexible row: it drops its
+   220px floor for the automatic one. That floor was what made "at least a
+   screen" mean "more than a screen" on a phone, and something to drag. Now a
+   short phone, or the error line appearing, takes the room out of the air
+   around the chapter, the row fills whatever is left over on a tall one, and
+   there is nothing above or below to scroll to or bounce against.
+   Where even the air runs out the row stops at its content and listening goes
+   back to being a document, bottom padding and all — which is why this stays
+   min-height rather than becoming height. The grid works that out from the
+   viewport the screen is actually sized in, which a height media query
+   cannot: on iOS those answer for the large viewport while 100dvh is the
+   small one. (The dynamic viewport, too, not the corrected one the dock
+   stands off by: --viewport-bottom answers for where a browser paints fixed
+   elements, and this is in flow.) */
+.audio-player {
+  min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
+  padding:0 0 max(22px,env(safe-area-inset-bottom));
+  display:grid; grid-template-rows:64px 1fr auto auto auto;
+  animation:audio-enter .38s cubic-bezier(.2,.9,.3,1) both;
+}
+@keyframes audio-enter { from { opacity:0; transform:translateY(10px); } }
+.page:has(.audio-player:not([hidden])) #reading-view { display:none; }
+.page:has(.audio-player:not([hidden])) > .page-head { display:none; }
+body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
+/* Belt to the height's braces: no rubber-band, and no pull-to-refresh, on a
+   screen the reader is only ever tapping. */
+html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
+.audio-head {
+  display:flex; align-items:center; justify-content:space-between; gap:20px;
+  border-bottom:1px solid var(--rule); font-size:14px;
+}
+.audio-head strong { font-weight:600; }
+.audio-transport button,.audio-options button,.audio-chapters,.audio-queue button,.sheet-done {
+  border:0; background:none; cursor:pointer; touch-action:pan-y;
+}
+.audio-rate:hover { background:var(--hair); }
+.audio-now { align-self:center; padding:38px 0 30px; }
+.audio-chapter { text-align:center; }
+.audio-count { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.audio-chapter h1 {
+  margin:9px 0 5px; font-family:var(--font-ui); font-size:clamp(40px,10vw,54px);
+  font-weight:550; line-height:1.02; letter-spacing:-.045em;
+}
+.audio-chapter p { margin:0; color:var(--muted); font-size:13px; }
+
+/* The scrubber.
+   Two sizes in one control: a hairline track, and a 44px band of input around
+   it that the finger actually lands on. Both track and handle grow while a
+   drag is in progress, the way a native player says "I have you" — the sizes
+   are variables so the handle stays centred on the track at either. */
+.audio-timeline { margin-top:40px; }
+.audio-seek {
+  --audio-progress:0%; --track:5px; --thumb:15px;
+  display:block; width:100%; height:44px; margin:0; padding:0;
+  appearance:none; background:transparent; cursor:pointer; touch-action:none;
+}
+.audio-seek[data-scrubbing] { --track:9px; --thumb:21px; }
+.audio-seek::-webkit-slider-runnable-track {
+  height:var(--track); border-radius:999px;
+  background:linear-gradient(to right,var(--ink) var(--audio-progress),var(--rule) var(--audio-progress));
+  transition:height .16s cubic-bezier(.2,.9,.3,1);
+}
+.audio-seek::-webkit-slider-thumb {
+  width:var(--thumb); height:var(--thumb); margin-top:calc((var(--track) - var(--thumb)) / 2);
+  border:0; border-radius:50%; appearance:none; background:var(--ink);
+  box-shadow:0 1px 5px rgb(0 0 0 / .22);
+  transition:width .16s cubic-bezier(.2,.9,.3,1),height .16s cubic-bezier(.2,.9,.3,1),margin-top .16s cubic-bezier(.2,.9,.3,1);
+}
+.audio-seek::-moz-range-track { height:var(--track); border:0; border-radius:999px; background:var(--rule); }
+.audio-seek::-moz-range-progress { height:var(--track); border-radius:999px; background:var(--ink); }
+.audio-seek::-moz-range-thumb {
+  width:var(--thumb); height:var(--thumb); border:0; border-radius:50%;
+  background:var(--ink); box-shadow:0 1px 5px rgb(0 0 0 / .22);
+}
+.audio-seek:disabled { cursor:wait; opacity:.5; }
+.audio-times {
+  display:flex; justify-content:space-between; margin-top:1px;
+  color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums;
+}
+
+.audio-transport {
+  display:grid; grid-template-columns:1fr 1fr 84px 1fr 1fr; align-items:center;
+  gap:4px; margin:0 0 24px;
+}
+.audio-transport button {
+  display:grid; min-width:0; min-height:64px; place-items:center;
+  border-radius:32px; color:var(--ink);
+  transition:background .15s ease,transform .12s ease;
+}
+/* Only the seek pair is drawn here; the Lucide icons carry their own fill and
+   stroke as attributes, and a blanket rule would quietly override them. */
+.seek-icon {
+  width:30px; height:30px;
+  fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round;
+}
+.seek-icon text {
+  fill:currentColor; stroke:none;
+  font-family:var(--font-ui); font-size:8.5px; font-weight:600; letter-spacing:-.02em;
+}
+.audio-transport button:hover:not(:disabled) { background:var(--hair); }
+.audio-transport button:active:not(:disabled) { transform:scale(.93); }
+.audio-transport button:disabled { color:var(--hair); cursor:not-allowed; }
+.audio-transport .audio-toggle {
+  width:78px; height:78px; min-height:78px; justify-self:center; border-radius:50%;
+  background:var(--ink); color:var(--paper);
+}
+.audio-transport .audio-toggle:hover:not(:disabled) { background:var(--ink); transform:scale(1.04); }
+.audio-transport .audio-toggle:active:not(:disabled) { transform:scale(.95); }
+/* The play triangle is optically left-heavy in its own box; nudging it right
+   puts its centre of mass on the centre of the circle. */
+.audio-toggle-play { margin-left:3px; }
+.audio-toggle[data-playing="true"] .audio-toggle-play,
+.audio-toggle:not([data-playing="true"]) .audio-toggle-pause { display:none; }
+.audio-player[data-state="loading"] .audio-toggle { animation:audio-pulse 1s ease-in-out infinite alternate; }
+@keyframes audio-pulse { to { opacity:.48; } }
+.audio-options {
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+  min-height:42px; padding:4px 0;
+  color:var(--faint); font-size:11px;
+}
+.audio-rate { flex:none; min-height:34px; padding:0 12px; border-radius:17px; color:var(--ink); font-size:11px; font-variant-numeric:tabular-nums; }
+.audio-message { margin:14px 0 0; color:var(--muted); font-size:12px; line-height:18px; text-align:center; text-wrap:pretty; }
+.audio-chapters {
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  min-height:52px; border:1px solid var(--rule) !important; border-radius:11px !important;
+  background:var(--paper) !important; font-weight:600;
+}
+.audio-chapters:hover { background:var(--hair) !important; }
+.audio-chapters svg { flex:none; }
+.sheet-done { margin-left:auto; padding:7px 0 7px 10px; font-size:13px; font-weight:600; }
+#audio-sheet .sheet-title { justify-content:flex-start; }
+#audio-sheet .sheet-meta { margin-left:auto; }
+#audio-sheet .sheet-body { padding-bottom:calc(18px + env(safe-area-inset-bottom)); }
+.audio-queue { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0; padding:0; list-style:none; }
+.audio-queue button {
+  display:grid; grid-template-columns:24px minmax(0,1fr); align-items:center; gap:8px;
+  width:100%; min-height:60px; padding:8px 10px; border:1px solid var(--rule);
+  border-radius:10px; text-align:left;
+}
+.audio-queue button:hover { background:var(--hair); }
+.audio-queue button:disabled { cursor:not-allowed; opacity:.45; }
+.audio-queue button:disabled:hover { background:transparent; }
+.audio-queue-number { color:var(--faint); font-size:10px; font-variant-numeric:tabular-nums; }
+.audio-queue-title { display:block; min-width:0; }
+.audio-queue-title strong { display:block; overflow:hidden; font-size:13px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.audio-queue-title small { display:block; overflow:hidden; color:var(--faint); font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.audio-queue-state { display:none; }
+.audio-queue button[aria-current="true"] { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.audio-queue button[aria-current="true"] .audio-queue-number,
+.audio-queue button[aria-current="true"] .audio-queue-title small { color:var(--paper); opacity:.66; }
+.offline-audio {
+  display:grid; gap:12px; margin-top:18px; padding:18px;
+  border:1px solid var(--rule); border-radius:12px; background:color-mix(in srgb,var(--paper) 94%,var(--ink));
+}
+.offline-audio-head { display:flex; align-items:flex-start; gap:11px; }
+.offline-audio-head svg { flex:none; margin-top:2px; }
+.offline-audio h3 { margin:0 0 4px; color:var(--faint); font-size:10px; font-weight:500; letter-spacing:.09em; text-transform:uppercase; }
+.offline-audio strong { display:block; font-size:14px; font-weight:600; line-height:1.35; }
+.offline-audio p { margin:0; color:var(--muted); font-size:12px; line-height:1.55; text-wrap:pretty; }
+.offline-audio progress {
+  width:100%; height:5px; border:0; border-radius:999px; overflow:hidden;
+  appearance:none; background:var(--rule); accent-color:var(--ink);
+}
+.offline-audio progress::-webkit-progress-bar { background:var(--rule); }
+.offline-audio progress::-webkit-progress-value { background:var(--ink); }
+.offline-audio progress::-moz-progress-bar { background:var(--ink); }
+.offline-audio-actions { display:flex; align-items:center; gap:14px; }
+.offline-audio-actions .action { min-height:42px; padding:0 15px; font-size:12px; }
+.offline-audio-actions .text-button { min-height:42px; font-size:12px; }
+.offline-audio[data-state="complete"] { border-color:color-mix(in srgb,var(--ink) 26%,var(--rule)); }
+.sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 
 /* ---------------------------------------------------------------------------
    Sheets
@@ -663,6 +900,7 @@ button.row:disabled { color:var(--faint); cursor:not-allowed; }
    down entirely — the sheet is the whole conversation until it goes. */
 html:has(.sheet-root[data-state="open"]) .topbar { transform:translateY(calc(-100% - 4px)); }
 html:has(.sheet-root[data-state="open"]) .dock { transform:translateY(88px); opacity:0; pointer-events:none; }
+html:has(.sheet-root[data-state="open"]) .audio-player { transform:translateY(180px); opacity:0; pointer-events:none; }
 html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-events:none; }
 
 /* Every step is placed in the same well and only the well has a height, so
@@ -725,7 +963,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 }
 .place-arrow {
   border:0; border-radius:12px; background:none; font-size:19px; cursor:pointer;
-  touch-action:manipulation;
+  touch-action:pan-y;
 }
 .place-arrow:hover:not(:disabled) { background:var(--hair); }
 .place-arrow:disabled { color:var(--hair); cursor:not-allowed; }
@@ -767,6 +1005,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 16px;
   padding:12px 16px calc(12px + env(safe-area-inset-bottom));
   background:var(--paper); border-top:1px solid var(--rule);
+  transition:transform .25s cubic-bezier(.3,.9,.3,1),opacity .2s linear;
 }
 .install-bar p { margin:0; max-width:34em; font-size:13px; line-height:20px; }
 .install-actions { display:flex; align-items:center; gap:12px; margin-left:auto; }
@@ -776,6 +1015,11 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    Its height is measured and published by BaseLayout, because the copy is two
    lines on some phones and one on others. */
 body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) + 14px + var(--viewport-bottom)); }
+/* Listening is the active task. On short phones the install invitation plus
+   playback controls would compete for attention, so the invitation waits
+   offscreen and returns when the reader switches back. */
+body:has(.audio-player:not([hidden])) .install-bar { transform:translateY(100%); opacity:0; pointer-events:none; }
+body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacity:0; pointer-events:none; }
 @media (min-width:37em) { .install-bar { display:none !important; } }
 
 /* ---------------------------------------------------------------------------
@@ -789,6 +1033,8 @@ body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) 
   .tabs a[aria-current="page"]::after { left:7px; right:7px; }
   .schedule { grid-template-columns:1fr; }
   .book-list { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); padding-left:26px; }
+  .audio-transport { grid-template-columns:1fr 1fr 82px 1fr 1fr; gap:0; }
+  .audio-transport .audio-toggle { width:78px; height:78px; min-height:78px; }
 }
 
 /* The dock's middle is reserved for the longest reference in the Bible, which
@@ -799,8 +1045,43 @@ body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) 
   .dock .dock-where { padding:0 6px; }
 }
 
+/* ---------------------------------------------------------------------------
+   Short
+
+   Only listening cares how tall the screen is: it is the one view sized to the
+   viewport rather than to its content. After Narrow on purpose — the phones
+   this is written for are all under 400px wide in portrait, so the transport
+   sizes set there have to be the ones being overridden, not the other way
+   round.
+   --------------------------------------------------------------------------- */
+
+/* A short phone is the same screen, drawn tighter: the room comes out of the
+   air around the chapter first, then off the transport, so the screen still
+   ends where the screen ends rather than spilling the last control past the
+   bottom edge.
+   740px, not the ~620 a phone like this actually leaves once Safari's bars are
+   up, because a media query answers for the layout viewport and on iOS that is
+   the large one — the screen itself is sized in 100dvh, the small one. So the
+   number here is the height of the tallest phone whose dynamic viewport gets
+   tight (an 8 Plus at 736), rounded up, rather than the room being competed
+   for. The 844s and up are left alone: they have air to spare either way. */
+@media (max-height:740px) {
+  .audio-chapter h1 { font-size:clamp(32px,8.5vw,42px); }
+  .audio-now { padding:18px 0 14px; }
+  .audio-timeline { margin-top:24px; }
+  .audio-transport { margin-bottom:14px; }
+  .audio-transport button { min-height:56px; }
+  .audio-transport .audio-toggle { width:66px; height:66px; min-height:66px; }
+  .audio-chapters { min-height:46px; }
+}
+
 @media (prefers-reduced-motion:reduce) {
   *, .sheet, .sheet-root[data-state="open"] .sheet { transition:none !important; }
+  /* `*` does not reach a shadow slider part, and the scrubber's grow-on-grab
+     is the one place that matters. */
+  .audio-seek::-webkit-slider-runnable-track,.audio-seek::-webkit-slider-thumb { transition:none !important; }
+  .audio-player { animation:none; }
+  .audio-player[data-state="loading"] .audio-toggle { animation:none; opacity:.6; }
 }
 
 /* The surface swap cross-fades the whole page as one snapshot (a view

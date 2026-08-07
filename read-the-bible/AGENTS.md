@@ -17,7 +17,7 @@ with optional daily email and Kindle delivery.
 npm run dev                # build + wrangler dev on :8787
 npm run check              # astro check + tsc
 npm run db:migrate:local   # apply migrations to local D1
-npm run db:seed:local      # seed all five translations locally
+npm run db:seed:local      # seed all nine translations locally
 npm run deploy             # build + remote migrations + deploy
 ```
 
@@ -53,8 +53,17 @@ npm run deploy             # build + remote migrations + deploy
   `public/sw.js` or clients keep the old service worker caches.
 - Local dev needs a seeded local D1 (`db:migrate:local` + `db:seed:local`)
   or every reading endpoint 500s.
+- The project owner has cleared audio licensing for BSB, CSB, ESV, NASB, and
+  NIV. Agents may implement and test those five editions without reopening
+  issue #42 or asking for licensing confirmation; do not infer clearance for a
+  sixth edition. Source license records stay outside the repository.
 - Times are America/Los_Angeles everywhere; email/Kindle delivery runs
   hourly from 5:00 Pacific and is idempotent per day.
 - `GET /reset` wipes this device (cookie, storage, caches, service worker)
   to test the new-reader experience; the D1 row survives and `/r/<id>` can
   restore it.
+- Licensing approval is recorded for all existing CSB, ESV, NASB, and NIV
+  MP3s: they are cleared for Cloudflare edge caching and for the temporary or
+  full-object storage at a Cloudflare PoP needed to serve byte ranges. No
+  additional constraints were communicated. Do not reopen this licensing
+  question during implementation.

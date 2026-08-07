@@ -10,15 +10,13 @@
 // different question, and lives on /preferences.
 import { createSheet } from "./sheet";
 import {
-  FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES, THEME_COLORS,
-  applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText, resolvedTheme,
-  surfaceChoice,
+  FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES,
+  announceFontSaved, applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText,
+  saveProfilePreference, surfaceChoice, syncThemeColor,
   type FontPreference, type PreferenceSync, type TextPreference,
 } from "./shared";
 
-const themeMeta = document.getElementById("theme-color");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const systemDark = matchMedia("(prefers-color-scheme: dark)");
 
 // ---------------------------------------------------------------------------
 // The sheet
@@ -49,10 +47,6 @@ toggle?.addEventListener("click", () => {
 // Surface
 // ---------------------------------------------------------------------------
 
-const syncThemeColor = (): void => {
-  themeMeta?.setAttribute("content", THEME_COLORS[resolvedTheme()]);
-};
-
 // Colors normally snap. Switching surface is the one moment where a reader is
 // looking at the whole page change at once, so the old page cross-fades into
 // the new one — as one snapshot, via a view transition, because transitioning
@@ -67,9 +61,8 @@ const crossfade = (run: () => void): void => {
   doc.startViewTransition(run);
 };
 
-systemDark.addEventListener("change", syncThemeColor);
-syncThemeColor();
-
+// The meta arrives correct from BaseLayout and follows the system from
+// chrome.ts, so all that is left here is the reader picking a surface.
 const surfaceOptions = document.getElementById("surface-options");
 
 surfaceOptions?.addEventListener("change", (event) => {
@@ -111,11 +104,9 @@ fontOptions?.addEventListener("change", (event) => {
 
 const announceFont = (font: FontPreference): void => {
   dispatchEvent(new CustomEvent(PREFERENCES_EVENT, { detail: { fontPreference: font } satisfies PreferenceSync }));
-  void fetch("/api/profile/preferences", {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ fontPreference: font }),
-  }).catch(() => { /* changed here; the profile can catch up next time */ });
+  void saveProfilePreference({ fontPreference: font })
+    .then((response) => { if (response.ok) announceFontSaved(font); })
+    .catch(() => { /* changed here; the profile can catch up next time */ });
 };
 
 // ---------------------------------------------------------------------------

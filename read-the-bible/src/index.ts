@@ -1,11 +1,20 @@
 import { readingEmail, type EmailContentPreference, type FontPreference } from "./email";
+import { audioForTranslation, type AudioChapter } from "./audio";
+import { audioCorpusStatus, serveAudio } from "./audio-storage";
 import { kindleDocument } from "./kindle";
 import { LISTS } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
 import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./translations";
+import { recordReadingReady, type RumEnv } from "./rum";
+import {
+  clearD1BookmarkCookie,
+  withD1Session,
+  type D1Executor,
+  type D1SessionStart,
+} from "./d1-session";
 
-interface Env {
-  DB: D1Database;
+interface Bindings extends RumEnv {
+  AUDIO: R2Bucket;
   ASSETS: Fetcher;
   EMAIL?: {
     send(message: {
@@ -25,6 +34,9 @@ interface Env {
   EMAIL_FROM?: string;
   KINDLE_EMAIL_FROM?: string;
   APP_URL?: string;
+  // Preview-only override for the verified #43 BSB stage. Production omits it
+  // and therefore reads the canonical `bsb/` keys exactly as before.
+  BSB_AUDIO_R2_PREFIX?: string;
   // The public half is a var (the browser has to be handed it to subscribe at
   // all); the private half is a secret. Without both, push is simply off.
   VAPID_PUBLIC_KEY?: string;
@@ -32,6 +44,16 @@ interface Env {
   // "1" turns on the /api/debug endpoints and, through them, the debug menu.
   // Set only on env.preview and in .dev.vars — never on production.
   DEBUG_TOOLS?: string;
+}
+
+interface Env extends Bindings {
+  DB: D1Database;
+}
+
+interface RequestEnv extends Bindings {
+  // Request handlers intentionally see only the APIs supported by a Session.
+  // Cron keeps the complete D1 binding through Env.
+  DB: D1Executor;
 }
 
 type ProgressRow = {
@@ -52,7 +74,6 @@ type ReaderProfile = {
   font_preference: FontPreference;
   translation_preference: TranslationPreference;
   email_content_preference: EmailContentPreference;
-  kindle_email: string | null;
   kindle_enabled: number;
   kindle_sender_confirmed: number;
   time_zone: string;
@@ -70,8 +91,9 @@ type EmailReader = {
   last_emailed_on: string | null;
 };
 
-type KindleReader = {
+type KindleTarget = {
   id: string;
+  reader_id: string;
   kindle_email: string;
   translation_preference: TranslationPreference;
   time_zone: string;
@@ -96,7 +118,10 @@ type Reading = {
   listLength: number;
   position: number;
   reference: string;
+  bookCode: string;
+  chapter: number;
   verses: VerseRow[];
+  audio: AudioChapter | null;
 };
 
 const READER_COOKIE = "read_the_bible_reader";
@@ -119,10 +144,41 @@ const DEFAULT_FONT: FontPreference = "crimson-pro";
 const DEFAULT_TRANSLATION: TranslationPreference = "esv";
 const TRANSLATION_PREFERENCES = new Set<TranslationPreference>(TRANSLATION_IDS);
 const EMAIL_CONTENT_PREFERENCES = new Set<EmailContentPreference>(["link", "full"]);
+const MAX_KINDLE_ADDRESSES = 3;
+const HASHED_ASSET_CACHE = "public, max-age=31536000, immutable";
+
+// `_headers` cannot vary by response status. Applying a year-long immutable
+// header there also applies it to a transient 404 while a new asset release is
+// propagating, which can pin that miss in an edge or browser cache long after
+// the bytes arrive. Hashed assets run through this small gateway instead: good
+// content keeps the immutable cache contract, while every failure is explicitly
+// uncacheable. A missing release asset is temporary infrastructure failure, not
+// a permanent URL miss, so expose it as retryable 503 rather than cacheable 404.
+export async function serveHashedAsset(request: Request, assets: Fetcher): Promise<Response> {
+  const response = await assets.fetch(request);
+  const headers = new Headers(response.headers);
+  // A conditional request may legitimately return 304. It still proves the
+  // hashed object exists and must preserve the cache metadata for the body the
+  // browser already holds.
+  if (response.ok || response.status === 304) {
+    headers.set("cache-control", HASHED_ASSET_CACHE);
+    headers.set("cdn-cache-control", HASHED_ASSET_CACHE);
+  } else {
+    headers.set("cache-control", "no-store");
+    headers.set("cdn-cache-control", "no-store");
+    headers.delete("expires");
+  }
+  if (response.status === 404) headers.set("retry-after", "1");
+  return new Response(response.body, {
+    status: response.status === 404 ? 503 : response.status,
+    statusText: response.status === 404 ? "Service Unavailable" : response.statusText,
+    headers,
+  });
+}
 
 const json = (body: unknown, init: ResponseInit = {}): Response => {
   const headers = new Headers(init.headers);
-  headers.set("cache-control", "no-store");
+  headers.set("cache-control", "private, no-store");
   return Response.json(body, { ...init, headers });
 };
 
@@ -202,8 +258,13 @@ const daysBetween = (start: string, end: string): number => {
   return Math.max(0, Math.round((parse(end) - parse(start)) / 86_400_000));
 };
 
-async function ensureReader(db: D1Database, id: string, today = localDate()): Promise<void> {
-  await db.batch([
+const addCalendarDays = (date: string, amount: number): string => {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + amount)).toISOString().slice(0, 10);
+};
+
+async function ensureReader(db: D1Executor, id: string, today = localDate()): Promise<D1Result[]> {
+  return db.batch([
     db.prepare(
       "INSERT OR IGNORE INTO readers (id, emails_enabled, font_preference, translation_preference) VALUES (?, 0, ?, ?)",
     ).bind(id, DEFAULT_FONT, DEFAULT_TRANSLATION),
@@ -214,7 +275,7 @@ async function ensureReader(db: D1Database, id: string, today = localDate()): Pr
   ]);
 }
 
-async function loadProgress(db: D1Database, id: string, today = localDate()): Promise<ProgressRow[]> {
+async function loadProgress(db: D1Executor, id: string, today = localDate()): Promise<ProgressRow[]> {
   const query = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
   let rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
   if (rows.length < LISTS.length || rows.some((row) => row.anchor_date === null)) {
@@ -231,7 +292,7 @@ const rewindAvailable = (progress: ProgressRow[], today: string): number => Math
   ...progress.map((row) => daysBetween(row.anchor_date ?? today, today)),
 ));
 
-const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses">[] =>
+const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses" | "audio">[] =>
   progress.map((row) => {
     const list = LISTS[row.list_id - 1];
     const elapsed = daysBetween(row.anchor_date ?? today, today);
@@ -243,35 +304,40 @@ const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Re
       listLength: list.chapters.length,
       position,
       reference: `${chapter.bookName} ${chapter.chapter}`,
+      bookCode: chapter.bookCode,
+      chapter: chapter.chapter,
     };
   });
 
-async function readingSelections(db: D1Database, id: string, today = localDate()): Promise<Omit<Reading, "verses">[]> {
+async function readingSelections(db: D1Executor, id: string, today = localDate()): Promise<Omit<Reading, "verses" | "audio">[]> {
   return selectionsFromProgress(await loadProgress(db, id, today), today);
 }
 
 async function attachVerses(
-  db: D1Database,
-  selections: Omit<Reading, "verses">[],
+  db: D1Executor,
+  selections: Omit<Reading, "verses" | "audio">[],
   translation: TranslationPreference,
 ): Promise<Reading[]> {
   const results = await db.batch<VerseRow>(selections.map((reading) => {
-    const chapter = LISTS[reading.listId - 1].chapters[reading.position];
     return db.prepare(
       "SELECT verse, text FROM verses WHERE translation = ? AND book_code = ? AND chapter = ? ORDER BY verse",
-    ).bind(translation, chapter.bookCode, chapter.chapter);
+    ).bind(translation, reading.bookCode, reading.chapter);
   }));
   return selections.map((reading, index) => {
     const verses = results[index].results;
     if (verses.length === 0) {
       throw new Error(`Missing ${translation.toUpperCase()} text for ${reading.reference}`);
     }
-    return { ...reading, verses };
+    return {
+      ...reading,
+      verses,
+      audio: audioForTranslation(translation, reading.bookCode, reading.chapter),
+    };
   });
 }
 
 async function readingsForReader(
-  db: D1Database,
+  db: D1Executor,
   id: string,
   today = localDate(),
   translation: TranslationPreference = DEFAULT_TRANSLATION,
@@ -279,19 +345,94 @@ async function readingsForReader(
   return attachVerses(db, await readingSelections(db, id, today), translation);
 }
 
-async function readerRow(db: D1Database, id: string): Promise<ReaderProfile | null> {
-  return db.prepare(
-    `SELECT id, email, emails_enabled, font_preference, translation_preference,
-            kindle_email, kindle_enabled, kindle_sender_confirmed, email_content_preference,
-            time_zone, delivery_hour
-     FROM readers WHERE id = ?`,
-  ).bind(id).first<ReaderProfile>();
+const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translation_preference,
+                           kindle_enabled, kindle_sender_confirmed, email_content_preference,
+                           time_zone, delivery_hour
+                    FROM readers WHERE id = ?`;
+const PROGRESS_SQL = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
+
+async function readerRow(db: D1Executor, id: string): Promise<ReaderProfile | null> {
+  return db.prepare(READER_SQL).bind(id).first<ReaderProfile>();
 }
 
-async function getReadings(request: Request, env: Env): Promise<Response> {
+async function readerState(
+  db: D1Executor,
+  id: string,
+): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[]; today: string }> {
+  const load = async (): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[] }> => {
+    // These independent reads share one D1 round trip on the latency-critical
+    // Home Screen path. The ten chapter lookups remain a second batched trip.
+    const [profileResult, progressResult] = await db.batch([
+      db.prepare(READER_SQL).bind(id),
+      db.prepare(PROGRESS_SQL).bind(id),
+    ]);
+    return {
+      profile: (profileResult.results[0] as ReaderProfile | undefined) ?? null,
+      progress: progressResult.results as ProgressRow[],
+    };
+  };
+
+  let state = await load();
+  const today = localDate(state.profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  if (!state.profile || state.progress.length < LISTS.length || state.progress.some((row) => row.anchor_date === null)) {
+    await ensureReader(db, id, today);
+    state = await load();
+  }
+  return { ...state, today };
+}
+
+const defaultReaderProfile = (id: string): ReaderProfile => ({
+  id,
+  email: null,
+  emails_enabled: 0,
+  font_preference: DEFAULT_FONT,
+  translation_preference: DEFAULT_TRANSLATION,
+  email_content_preference: "link",
+  kindle_enabled: 0,
+  kindle_sender_confirmed: 0,
+  time_zone: DEFAULT_TIME_ZONE,
+  delivery_hour: DEFAULT_DELIVERY_HOUR,
+});
+
+const defaultProgress = (today: string): ProgressRow[] => LISTS.map((list) => ({
+  list_id: list.id,
+  position: 0,
+  anchor_date: today,
+}));
+
+async function bootstrapReaderState(
+  db: D1Executor,
+  reader: { id: string; isNew: boolean },
+): Promise<{ profile: ReaderProfile | null; progress: ProgressRow[]; today: string }> {
+  if (!reader.isNew) return readerState(db, reader.id);
+
+  // With no valid reader cookie the database is known not to contain this
+  // freshly generated UUID. Create the complete default state in one batch,
+  // then use the same known defaults in memory instead of probing and reading
+  // them back. Existing-cookie readers retain the full repair path above.
+  const today = localDate(DEFAULT_TIME_ZONE);
+  const [readerInsert] = await ensureReader(db, reader.id, today);
+  // UUID collisions are fantastically unlikely, but INSERT OR IGNORE gives us
+  // a cheap, authoritative signal. If the supposedly fresh id already existed,
+  // never replace its real preferences with defaults in the response.
+  if (readerInsert.meta.changes !== 1) return readerState(db, reader.id);
+  return {
+    profile: defaultReaderProfile(reader.id),
+    progress: defaultProgress(today),
+    today,
+  };
+}
+
+async function getReadings(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
-  const profile = await readerRow(env.DB, reader.id);
-  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
+  const { profile, progress, today } = await readerState(env.DB, reader.id);
+  // Preparing the next day removes the network from tomorrow's Home Screen
+  // launch. Keep the window deliberately narrow so this cannot become an
+  // arbitrary historical-reading endpoint or create unbounded device caches.
+  const askedDate = new URL(request.url).searchParams.get("date");
+  const date = askedDate && [today, addCalendarDays(today, 1)].includes(askedDate)
+    ? askedDate
+    : today;
   // The walkthrough shows a translation the moment it is tapped, so the reading
   // can be asked for by name rather than waiting for the choice to finish
   // saving. Only a name we ship counts; anything else falls back to the row.
@@ -299,12 +440,13 @@ async function getReadings(request: Request, env: Env): Promise<Response> {
   const translation = (TRANSLATION_IDS as string[]).includes(asked ?? "")
     ? asked as TranslationPreference
     : profile?.translation_preference ?? DEFAULT_TRANSLATION;
-  const progress = await loadProgress(env.DB, reader.id, today);
-  const readings = await attachVerses(env.DB, selectionsFromProgress(progress, today), translation);
+  // Repairs anchor the reader on the actual current day, never the future day
+  // merely being prefetched.
+  const readings = await attachVerses(env.DB, selectionsFromProgress(progress, date), translation);
   return json({
-    date: today,
-    dateLabel: dateLabel(today),
-    rewindAvailable: rewindAvailable(progress, today),
+    date,
+    dateLabel: dateLabel(date),
+    rewindAvailable: rewindAvailable(progress, date),
     translation: TRANSLATIONS[translation],
     readings,
   }, {
@@ -324,12 +466,24 @@ const normalizeKindleEmail = (value: unknown): string | null => {
   return /^[^\s@]+@kindle\.com$/.test(email) && email.length <= 254 ? email : null;
 };
 
-const kindleSender = (env: Env): string | null => env.KINDLE_EMAIL_FROM ?? env.EMAIL_FROM ?? null;
+const normalizeKindleEmails = (value: unknown): string[] | null => {
+  if (!Array.isArray(value) || value.length > MAX_KINDLE_ADDRESSES) return null;
+  const emails: string[] = [];
+  for (const candidate of value) {
+    const email = normalizeKindleEmail(candidate);
+    if (!email) return null;
+    if (!emails.includes(email)) emails.push(email);
+  }
+  return emails;
+};
+
+const kindleSender = (env: RequestEnv): string | null => env.KINDLE_EMAIL_FROM ?? env.EMAIL_FROM ?? null;
 
 function profilePayload(
-  env: Env,
+  env: RequestEnv,
   profile: ReaderProfile | null,
-  selections: Omit<Reading, "verses">[],
+  kindleAddresses: string[],
+  selections: Omit<Reading, "verses" | "audio">[],
   today: string,
 ): Record<string, unknown> {
   return {
@@ -338,7 +492,7 @@ function profilePayload(
     emailContentPreference: profile?.email_content_preference ?? "link",
     fontPreference: profile?.font_preference ?? DEFAULT_FONT,
     translationPreference: profile?.translation_preference ?? DEFAULT_TRANSLATION,
-    kindleEmail: profile?.kindle_email ?? null,
+    kindleAddresses,
     kindleEnabled: profile?.kindle_enabled === 1,
     kindleSenderConfirmed: profile?.kindle_sender_confirmed === 1,
     kindleSender: kindleSender(env),
@@ -358,21 +512,32 @@ function profilePayload(
   };
 }
 
-async function getProfile(request: Request, env: Env): Promise<Response> {
+const bootstrapProfile = (profile: ReaderProfile | null): Record<string, unknown> => ({
+  email: profile?.email ?? null,
+  fontPreference: profile?.font_preference ?? DEFAULT_FONT,
+  translationPreference: profile?.translation_preference ?? DEFAULT_TRANSLATION,
+  timeZone: profile?.time_zone ?? DEFAULT_TIME_ZONE,
+  deliveryHour: profile?.delivery_hour ?? DEFAULT_DELIVERY_HOUR,
+});
+
+async function getProfile(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const selections = await readingSelections(env.DB, reader.id, today);
-  return json(profilePayload(env, profile, selections, today), {
+  const [selections, addresses] = await Promise.all([
+    readingSelections(env.DB, reader.id, today),
+    env.DB.prepare(
+      "SELECT email FROM kindle_addresses WHERE reader_id = ? ORDER BY sort_order, created_at, email",
+    ).bind(reader.id).all<{ email: string }>(),
+  ]);
+  return json(profilePayload(env, profile, addresses.results.map(({ email }) => email), selections, today), {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
 }
 
-async function getBootstrap(request: Request, env: Env): Promise<Response> {
+async function getBootstrap(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
-  const profile = await readerRow(env.DB, reader.id);
-  const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  const progress = await loadProgress(env.DB, reader.id, today);
+  const { profile, progress, today } = await bootstrapReaderState(env.DB, reader);
   const selections = selectionsFromProgress(progress, today);
   const translation = profile?.translation_preference ?? DEFAULT_TRANSLATION;
   const readings = await attachVerses(env.DB, selections, translation);
@@ -382,11 +547,11 @@ async function getBootstrap(request: Request, env: Env): Promise<Response> {
     rewindAvailable: rewindAvailable(progress, today),
     translation: TRANSLATIONS[translation],
     readings,
-    profile: profilePayload(env, profile, selections, today),
+    profile: bootstrapProfile(profile),
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
-async function saveProfile(request: Request, env: Env): Promise<Response> {
+async function saveProfile(request: Request, env: RequestEnv): Promise<Response> {
   let payload: { email?: unknown; timeZone?: unknown };
   try {
     payload = await request.json<{ email?: unknown; timeZone?: unknown }>();
@@ -415,7 +580,7 @@ async function saveProfile(request: Request, env: Env): Promise<Response> {
   });
 }
 
-async function savePositions(request: Request, env: Env): Promise<Response> {
+async function savePositions(request: Request, env: RequestEnv): Promise<Response> {
   let payload: { positions?: unknown };
   try {
     payload = await request.json<{ positions?: unknown }>();
@@ -445,7 +610,7 @@ async function savePositions(request: Request, env: Env): Promise<Response> {
 // missed this many days" and moves the anchor forward; a positive value moves
 // it back. Because anchors never move past today, the reader can return to the
 // starting chapters they chose but cannot cycle into chapters before them.
-async function adjustProgress(request: Request, env: Env): Promise<Response> {
+async function adjustProgress(request: Request, env: RequestEnv): Promise<Response> {
   let payload: { days?: unknown };
   try {
     payload = await request.json<{ days?: unknown }>();
@@ -489,7 +654,7 @@ async function adjustProgress(request: Request, env: Env): Promise<Response> {
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
-async function savePreferences(request: Request, env: Env): Promise<Response> {
+async function savePreferences(request: Request, env: RequestEnv): Promise<Response> {
   let payload: { fontPreference?: unknown; translationPreference?: unknown };
   try {
     payload = await request.json<{ fontPreference?: unknown; translationPreference?: unknown }>();
@@ -514,7 +679,7 @@ async function savePreferences(request: Request, env: Env): Promise<Response> {
   return json({ ok: true, fontPreference: payload.fontPreference, translationPreference: payload.translationPreference });
 }
 
-async function saveSchedule(request: Request, env: Env): Promise<Response> {
+async function saveSchedule(request: Request, env: RequestEnv): Promise<Response> {
   let payload: { timeZone?: unknown; deliveryHour?: unknown };
   try {
     payload = await request.json<{ timeZone?: unknown; deliveryHour?: unknown }>();
@@ -542,7 +707,7 @@ const ONBOARDING_ANSWERS = new Set(["seen", "completed", "skipped"]);
 // the readers table: NULL never started, 'seen' started and walked away,
 // 'completed' and 'skipped' answered. 'seen' is written when the sheet rises
 // and never overwrites an answer.
-async function saveOnboarding(request: Request, env: Env): Promise<Response> {
+async function saveOnboarding(request: Request, env: RequestEnv): Promise<Response> {
   let payload: { answer?: unknown };
   try {
     payload = await request.json<{ answer?: unknown }>();
@@ -569,7 +734,7 @@ type DeliveryPayload = {
   deliveryHour?: unknown;
 };
 
-async function saveEmailSettings(request: Request, env: Env): Promise<Response> {
+async function saveEmailSettings(request: Request, env: RequestEnv): Promise<Response> {
   let payload: DeliveryPayload;
   try {
     payload = await request.json<DeliveryPayload>();
@@ -606,30 +771,52 @@ async function saveEmailSettings(request: Request, env: Env): Promise<Response> 
   });
 }
 
-async function saveKindleSettings(request: Request, env: Env): Promise<Response> {
-  let payload: { kindleEmail?: unknown; enabled?: unknown; senderConfirmed?: unknown };
+async function saveKindleSettings(request: Request, env: RequestEnv): Promise<Response> {
+  let payload: { kindleAddresses?: unknown; enabled?: unknown; senderConfirmed?: unknown };
   try {
-    payload = await request.json<{ kindleEmail?: unknown; enabled?: unknown; senderConfirmed?: unknown }>();
+    payload = await request.json<{ kindleAddresses?: unknown; enabled?: unknown; senderConfirmed?: unknown }>();
   } catch {
     return json({ error: "The Kindle settings could not be read." }, { status: 400 });
   }
   if (typeof payload.enabled !== "boolean" || typeof payload.senderConfirmed !== "boolean") {
     return json({ error: "Choose whether Kindle delivery is on and confirm the approved sender." }, { status: 400 });
   }
-  const email = payload.kindleEmail === "" || payload.kindleEmail == null ? null : normalizeKindleEmail(payload.kindleEmail);
-  if (payload.kindleEmail && !email) {
-    return json({ error: "Enter an address ending in @kindle.com." }, { status: 400 });
+  if (!Array.isArray(payload.kindleAddresses)) {
+    return json({ error: "Add at least one Kindle address." }, { status: 400 });
   }
-  if (payload.enabled && (!email || !payload.senderConfirmed)) {
-    return json({ error: "Add your Kindle address and approve the sender before turning delivery on." }, { status: 400 });
+  if (payload.kindleAddresses.length > MAX_KINDLE_ADDRESSES) {
+    return json({ error: `You can add up to ${MAX_KINDLE_ADDRESSES} Kindle addresses.` }, { status: 400 });
+  }
+  const emails = normalizeKindleEmails(payload.kindleAddresses);
+  if (!emails) {
+    return json({ error: "Every Kindle address must end in @kindle.com." }, { status: 400 });
+  }
+  if (payload.enabled && (emails.length === 0 || !payload.senderConfirmed)) {
+    return json({ error: "Add a Kindle address and approve the sender before turning delivery on." }, { status: 400 });
   }
 
   const reader = readerId(request);
   await ensureReader(env.DB, reader.id);
-  await env.DB.prepare(
+  const current = await env.DB.prepare(
+    "SELECT email FROM kindle_addresses WHERE reader_id = ?",
+  ).bind(reader.id).all<{ email: string }>();
+  const next = new Set(emails);
+  const statements = current.results
+    .filter(({ email }) => !next.has(email))
+    .map(({ email }) => env.DB.prepare(
+      "DELETE FROM kindle_addresses WHERE reader_id = ? AND email = ?",
+    ).bind(reader.id, email));
+  statements.push(...emails.map((email, index) => env.DB.prepare(
+    `INSERT INTO kindle_addresses (reader_id, email, sort_order) VALUES (?, ?, ?)
+     ON CONFLICT(reader_id, email) DO UPDATE SET sort_order = excluded.sort_order`,
+  ).bind(reader.id, email, index)));
+  // Keep the original column in step for a safe rollback to the single-address
+  // code. The new table is authoritative and owns all future delivery markers.
+  statements.push(env.DB.prepare(
     `UPDATE readers SET kindle_email = ?, kindle_enabled = ?, kindle_sender_confirmed = ? WHERE id = ?`,
-  ).bind(email, Number(payload.enabled), Number(payload.senderConfirmed), reader.id).run();
-  return json({ ok: true, kindleEmail: email, kindleEnabled: payload.enabled });
+  ).bind(emails[0] ?? null, Number(payload.enabled), Number(payload.senderConfirmed), reader.id));
+  await env.DB.batch(statements);
+  return json({ ok: true, kindleAddresses: emails, kindleEnabled: payload.enabled });
 }
 
 const sameOrigin = (request: Request): boolean => {
@@ -637,7 +824,7 @@ const sameOrigin = (request: Request): boolean => {
   return !origin || origin === new URL(request.url).origin;
 };
 
-async function emailPreview(request: Request, env: Env): Promise<Response> {
+async function emailPreview(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
@@ -651,10 +838,15 @@ async function emailPreview(request: Request, env: Env): Promise<Response> {
     translation: TRANSLATIONS[translation],
     contentPreference: profile?.email_content_preference ?? "link",
   });
-  return new Response(content.html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  return new Response(content.html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "private, no-store",
+    },
+  });
 }
 
-async function kindleContent(request: Request, env: Env): Promise<ReturnType<typeof kindleDocument>> {
+async function kindleContent(request: Request, env: RequestEnv): Promise<ReturnType<typeof kindleDocument>> {
   const reader = readerId(request);
   const profile = await readerRow(env.DB, reader.id);
   const today = localDate(profile?.time_zone ?? DEFAULT_TIME_ZONE);
@@ -667,17 +859,18 @@ async function kindleContent(request: Request, env: Env): Promise<ReturnType<typ
   });
 }
 
-async function kindlePreview(request: Request, env: Env): Promise<Response> {
+async function kindlePreview(request: Request, env: RequestEnv): Promise<Response> {
   const content = await kindleContent(request, env);
   return new Response(content.html, {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "content-disposition": `inline; filename="${content.filename}"`,
+      "cache-control": "private, no-store",
     },
   });
 }
 
-async function sendKindleDocument(env: Env, to: string, content: ReturnType<typeof kindleDocument>): Promise<void> {
+async function sendKindleDocument(env: RequestEnv, to: string, content: ReturnType<typeof kindleDocument>): Promise<void> {
   const from = kindleSender(env);
   if (!env.EMAIL || !from) throw new Error("Kindle email delivery is not configured.");
   await env.EMAIL.send({
@@ -697,25 +890,37 @@ async function sendKindleDocument(env: Env, to: string, content: ReturnType<type
   });
 }
 
-async function sendKindleTest(request: Request, env: Env): Promise<Response> {
+async function sendKindleTest(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
   await ensureReader(env.DB, reader.id);
-  const profile = await env.DB.prepare(
-    `SELECT kindle_email, kindle_sender_confirmed FROM readers WHERE id = ?`,
-  ).bind(reader.id).first<{ kindle_email: string | null; kindle_sender_confirmed: number }>();
-  if (!profile?.kindle_email || profile.kindle_sender_confirmed !== 1) {
-    return json({ error: "Save your Kindle address and confirm the approved sender first." }, { status: 400 });
+  const [profile, addresses] = await Promise.all([
+    env.DB.prepare(
+      "SELECT kindle_sender_confirmed FROM readers WHERE id = ?",
+    ).bind(reader.id).first<{ kindle_sender_confirmed: number }>(),
+    env.DB.prepare(
+      "SELECT email FROM kindle_addresses WHERE reader_id = ? ORDER BY sort_order, created_at, email",
+    ).bind(reader.id).all<{ email: string }>(),
+  ]);
+  if (addresses.results.length === 0 || profile?.kindle_sender_confirmed !== 1) {
+    return json({ error: "Save a Kindle address and confirm the approved sender first." }, { status: 400 });
   }
   if (!env.EMAIL || !kindleSender(env)) {
     return json({ error: "Kindle sending is not configured on this Worker yet." }, { status: 503 });
   }
-  try {
-    await sendKindleDocument(env, profile.kindle_email, await kindleContent(request, env));
-    return json({ ok: true });
-  } catch (error) {
-    console.error(`Kindle test failed for reader ${reader.id}`, error);
-    return json({ error: "The test document could not be sent." }, { status: 502 });
+  const content = await kindleContent(request, env);
+  const deliveries = await Promise.allSettled(
+    addresses.results.map(({ email }) => sendKindleDocument(env, email, content)),
+  );
+  const sent = deliveries.filter(({ status }) => status === "fulfilled").length;
+  deliveries.forEach((delivery, index) => {
+    if (delivery.status === "rejected") {
+      console.error(`Kindle test failed for reader ${reader.id} at ${addresses.results[index].email}`, delivery.reason);
+    }
+  });
+  if (sent !== deliveries.length) {
+    return json({ error: `Sent to ${sent} of ${deliveries.length} Kindle addresses.` }, { status: 502 });
   }
+  return json({ ok: true, sent });
 }
 
 // A browser hands back exactly what PushSubscription.toJSON() produced, so the
@@ -742,15 +947,15 @@ const normalizePushSubscription = (value: unknown): PushSubscriptionRecord | nul
   return { endpoint, p256dh, auth };
 };
 
-const vapidKeys = (env: Env): VapidKeys | null =>
+const vapidKeys = (env: RequestEnv): VapidKeys | null =>
   env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
     ? { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY }
     : null;
 
 // The browser cannot subscribe without this, and it is public by definition.
-const getPushKey = (env: Env): Response => json({ key: env.VAPID_PUBLIC_KEY ?? null });
+const getPushKey = (env: RequestEnv): Response => json({ key: env.VAPID_PUBLIC_KEY ?? null });
 
-async function subscribePush(request: Request, env: Env): Promise<Response> {
+async function subscribePush(request: Request, env: RequestEnv): Promise<Response> {
   let payload: unknown;
   try {
     payload = await request.json();
@@ -775,7 +980,7 @@ async function subscribePush(request: Request, env: Env): Promise<Response> {
   return json({ ok: true }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
-async function unsubscribePush(request: Request, env: Env): Promise<Response> {
+async function unsubscribePush(request: Request, env: RequestEnv): Promise<Response> {
   let payload: { endpoint?: unknown };
   try {
     payload = await request.json<{ endpoint?: unknown }>();
@@ -795,7 +1000,7 @@ async function unsubscribePush(request: Request, env: Env): Promise<Response> {
 // goes only to the subscription this browser handed over, and only if it is
 // this reader's; last_pushed_on is left alone, so the morning's real
 // notification still arrives.
-async function sendPushTest(request: Request, env: Env): Promise<Response> {
+async function sendPushTest(request: Request, env: RequestEnv): Promise<Response> {
   const keys = vapidKeys(env);
   if (!keys) return json({ error: "Notifications are not switched on for this site yet." }, { status: 503 });
   let payload: { endpoint?: unknown };
@@ -846,7 +1051,7 @@ const DELIVERY_BATCH = 100;
 // Fetch due readers in batches, skipping ones already attempted this run so a
 // send failure cannot re-select the same rows and loop forever.
 async function forEachDueReader<T extends { id: string }>(
-  db: D1Database,
+  db: D1Executor,
   query: string,
   today: string,
   deliver: (reader: T) => Promise<void>,
@@ -883,7 +1088,7 @@ const deliveryDate = (
   return lastSentOn && lastSentOn >= today ? null : today;
 };
 
-async function sendDailyReadings(env: Env, scheduledTime: number): Promise<void> {
+async function sendDailyReadings(env: RequestEnv, scheduledTime: number): Promise<void> {
   if (!env.EMAIL) {
     console.log("Daily delivery skipped: EMAIL is not configured.");
     return;
@@ -923,22 +1128,34 @@ async function sendDailyReadings(env: Env, scheduledTime: number): Promise<void>
     console.log("Daily Kindle delivery skipped: KINDLE_EMAIL_FROM or EMAIL_FROM is not configured.");
     return;
   }
-  await forEachDueReader<KindleReader>(env.DB, `
-    SELECT id, kindle_email, translation_preference,
-           time_zone, delivery_hour, last_kindle_emailed_on FROM readers
-    WHERE kindle_email IS NOT NULL AND kindle_enabled = 1 AND kindle_sender_confirmed = 1
-      AND (last_kindle_emailed_on IS NULL OR last_kindle_emailed_on < ?)
-    ORDER BY last_kindle_emailed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (reader) => {
-    const today = deliveryDate(reader, reader.last_kindle_emailed_on, scheduledTime);
+  // Several destinations for one reader share the same document. Keep its D1
+  // chapter reads and HTML generation to once per reader/day in this run.
+  const kindleContents = new Map<string, Promise<ReturnType<typeof kindleDocument>>>();
+  await forEachDueReader<KindleTarget>(env.DB, `
+    SELECT r.id || ':' || ka.email AS id, r.id AS reader_id, ka.email AS kindle_email,
+           r.translation_preference, r.time_zone, r.delivery_hour, ka.last_kindle_emailed_on
+    FROM kindle_addresses ka JOIN readers r ON r.id = ka.reader_id
+    WHERE r.kindle_enabled = 1 AND r.kindle_sender_confirmed = 1
+      AND (ka.last_kindle_emailed_on IS NULL OR ka.last_kindle_emailed_on < ?)
+    ORDER BY ka.last_kindle_emailed_on LIMIT ${DELIVERY_BATCH}`, horizon, async (target) => {
+    const today = deliveryDate(target, target.last_kindle_emailed_on, scheduledTime);
     if (!today) return;
-    const content = kindleDocument({
-      date: today,
-      dateLabel: dateLabel(today),
-      readings: await readingsForReader(env.DB, reader.id, today, reader.translation_preference),
-      translation: TRANSLATIONS[reader.translation_preference],
-    });
-    await sendKindleDocument(env, reader.kindle_email, content);
-    await env.DB.prepare("UPDATE readers SET last_kindle_emailed_on = ? WHERE id = ?").bind(today, reader.id).run();
+    const contentKey = `${target.reader_id}:${today}:${target.translation_preference}`;
+    let content = kindleContents.get(contentKey);
+    if (!content) {
+      content = readingsForReader(env.DB, target.reader_id, today, target.translation_preference)
+        .then((readings) => kindleDocument({
+          date: today,
+          dateLabel: dateLabel(today),
+          readings,
+          translation: TRANSLATIONS[target.translation_preference],
+        }));
+      kindleContents.set(contentKey, content);
+    }
+    await sendKindleDocument(env, target.kindle_email, await content);
+    await env.DB.prepare(
+      "UPDATE kindle_addresses SET last_kindle_emailed_on = ? WHERE reader_id = ? AND email = ?",
+    ).bind(today, target.reader_id, target.kindle_email).run();
   });
 }
 
@@ -950,7 +1167,7 @@ const pushBody = (references: string[]): string => references.join(", ");
 // their own zone, once per local day — but is tracked per subscription, so a
 // phone that has been thrown away cannot hold up a laptop. Nothing here needs
 // an email address: any reader with a cookie can have notifications.
-async function sendDailyPushes(env: Env, scheduledTime: number): Promise<void> {
+async function sendDailyPushes(env: RequestEnv, scheduledTime: number): Promise<void> {
   const keys = vapidKeys(env);
   if (!keys) {
     console.log("Daily push skipped: VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is not configured.");
@@ -991,21 +1208,54 @@ async function sendDailyPushes(env: Env, scheduledTime: number): Promise<void> {
   });
 }
 
-async function restoreProfile(request: Request, env: Env, id: string): Promise<Response> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Profile link not found.", { status: 404 });
+async function restoreProfile(request: Request, env: RequestEnv, id: string): Promise<Response> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return new Response("Profile link not found.", {
+      status: 404,
+      headers: { "cache-control": "private, no-store" },
+    });
+  }
   const profile = await env.DB.prepare(
     "SELECT id FROM readers WHERE id = ? AND email IS NOT NULL",
   ).bind(id).first<{ id: string }>();
-  if (!profile) return new Response("Profile link not found.", { status: 404 });
+  if (!profile) {
+    return new Response("Profile link not found.", {
+      status: 404,
+      headers: { "cache-control": "private, no-store" },
+    });
+  }
   // The daily email links here to restore the cookie, and sometimes it means
   // a particular page — "change this in Preferences". Only the app's own
   // routes are honoured, so the link can't be turned into an open redirect.
   const wanted = new URL(request.url).searchParams.get("to");
   const to = wanted && ["/", "/about", "/preferences"].includes(wanted) ? wanted : "/";
-  const location = new URL(to, request.url).toString();
-  return new Response(null, {
-    status: 302,
-    headers: { location, "set-cookie": cookieHeader(id, request), "cache-control": "no-store" },
+  // The UUID is HttpOnly, so use a tiny network-only bridge to rotate the
+  // non-secret device cache scope before any destination page can run. This
+  // also covers links whose destination is About or Preferences, not just /.
+  const page = `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Restoring your reading</title>
+<p style="font-family:sans-serif;margin:3em 1em">Restoring your reading…</p>
+<script>
+(async () => {
+  // Remove the old generation before announcing the new one. Another open
+  // tab reloads on that storage event and may immediately write fresh data;
+  // a later whole-cache delete would race with and erase that snapshot.
+  try { await caches.delete("reading-data-v1"); } catch {}
+  try {
+    localStorage.setItem("read-the-bible-cache-scope", crypto.randomUUID());
+    localStorage.removeItem("read-the-bible-time-zone");
+  } catch {}
+  location.replace(${JSON.stringify(to)});
+})();
+</script>`;
+  return new Response(page, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "private, no-store",
+      "set-cookie": cookieHeader(id, request),
+    },
   });
 }
 
@@ -1032,14 +1282,14 @@ function resetDevice(request: Request): Response {
   location.replace("/");
 })();
 </script>`;
-  return new Response(page, {
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "clear-site-data": '"cache", "cookies", "storage"',
-      "set-cookie": `${READER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`,
-    },
+  const headers = new Headers({
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "private, no-store",
+    "clear-site-data": '"cache", "cookies", "storage"',
   });
+  headers.append("set-cookie", `${READER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+  headers.append("set-cookie", clearD1BookmarkCookie(request));
+  return new Response(page, { headers });
 }
 
 // ---------------------------------------------------------------------------
@@ -1048,13 +1298,14 @@ function resetDevice(request: Request): Response {
 // any other unknown route. The menu that drives them is src/client/debug.ts.
 // ---------------------------------------------------------------------------
 
-async function debugInfo(env: Env): Promise<Response> {
+async function debugInfo(env: RequestEnv): Promise<Response> {
   const count = (query: string) => env.DB.prepare(query);
   const [readers, subscriptions, emails, kindles] = await env.DB.batch([
     count("SELECT COUNT(*) AS n FROM readers"),
     count("SELECT COUNT(*) AS n FROM push_subscriptions"),
     count("SELECT COUNT(*) AS n FROM readers WHERE emails_enabled = 1 AND email IS NOT NULL"),
-    count("SELECT COUNT(*) AS n FROM readers WHERE kindle_enabled = 1"),
+    count(`SELECT COUNT(*) AS n FROM kindle_addresses ka JOIN readers r ON r.id = ka.reader_id
+           WHERE r.kindle_enabled = 1`),
   ]);
   const first = (result: D1Result) => (result.results[0] as { n: number }).n;
   return json({
@@ -1062,6 +1313,7 @@ async function debugInfo(env: Env): Promise<Response> {
     subscriptions: first(subscriptions),
     emails: first(emails),
     kindles: first(kindles),
+    audioCorpus: audioCorpusStatus(env.BSB_AUDIO_R2_PREFIX),
     date: localDate(),
     hour: localHour(DEFAULT_TIME_ZONE, Date.now()),
   });
@@ -1069,7 +1321,7 @@ async function debugInfo(env: Env): Promise<Response> {
 
 // Pulls every anchor of the current reader back one day, so the next load of
 // the reading page shows what tomorrow would have shown. Presses stack.
-async function debugAdvanceDay(request: Request, env: Env): Promise<Response> {
+async function debugAdvanceDay(request: Request, env: RequestEnv): Promise<Response> {
   const reader = readerId(request);
   await env.DB.prepare(
     "UPDATE progress SET anchor_date = date(anchor_date, '-1 day') WHERE reader_id = ? AND anchor_date IS NOT NULL",
@@ -1079,9 +1331,10 @@ async function debugAdvanceDay(request: Request, env: Env): Promise<Response> {
 
 // Clears the per-day idempotency markers so a delivery can be rehearsed again
 // without waiting for tomorrow.
-async function debugResetDeliveries(env: Env): Promise<Response> {
+async function debugResetDeliveries(env: RequestEnv): Promise<Response> {
   await env.DB.batch([
     env.DB.prepare("UPDATE readers SET last_emailed_on = NULL, last_kindle_emailed_on = NULL"),
+    env.DB.prepare("UPDATE kindle_addresses SET last_kindle_emailed_on = NULL"),
     env.DB.prepare("UPDATE push_subscriptions SET last_pushed_on = NULL"),
   ]);
   return json({ ok: true });
@@ -1090,7 +1343,7 @@ async function debugResetDeliveries(env: Env): Promise<Response> {
 // Preview has no cron, so the hourly routine runs from a button instead. Same
 // code path as scheduled(): email and Kindle skip without an EMAIL binding,
 // push goes out to whatever subscriptions are due.
-async function debugRunDelivery(env: Env): Promise<Response> {
+async function debugRunDelivery(env: RequestEnv): Promise<Response> {
   const errors: string[] = [];
   for (const [surface, deliver] of [
     ["email and Kindle", sendDailyReadings],
@@ -1107,7 +1360,7 @@ async function debugRunDelivery(env: Env): Promise<Response> {
   return json({ ok: true });
 }
 
-async function debugWipeReaders(env: Env): Promise<Response> {
+async function debugWipeReaders(env: RequestEnv): Promise<Response> {
   const [subscriptions, , readers] = await env.DB.batch([
     env.DB.prepare("DELETE FROM push_subscriptions"),
     env.DB.prepare("DELETE FROM progress"),
@@ -1116,7 +1369,7 @@ async function debugWipeReaders(env: Env): Promise<Response> {
   return json({ ok: true, readers: readers.meta.changes, subscriptions: subscriptions.meta.changes });
 }
 
-async function handleDebug(request: Request, env: Env, pathname: string): Promise<Response> {
+async function handleDebug(request: Request, env: RequestEnv, pathname: string): Promise<Response> {
   if (env.DEBUG_TOOLS !== "1") return json({ error: "Not found" }, { status: 404 });
   if (request.method === "GET" && pathname === "/api/debug/info") return debugInfo(env);
   if (request.method !== "POST") return json({ error: "Not found" }, { status: 404 });
@@ -1128,69 +1381,104 @@ async function handleDebug(request: Request, env: Env, pathname: string): Promis
   return json({ error: "Not found" }, { status: 404 });
 }
 
-export default {
-  async fetch(request, env): Promise<Response> {
-    const url = new URL(request.url);
+const requestEnv = (env: Env, DB: D1Executor): RequestEnv => ({
+  DB,
+  AUDIO: env.AUDIO,
+  ASSETS: env.ASSETS,
+  EMAIL: env.EMAIL,
+  EMAIL_FROM: env.EMAIL_FROM,
+  KINDLE_EMAIL_FROM: env.KINDLE_EMAIL_FROM,
+  APP_URL: env.APP_URL,
+  BSB_AUDIO_R2_PREFIX: env.BSB_AUDIO_R2_PREFIX,
+  VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY,
+  VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY,
+  DEBUG_TOOLS: env.DEBUG_TOOLS,
+  READING_RUM: env.READING_RUM,
+  RUM_ENV: env.RUM_ENV,
+});
 
+export default {
+  async fetch(request, env, _context): Promise<Response> {
+    const url = new URL(request.url);
+    const session = (
+      start: D1SessionStart,
+      handle: (request: Request, env: RequestEnv) => Promise<Response>,
+    ): Promise<Response> => withD1Session(request, env.DB, start, (database) =>
+      handle(request, requestEnv(env, database)));
+
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/_astro/")) {
+      return serveHashedAsset(request, env.ASSETS);
+    }
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
-    if (url.pathname.startsWith("/api/debug/")) return handleDebug(request, env, url.pathname);
+    if (url.pathname.startsWith("/api/debug/")) {
+      return session(request.method === "GET" ? "replica-ok" : "primary", (request, env) =>
+        handleDebug(request, env, url.pathname));
+    }
     if (request.method === "GET" && url.pathname === "/reset") return resetDevice(request);
-    if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
-    if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
-    if (request.method === "GET" && url.pathname === "/api/profile") return getProfile(request, env);
+    if (request.method === "GET" && url.pathname === "/api/bootstrap") return session("replica-ok", getBootstrap);
+    if (request.method === "GET" && url.pathname === "/api/readings") return session("replica-ok", getReadings);
+    if (request.method === "POST" && url.pathname === "/api/telemetry/reading-ready") {
+      return recordReadingReady(request, env);
+    }
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/api/audio/")) {
+      return serveAudio(request, env.AUDIO, env.BSB_AUDIO_R2_PREFIX);
+    }
+    if (request.method === "GET" && url.pathname === "/api/profile") return session("replica-ok", getProfile);
     if (request.method === "GET" && url.pathname === "/api/push/key") return getPushKey(env);
-    if (request.method === "GET" && url.pathname === "/email-preview") return emailPreview(request, env);
-    if (request.method === "GET" && url.pathname === "/kindle-preview") return kindlePreview(request, env);
-    if (request.method === "GET" && url.pathname.startsWith("/r/")) return restoreProfile(request, env, url.pathname.slice(3));
+    if (request.method === "GET" && url.pathname === "/email-preview") return session("replica-ok", emailPreview);
+    if (request.method === "GET" && url.pathname === "/kindle-preview") return session("replica-ok", kindlePreview);
+    if (request.method === "GET" && url.pathname.startsWith("/r/")) {
+      return session("primary", (request, env) => restoreProfile(request, env, url.pathname.slice(3)));
+    }
 
     if (request.method === "POST" && url.pathname === "/api/profile") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveProfile(request, env);
+      return session("primary", saveProfile);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/positions") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return savePositions(request, env);
+      return session("primary", savePositions);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/progress") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return adjustProgress(request, env);
+      return session("primary", adjustProgress);
     }
 
     if (request.method === "PUT" && url.pathname === "/api/profile/preferences") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return savePreferences(request, env);
+      return session("primary", savePreferences);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/schedule") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveSchedule(request, env);
+      return session("primary", saveSchedule);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/email") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveEmailSettings(request, env);
+      return session("primary", saveEmailSettings);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/kindle") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveKindleSettings(request, env);
+      return session("primary", saveKindleSettings);
     }
     if (request.method === "POST" && url.pathname === "/api/profile/kindle/test") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return sendKindleTest(request, env);
+      return session("primary", sendKindleTest);
     }
     if (request.method === "POST" && url.pathname === "/api/onboarding") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveOnboarding(request, env);
+      return session("primary", saveOnboarding);
     }
     if (request.method === "POST" && url.pathname === "/api/push/subscribe") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return subscribePush(request, env);
+      return session("primary", subscribePush);
     }
     if (request.method === "POST" && url.pathname === "/api/push/unsubscribe") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return unsubscribePush(request, env);
+      return session("primary", unsubscribePush);
     }
     if (request.method === "POST" && url.pathname === "/api/push/test") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return sendPushTest(request, env);
+      return session("primary", sendPushTest);
     }
 
     return env.ASSETS.fetch(request);

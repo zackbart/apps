@@ -65,6 +65,7 @@ npx wrangler d1 execute readthebible-db --remote --file=seed/csb.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/esv.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/kjv.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/nasb.sql
+npx wrangler d1 execute readthebible-db --remote --file=seed/niv.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/nlt.sql
 npx wrangler d1 execute readthebible-db --remote --file=seed/web.sql
 npm run deploy
@@ -95,12 +96,13 @@ attachment named like `read-the-bible-2026-08-04-web.html`. Set
 `KINDLE_EMAIL_FROM` to a stable address on the onboarded domain; when it is
 omitted, Kindle delivery falls back to `EMAIL_FROM`. Each reader must add that
 exact sender to Amazon's Approved Personal Document Email List before enabling
-delivery. The profile includes a separate Kindle toggle and a test-send action.
+delivery. A profile can keep up to three Kindle addresses and includes a separate
+Kindle toggle and a test-send-to-all action.
 
-The daily Kindle job has its own delivery marker and retry path, independent of
-the regular reading email. The document uses the profile's saved translation,
-contains no external fonts, scripts, or images, and lets Kindle control the
-reading typeface and size.
+Each Kindle address has its own daily delivery marker and retry path, independent
+of the regular reading email and the reader's other Kindles. The document uses
+the profile's saved translation, contains no external fonts, scripts, or images,
+and lets Kindle control the reading typeface and size.
 
 ## Bible sources
 
@@ -118,7 +120,7 @@ came from JavaScripture until that edition turned out to have Haggai 1 and 2
 zipped word by word into Zechariah 1 and 2; ASV, ESV, and KJV are unaffected
 there. The WEB is in the public domain.
 
-CSB, NASB, and NLT are licensed translations generated for personal use with
+CSB, NASB, NIV, and NLT are licensed translations generated for personal use with
 [BibleTranslations](https://github.com/jadenzaleski/bible-translations), pinned
 in each seed file to source commit `e175c8f32d8faaf1c8b760966eff1fcf5db2ea5a`.
 Their text is sourced from BibleGateway and remains subject to each publisher's
@@ -141,6 +143,14 @@ To rebuild a BibleTranslations edition after running its generator:
 ```sh
 node scripts/build-bible-translations-seed.mjs csb /path/to/bible-translations/CSB/CSB_bible.json seed/csb.sql
 ```
+
+ESV, CSB, NASB, and NIV chapter audio is stored in the private R2 audio bucket
+and served through the Worker's same-origin range-aware route. The files were
+sourced from the corresponding YouVersion audio editions. CSB 2 Chronicles 7
+is unavailable in that edition and intentionally has no audio.
+
+The recoverable BSB corpus transcode and promotion procedure is documented in
+[`docs/bsb-audio-transcode.md`](docs/bsb-audio-transcode.md).
 
 ## Checking the seeds
 

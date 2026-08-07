@@ -3,8 +3,20 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
 import Sheet from "../components/Sheet.astro";
 import TypeSheet from "../components/TypeSheet.astro";
+import SeekIcon from "../components/SeekIcon.astro";
+// Lucide, inlined at build time — no icon font, no client runtime. The two
+// fifteen-second seeks are the exception: no icon set draws a numeral inside
+// a circular arrow, and the numeral being off-centre is what made the old
+// hand-drawn pair look homemade. SeekIcon centres it by construction.
+import BookOpen from "@lucide/astro/icons/book-open";
+import Download from "@lucide/astro/icons/download";
+import ListMusic from "@lucide/astro/icons/list-music";
+import Pause from "@lucide/astro/icons/pause";
+import Play from "@lucide/astro/icons/play";
+import SkipBack from "@lucide/astro/icons/skip-back";
+import SkipForward from "@lucide/astro/icons/skip-forward";
 ---
-<BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method." onboarding>
+<BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method." onboarding earlyBootstrap>
   <div class="scrollbar" id="reading-progress" aria-hidden="true"></div>
   <Masthead current="today" />
 
@@ -15,29 +27,95 @@ import TypeSheet from "../components/TypeSheet.astro";
       <button class="page-date" id="today-date" type="button" aria-haspopup="dialog" aria-label="Adjust your reading place" disabled></button>
     </div>
 
-    <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
-    <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
-    <p class="chapter-text" id="chapter-text"></p>
+    <div id="reading-view">
+      <!-- Reading and listening are two views of the same day, so the switch
+           between them is the same chip in both: Listen beside the reference
+           here, Read beside "Listening" there. -->
+      <div class="chapter-head">
+        <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
+        <button class="mode-switch" id="chapter-listen" type="button" aria-label="Listen to today’s chapters" disabled>
+          <Play size={13} fill="currentColor" stroke-width={0} />
+          Listen
+        </button>
+      </div>
+      <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
+      <p class="chapter-text" id="chapter-text"></p>
 
-    <!-- What is left when the chapter runs out. Turning the page is the dock's
-         job and the dock is always there, so nothing here repeats it. -->
-    <div class="reading-end" id="reading-end" hidden>
-      <!-- The offer a new reader gets in the flow of the page; the walkthrough
-           makes the same one, so only one of them is ever up. -->
-      <section class="welcome" id="welcome" hidden>
-        <p>Keep your place and reading choices across devices. No password to create.</p>
-        <form class="email-form" id="email-form">
-          <input id="profile-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" required />
-          <button class="action" type="submit">Save my place</button>
-        </form>
-        <p class="profile-message" id="welcome-message" aria-live="polite"></p>
-      </section>
+      <!-- What is left when the chapter runs out. Turning the page is the dock's
+           job and the dock is always there, so nothing here repeats it. -->
+      <div class="reading-end" id="reading-end" hidden>
+        <!-- The offer a new reader gets in the flow of the page; the walkthrough
+             makes the same one, so only one of them is ever up. -->
+        <section class="welcome" id="welcome" hidden>
+          <p>Keep your place and reading choices across devices. No password to create.</p>
+          <form class="email-form" id="email-form">
+            <input id="profile-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" required />
+            <button class="action" type="submit">Save my place</button>
+          </form>
+          <p class="profile-message" id="welcome-message" aria-live="polite"></p>
+        </section>
 
-      <div class="colophon">
-        <p id="translation-note"></p>
-        <p>The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="/about">explained here</a>.</p>
+        <div class="colophon">
+          <p id="translation-note"></p>
+          <p>The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="/about">explained here</a>.</p>
+        </div>
       </div>
     </div>
+
+    <!-- Listening is a full reading mode: the active chapter and its transport
+         stay focused here; the rest of the day waits in a chapter sheet. -->
+    <section class="audio-player" id="audio-player" aria-label="Listen to today’s Bible chapters" hidden>
+      <audio id="chapter-audio" preload="metadata"></audio>
+      <div class="audio-head">
+        <strong>Listening</strong>
+        <button class="mode-switch" id="audio-close" type="button" aria-label="Return to reading">
+          <BookOpen size={13} />
+          Read
+        </button>
+      </div>
+      <div class="audio-now">
+        <div class="audio-chapter">
+          <span class="audio-count" id="audio-count">1 of 10</span>
+          <h1 id="audio-reference">Chapter</h1>
+          <p id="audio-context">List 01</p>
+        </div>
+        <!-- The scrubber is the one control a thumb has to land on precisely,
+             so it runs the full width of the column with a 44px grab band
+             around a hairline track, and the times sit under it rather than
+             stealing the ends. -->
+        <div class="audio-timeline">
+          <input class="audio-seek" id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
+          <div class="audio-times">
+            <span id="audio-elapsed">0:00</span>
+            <span id="audio-remaining">−0:00</span>
+          </div>
+        </div>
+      </div>
+      <div class="audio-transport">
+        <!-- Filled, but keeping their stroke: the bar beside each triangle is
+             a line with no area, and zeroing the stroke would erase it. -->
+        <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading"><SkipBack size={22} fill="currentColor" stroke-width={2.2} /></button>
+        <button id="audio-back" type="button" aria-label="Back 15 seconds"><SeekIcon direction="back" seconds={15} /></button>
+        <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play audio" data-playing="false">
+          <Play class="audio-toggle-play" size={33} fill="currentColor" stroke-width={0} />
+          <Pause class="audio-toggle-pause" size={29} fill="currentColor" stroke-width={0} />
+        </button>
+        <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><SeekIcon direction="forward" seconds={15} /></button>
+        <button id="audio-next" type="button" aria-label="Next chapter in today’s reading"><SkipForward size={22} fill="currentColor" stroke-width={2.2} /></button>
+      </div>
+      <div class="audio-options">
+        <!-- Filled from the loaded chapter: the edition playing is whichever
+             translation the reader has chosen, not a fixed one. -->
+        <span id="audio-credit"></span>
+        <button class="audio-rate" id="audio-rate" type="button" aria-label="Playback speed 1 time. Press to change.">1× speed</button>
+      </div>
+      <p class="audio-message" id="audio-message" role="alert" hidden></p>
+      <button class="audio-chapters" id="audio-chapters" type="button" aria-haspopup="dialog">
+        <ListMusic size={17} />
+        Choose chapter
+      </button>
+      <p class="sr-only" id="audio-status" aria-live="polite"></p>
+    </section>
   </main>
 
   <!-- Where you are in the reading. Only this page has one. -->
@@ -60,6 +138,26 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   <Sheet id="day-sheet" label="Today’s chapters" title="Today’s ten" metaId="day-sheet-meta">
     <div id="day-list"></div>
+  </Sheet>
+
+  <Sheet id="audio-sheet" label="Choose a chapter to listen to" title="Today’s chapters" metaId="audio-sheet-meta">
+    <button slot="title-action" class="sheet-done" id="audio-sheet-done" type="button">Done</button>
+    <ol class="audio-queue" id="audio-queue"></ol>
+    <section class="offline-audio" id="offline-audio" aria-labelledby="offline-audio-title" data-state="unavailable">
+      <div class="offline-audio-head">
+        <Download size={18} aria-hidden="true" />
+        <div>
+          <h3 id="offline-audio-title">Offline audio</h3>
+          <strong id="offline-audio-summary" role="status" aria-live="polite">Checking availability…</strong>
+        </div>
+      </div>
+      <p id="offline-audio-detail">All ten chapters stay on this device until you remove them.</p>
+      <progress id="offline-audio-progress" max="1" value="0" aria-label="Audio download progress" hidden></progress>
+      <div class="offline-audio-actions">
+        <button class="action" id="offline-audio-primary" type="button" disabled>Download unavailable</button>
+        <button class="text-button" id="offline-audio-secondary" type="button" hidden>Cancel</button>
+      </div>
+    </section>
   </Sheet>
 
   <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
@@ -86,11 +184,18 @@ import TypeSheet from "../components/TypeSheet.astro";
 
 <script>
   import {
-    ONBOARDING_CLOSED_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont, byId,
+    FONT_SAVED_EVENT, ONBOARDING_CLOSED_EVENT, PREFERENCES_EVENT, READER_IDENTITY_CHANGED_EVENT,
+    TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
     detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending,
-    type Bootstrap, type Profile, type Reading, type ReadingsPayload, type Translation,
+    type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload, type Translation,
   } from "../client/shared";
+  import {
+    invalidateReadingSnapshots, markReadingReady, prefetchTomorrow, readCachedToday,
+    readingCacheScope, rotateReadingCacheScope, snapshotWithProfile, writeReadingSnapshot,
+  } from "../client/reading-cache";
   import { createSheet } from "../client/sheet";
+  import { createReadingAudio } from "../client/audio";
+  import { createOfflineAudioDownloads } from "../client/offline-audio";
   import { revealChrome } from "../client/chrome";
   import { startOnboarding } from "../client/onboarding";
 
@@ -105,6 +210,7 @@ import TypeSheet from "../components/TypeSheet.astro";
   const profileEmail = byId<HTMLInputElement>("profile-email");
   const welcomeMessage = byId<HTMLElement>("welcome-message");
   const translationNote = byId<HTMLElement>("translation-note");
+  const chapterListen = byId<HTMLButtonElement>("chapter-listen");
 
   const dock = byId<HTMLElement>("dock");
   const dockPrev = byId<HTMLButtonElement>("dock-prev");
@@ -128,6 +234,11 @@ import TypeSheet from "../components/TypeSheet.astro";
   let availableToRewind = 0;
   let placeDraft = 0;
   let placeSaving = false;
+  let activeProfile: BootstrapProfile | null = null;
+  let readingReady = false;
+  let visiblePayload: ReadingsPayload | null = null;
+  let readingAudio: ReturnType<typeof createReadingAudio> | null = null;
+  let offlineAudio: ReturnType<typeof createOfflineAudioDownloads> | null = null;
 
   const pad = (value: number): string => String(value).padStart(2, "0");
 
@@ -137,7 +248,10 @@ import TypeSheet from "../components/TypeSheet.astro";
   // ---------------------------------------------------------------------------
 
   const daySheet = createSheet("day-sheet");
+  const audioSheet = createSheet("audio-sheet");
   const placeSheet = createSheet("place-sheet", { onClose: () => resetPlaceDraft() });
+
+  byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
 
   const renderDayList = (): void => {
     dayList.innerHTML = readings.map((reading, index) => `
@@ -232,6 +346,10 @@ import TypeSheet from "../components/TypeSheet.astro";
         return;
       }
       renderReadings(data);
+      if (activeProfile) {
+        await invalidateReadingSnapshots(true);
+        await writeReadingSnapshot(snapshotWithProfile(data, activeProfile));
+      }
       placeSheet?.close();
       scrollTo({ top: 0, behavior: "auto" });
       revealChrome();
@@ -255,6 +373,8 @@ import TypeSheet from "../components/TypeSheet.astro";
     chapterList.textContent = `List ${pad(reading.listId)} · ${reading.listName}`;
     chapterReference.textContent = reading.reference;
     chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${translation ? ` · ${translation.name}` : ""}`;
+    chapterListen.disabled = !reading.audio;
+    chapterListen.hidden = !reading.audio;
     chapterText.innerHTML = reading.verses.map((verse) =>
       `<span class="verse"><span class="verse-number">${verse.verse}&#8239;</span>${escapeHtml(verse.text)}</span>`).join(" ");
 
@@ -264,6 +384,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     dockNext.disabled = current === readings.length - 1;
 
     renderDayList();
+    readingAudio?.chapterChanged(current);
     // A turned page starts at its top, instantly — an animated scroll would
     // only replay the distance the dock exists to remove.
     if (scroll) {
@@ -282,6 +403,47 @@ import TypeSheet from "../components/TypeSheet.astro";
     if (event.key === "ArrowRight") showChapter(current + 1);
   });
 
+  readingAudio = createReadingAudio({
+    elements: {
+      audio: byId<HTMLAudioElement>("chapter-audio"),
+      panel: byId<HTMLElement>("audio-player"),
+      listen: chapterListen,
+      toggle: byId<HTMLButtonElement>("audio-toggle"),
+      reference: byId<HTMLElement>("audio-reference"),
+      context: byId<HTMLElement>("audio-context"),
+      count: byId<HTMLElement>("audio-count"),
+      credit: byId<HTMLElement>("audio-credit"),
+      chapters: byId<HTMLButtonElement>("audio-chapters"),
+      queue: byId<HTMLOListElement>("audio-queue"),
+      queueMeta: byId<HTMLElement>("audio-sheet-meta"),
+      elapsed: byId<HTMLElement>("audio-elapsed"),
+      remaining: byId<HTMLElement>("audio-remaining"),
+      seek: byId<HTMLInputElement>("audio-seek"),
+      back: byId<HTMLButtonElement>("audio-back"),
+      forward: byId<HTMLButtonElement>("audio-forward"),
+      previous: byId<HTMLButtonElement>("audio-previous"),
+      next: byId<HTMLButtonElement>("audio-next"),
+      rate: byId<HTMLButtonElement>("audio-rate"),
+      close: byId<HTMLButtonElement>("audio-close"),
+      message: byId<HTMLElement>("audio-message"),
+      status: byId<HTMLElement>("audio-status"),
+    },
+    readings: () => readings,
+    current: () => current,
+    showChapter: (index) => showChapter(index),
+    openQueue: () => audioSheet?.open(),
+    closeQueue: () => audioSheet?.close(),
+  });
+
+  offlineAudio = createOfflineAudioDownloads({
+    root: byId<HTMLElement>("offline-audio"),
+    summary: byId<HTMLElement>("offline-audio-summary"),
+    detail: byId<HTMLElement>("offline-audio-detail"),
+    progress: byId<HTMLProgressElement>("offline-audio-progress"),
+    primary: byId<HTMLButtonElement>("offline-audio-primary"),
+    secondary: byId<HTMLButtonElement>("offline-audio-secondary"),
+  });
+
   // ---------------------------------------------------------------------------
   // Loading
   // ---------------------------------------------------------------------------
@@ -290,12 +452,21 @@ import TypeSheet from "../components/TypeSheet.astro";
     todayDate.textContent = data.dateLabel;
     todayDate.disabled = false;
     availableToRewind = Number.isInteger(data.rewindAvailable) ? data.rewindAvailable : 0;
-    readings = data.readings;
+    // Old offline snapshots may predate translation-aware audio metadata.
+    // Enforce the same rule in the client so an unsupported recording never
+    // flashes into view while the fresh network payload is loading.
+    readings = data.readings.map((reading) => ({
+      ...reading,
+      audio: reading.audio?.translation === data.translation.id ? reading.audio : null,
+    }));
+    visiblePayload = { ...data, readings };
     translation = data.translation;
     readingEnd.hidden = readings.length === 0;
     dock.hidden = readings.length === 0;
     // A translation change re-renders in place; the open chapter stays open.
     showChapter(current, false);
+    readingAudio?.readingsChanged();
+    void offlineAudio?.sync(data.date, data.dateLabel, data.translation, readings);
     // Only the sentence is replaced, never the paragraph, so the colophon's
     // quieter treatment survives a translation change.
     translationNote.innerHTML = `Scripture from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
@@ -305,6 +476,7 @@ import TypeSheet from "../components/TypeSheet.astro";
     chapterList.textContent = "";
     chapterSub.textContent = "Today’s reading could not be loaded. Check your connection and refresh.";
     chapterText.innerHTML = "";
+    chapterListen.hidden = true;
     readingEnd.hidden = true;
     dock.hidden = true;
   }
@@ -316,6 +488,7 @@ import TypeSheet from "../components/TypeSheet.astro";
   let inflight: AbortController | null = null;
 
   async function loadReadings(translation?: string): Promise<void> {
+    readingAudio?.readingsWillChange();
     inflight?.abort();
     const controller = new AbortController();
     inflight = controller;
@@ -325,7 +498,14 @@ import TypeSheet from "../components/TypeSheet.astro";
     try {
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error("Unable to load readings");
-      renderReadings(await response.json() as ReadingsPayload);
+      const data = await response.json() as ReadingsPayload;
+      renderReadings(data);
+      // A named request is a live preview made before its preference save has
+      // succeeded. Never let a failed save poison the authoritative snapshot.
+      if (!translation && activeProfile) {
+        await invalidateReadingSnapshots(true);
+        await writeReadingSnapshot(snapshotWithProfile(data, activeProfile));
+      }
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       renderReadingsError();
@@ -336,7 +516,8 @@ import TypeSheet from "../components/TypeSheet.astro";
 
   // The reading page only cares whether a profile exists and which face to set;
   // everything else about the profile lives on /preferences.
-  function applyProfile(profile: Profile): void {
+  function applyProfile(profile: BootstrapProfile): void {
+    activeProfile = profile;
     applyFont(profile.fontPreference);
     announcePreferences({
       fontPreference: profile.fontPreference,
@@ -400,7 +581,10 @@ import TypeSheet from "../components/TypeSheet.astro";
         ? "Welcome back. Your reading picks up where you left off."
         : `Saved to ${profileEmail.value}. Set up delivery in Preferences.`);
       dispatchEvent(new Event("read-the-bible:install-invite"));
-      await loadReadings();
+      // An existing address changes the HttpOnly reader identity. Rotating for
+      // both paths is cheap and makes any in-flight old-profile write harmless.
+      await rotateReadingCacheScope();
+      await bootstrap(false);
     } catch {
       welcomeMessage.textContent = "Your place could not be saved. Check your connection and try again.";
     } finally {
@@ -417,15 +601,102 @@ import TypeSheet from "../components/TypeSheet.astro";
     void loadReadings(detail?.translation);
   });
 
-  async function bootstrap(): Promise<void> {
-    try {
-      const response = await fetch("/api/bootstrap");
-      if (!response.ok) throw new Error("Unable to load readings");
-      const data = await response.json() as Bootstrap;
+  addEventListener(TRANSLATION_SAVED_EVENT, (event) => {
+    const value = (event as CustomEvent<{ translation?: BootstrapProfile["translationPreference"] }>).detail?.translation;
+    if (!value || !activeProfile || !visiblePayload || visiblePayload.translation.id !== value) return;
+    activeProfile = { ...activeProfile, translationPreference: value };
+    void (async () => {
+      await invalidateReadingSnapshots(true);
+      const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
+      await writeReadingSnapshot(snapshot);
+      prefetchTomorrow(snapshot);
+    })();
+  });
+
+  // The reading face is device-local as well as server-backed. Persist the
+  // visible snapshot optimistically so an offline relaunch cannot revert it.
+  addEventListener(PREFERENCES_EVENT, (event) => {
+    const font = (event as CustomEvent<PreferenceSync>).detail?.fontPreference;
+    if (!font || !activeProfile || !visiblePayload) return;
+    activeProfile = { ...activeProfile, fontPreference: font };
+    void writeReadingSnapshot(snapshotWithProfile(visiblePayload, activeProfile));
+  });
+
+  addEventListener(FONT_SAVED_EVENT, () => {
+    if (!activeProfile || !visiblePayload) return;
+    void (async () => {
+      await invalidateReadingSnapshots(true);
+      const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
+      await writeReadingSnapshot(snapshot);
+      prefetchTomorrow(snapshot);
+    })();
+  });
+
+  addEventListener(READER_IDENTITY_CHANGED_EVENT, () => {
+    void (async () => {
+      await rotateReadingCacheScope();
+      await bootstrap(false);
+    })();
+  });
+
+  // The full payload is intentional: a corrected verse, translation label,
+  // rewind state, or profile field must replace a device snapshot even when
+  // all ten references happen to be unchanged.
+  const bootstrapSignature = (data: Bootstrap): string => JSON.stringify(data);
+
+  let renderedSignature = "";
+
+  type BootstrapWindow = Window & { __rtbBootstrap?: Promise<Response | null> };
+
+  // Only the initial page bootstrap may consume the head-started request.
+  // Later identity changes deliberately make a fresh request under the newly
+  // rotated cache scope and cookie.
+  const takeEarlyBootstrap = (): Promise<Response | null> | null => {
+    const bootstrapWindow = window as BootstrapWindow;
+    const early = bootstrapWindow.__rtbBootstrap ?? null;
+    delete bootstrapWindow.__rtbBootstrap;
+    return early;
+  };
+
+  const earlyBootstrap = takeEarlyBootstrap();
+  let initialBootstrap = true;
+
+  const renderBootstrap = (data: Bootstrap, source: "device" | "network"): void => {
+    const signature = bootstrapSignature(data);
+    if (signature !== renderedSignature) {
       renderReadings(data);
       applyProfile(data.profile);
+      renderedSignature = signature;
+    }
+    if (!readingReady) {
+      readingReady = true;
+      markReadingReady(source);
+    }
+  };
+
+  async function bootstrap(allowDevice = true): Promise<void> {
+    if (allowDevice) {
+      const cached = await readCachedToday();
+      if (cached) renderBootstrap(cached, "device");
+    }
+
+    const scope = readingCacheScope();
+    try {
+      const early = initialBootstrap ? earlyBootstrap : null;
+      initialBootstrap = false;
+      const response = await (early ?? fetch("/api/bootstrap", {
+        cache: "no-store",
+        credentials: "same-origin",
+      }));
+      if (!response) throw new Error("Unable to load readings");
+      if (!response.ok) throw new Error("Unable to load readings");
+      const data = await response.json() as Bootstrap;
+      if (readingCacheScope() !== scope) return;
+      renderBootstrap(data, "network");
+      await writeReadingSnapshot(data, scope);
+      prefetchTomorrow(data);
     } catch {
-      renderReadingsError();
+      if (!readingReady) renderReadingsError();
     }
   }
 
