@@ -1273,8 +1273,22 @@ function resetDevice(request: Request): Response {
 <p style="font-family:sans-serif;margin:3em 1em">Starting over as a new reader…</p>
 <script>
 (async () => {
+  const status = document.querySelector("p");
   try { localStorage.clear(); sessionStorage.clear(); } catch {}
   try { for (const key of await caches.keys()) await caches.delete(key); } catch {}
+  try {
+    try { const channel = new BroadcastChannel("read-the-bible-offline-database"); channel.postMessage("close"); channel.close(); } catch {}
+    await new Promise((resolve, reject) => {
+      const deletion = indexedDB.deleteDatabase("read-the-bible-offline");
+      let blockedTimer;
+      deletion.onsuccess = () => { clearTimeout(blockedTimer); resolve(); };
+      deletion.onerror = () => { clearTimeout(blockedTimer); reject(deletion.error); };
+      deletion.onblocked = () => {
+        status.textContent = "Close Read the Bible in other windows to finish starting over.";
+        blockedTimer = setTimeout(() => reject(new Error("Device storage is still open")), 4000);
+      };
+    });
+  } catch { return; }
   try {
     const registrations = await navigator.serviceWorker.getRegistrations();
     await Promise.all(registrations.map((registration) => registration.unregister()));
@@ -1406,7 +1420,9 @@ export default {
     ): Promise<Response> => withD1Session(request, env.DB, start, (database) =>
       handle(request, requestEnv(env, database)));
 
-    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/_astro/")) {
+    if ((request.method === "GET" || request.method === "HEAD") && (
+      url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/offline/corpora/")
+    )) {
       return serveHashedAsset(request, env.ASSETS);
     }
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
