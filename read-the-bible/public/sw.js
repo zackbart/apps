@@ -13,14 +13,14 @@ const FONT_CACHE = "fonts-v1";
 const OFFLINE_AUDIO_CACHE = "audio-offline-v1";
 const OFFLINE_AUDIO_ASSET_VERSION = "__AUDIO_ASSET_VERSION__";
 const KNOWN_CACHES = new Set([SHELL_CACHE, READING_CACHE, FONT_CACHE, OFFLINE_AUDIO_CACHE]);
-const SHELL_PAGES = new Set(["/", "/about", "/preferences"]);
+const SHELL_PAGES = new Set(["/", "/about", "/plan", "/preferences"]);
 
 // A post-build step replaces this array in dist/sw.js with the complete set of
 // emitted JS/CSS and metadata needed for first paint. Fonts are deliberately
 // separate so a normal shell activation cannot discard a reader's chosen face.
 // Keeping valid source fallbacks makes local/static analysis deterministic.
 const PRECACHE_URLS = /* __PRECACHE_MANIFEST__ */ [
-  "/", "/about", "/preferences", "/manifest.webmanifest", "/favicon.svg",
+  "/", "/about", "/plan", "/preferences", "/manifest.webmanifest", "/favicon.svg",
   "/icons/icon-192.png", "/icons/icon-monochrome-512.png",
 ];
 // Lexend supplies the interface and Crimson Pro is the default reading face;
@@ -271,7 +271,7 @@ self.addEventListener("push", (event) => {
     payload = {};
   }
   event.waitUntil(self.registration.showNotification(payload.title || "Today’s reading is ready", {
-    body: payload.body || "Ten chapters are waiting.",
+    body: payload.body || "Today’s reading is waiting.",
     icon: "/icons/icon-192.png",
     // Android alpha-masks the badge — it keeps the shape and throws the color
     // away — so the badge has to be the transparent-ground monochrome mark.

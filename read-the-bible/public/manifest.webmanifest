@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Read the Bible",
   "short_name": "Read the Bible",
-  "description": "Today's reading in Professor Grant Horner's ten-list Bible reading method.",
+  "description": "A clear daily reading from your chosen Bible reading plan.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

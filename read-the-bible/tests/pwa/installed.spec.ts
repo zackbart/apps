@@ -171,6 +171,13 @@ test("warm and offline launches render real Scripture from the device", async ({
   await page.goto("/about");
   await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
   await expect(page.locator("[data-about-plan-catalog] [data-plan-card]")).toHaveCount(2);
+
+  await page.goto("/plan");
+  await expect(page.locator(".page-head").getByText("Your plan", { exact: true })).toBeVisible();
+  await expect(page.locator("#plan-loading")).toBeVisible();
+
+  await page.goto("/preferences");
+  await expect(page.getByRole("heading", { name: "Preferences", exact: true })).toBeVisible();
 });
 
 test("offline version controls stay out of an ordinary browser tab", async ({ page }) => {
@@ -484,6 +491,10 @@ test("optional reading fonts enter the persistent cache and render offline", asy
 });
 
 test("profile restore bypasses the prior reader snapshot", async ({ page, context }) => {
+  const restoreFailures: string[] = [];
+  page.on("requestfailed", (request) => {
+    restoreFailures.push(`${request.method()} ${request.url()} — ${request.failure()?.errorText ?? "failed"}`);
+  });
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await page.evaluate(async () => {
@@ -517,12 +528,22 @@ test("profile restore bypasses the prior reader snapshot", async ({ page, contex
   const newReference = await firstReference(page);
   expect(newReference).not.toBe(restoredReference);
 
-  await page.goto(`/r/${cookie!.value}?to=/preferences`);
+  const restoreNavigation = await page.goto(`/r/${cookie!.value}?to=/preferences`);
+  expect(restoreNavigation?.ok(), `restore navigation failed: ${restoreFailures.join("; ")}`).toBe(true);
+  let redirectRequest = restoreNavigation!.request();
+  while (redirectRequest.redirectedFrom()) redirectRequest = redirectRequest.redirectedFrom()!;
+  const restoreResponse = await redirectRequest.response();
+  expect(new URL(redirectRequest.url()).pathname).toBe(`/r/${cookie!.value}`);
+  expect((await restoreResponse?.allHeaders())?.["set-cookie"],
+    `restore response did not commit the requested reader; failures: ${restoreFailures.join("; ")}`)
+    .toContain(`read_the_bible_reader=${cookie!.value}`);
   await expect(page.getByRole("heading", { name: "Preferences", exact: true })).toBeVisible();
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
-  expect(await firstReference(page)).toBe(restoredReference);
+  await expect.poll(() => firstReference(page), {
+    message: `restored reading never replaced the reset profile snapshot; failures: ${restoreFailures.join("; ")}`,
+  }).toBe(restoredReference);
   expect(page.url()).not.toContain("profile-restored");
 });
 

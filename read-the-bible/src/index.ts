@@ -3027,7 +3027,10 @@ function resetDevice(request: Request): Response {
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "cache-control": "private, no-store",
-    "clear-site-data": '"cache", "cookies", "storage"',
+    // Expire identity cookies synchronously below. Asking Clear-Site-Data to
+    // clear cookies as well can finish after a reader immediately follows a
+    // /r profile link and erase the newly restored identity.
+    "clear-site-data": '"cache", "storage"',
   });
   headers.append("set-cookie", `${READER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
   headers.append("set-cookie", clearD1BookmarkCookie(request));

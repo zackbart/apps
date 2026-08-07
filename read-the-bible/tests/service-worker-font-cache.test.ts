@@ -3,7 +3,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, test } from "vitest";
 
 const origin = "https://readthebible.test";
-const shellPages = ["/", "/about", "/preferences"];
+const shellPages = ["/", "/about", "/plan", "/preferences"];
 const template = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
 const inject = (source: string, marker: string, urls: string[]): string => {
@@ -92,6 +92,7 @@ class MemoryCacheStorage {
 
 const loadWorker = (source: string, caches: MemoryCacheStorage, fetcher: typeof fetch) => {
   const listeners = new Map<string, (event: never) => void>();
+  const notifications: Array<{ title: string; options: Record<string, unknown> }> = [];
   let claims = 0;
   const self = {
     location: { origin },
@@ -100,7 +101,11 @@ const loadWorker = (source: string, caches: MemoryCacheStorage, fetcher: typeof 
       matchAll: async () => [],
       openWindow: async () => undefined,
     },
-    registration: { showNotification: async () => undefined },
+    registration: {
+      showNotification: async (title: string, options: Record<string, unknown>) => {
+        notifications.push({ title, options });
+      },
+    },
     addEventListener: (type: string, listener: (event: never) => void) => listeners.set(type, listener),
   };
   runInNewContext(source, { self, caches, fetch: fetcher, Request, Response, URL, Set, Promise });
@@ -126,8 +131,33 @@ const loadWorker = (source: string, caches: MemoryCacheStorage, fetcher: typeof 
     } as never);
     await pending;
   };
-  return { waitFor, request, cacheFont, claims: () => claims };
+  const push = async (data?: { json: () => unknown }): Promise<void> => {
+    let pending: Promise<unknown> | undefined;
+    listeners.get("push")?.({
+      data,
+      waitUntil: (promise: Promise<unknown>) => { pending = promise; },
+    } as never);
+    await pending;
+  };
+  return { waitFor, request, cacheFont, push, notifications, claims: () => claims };
 };
+
+describe("service-worker push fallback", () => {
+  test.each([
+    ["empty", undefined],
+    ["malformed", { json: () => { throw new SyntaxError("invalid JSON"); } }],
+  ])("uses plan-neutral copy for an %s payload", async (_label, data) => {
+    const fetcher = async () => new Response("unused");
+    const worker = loadWorker(builtWorker("push", [], [], []), new MemoryCacheStorage(fetcher), fetcher);
+
+    await worker.push(data);
+
+    expect(worker.notifications).toHaveLength(1);
+    expect(worker.notifications[0].title).toBe("Today’s reading is ready");
+    expect(worker.notifications[0].options.body).toBe("Today’s reading is waiting.");
+    expect(JSON.stringify(worker.notifications[0])).not.toMatch(/ten|list/i);
+  });
+});
 
 describe("service-worker font cache", () => {
   test("precaches only core fonts and lazy-caches optional fonts", async () => {
