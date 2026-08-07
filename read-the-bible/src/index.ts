@@ -112,6 +112,7 @@ type ReaderProfile = {
   plan_revision: number;
   plan_write_token: string | null;
   plan_switch_epoch: number;
+  onboarding: "seen" | "completed" | "skipped" | null;
 };
 
 type EmailReader = {
@@ -376,7 +377,7 @@ const legacyListId = (track: PlanTrack): number => {
 const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translation_preference,
                            kindle_enabled, kindle_sender_confirmed, email_content_preference,
                            time_zone, delivery_hour, active_plan_id, plan_revision,
-                           plan_write_token, plan_switch_epoch
+                           plan_write_token, plan_switch_epoch, onboarding
                     FROM readers WHERE id = ?`;
 const PLAN_ROWS_SQL = `SELECT plan_id, status, started_on, day_position, anchor_date, completed_on
                        FROM reader_plans
@@ -1075,15 +1076,18 @@ function profilePayload(
         })),
       };
     }) ?? [],
+    onboarding: profile.onboarding,
   };
 }
 
-const bootstrapProfile = (profile: ReaderProfile): Record<string, unknown> => ({
+const bootstrapProfile = (profile: ReaderProfile, isNewReader: boolean): Record<string, unknown> => ({
   email: profile.email,
   fontPreference: profile.font_preference,
   translationPreference: profile.translation_preference,
   timeZone: profile.time_zone,
   deliveryHour: profile.delivery_hour,
+  onboarding: profile.onboarding,
+  isNewReader,
 });
 
 async function getProfile(request: Request, env: RequestEnv): Promise<Response> {
@@ -1129,7 +1133,7 @@ async function getBootstrap(request: Request, env: RequestEnv): Promise<Response
     readings,
     plan: active ? activePlanPayload(active, today) : null,
     planRevision: profile.plan_revision,
-    profile: bootstrapProfile(profile),
+    profile: bootstrapProfile(profile, reader.isNew),
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
@@ -2746,7 +2750,7 @@ async function restoreProfile(request: Request, env: RequestEnv, id: string): Pr
     });
   }
   const profile = await env.DB.prepare(
-    "SELECT id FROM readers WHERE id = ? AND email IS NOT NULL",
+    "SELECT id FROM readers WHERE id = ?",
   ).bind(id).first<{ id: string }>();
   if (!profile) {
     return new Response("Profile link not found.", {

@@ -187,7 +187,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   import {
     FONT_SAVED_EVENT, ONBOARDING_CLOSED_EVENT, PREFERENCES_EVENT, READER_IDENTITY_CHANGED_EVENT,
     TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
-    detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending,
+    detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending, PLAN_CHANGED_EVENT,
     type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload,
     type TranslationPreference,
   } from "../client/shared";
@@ -548,17 +548,17 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   // The reading page only cares whether a profile exists and which face to set;
   // everything else about the profile lives on /preferences.
-  function applyProfile(profile: BootstrapProfile): void {
+  function applyProfile(profile: BootstrapProfile, authoritative = true): void {
     activeProfile = profile;
     applyFont(profile.fontPreference);
     announcePreferences({
       fontPreference: profile.fontPreference,
       translationPreference: profile.translationPreference,
     });
-    if (profile.email) {
+    if (!authoritative) return;
+    if (profile.onboarding === "completed" || profile.onboarding === "skipped"
+      || (!profile.isNewReader && profile.onboarding !== "seen")) {
       welcome.hidden = true;
-      // Someone with a profile is not a new reader, whatever this browser has
-      // or has not seen before.
       markOnboarded();
       dispatchEvent(new Event("read-the-bible:install-invite"));
       return;
@@ -700,7 +700,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     const signature = bootstrapSignature(data);
     if (signature !== renderedSignature) {
       renderReadings(data);
-      applyProfile(data.profile);
+      applyProfile(data.profile, source === "network");
       renderedSignature = signature;
     }
     if (!readingReady) {
@@ -709,6 +709,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     }
     offerOffline(data);
   };
+
+  addEventListener(PLAN_CHANGED_EVENT, (event) => {
+    const data = (event as CustomEvent<Bootstrap>).detail;
+    if (data) renderBootstrap(data, "network");
+  });
 
   async function bootstrap(allowDevice = true): Promise<void> {
     if (allowDevice) {

@@ -305,6 +305,7 @@ describe("plan-aware Worker APIs", () => {
 
     expect(body.plan).toMatchObject({ id: "horner", kind: "repeat", status: "active", dayPosition: 0, day: 1 });
     expect(body.planRevision).toBe(1);
+    expect(body.profile).toMatchObject({ isNewReader: true, onboarding: null });
     expect(body.readings).toHaveLength(10);
     expect(body.readings[0]).toMatchObject({ listId: 1, planId: "horner", trackId: "gospels" });
     expect(reader).toMatchObject({ active_plan_id: "horner", plan_revision: 1 });
@@ -322,6 +323,7 @@ describe("plan-aware Worker APIs", () => {
     expect(profileResponse.status).toBe(200);
     const profileBody = await profileResponse.json() as Record<string, any>;
     expect(profileBody).toMatchObject({ plan: { id: "horner", day: 1 }, planRevision: 1 });
+    expect(profileBody.onboarding).toBeNull();
     expect(profileBody.planStates).toMatchObject([
       { id: "horner", state: "active", day: 1 },
       { id: "gospels", state: "new", day: null },
@@ -331,6 +333,31 @@ describe("plan-aware Worker APIs", () => {
     expect(profileBody.lists[0]).toMatchObject({
       id: 1, trackId: "gospels", name: "Gospels", position: 0,
     });
+  });
+
+  it("restores a no-email reader without losing its plan or treating it as new", async () => {
+    insertReader(DB);
+    DB.db.prepare("UPDATE readers SET onboarding = 'completed' WHERE id = ?").run(READER_ID);
+    let body = await bootstrap(DB);
+    const switched = await mutation("/api/profile/plan", DB, {
+      planId: "gospels", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(switched.status).toBe(200);
+
+    body = await bootstrap(DB);
+    expect(body).toMatchObject({
+      plan: { id: "gospels", day: 1 },
+      profile: { email: null, isNewReader: false, onboarding: "completed" },
+    });
+    const profileResponse = await request("/api/profile", DB, {
+      headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+    });
+    expect(await profileResponse.json()).toMatchObject({
+      email: null, onboarding: "completed", plan: { id: "gospels", day: 1 },
+    });
+    const restored = await request(`/r/${READER_ID}`, DB);
+    expect(restored.status).toBe(200);
+    expect(restored.headers.get("set-cookie")).toContain(`read_the_bible_reader=${READER_ID}`);
   });
 
   it("creates the reader and Pacific started_on correction in one retry-safe batch", async () => {

@@ -1,5 +1,5 @@
 ---
-// The first visit, in six short questions. Driven by src/client/onboarding.ts,
+// After the shared plan chooser, four short questions. Driven by src/client/onboarding.ts,
 // which is started by the reading page once today's chapters are behind it.
 //
 // The steps are written out here rather than built in script so the copy is
@@ -7,7 +7,7 @@
 // vocabulary Preferences and the Type sheet use.
 //
 // Only the question is in the well; every step's buttons live in the sheet's
-// own foot, which never moves. A reader tapping through six steps is tapping
+// own foot, which never moves. A reader tapping through four steps is tapping
 // the same two places each time, and the thing that animates is the answer
 // above them rather than the button under their thumb.
 import Sheet from "./Sheet.astro";
@@ -15,24 +15,10 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 ---
 <Sheet id="onboarding" label="Getting started" progress>
   <div class="sheet-steps" data-steps>
-    <section class="sheet-step" data-step="intro" data-active>
-      <h2 class="step-title">A daily way to read the Bible</h2>
-      <p>This is a daily Bible reading plan. Each day, you’ll get ten chapters from across Scripture.</p>
-      <p>Read them here. We’ll keep your place and have the next ten ready tomorrow.</p>
-    </section>
-
-    <section class="sheet-step" data-step="method" inert>
-      <h2 class="step-title">Ten lists. One chapter from each.</h2>
-      <p>This reading plan is grouped into ten lists: Gospels, Law, Psalms, Proverbs, letters, and more. You’ll read one chapter from each list every day.</p>
-      <p>When you finish a list, you begin it again. Since every list is a different length, the mix changes from day to day.</p>
-      <p class="step-note"><strong>Today is day one. Your first ten chapters are ready.</strong></p>
-      <p class="step-source"><a href="https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf" target="_blank" rel="external noopener">Read Grant Horner’s original guide ↗</a></p>
-    </section>
-
     {/* Both questions are tiles in a hairline card rather than rows running to
         the sheet's edge: it gives the options a margin to sit inside, and it
         keeps the whole step short enough that nothing here has to scroll. */}
-    <section class="sheet-step" data-step="scripture" inert>
+    <section class="sheet-step" data-step="scripture" data-active>
       <h2 class="step-title">Make it yours</h2>
       <p>The reading behind this changes as you tap.</p>
 
@@ -70,7 +56,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
     <section class="sheet-step" data-step="email" inert>
       <h2 class="step-title">Save your choices</h2>
-      <p>Add your email to save your translation, typeface, and place.</p>
+      <p>Add your email to save your plan, your place, and your reading choices.</p>
       <p>You can open your reading on any device with everything just as you left it. No password needed.</p>
       <form class="email-form" data-email-form novalidate>
         <input type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" data-email-input required />
@@ -93,7 +79,8 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         </div>
       </div>
       <p class="step-note" data-schedule-note></p>
-      <p class="step-note"><strong>When you’re done, go to <a href="/preferences">Preferences</a> to choose how you want to receive it.</strong></p>
+      <p class="step-note"><strong>Your plan rides along.</strong> Change it later and your delivery changes with it.</p>
+      <p class="step-note">Nothing turns on until you choose a delivery method in <a href="/preferences">Preferences</a>.</p>
       <p class="profile-message" aria-live="polite" data-delivery-message></p>
     </section>
 
@@ -106,7 +93,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   </div>
 
   {/* The one place any of this is answered from. Its two buttons keep their
-      places across all six steps; only their labels change. */}
+      places across all four steps; only their labels change. */}
   <div class="sheet-foot sheet-foot--stack" slot="foot">
     <button class="action" type="button" data-primary>Begin</button>
     <button class="text-button" type="button" data-secondary>Skip — just read</button>

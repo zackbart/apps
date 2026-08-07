@@ -1134,6 +1134,16 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .plan-outcomes strong { font-size:14px; }
 .plan-outcomes small { margin-top:4px; color:var(--muted); font-size:12px; line-height:19px; }
 .plan-flow-message { min-height:18px; margin:8px 0 0 !important; }
+.plan-onboarding-copy > p { color:var(--muted); font-size:15px; line-height:24px; text-wrap:pretty; }
+.plan-onboarding-actions { margin-bottom:-22px; }
+#plan-flow[data-plan-source="onboarding"] .plan-catalog > p { display:none; }
+#plan-flow[data-plan-source="onboarding"] .plan-card[aria-current="true"] { border-color:var(--ink); }
+@media (max-height:720px) {
+  #plan-flow[data-plan-source="onboarding"] .plan-onboarding-copy > p:first-child { display:none; }
+  #plan-flow[data-plan-source="onboarding"] .plan-card { padding:12px 14px; }
+  #plan-flow[data-plan-source="onboarding"] .plan-card-copy { display:none; }
+  #plan-flow[data-plan-source="onboarding"] .plan-card-facts { margin-top:6px; }
+}
 @media (max-width:350px) { .plan-detail-facts { grid-template-columns:1fr; } .plan-detail-facts div + div { border-left:0; border-top:1px solid var(--rule); } .plan-outcomes li { grid-template-columns:64px 1fr; gap:8px; } }
 @media (prefers-reduced-motion:reduce) { .plan-card { transition:none; } .plan-card:hover { transform:none; } }
 

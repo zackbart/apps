@@ -78,14 +78,15 @@ export type Profile = {
   planStates: CatalogPlan[];
   rewindAvailable: number;
   lists: ProfileList[];
+  onboarding: "seen" | "completed" | "skipped" | null;
 };
 
 // The reading page needs only enough profile state to render the right day,
 // face, and first-visit experience. The much larger lists/options model stays
 // on /preferences, where it is actually used.
 export type BootstrapProfile = Pick<Profile,
-  "email" | "fontPreference" | "translationPreference" | "timeZone" | "deliveryHour"
->;
+  "email" | "fontPreference" | "translationPreference" | "timeZone" | "deliveryHour" | "onboarding"
+> & { isNewReader: boolean };
 
 export type ReadingsPayload = {
   date: string;
@@ -289,6 +290,7 @@ export const PREFERENCES_EVENT = "read-the-bible:preferences";
 // owns the welcome block, so it is told rather than reached into.
 export const ONBOARDING_CLOSED_EVENT = "read-the-bible:onboarding-closed";
 export const READER_IDENTITY_CHANGED_EVENT = "read-the-bible:reader-identity-changed";
+export const PLAN_CHANGED_EVENT = "read-the-bible:plan-changed";
 
 export type PreferenceSync = {
   fontPreference?: FontPreference;
