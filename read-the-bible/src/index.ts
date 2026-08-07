@@ -145,6 +145,36 @@ const DEFAULT_TRANSLATION: TranslationPreference = "esv";
 const TRANSLATION_PREFERENCES = new Set<TranslationPreference>(TRANSLATION_IDS);
 const EMAIL_CONTENT_PREFERENCES = new Set<EmailContentPreference>(["link", "full"]);
 const MAX_KINDLE_ADDRESSES = 3;
+const HASHED_ASSET_CACHE = "public, max-age=31536000, immutable";
+
+// `_headers` cannot vary by response status. Applying a year-long immutable
+// header there also applies it to a transient 404 while a new asset release is
+// propagating, which can pin that miss in an edge or browser cache long after
+// the bytes arrive. Hashed assets run through this small gateway instead: good
+// content keeps the immutable cache contract, while every failure is explicitly
+// uncacheable. A missing release asset is temporary infrastructure failure, not
+// a permanent URL miss, so expose it as retryable 503 rather than cacheable 404.
+export async function serveHashedAsset(request: Request, assets: Fetcher): Promise<Response> {
+  const response = await assets.fetch(request);
+  const headers = new Headers(response.headers);
+  // A conditional request may legitimately return 304. It still proves the
+  // hashed object exists and must preserve the cache metadata for the body the
+  // browser already holds.
+  if (response.ok || response.status === 304) {
+    headers.set("cache-control", HASHED_ASSET_CACHE);
+    headers.set("cdn-cache-control", HASHED_ASSET_CACHE);
+  } else {
+    headers.set("cache-control", "no-store");
+    headers.set("cdn-cache-control", "no-store");
+    headers.delete("expires");
+  }
+  if (response.status === 404) headers.set("retry-after", "1");
+  return new Response(response.body, {
+    status: response.status === 404 ? 503 : response.status,
+    statusText: response.status === 404 ? "Service Unavailable" : response.statusText,
+    headers,
+  });
+}
 
 const json = (body: unknown, init: ResponseInit = {}): Response => {
   const headers = new Headers(init.headers);
@@ -1376,6 +1406,9 @@ export default {
     ): Promise<Response> => withD1Session(request, env.DB, start, (database) =>
       handle(request, requestEnv(env, database)));
 
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/_astro/")) {
+      return serveHashedAsset(request, env.ASSETS);
+    }
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
     if (url.pathname.startsWith("/api/debug/")) {
       return session(request.method === "GET" ? "replica-ok" : "primary", (request, env) =>
