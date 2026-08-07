@@ -11,6 +11,17 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     <h1 class="page-title">What you read, and when it arrives.</h1>
     <p class="lede" id="profile-copy">Loading your profile…</p>
 
+    <section class="preference-section" id="plan-section" hidden>
+      <p class="group-label">Reading plan</p>
+      <div class="group">
+        <a class="row" href="/plan">
+          <span class="row-name" id="plan-name">Your plan<small id="plan-place"></small></span>
+          <span class="row-value" aria-hidden="true">›</span>
+        </a>
+      </div>
+      <p class="group-note">Your plan and your place are kept together.</p>
+    </section>
+
     <section id="signed-out" hidden>
       <div class="group">
         <a class="row" href="/">
@@ -162,14 +173,6 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         <p class="profile-message" id="reading-message" aria-live="polite"></p>
       </section>
 
-      <form class="preference-section" id="rotation-form">
-        <p class="group-label">Progress</p>
-        <div class="group" id="rotation-fields"></div>
-        <div class="sheet-actions">
-          <button class="action" type="submit">Save progress</button>
-        </div>
-        <p class="profile-message" id="rotation-message" aria-live="polite"></p>
-      </form>
     </div>
   </main>
 </BaseLayout>
@@ -221,9 +224,9 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const kindleSenderNote = byId<HTMLElement>("kindle-sender-note");
   const kindleMessage = byId<HTMLElement>("kindle-message");
   const kindleTest = byId<HTMLButtonElement>("kindle-test");
-  const rotationForm = byId<HTMLFormElement>("rotation-form");
-  const rotationFields = byId<HTMLElement>("rotation-fields");
-  const rotationMessage = byId<HTMLElement>("rotation-message");
+  const planSection = byId<HTMLElement>("plan-section");
+  const planName = byId<HTMLElement>("plan-name");
+  const planPlace = byId<HTMLElement>("plan-place");
   const offlineSection = byId<HTMLElement>("offline-section");
   const offlineEditions = byId<HTMLElement>("offline-editions");
   const offlineMessage = byId<HTMLElement>("offline-message");
@@ -415,6 +418,13 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   };
 
   function renderProfile(profile: Profile): void {
+    planSection.hidden = !profile.plan;
+    if (profile.plan) {
+      planName.firstChild!.textContent = profile.plan.name;
+      planPlace.textContent = profile.plan.kind === "finite"
+        ? `Day ${profile.plan.day} of ${profile.plan.totalDays}`
+        : `Day ${profile.plan.day.toLocaleString()} · cycling`;
+    }
     hasKindleSender = Boolean(profile.kindleSender);
     activeTranslation = profile.translationPreference;
     renderOfflineEditions();
@@ -465,15 +475,6 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       kindleSenderNote.textContent = "Kindle delivery is not available yet; you can still save the address.";
     }
 
-    rotationFields.innerHTML = profile.lists.map((list) => {
-      const options = list.options.map((option) =>
-        `<option value="${option.position}"${option.position === list.position ? " selected" : ""}>${escapeHtml(option.reference)}</option>`).join("");
-      return `<div class="row">
-        <span class="row-number">${String(list.id).padStart(2, "0")}</span>
-        <span class="row-name">${escapeHtml(list.name)}</span>
-        <span class="pick"><select aria-label="Where ${escapeHtml(list.name)} starts" data-list-id="${list.id}">${options}</select></span>
-      </div>`;
-    }).join("");
     syncPicks();
   }
 
@@ -647,25 +648,6 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     } finally {
       syncKindleTest();
     }
-  });
-
-  rotationForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const button = rotationForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    const positions = Array.from(rotationFields.querySelectorAll("select"))
-      .map((select) => Number((select as HTMLSelectElement).value));
-    void saving(button, rotationMessage, "Saving…", async () => {
-      const response = await fetch("/api/profile/positions", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ positions }),
-      });
-      const data = await jsonBody(response);
-      if (!response.ok) return data.error || "Your progress could not be saved.";
-      await invalidateReadingSnapshots(true);
-      await loadProfile();
-      return "Progress saved.";
-    });
   });
 
   // ---------------------------------------------------------------------------

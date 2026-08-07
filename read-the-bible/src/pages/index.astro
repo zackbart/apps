@@ -27,7 +27,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       <span class="page-date" id="today-date"></span>
     </div>
 
-    <button class="ledger" id="plan-ledger" type="button" aria-haspopup="dialog" disabled>
+    <button class="ledger" id="plan-ledger" type="button" disabled>
       <span class="ledger-name" id="ledger-name">Loading plan…</span>
       <span class="ledger-place" id="ledger-place"></span>
       <span class="ledger-caret" aria-hidden="true"></span>
@@ -167,26 +167,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     </section>
   </Sheet>
 
-  <Sheet id="place-sheet" label="Your reading plan and place" title="Your plan">
-    <p class="place-plan" id="place-plan"></p>
-    <p class="place-copy">Missed a day? Move today’s reading back. Tomorrow will continue from the new place.</p>
-    <div class="place-turner" aria-label="Progress adjustment">
-      <button class="place-arrow" id="place-back" type="button" aria-label="Move one day back">←</button>
-      <div class="place-folio">
-        <strong id="place-shift">Today</strong>
-        <span id="place-context">in your reading plan</span>
-      </div>
-      <button class="place-arrow" id="place-forward" type="button" aria-label="Move one day forward">→</button>
-    </div>
-    <p class="place-boundary" id="place-boundary"></p>
-    <p class="profile-message" id="place-message" aria-live="polite"></p>
-
-    <div slot="foot" class="sheet-foot sheet-foot--stack">
-      <button class="action" id="place-save" type="button" disabled>No change</button>
-      <button class="text-button" id="place-cancel" type="button">Cancel</button>
-    </div>
-  </Sheet>
-
   <Sheet id="offline-sheet" label="Download this Bible version">
     <h2 class="step-title">Read without a connection</h2>
     <p class="offline-offer-copy" id="offline-offer-copy"></p>
@@ -254,15 +234,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const dayList = byId<HTMLElement>("day-list");
   const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
   const daySheetTitle = byId<HTMLElement>("day-sheet").querySelector<HTMLElement>(".sheet-title h2")!;
-  const placeBack = byId<HTMLButtonElement>("place-back");
-  const placeForward = byId<HTMLButtonElement>("place-forward");
-  const placeShift = byId<HTMLElement>("place-shift");
-  const placeBoundary = byId<HTMLElement>("place-boundary");
-  const placeMessage = byId<HTMLElement>("place-message");
-  const placeSave = byId<HTMLButtonElement>("place-save");
-  const placeCancel = byId<HTMLButtonElement>("place-cancel");
-  const placePlan = byId<HTMLElement>("place-plan");
-  const placeContext = byId<HTMLElement>("place-context");
   const offlineOfferCopy = byId<HTMLElement>("offline-offer-copy");
   const offlineOfferMeter = byId<HTMLElement>("offline-offer-meter");
   const offlineOfferFill = byId<HTMLElement>("offline-offer-fill");
@@ -272,9 +243,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   let readings: Reading[] = [];
   let current = 0;
-  let availableToRewind = 0;
-  let placeDraft = 0;
-  let placeSaving = false;
   let activeProfile: BootstrapProfile | null = null;
   let readingReady = false;
   let visiblePayload: ReadingsPayload | null = null;
@@ -369,7 +337,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   const daySheet = createSheet("day-sheet");
   const audioSheet = createSheet("audio-sheet");
-  const placeSheet = createSheet("place-sheet", { onClose: () => resetPlaceDraft() });
 
   byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
 
@@ -403,97 +370,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     daySheet?.open();
   });
 
-  // ---------------------------------------------------------------------------
-  // Adjusting the virtual clock. The arrows stage a change; the saved anchor
-  // moves only after the reader confirms it. Back stops at the chapters the
-  // reader chose as their starting point.
-  // ---------------------------------------------------------------------------
-
-  function renderPlaceDraft(): void {
-    const amount = Math.abs(placeDraft);
-    const plan = visiblePayload?.plan;
-    const forwardLimit = plan?.kind === "finite" && plan.totalDays !== null
-      ? Math.max(0, plan.totalDays - plan.day)
-      : 3650;
-    placeShift.textContent = placeDraft === 0
-      ? "Today"
-      : `${amount} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
-    placeBack.disabled = placeSaving || placeDraft <= -availableToRewind;
-    placeForward.disabled = placeSaving || placeDraft >= forwardLimit;
-    placeSave.disabled = placeSaving || placeDraft === 0;
-    placeSave.textContent = placeSaving
-      ? "Moving…"
-      : placeDraft === 0
-        ? "No change"
-        : `Move ${placeDraft < 0 ? "back" : "forward"} ${amount} ${amount === 1 ? "day" : "days"}`;
-    placeBoundary.textContent = placeDraft >= forwardLimit && forwardLimit === 0
-      ? plan?.kind === "finite" ? "This is the final day." : "You cannot move past today."
-      : placeDraft <= -availableToRewind
-      ? availableToRewind === 0
-        ? "You’re at your starting point."
-        : "This is your starting point."
-      : "";
-  }
-
-  function resetPlaceDraft(): void {
-    placeDraft = 0;
-    placeSaving = false;
-    placeMessage.textContent = "";
-    renderPlaceDraft();
-  }
-
-  const openPlanPlace = (): void => {
-    resetPlaceDraft();
-    placeSheet?.open();
-  };
-  planLedger.addEventListener("click", openPlanPlace);
-  placeBack.addEventListener("click", () => {
-    placeDraft -= 1;
-    renderPlaceDraft();
-  });
-  placeForward.addEventListener("click", () => {
-    placeDraft += 1;
-    renderPlaceDraft();
-  });
-  placeCancel.addEventListener("click", () => placeSheet?.close());
-
-  placeSave.addEventListener("click", async () => {
-    if (placeDraft === 0 || placeSaving) return;
-    placeSaving = true;
-    placeMessage.textContent = "";
-    renderPlaceDraft();
-    try {
-      const response = await fetch("/api/profile/progress", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ days: placeDraft }),
-      });
-      const data = await response.json() as ReadingsPayload & { error?: string };
-      if (!response.ok) {
-        if (typeof data.rewindAvailable === "number") {
-          availableToRewind = data.rewindAvailable;
-          placeDraft = Math.max(placeDraft, -availableToRewind);
-        }
-        placeMessage.textContent = data.error || "Your place could not be moved.";
-        return;
-      }
-      renderReadings(data);
-      if (activeProfile) {
-        await invalidateReadingSnapshots(true);
-        const snapshot = snapshotWithProfile(data, activeProfile);
-        await writeReadingSnapshot(snapshot);
-        await rememberOfflineAnchor(snapshot, readingCacheScope());
-      }
-      placeSheet?.close();
-      scrollTo({ top: 0, behavior: "auto" });
-      revealChrome();
-    } catch {
-      placeMessage.textContent = "Your place could not be moved. Check your connection and try again.";
-    } finally {
-      placeSaving = false;
-      renderPlaceDraft();
-    }
-  });
+  planLedger.addEventListener("click", () => { location.href = "/plan"; });
 
   // ---------------------------------------------------------------------------
   // One chapter on the page at a time, turned rather than scrolled.
@@ -585,7 +462,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   function renderReadings(data: ReadingsPayload): void {
     todayDate.textContent = data.dateLabel;
-    availableToRewind = Number.isInteger(data.rewindAvailable) ? data.rewindAvailable : 0;
     // Old offline snapshots may predate translation-aware audio metadata.
     // Enforce the same rule in the client so an unsupported recording never
     // flashes into view while the fresh network payload is loading.
@@ -603,8 +479,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       ledgerProgress.setAttribute("x2", String(progress * 100));
       planLedger.disabled = false;
       planLedger.setAttribute("aria-label", `${plan.name}, ${finite ? `day ${plan.day} of ${plan.totalDays}` : `day ${plan.day}, cycling`}. Open your plan and reading place.`);
-      placePlan.textContent = plan.name;
-      placeContext.textContent = finite ? `of ${plan.totalDays} days` : `across ${plan.tracks.length} ${plan.tracks.length === 1 ? "list" : "lists"}`;
       planNote.innerHTML = plan.attribution
         ? plan.id === "horner"
           ? `The ten lists are Professor Grant Horner’s Bible-Reading System${plan.source ? `, <a href="${escapeHtml(plan.source)}" rel="external">explained here</a>` : ""}.`

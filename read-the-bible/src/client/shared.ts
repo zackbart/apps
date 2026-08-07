@@ -43,6 +43,7 @@ export type ActivePlanMetadata = {
   attribution: string;
   source: string | null;
   status: "active" | "complete";
+  startedOn: string;
   /** Zero-based persisted/virtual position; `day` is the one-based display value. */
   dayPosition: number;
   day: number;
@@ -69,6 +70,7 @@ export type Profile = {
   deliveryHour: number;
   plan: ActivePlanMetadata | null;
   planRevision: number;
+  rewindAvailable: number;
   lists: ProfileList[];
 };
 

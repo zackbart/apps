@@ -1152,6 +1152,94 @@ describe("plan-aware Worker APIs", () => {
     expect(malformed.status).toBe(409);
     expect(await malformed.json()).toMatchObject({ code: "malformed_progress" });
   });
+
+  it("exposes startedOn and atomically restarts a finite plan with OCC and retry semantics", async () => {
+    insertReader(DB, "gospels");
+    let body = await bootstrap(DB);
+    expect(body.plan.startedOn).toBe(body.date);
+    let response = await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: 12,
+    });
+    body = await response.json() as Record<string, any>;
+    const restartRevision = body.planRevision;
+    const requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    response = await mutation("/api/profile/plan/restart", DB, {
+      planId: "gospels", revision: restartRevision, requestId,
+    });
+    expect(response.status).toBe(200);
+    const restarted = await response.json() as Record<string, any>;
+    expect(restarted).toMatchObject({ plan: { id: "gospels", day: 1, startedOn: body.date } });
+    expect(get(DB.db, `SELECT started_on, day_position, anchor_date, status FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'gospels'`, READER_ID)).toEqual({
+      started_on: body.date, day_position: 0, anchor_date: body.date, status: "active",
+    });
+    expect(all(DB.db, `SELECT position, anchor_date, completed_count FROM reader_plan_progress
+      WHERE reader_id = ? AND plan_id = 'gospels'`, READER_ID)).toEqual([
+      { position: 0, anchor_date: body.date, completed_count: 0 },
+    ]);
+    const retry = await mutation("/api/profile/plan/restart", DB, {
+      planId: "gospels", revision: restartRevision, requestId,
+    });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ idempotent: true, planRevision: restarted.planRevision });
+    const stale = await mutation("/api/profile/plan/restart", DB, {
+      planId: "gospels", revision: Math.max(0, restartRevision - 1),
+      requestId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: "stale_plan_state" });
+  });
+
+  it("does not alias an intervening day-one position write to a restart retry", async () => {
+    insertReader(DB, "gospels");
+    const body = await bootstrap(DB);
+    const response = await mutation("/api/profile/positions", DB, {
+      planId: "gospels", revision: body.planRevision, positions: { gospels: 0 },
+    });
+    expect(response.status).toBe(200);
+    const stale = await mutation("/api/profile/plan/restart", DB, {
+      planId: "gospels", revision: body.planRevision,
+      requestId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: "stale_plan_state" });
+    expect(all(DB.db, "SELECT * FROM plan_restart_receipts WHERE reader_id = ?", READER_ID)).toEqual([]);
+  });
+
+  it("allows only one of two concurrent restart operation IDs to commit", async () => {
+    insertReader(DB, "gospels");
+    let body = await bootstrap(DB);
+    body = await (await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: 3,
+    })).json() as Record<string, any>;
+    const [first, second] = await Promise.all([
+      mutation("/api/profile/plan/restart", DB, { planId: "gospels", revision: body.planRevision,
+        requestId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }),
+      mutation("/api/profile/plan/restart", DB, { planId: "gospels", revision: body.planRevision,
+        requestId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    expect(all(DB.db, "SELECT request_id FROM plan_restart_receipts WHERE reader_id = ?", READER_ID)).toHaveLength(1);
+  });
+
+  it("rolls back restart state and its receipt when the atomic batch fails", async () => {
+    insertReader(DB, "gospels");
+    let body = await bootstrap(DB);
+    body = await (await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: 4,
+    })).json() as Record<string, any>;
+    DB.failSqlContaining = "INSERT INTO plan_restart_receipts";
+    const response = await mutation("/api/profile/plan/restart", DB, {
+      planId: "gospels", revision: body.planRevision,
+      requestId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    });
+    expect(response.status).toBe(500);
+    expect(get(DB.db, "SELECT plan_revision, plan_write_token FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ plan_revision: body.planRevision, plan_write_token: null });
+    expect(get(DB.db, `SELECT day_position FROM reader_plans WHERE reader_id = ? AND plan_id = 'gospels'`, READER_ID))
+      .toEqual({ day_position: 4 });
+    expect(all(DB.db, "SELECT * FROM plan_restart_receipts WHERE reader_id = ?", READER_ID)).toEqual([]);
+  });
 });
 
 describe("plan-aware scheduled delivery", () => {

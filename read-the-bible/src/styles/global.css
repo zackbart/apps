@@ -167,6 +167,8 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
   font-feature-settings:"case" 1;
 }
 .page-head .spacer { margin-left:auto; }
+.page-back { color:var(--ink); text-decoration:none; }
+.page-back::before { content:"‹"; margin-right:5px; }
 .page-date {
   display:inline-flex; align-items:center; gap:7px; min-height:32px; margin:-8px -6px -8px 0;
   padding:0 6px; border:0; border-radius:8px; background:none; cursor:pointer;
@@ -1072,6 +1074,23 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
   min-height:18px; margin:0 !important; color:var(--faint); font-size:12px;
   line-height:18px; text-align:center;
 }
+.plan-loading { margin-top:30px; color:var(--muted); }
+.plan-facts { display:grid; grid-template-columns:repeat(3,1fr); margin:20px 0 0; border-block:1px solid var(--rule); }
+.plan-facts div { min-width:0; padding:12px 10px; }
+.plan-facts div + div { border-left:1px solid var(--rule); }
+.plan-facts dt { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
+.plan-facts dd { margin:3px 0 0; font-size:13px; line-height:18px; }
+.plan-page .group-label { margin-top:30px; }
+.plan-page .place-turner { margin-top:0; }
+.plan-meter { height:1px; margin-top:16px; overflow:hidden; background:var(--rule); }
+.plan-meter i { display:block; width:100%; height:1px; transform-origin:left; background:var(--ink); transition:transform .2s ease; }
+.plan-meter-line { display:flex; justify-content:space-between; gap:12px; margin-top:7px; color:var(--faint); font-size:11px; }
+.plan-save { display:block; margin:16px 0 0 auto; }
+.restart-confirm { margin-top:10px; padding:14px 16px; border:1px solid var(--rule); border-radius:12px; }
+.restart-confirm p { margin:0 0 12px; font-size:14px; }
+.restart-confirm div { display:flex; justify-content:flex-end; gap:10px; }
+.action--danger { background:#8b2f2f; color:#fff; }
+@media (prefers-reduced-motion:reduce) { .plan-meter i { transition:none; } }
 #place-message { min-height:18px; margin:8px 0 0; text-align:center; }
 
 /* The iOS way onto the Home Screen, spelled out: no web API can open the right
@@ -1130,6 +1149,10 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
   .book-list { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); padding-left:26px; }
   .audio-transport { grid-template-columns:1fr 1fr 82px 1fr 1fr; gap:0; }
   .audio-transport .audio-toggle { width:78px; height:78px; min-height:78px; }
+  .plan-facts { grid-template-columns:1fr; }
+  .plan-facts div + div { border-left:0; border-top:1px solid var(--rule); }
+  .plan-page .row { gap:8px; padding-left:10px; padding-right:10px; }
+  .plan-page .pick { min-width:0; max-width:46%; }
 }
 
 /* The dock's middle is reserved for the longest reference in the Bible, which

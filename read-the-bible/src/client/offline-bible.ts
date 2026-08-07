@@ -64,6 +64,7 @@ type Anchor = {
   planId: string | null;
   planRevision: number;
   dayPosition: number;
+  startedOn?: string;
   progress: AnchorProgress[];
 };
 
@@ -320,6 +321,7 @@ export const rememberOfflineAnchor = async (data: Bootstrap, scope: string): Pro
     planId: plan?.id ?? null,
     planRevision: data.planRevision,
     dayPosition: data.plan?.dayPosition ?? 0,
+    startedOn: data.plan?.startedOn,
     progress: progress as AnchorProgress[],
   };
   try {
@@ -364,7 +366,7 @@ const dateLabel = (date: string): string => new Intl.DateTimeFormat("en-US", {
   month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
 }).format(new Date(`${date}T00:00:00Z`));
 
-const planPayload = (plan: ReadingPlan, dayPosition: number, status: "active" | "complete") => ({
+const planPayload = (plan: ReadingPlan, dayPosition: number, status: "active" | "complete", startedOn: string) => ({
   id: plan.id,
   name: plan.name,
   shortName: plan.shortName,
@@ -377,6 +379,7 @@ const planPayload = (plan: ReadingPlan, dayPosition: number, status: "active" | 
   attribution: plan.attribution,
   source: plan.source ?? null,
   status,
+  startedOn,
   dayPosition,
   day: dayPosition + 1,
   totalDays: plan.kind === "finite" ? plan.totalDays : null,
@@ -467,6 +470,7 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
         plan,
         plan.kind === "finite" ? Math.min(anchor.dayPosition + elapsed, plan.totalDays - 1) : anchor.dayPosition + elapsed,
         selection.status,
+        anchor.startedOn ?? anchor.date,
       ),
       planRevision: anchor.planRevision,
     };

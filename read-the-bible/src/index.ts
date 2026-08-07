@@ -774,6 +774,7 @@ const activePlanPayload = (active: ActivePlanState, today: string): Record<strin
     attribution: active.plan.attribution,
     source: active.plan.source ?? null,
     status: selection.status,
+    startedOn: active.row.started_on,
     dayPosition,
     day: dayPosition + 1,
     totalDays: active.plan.kind === "finite" ? active.plan.totalDays : null,
@@ -991,6 +992,7 @@ function profilePayload(
     date: today,
     plan: active ? activePlanPayload(active, today) : null,
     planRevision: profile.plan_revision,
+    rewindAvailable: active ? rewindAvailable(active.progress, today) : 0,
     lists: active?.plan.tracks.map((track) => {
       const progress = progressByTrack.get(track.id)!;
       const selection = selectTrackEntry(
@@ -1438,6 +1440,92 @@ async function adjustProgress(request: Request, env: RequestEnv): Promise<Respon
     plan: activePlanPayload(updatedState.active, today),
     planRevision: revision + 1,
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
+}
+
+async function restartPlan(request: Request, env: RequestEnv): Promise<Response> {
+  let payload: { planId?: unknown; revision?: unknown; requestId?: unknown };
+  try { payload = await request.json(); } catch {
+    return planError("invalid_progress", "The restart could not be read.", 400);
+  }
+  const revision = Number(payload.revision);
+  if (typeof payload.planId !== "string" || !Number.isInteger(revision) || revision < 0
+    || typeof payload.requestId !== "string"
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.requestId)) {
+    return planError("invalid_progress", "Provide the active plan ID, revision, and request ID.", 400);
+  }
+  const reader = readerId(request);
+  await env.DB.prepare(
+    "DELETE FROM plan_restart_receipts WHERE created_at < datetime('now', '-30 days')",
+  ).run();
+  const receipt = await env.DB.prepare(
+    `SELECT plan_id, expected_revision, resulting_revision, committed_on
+     FROM plan_restart_receipts WHERE reader_id = ? AND request_id = ?`,
+  ).bind(reader.id, payload.requestId).first<{
+    plan_id: string; expected_revision: number; resulting_revision: number; committed_on: string;
+  }>();
+  if (receipt) {
+    if (receipt.plan_id !== payload.planId || receipt.expected_revision !== revision) {
+      return planError("idempotency_conflict", "That restart request ID was already used for a different operation.", 409);
+    }
+    return json({ ok: true, idempotent: true, date: receipt.committed_on, planRevision: receipt.resulting_revision });
+  }
+  let state: ReaderState;
+  try { state = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
+  if (!state.active) return planError("no_active_plan", "Choose a reading plan before restarting.", 409);
+  const { active, profile, today } = state;
+  if (active.plan.id !== payload.planId) {
+    return planError("stale_plan_state", "The reading plan changed before this restart was saved.", 409);
+  }
+  if (active.plan.kind !== "finite") {
+    return planError("invalid_progress", "Only a plan with a final day can be restarted.", 400);
+  }
+  if (profile.plan_revision !== revision) {
+    return planError("stale_plan_state", "The reading plan changed before this restart was saved.", 409);
+  }
+  const token = crypto.randomUUID();
+  const guard = `EXISTS (SELECT 1 FROM readers r WHERE r.id = ? AND r.active_plan_id = ?
+    AND r.plan_revision = ? AND r.time_zone = ? AND r.plan_write_token = ?)`;
+  const statements: D1PreparedStatement[] = [env.DB.prepare(
+    `UPDATE readers SET plan_write_token = ? WHERE id = ? AND active_plan_id = ?
+     AND plan_revision = ? AND time_zone = ? AND plan_write_token IS NULL
+       AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+         AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
+  ).bind(token, reader.id, active.plan.id, revision, profile.time_zone)];
+  statements.push(env.DB.prepare(
+    `UPDATE reader_plans SET status = 'active', started_on = ?, day_position = 0,
+       anchor_date = ?, completed_on = NULL, updated_at = CURRENT_TIMESTAMP
+     WHERE reader_id = ? AND plan_id = ? AND ${guard}`,
+  ).bind(today, today, reader.id, active.plan.id, reader.id, active.plan.id, revision, profile.time_zone, token));
+  statements.push(...active.plan.tracks.map((track) => env.DB.prepare(
+    `UPDATE reader_plan_progress SET position = 0, anchor_date = ?, completed_count = 0,
+       updated_at = CURRENT_TIMESTAMP WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND ${guard}`,
+  ).bind(today, reader.id, active.plan.id, track.id, reader.id, active.plan.id, revision, profile.time_zone, token)));
+  statements.push(env.DB.prepare(
+    `INSERT INTO plan_restart_receipts (
+       reader_id, request_id, plan_id, expected_revision, resulting_revision, committed_on
+     ) SELECT ?, ?, ?, ?, ?, ? WHERE ${guard}`,
+  ).bind(
+    reader.id, payload.requestId, active.plan.id, revision, revision + 1, today,
+    reader.id, active.plan.id, revision, profile.time_zone, token,
+  ));
+  statements.push(env.DB.prepare(
+    `UPDATE readers SET plan_revision = plan_revision + 1, plan_write_token = NULL
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ? AND plan_write_token = ?
+       AND EXISTS (SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+         AND rp.plan_id = readers.active_plan_id AND rp.status = 'active' AND rp.day_position = 0 AND rp.started_on = ?)
+       AND EXISTS (SELECT 1 FROM plan_restart_receipts prr WHERE prr.reader_id = readers.id
+         AND prr.request_id = ? AND prr.plan_id = readers.active_plan_id
+         AND prr.expected_revision = ? AND prr.resulting_revision = ?)`,
+  ).bind(reader.id, active.plan.id, revision, profile.time_zone, token, today,
+    payload.requestId, revision, revision + 1));
+  const results = await env.DB.batch(statements);
+  if (results.at(-1)?.meta.changes !== 1) {
+    return planError("stale_plan_state", "The reading plan changed before this restart was saved.", 409);
+  }
+  const updated = await readerState(env.DB, reader.id);
+  return json({ ok: true, date: today, plan: updated.active ? activePlanPayload(updated.active, today) : null, planRevision: revision + 1 }, {
+    headers: { "set-cookie": cookieHeader(reader.id, request) },
+  });
 }
 
 const switchGuard = (hasActive: boolean): string => hasActive
@@ -2847,6 +2935,10 @@ export default {
     if (request.method === "PUT" && url.pathname === "/api/profile/progress") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return session("primary", adjustProgress);
+    }
+    if (request.method === "PUT" && url.pathname === "/api/profile/plan/restart") {
+      if (!sameOrigin(request)) return planError("cross_origin", "Cross-origin request rejected", 403);
+      return session("primary", restartPlan);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/plan") {
       if (!sameOrigin(request)) return planError("cross_origin", "Cross-origin request rejected", 403);
