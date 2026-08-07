@@ -34,7 +34,14 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
     />
     <meta name="description" content={description} />
     <meta name="read-the-bible-build" content="__RTB_BUILD_VERSION__" />
-    <meta name="theme-color" content="#ffffff" id="theme-color" />
+    <meta
+      name="theme-color"
+      content="#ffffff"
+      id="theme-color"
+      data-paper={THEME_COLORS.paper}
+      data-sepia={THEME_COLORS.sepia}
+      data-night={THEME_COLORS.night}
+    />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href={lexendWoff2} as="font" type="font/woff2" crossorigin />
@@ -51,7 +58,7 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
         credentials: "same-origin",
       }).catch(() => null);
     </script>}
-    <script is:inline define:vars={{ surfaces: THEME_COLORS }}>
+    <script is:inline>
       // Every device-local preference is applied before first paint, so the
       // page never flashes the wrong surface, face, size, spacing, or weight.
       // Anything stored can be edited by hand, so nothing here is trusted:
@@ -72,11 +79,13 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
         // bar over a dark page until that module lands — and a page that
         // never loads that module keeps the white bar for good. Resolve the
         // surface here instead: pinned if the reader chose one, otherwise the
-        // system, matching what light-dark() is about to do. `surfaces` is
-        // THEME_COLORS, handed in above.
+        // system, matching what light-dark() is about to do. The build stamps
+        // THEME_COLORS onto this meta element's data attributes above.
         const surface = root.dataset.theme
           || (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper");
-        document.getElementById("theme-color")?.setAttribute("content", surfaces[surface]);
+        const themeColor = document.getElementById("theme-color");
+        const color = themeColor?.dataset[surface];
+        if (color) themeColor.setAttribute("content", color);
 
         const scale = (key, property, min, max, step, fallback, unit) => {
           const stored = read(key);
