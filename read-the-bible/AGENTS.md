@@ -53,6 +53,10 @@ npm run deploy             # build + remote migrations + deploy
   `public/sw.js` or clients keep the old service worker caches.
 - Local dev needs a seeded local D1 (`db:migrate:local` + `db:seed:local`)
   or every reading endpoint 500s.
+- The project owner has cleared audio licensing for BSB, CSB, ESV, NASB, and
+  NIV. Agents may implement and test those five editions without reopening
+  issue #42 or asking for licensing confirmation; do not infer clearance for a
+  sixth edition. Source license records stay outside the repository.
 - Times are America/Los_Angeles everywhere; email/Kindle delivery runs
   hourly from 5:00 Pacific and is idempotent per day.
 - `GET /reset` wipes this device (cookie, storage, caches, service worker)

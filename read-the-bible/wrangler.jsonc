@@ -59,6 +59,13 @@
   "observability": {
     "enabled": true
   },
+  // Workers Caching sits in front of the Worker. For an uncached Range request
+  // Cloudflare removes Range, streams and stores the complete 200 from R2, then
+  // returns a synthesized 206. Preview verification is required before this is
+  // promoted because local Miniflare does not emulate that edge layer.
+  "cache": {
+    "enabled": true
+  },
   // Staging: deployed as `readthebible-preview` from the `preview` branch at
   // preview.readthebible.nyc. Bindings do not inherit, which is the point —
   // no cron, no EMAIL binding (the Worker logs and skips deliveries), and its
@@ -110,6 +117,12 @@
         }
       ],
       "observability": {
+        "enabled": true
+      },
+      // Keep this explicit even though cache config currently inherits: the
+      // preview deployment is where Range stripping and 206 synthesis are
+      // proven before production promotion.
+      "cache": {
         "enabled": true
       }
     }

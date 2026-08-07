@@ -13,6 +13,107 @@ The Worker preserves byte ranges, content lengths, and ETags so the player can
 seek without loading whole chapters. Preview and production share this one
 immutable corpus rather than storing two copies.
 
+## Licensing status
+
+The project owner has explicitly cleared BSB, CSB, ESV, NASB, and NIV for this
+app. Those are the complete audio and public-edge-cache allowlist. Agents may
+implement and test those five editions without reopening issue #42 or asking
+for another licensing confirmation. This is an operational record of the
+owner's decision, not a replacement for the source license materials, which
+remain outside the repository. A new edition still requires an explicit
+review before it can join the allowlist.
+
+## Edge caching and byte ranges
+
+`wrangler.jsonc` enables Workers Caching in front of both Worker environments.
+On an edge miss, Cloudflare is expected to remove `Range` before the Worker,
+stream the complete R2 object from the Worker's cacheable `200`, store it, and
+synthesize the requested `206` without delaying its first bytes for a second
+R2 read. Warm ranges should be synthesized from that complete edge object and
+should not invoke the Worker or R2. Local Miniflare does not emulate this edge
+layer; when it passes `Range` through, the route streams R2's `206` directly as
+a safe, non-buffering fallback.
+
+Successful audio responses currently use this transition policy:
+
+```text
+Cache-Control: public, max-age=0, must-revalidate, s-maxage=86400
+CDN-Cache-Control: public, max-age=86400
+Cache-Tag: audio,audio-<edition>
+```
+
+The shared edge may retain the complete object for one day, while a browser
+must revalidate. This is intentional while #43 replaces existing BSB bytes.
+Do **not** add a long browser TTL or `immutable` yet. The safe sequence is:
+
+1. Prove this transition policy on preview.
+2. Promote the verified #43 BSB objects.
+3. Purge the `audio-bsb` cache tag across every PoP.
+4. Verify representative BSB ETags and bytes through preview again.
+5. Only then make a separate reviewed change to long immutable browser caching.
+
+Any later byte-changing encode must use versioned object keys or an explicit
+global cache purge before long browser TTLs are introduced. A first request in
+each new PoP remains an accepted cache miss.
+
+### Preview verification
+
+After an approved preview deployment, run the probe from one stable network:
+
+```sh
+AUDIO_CACHE_IS_CLEAN=1 \
+  npm run verify:audio:edge -- https://preview.readthebible.nyc
+```
+
+Run this only against the clean cache created by a newly deployed Worker
+version (the default version-isolated configuration), or after an explicitly
+approved audio-tag purge. `AUDIO_CACHE_IS_CLEAN=1` records that operator
+precondition; the script cannot clean or prove an unseen PoP by itself. Audio
+URLs reject query strings so clients cannot create unbounded cold cache keys.
+
+The probe verifies a canonical-URL cold `MISS`, then checks warm `HIT` behavior
+for `bytes=0-1`, full playback, overlapping, suffix, open-ended, mid-file and
+unsatisfiable ranges, plus HEAD and ETag validation. It consumes every response
+body and separately records headers, first-body-byte, and completion times.
+The two-byte client response cannot itself prove when Cloudflare finishes the
+full origin fill; the subsequent same-PoP `HIT`, lack of a Worker trace, and R2
+operation count are the required proof. A client can alternate between nearby
+PoPs even on one network, so the probe retains all intervening completed
+requests and accepts each warm shape only when it hits the exact cold PoP.
+
+To also prove personalized endpoints remain uncacheable, use existing preview
+readers rather than creating test readers. Two identities exercise cross-reader
+isolation; when only one is available, the script still sends every request
+twice and reports the missing cross-reader check:
+
+```sh
+READER_COOKIE='read_the_bible_reader=<preview-reader-id>' \
+READER_COOKIE_2='read_the_bible_reader=<second-preview-reader-id>' \
+  AUDIO_CACHE_IS_CLEAN=1 \
+  npm run verify:audio:edge -- https://preview.readthebible.nyc
+```
+
+Each variable must contain exactly `read_the_bible_reader=<UUID>`—not a bare
+UUID, a `Cookie:` prefix, cookie attributes, or additional cookies.
+`READER_COOKIE_2` is accepted only with `READER_COOKIE`, and the two UUIDs must
+be distinct. The verifier validates all supplied identities before making its
+first request, so malformed cookie input cannot create a new preview reader.
+
+The personalized pass requires `Cf-Cache-Status: BYPASS` twice per reader for
+bootstrap, readings, profile, email preview, and Kindle preview. A first
+`MISS` is not sufficient evidence: an accidentally cacheable response could
+be stored by that request.
+
+Record R2 Class B operation counts immediately before and after the run in the
+Cloudflare R2 metrics dashboard (allow for metrics delay). The expected shape
+is one origin read for each edition/PoP cold pair and no additional reads for
+that PoP's warm probes. Preserve the script's JSON output with the before/after
+counts and a Worker trace for one cold request and one warm request per edition
+in the issue. Compare cold and warm TTFB only within the same PoP. Warm requests
+should have materially lower TTFB and no Worker trace. Also complete the
+media-player pass in Playwright WebKit and on an iOS Safari device: first play,
+seek, pause/resume, and chapter transition.
+
 ## BSB
 
 The Berean Standard Audio Bible read by Bob Souer is CC0. Until a chapter is
@@ -30,12 +131,10 @@ request time.
 
 ## Licensed translations
 
-Do not scrape Bible.com. Its terms prohibit automated access and copying, and a
-private bucket does not change the source license. For ESV, use chapter MP3s
-obtained under terms that permit this private use (for example, an authorized
-Crossway delivery or written permission). Keep the original copyright and
-license materials beside the local source archive; do not upload those files to
-the repository.
+Do not scrape Bible.com. The five-edition clearance above applies to the audio
+already acquired for this project; it does not authorize a new scrape or a new
+edition. Keep the original copyright and license materials beside the local
+source archive; do not upload those files to the repository.
 
 Arrange an authorized chapter set like this:
 
