@@ -6,6 +6,7 @@ import { LISTS } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
 import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./translations";
 import { recordReadingReady, type RumEnv } from "./rum";
+import { clearD1BookmarkCookie, withD1Session, type D1SessionStart } from "./d1-session";
 
 interface Env extends RumEnv {
   DB: D1Database;
@@ -1234,14 +1235,14 @@ function resetDevice(request: Request): Response {
   location.replace("/");
 })();
 </script>`;
-  return new Response(page, {
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "private, no-store",
-      "clear-site-data": '"cache", "cookies", "storage"',
-      "set-cookie": `${READER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`,
-    },
+  const headers = new Headers({
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "private, no-store",
+    "clear-site-data": '"cache", "cookies", "storage"',
   });
+  headers.append("set-cookie", `${READER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+  headers.append("set-cookie", clearD1BookmarkCookie(request));
+  return new Response(page, { headers });
 }
 
 // ---------------------------------------------------------------------------
@@ -1335,72 +1336,82 @@ async function handleDebug(request: Request, env: Env, pathname: string): Promis
 export default {
   async fetch(request, env, _context): Promise<Response> {
     const url = new URL(request.url);
+    const session = (
+      start: D1SessionStart,
+      handle: (request: Request, env: Env) => Promise<Response>,
+    ): Promise<Response> => withD1Session(request, env.DB, start, (database) =>
+      handle(request, { ...env, DB: database as unknown as D1Database }));
 
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
-    if (url.pathname.startsWith("/api/debug/")) return handleDebug(request, env, url.pathname);
+    if (url.pathname.startsWith("/api/debug/")) {
+      return session(request.method === "GET" ? "replica-ok" : "primary", (request, env) =>
+        handleDebug(request, env, url.pathname));
+    }
     if (request.method === "GET" && url.pathname === "/reset") return resetDevice(request);
-    if (request.method === "GET" && url.pathname === "/api/bootstrap") return getBootstrap(request, env);
-    if (request.method === "GET" && url.pathname === "/api/readings") return getReadings(request, env);
+    if (request.method === "GET" && url.pathname === "/api/bootstrap") return session("replica-ok", getBootstrap);
+    if (request.method === "GET" && url.pathname === "/api/readings") return session("replica-ok", getReadings);
     if (request.method === "POST" && url.pathname === "/api/telemetry/reading-ready") {
       return recordReadingReady(request, env);
     }
     if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/api/audio/")) {
       return serveAudio(request, env.AUDIO);
     }
-    if (request.method === "GET" && url.pathname === "/api/profile") return getProfile(request, env);
+    if (request.method === "GET" && url.pathname === "/api/profile") return session("replica-ok", getProfile);
     if (request.method === "GET" && url.pathname === "/api/push/key") return getPushKey(env);
-    if (request.method === "GET" && url.pathname === "/email-preview") return emailPreview(request, env);
-    if (request.method === "GET" && url.pathname === "/kindle-preview") return kindlePreview(request, env);
-    if (request.method === "GET" && url.pathname.startsWith("/r/")) return restoreProfile(request, env, url.pathname.slice(3));
+    if (request.method === "GET" && url.pathname === "/email-preview") return session("replica-ok", emailPreview);
+    if (request.method === "GET" && url.pathname === "/kindle-preview") return session("replica-ok", kindlePreview);
+    if (request.method === "GET" && url.pathname.startsWith("/r/")) {
+      return session("primary", (request, env) => restoreProfile(request, env, url.pathname.slice(3)));
+    }
 
     if (request.method === "POST" && url.pathname === "/api/profile") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveProfile(request, env);
+      return session("primary", saveProfile);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/positions") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return savePositions(request, env);
+      return session("primary", savePositions);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/progress") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return adjustProgress(request, env);
+      return session("primary", adjustProgress);
     }
 
     if (request.method === "PUT" && url.pathname === "/api/profile/preferences") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return savePreferences(request, env);
+      return session("primary", savePreferences);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/schedule") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveSchedule(request, env);
+      return session("primary", saveSchedule);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/email") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveEmailSettings(request, env);
+      return session("primary", saveEmailSettings);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/kindle") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveKindleSettings(request, env);
+      return session("primary", saveKindleSettings);
     }
     if (request.method === "POST" && url.pathname === "/api/profile/kindle/test") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return sendKindleTest(request, env);
+      return session("primary", sendKindleTest);
     }
     if (request.method === "POST" && url.pathname === "/api/onboarding") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return saveOnboarding(request, env);
+      return session("primary", saveOnboarding);
     }
     if (request.method === "POST" && url.pathname === "/api/push/subscribe") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return subscribePush(request, env);
+      return session("primary", subscribePush);
     }
     if (request.method === "POST" && url.pathname === "/api/push/unsubscribe") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return unsubscribePush(request, env);
+      return session("primary", unsubscribePush);
     }
     if (request.method === "POST" && url.pathname === "/api/push/test") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
-      return sendPushTest(request, env);
+      return session("primary", sendPushTest);
     }
 
     return env.ASSETS.fetch(request);
