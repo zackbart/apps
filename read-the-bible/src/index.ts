@@ -2,7 +2,8 @@ import { readingEmail, type EmailContentPreference, type FontPreference } from "
 import { audioForTranslation, type AudioChapter } from "./audio";
 import { audioCorpusStatus, serveAudio } from "./audio-storage";
 import { kindleDocument } from "./kindle";
-import { LISTS } from "./plan";
+import { calendarDaysBetween, selectPlanDay } from "./plan-engine";
+import { HORNER_PLAN, type PlanTrack } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
 import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./translations";
 import { recordReadingReady, type RumEnv } from "./rum";
@@ -250,14 +251,6 @@ const localHour = (timeZone: string, timestamp: number): number => Number(datePa
 
 const dateLabel = (date: string): string => DATE_LABEL.format(new Date(`${date}T00:00:00Z`));
 
-const daysBetween = (start: string, end: string): number => {
-  const parse = (value: string): number => {
-    const [year, month, day] = value.split("-").map(Number);
-    return Date.UTC(year, month - 1, day);
-  };
-  return Math.max(0, Math.round((parse(end) - parse(start)) / 86_400_000));
-};
-
 const addCalendarDays = (date: string, amount: number): string => {
   const [year, month, day] = date.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day + amount)).toISOString().slice(0, 10);
@@ -268,9 +261,9 @@ async function ensureReader(db: D1Executor, id: string, today = localDate()): Pr
     db.prepare(
       "INSERT OR IGNORE INTO readers (id, emails_enabled, font_preference, translation_preference) VALUES (?, 0, ?, ?)",
     ).bind(id, DEFAULT_FONT, DEFAULT_TRANSLATION),
-    ...LISTS.map((list) => db.prepare(
+    ...HORNER_PLAN.tracks.map((track) => db.prepare(
       "INSERT OR IGNORE INTO progress (reader_id, list_id, anchor_date) VALUES (?, ?, ?)",
-    ).bind(id, list.id, today)),
+    ).bind(id, legacyListId(track), today)),
     db.prepare("UPDATE progress SET anchor_date = ? WHERE reader_id = ? AND anchor_date IS NULL").bind(today, id),
   ]);
 }
@@ -278,7 +271,7 @@ async function ensureReader(db: D1Executor, id: string, today = localDate()): Pr
 async function loadProgress(db: D1Executor, id: string, today = localDate()): Promise<ProgressRow[]> {
   const query = "SELECT list_id, position, anchor_date FROM progress WHERE reader_id = ? ORDER BY list_id";
   let rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
-  if (rows.length < LISTS.length || rows.some((row) => row.anchor_date === null)) {
+  if (rows.length < HORNER_PLAN.tracks.length || rows.some((row) => row.anchor_date === null)) {
     await ensureReader(db, id, today);
     rows = (await db.prepare(query).bind(id).all<ProgressRow>()).results;
   }
@@ -289,25 +282,40 @@ async function loadProgress(db: D1Executor, id: string, today = localDate()): Pr
 // boundary honest for older or repaired profiles whose anchors may differ.
 // No adjustment may put even one list before the point the reader chose.
 const rewindAvailable = (progress: ProgressRow[], today: string): number => Math.max(0, Math.min(
-  ...progress.map((row) => daysBetween(row.anchor_date ?? today, today)),
+  ...progress.map((row) => calendarDaysBetween(row.anchor_date ?? today, today)),
 ));
 
-const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses" | "audio">[] =>
-  progress.map((row) => {
-    const list = LISTS[row.list_id - 1];
-    const elapsed = daysBetween(row.anchor_date ?? today, today);
-    const position = (row.position + elapsed) % list.chapters.length;
-    const chapter = list.chapters[position];
-    return {
-      listId: list.id,
-      listName: list.name,
-      listLength: list.chapters.length,
+const legacyListId = (track: PlanTrack): number => {
+  if (track.legacyListId === undefined) throw new Error(`Horner track ${track.id} has no legacy list ID`);
+  return track.legacyListId;
+};
+
+const hornerTrackByLegacyId = (id: number): PlanTrack => {
+  const track = HORNER_PLAN.tracks.find((candidate) => candidate.legacyListId === id);
+  if (!track) throw new Error(`Unknown Horner list ID ${id}`);
+  return track;
+};
+
+const selectionsFromProgress = (progress: ProgressRow[], today: string): Omit<Reading, "verses" | "audio">[] => {
+  const selection = selectPlanDay(HORNER_PLAN, progress.map((row) => ({
+    trackId: hornerTrackByLegacyId(row.list_id).id,
+    position: row.position,
+    anchorDate: row.anchor_date ?? today,
+  })), today);
+  if (selection.status === "complete") throw new Error("The repeating Horner plan unexpectedly completed");
+  return selection.entries.flatMap(({ entry, position, trackIndex }) => {
+    const track = HORNER_PLAN.tracks[trackIndex];
+    return entry.chapters.map((chapter) => ({
+      listId: legacyListId(track),
+      listName: track.name,
+      listLength: track.entries.length,
       position,
       reference: `${chapter.bookName} ${chapter.chapter}`,
       bookCode: chapter.bookCode,
       chapter: chapter.chapter,
-    };
+    }));
   });
+};
 
 async function readingSelections(db: D1Executor, id: string, today = localDate()): Promise<Omit<Reading, "verses" | "audio">[]> {
   return selectionsFromProgress(await loadProgress(db, id, today), today);
@@ -374,7 +382,7 @@ async function readerState(
 
   let state = await load();
   const today = localDate(state.profile?.time_zone ?? DEFAULT_TIME_ZONE);
-  if (!state.profile || state.progress.length < LISTS.length || state.progress.some((row) => row.anchor_date === null)) {
+  if (!state.profile || state.progress.length < HORNER_PLAN.tracks.length || state.progress.some((row) => row.anchor_date === null)) {
     await ensureReader(db, id, today);
     state = await load();
   }
@@ -394,8 +402,8 @@ const defaultReaderProfile = (id: string): ReaderProfile => ({
   delivery_hour: DEFAULT_DELIVERY_HOUR,
 });
 
-const defaultProgress = (today: string): ProgressRow[] => LISTS.map((list) => ({
-  list_id: list.id,
+const defaultProgress = (today: string): ProgressRow[] => HORNER_PLAN.tracks.map((track) => ({
+  list_id: legacyListId(track),
   position: 0,
   anchor_date: today,
 }));
@@ -500,13 +508,13 @@ function profilePayload(
     deliveryHour: profile?.delivery_hour ?? DEFAULT_DELIVERY_HOUR,
     translations: TRANSLATION_IDS.map((translation) => TRANSLATIONS[translation]),
     date: today,
-    lists: LISTS.map((list, index) => ({
-      id: list.id,
-      name: list.name,
+    lists: HORNER_PLAN.tracks.map((track, index) => ({
+      id: legacyListId(track),
+      name: track.name,
       position: selections[index].position,
-      options: list.chapters.map((chapter, position) => ({
+      options: track.entries.map((entry, position) => ({
         position,
-        reference: `${chapter.bookName} ${chapter.chapter}`,
+        reference: `${entry.chapters[0].bookName} ${entry.chapters[0].chapter}`,
       })),
     })),
   };
@@ -587,12 +595,12 @@ async function savePositions(request: Request, env: RequestEnv): Promise<Respons
   } catch {
     return json({ error: "The rotation could not be read." }, { status: 400 });
   }
-  if (!Array.isArray(payload.positions) || payload.positions.length !== LISTS.length) {
+  if (!Array.isArray(payload.positions) || payload.positions.length !== HORNER_PLAN.tracks.length) {
     return json({ error: "Choose one chapter for every list." }, { status: 400 });
   }
   const positions = payload.positions.map(Number);
   const valid = positions.every((position, index) =>
-    Number.isInteger(position) && position >= 0 && position < LISTS[index].chapters.length,
+    Number.isInteger(position) && position >= 0 && position < HORNER_PLAN.tracks[index].entries.length,
   );
   if (!valid) return json({ error: "One or more chapter selections are invalid." }, { status: 400 });
 
@@ -602,7 +610,7 @@ async function savePositions(request: Request, env: RequestEnv): Promise<Respons
   await ensureReader(env.DB, reader.id, today);
   await env.DB.batch(positions.map((position, index) => env.DB.prepare(
     "UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP WHERE reader_id = ? AND list_id = ?",
-  ).bind(position, today, reader.id, LISTS[index].id)));
+  ).bind(position, today, reader.id, legacyListId(HORNER_PLAN.tracks[index]))));
   return json({ ok: true, date: today });
 }
 

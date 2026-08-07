@@ -4,14 +4,14 @@ import { pipeline } from "node:stream/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { audioObjectKey, bsbSourceUrl } from "../src/audio.ts";
-import { LISTS } from "../src/plan.ts";
+import { HORNER_PLAN } from "../src/plan.ts";
 
 const bucket = "readthebible-audio";
 const concurrency = 12;
 const attempts = 3;
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const wrangler = resolve(projectRoot, "node_modules/.bin/wrangler");
-const chapters = [...new Map(LISTS.flatMap((list) => list.chapters)
+const chapters = [...new Map(HORNER_PLAN.tracks.flatMap((track) => track.entries.flatMap((entry) => entry.chapters))
   .map(({ bookCode, chapter }) => [`${bookCode}.${chapter}`, { bookCode, chapter }])).values()];
 
 const delay = (milliseconds) => new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));

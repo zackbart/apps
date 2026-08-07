@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AUDIO_TRANSLATIONS, MISSING_AUDIO, audioObjectKey } from "../src/audio.ts";
-import { LISTS } from "../src/plan.ts";
+import { HORNER_PLAN } from "../src/plan.ts";
 
 const [, , translation, sourceArgument, ...flags] = process.argv;
 const dryRun = flags.includes("--dry-run");
@@ -18,7 +18,7 @@ if (!translation || !sourceArgument || flags.some((flag) => flag !== "--dry-run"
 }
 
 const source = resolve(sourceArgument);
-const chapters = [...new Map(LISTS.flatMap((list) => list.chapters)
+const chapters = [...new Map(HORNER_PLAN.tracks.flatMap((track) => track.entries.flatMap((entry) => entry.chapters))
   .map(({ bookCode, chapter }) => [`${bookCode}.${chapter}`, { bookCode, chapter }])).values()];
 
 const files = await Promise.all(chapters.map(async ({ bookCode, chapter }) => {

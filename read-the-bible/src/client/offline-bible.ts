@@ -1,4 +1,5 @@
-import { LISTS } from "../plan";
+import { selectTrackEntry } from "../plan-engine";
+import { HORNER_PLAN } from "../plan";
 import { TRANSLATIONS, type TranslationPreference } from "../translations";
 import { addDays, dateInTimeZone } from "./reading-cache";
 import type { Bootstrap, BootstrapProfile, Verse } from "./shared";
@@ -249,7 +250,7 @@ export const rememberOfflineAnchor = async (data: Bootstrap, scope: string): Pro
     position: reading.position as number,
     listLength: reading.listLength as number,
   }));
-  if (readings.length !== LISTS.length || readings.some((reading) =>
+  if (readings.length !== HORNER_PLAN.tracks.length || readings.some((reading) =>
     !Number.isInteger(reading.position) || !Number.isInteger(reading.listLength))) return;
   try {
     const db = await openDatabase();
@@ -309,10 +310,11 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
     if (!installed) return null;
 
     const selections = anchor.readings.map((reading) => {
-      const list = LISTS[reading.listId - 1];
-      if (!list || reading.listLength !== list.chapters.length) return null;
-      const position = (reading.position + elapsed) % list.chapters.length;
-      return { list, position, chapter: list.chapters[position] };
+      const track = HORNER_PLAN.tracks.find(({ legacyListId }) => legacyListId === reading.listId);
+      if (!track || reading.listLength !== track.entries.length) return null;
+      const selection = selectTrackEntry(track, reading.position, elapsed);
+      if (selection.status === "complete" || selection.entry.chapters.length !== 1) return null;
+      return { track, position: selection.position, chapter: selection.entry.chapters[0] };
     });
     if (selections.some((selection) => !selection)) return null;
 
@@ -338,9 +340,9 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
         deliveryHour: anchor.profile.deliveryHour,
       },
       readings: selections.map((selection, index) => ({
-        listId: selection!.list.id,
-        listName: selection!.list.name,
-        listLength: selection!.list.chapters.length,
+        listId: selection!.track.legacyListId,
+        listName: selection!.track.name,
+        listLength: selection!.track.entries.length,
         position: selection!.position,
         reference: `${selection!.chapter.bookName} ${selection!.chapter.chapter}`,
         bookCode: selection!.chapter.bookCode,

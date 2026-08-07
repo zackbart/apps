@@ -2,7 +2,7 @@
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
 import TypeSheet from "../components/TypeSheet.astro";
-import { LISTS } from "../plan";
+import { HORNER_PLAN } from "../plan";
 import { AUDIO_SOURCES, AUDIO_TRANSLATIONS, type AudioSource, type AudioTranslation } from "../audio";
 import { TRANSLATIONS } from "../translations";
 
@@ -28,15 +28,15 @@ const inWords = (ids: readonly AudioTranslation[]): string => {
 
 // The lists are built from the same plan the rotation runs on, so this page
 // cannot drift from what a reader is actually cycling through.
-const lists = LISTS.map((list) => {
+const lists = HORNER_PLAN.tracks.map((track) => {
   const books: { name: string; chapters: number }[] = [];
-  for (const chapter of list.chapters) {
+  for (const chapter of track.entries.flatMap((entry) => entry.chapters)) {
     const name = chapter.bookCode === "PSA" ? "Psalms" : chapter.bookName;
     const last = books.at(-1);
     if (last?.name === name) last.chapters += 1;
     else books.push({ name, chapters: 1 });
   }
-  return { id: list.id, name: list.name, cycle: list.chapters.length, books };
+  return { id: track.legacyListId, name: track.name, cycle: track.entries.length, books };
 });
 ---
 <BaseLayout title="About — Read the Bible" description="Professor Grant Horner's ten-list Bible reading method, and the ten lists themselves.">

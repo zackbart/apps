@@ -4,7 +4,7 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from "nod
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { audioObjectKey } from "../src/audio.ts";
-import { LISTS } from "../src/plan.ts";
+import { HORNER_PLAN } from "../src/plan.ts";
 
 export const EXPECTED_CHAPTERS = 1_189;
 export const DURATION_TOLERANCE_SECONDS = 0.1;
@@ -34,7 +34,7 @@ export const compareKeys = (left, right) => left < right ? -1 : left > right ? 1
 
 export function expectedBsbFiles() {
   const unique = new Map();
-  for (const { bookCode, chapter } of LISTS.flatMap((list) => list.chapters)) {
+  for (const { bookCode, chapter } of HORNER_PLAN.tracks.flatMap((track) => track.entries.flatMap((entry) => entry.chapters))) {
     const key = audioObjectKey("bsb", bookCode, chapter);
     if (!key) throw new Error(`Missing BSB object mapping for ${bookCode} ${chapter}`);
     unique.set(key, { key, bookCode, chapter, relativePath: `${bookCode}/${pad(chapter)}.mp3` });
