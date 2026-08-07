@@ -3,6 +3,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, test } from "vitest";
 
 const origin = "https://readthebible.test";
+const shellPages = ["/", "/about", "/preferences"];
 const template = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
 const inject = (source: string, marker: string, urls: string[]): string => {
@@ -13,7 +14,8 @@ const inject = (source: string, marker: string, urls: string[]): string => {
 };
 
 const builtWorker = (version: string, shell: string[], coreFonts: string[], fonts: string[]): string => {
-  let source = inject(template, "/* __PRECACHE_MANIFEST__ */", shell);
+  const completeShell = [...new Set([...shellPages, ...shell])];
+  let source = inject(template, "/* __PRECACHE_MANIFEST__ */", completeShell);
   source = inject(source, "/* __CORE_FONT_MANIFEST__ */", coreFonts);
   source = inject(source, "/* __FONT_MANIFEST__ */", fonts);
   return source.replace("__SHELL_VERSION__", version);
@@ -23,6 +25,14 @@ const requestUrl = (input: RequestInfo | URL): string => {
   if (input instanceof Request) return input.url;
   return new URL(String(input), origin).href;
 };
+
+const buildDocument = (version: string): string =>
+  `<!doctype html><html><head><meta name="read-the-bible-build" content="${version}"></head></html>`;
+
+const assetResponse = (request: RequestInfo | URL, version: string, body = "asset"): Response =>
+  new Response(shellPages.some((path) => requestUrl(request) === new URL(path, origin).href)
+    ? buildDocument(version)
+    : body);
 
 class MemoryCache {
   entries = new Map<string, Response>();
@@ -40,7 +50,8 @@ class MemoryCache {
   async addAll(inputs: RequestInfo[]): Promise<void> {
     // Cache.addAll is atomic: fetch every resource before committing any.
     const fetched = await Promise.all(inputs.map(async (input) => {
-      const response = await this.fetcher(new Request(requestUrl(input)));
+      const request = input instanceof Request ? input : new Request(requestUrl(input));
+      const response = await this.fetcher(request);
       if (!response.ok) throw new Error(`Fetch failed: ${requestUrl(input)}`);
       return [input, response] as const;
     }));
@@ -123,7 +134,7 @@ describe("service-worker font cache", () => {
     const fetched: string[] = [];
     const fetcher = async (request: RequestInfo | URL) => {
       fetched.push(requestUrl(request));
-      return new Response("asset");
+      return assetResponse(request, "one");
     };
     const caches = new MemoryCacheStorage(fetcher);
     const worker = loadWorker(builtWorker(
@@ -150,9 +161,10 @@ describe("service-worker font cache", () => {
 
   test("retains current used fonts across deploys and garbage-collects removed hashes", async () => {
     const fetched: string[] = [];
+    let servedVersion = "one";
     const fetcher = async (request: RequestInfo | URL) => {
       fetched.push(requestUrl(request));
-      return new Response("asset");
+      return assetResponse(request, servedVersion);
     };
     const caches = new MemoryCacheStorage(fetcher);
     const first = loadWorker(builtWorker(
@@ -168,10 +180,13 @@ describe("service-worker font cache", () => {
       "two", ["/"], ["/_astro/lexend.same.woff2"],
       ["/_astro/lexend.same.woff2", "/_astro/lora-latin.same.woff2", "/_astro/cardo-latin.new.woff2"],
     ), caches, fetcher);
+    servedVersion = "two";
     await second.waitFor("install");
     // The shared persistent cache means an unchanged core font is not fetched
     // again during a later worker's installation.
-    expect(fetched.slice(fetchedBeforeDeploy)).toEqual([`${origin}/`]);
+    expect(fetched.slice(fetchedBeforeDeploy)).toEqual(
+      shellPages.map((path) => new URL(path, origin).href),
+    );
     await second.waitFor("activate");
 
     const fontUrls = (await (await caches.open("fonts-v1")).keys()).map((request) => request.url).sort();
@@ -188,7 +203,7 @@ describe("service-worker font cache", () => {
     const fetched: string[] = [];
     const fetcher = async (request: RequestInfo | URL) => {
       fetched.push(requestUrl(request));
-      return new Response(`network:${requestUrl(request)}`);
+      return assetResponse(request, "new", `network:${requestUrl(request)}`);
     };
     const caches = new MemoryCacheStorage(fetcher);
     const oldShell = await caches.open("shell-before-fonts-v1");
@@ -210,7 +225,7 @@ describe("service-worker font cache", () => {
   });
 
   test("a migration copy failure rejects install and leaves the old shell intact", async () => {
-    const fetcher = async () => new Response("network-asset");
+    const fetcher = async (request: RequestInfo | URL) => assetResponse(request, "new", "network-asset");
     const caches = new MemoryCacheStorage(fetcher);
     const oldShell = await caches.open("shell-before-fonts-v1");
     await oldShell.put("/_astro/lora-latin.same.woff2", new Response("old-shell-lora"));
@@ -255,8 +270,10 @@ describe("service-worker font cache", () => {
 
   test("a failed optional-font request cannot fail installation or poison the cache", async () => {
     const optional = `${origin}/_astro/lora-latin.hash.woff2`;
-    const fetcher = async (request: RequestInfo | URL) =>
-      new Response("asset", { status: requestUrl(request) === optional ? 503 : 200 });
+    const fetcher = async (request: RequestInfo | URL) => {
+      if (requestUrl(request) === optional) return new Response("asset", { status: 503 });
+      return assetResponse(request, "one");
+    };
     const caches = new MemoryCacheStorage(fetcher);
     const worker = loadWorker(builtWorker(
       "one", ["/"], ["/_astro/lexend.hash.woff2"],
@@ -266,5 +283,71 @@ describe("service-worker font cache", () => {
     await expect(worker.waitFor("install")).resolves.toBeUndefined();
     await expect(worker.cacheFont("lora")).rejects.toThrow("Fetch failed");
     expect(await (await caches.open("fonts-v1")).match("/_astro/lora-latin.hash.woff2")).toBeUndefined();
+  });
+});
+
+describe("service-worker shell consistency", () => {
+  test("rejects and removes a candidate shell whose root belongs to another build", async () => {
+    const requested: Request[] = [];
+    const fetcher = async (request: RequestInfo | URL) => {
+      requested.push(request as Request);
+      return assetResponse(request, "old");
+    };
+    const caches = new MemoryCacheStorage(fetcher);
+    const oldShell = await caches.open("shell-old");
+    await oldShell.put("/", new Response(buildDocument("old")));
+    const worker = loadWorker(builtWorker(
+      "new", ["/", "/_astro/app.new.js"], [], [],
+    ), caches, fetcher);
+
+    await expect(worker.waitFor("install")).rejects.toThrow(
+      "Shell build mismatch for /: expected new, found old",
+    );
+
+    expect(await caches.keys()).toContain("shell-old");
+    expect(await caches.keys()).not.toContain("shell-new");
+    expect(await (await oldShell.match("/"))?.text()).toBe(buildDocument("old"));
+    expect(requested.every((request) => request.cache === "reload")).toBe(true);
+    expect(worker.claims()).toBe(0);
+  });
+
+  test("cleans a shell with no build marker and can install cleanly on retry", async () => {
+    let root = "<!doctype html><html><head></head></html>";
+    const fetcher = async (request: RequestInfo | URL) =>
+      new Response(shellPages.some((path) => requestUrl(request) === new URL(path, origin).href)
+        ? root
+        : "asset");
+    const caches = new MemoryCacheStorage(fetcher);
+    await (await caches.open("shell-old")).put("/", new Response(buildDocument("old")));
+    const source = builtWorker("new", ["/", "/_astro/app.new.js"], [], []);
+
+    const failed = loadWorker(source, caches, fetcher);
+    await expect(failed.waitFor("install")).rejects.toThrow(
+      "Shell build mismatch for /: expected new, found missing",
+    );
+    expect(await caches.keys()).not.toContain("shell-new");
+
+    root = "<html><head><meta content='new' name='read-the-bible-build'></head></html>";
+    const retry = loadWorker(source, caches, fetcher);
+    await expect(retry.waitFor("install")).resolves.toBeUndefined();
+    expect(await caches.keys()).toContain("shell-new");
+    await retry.waitFor("activate");
+    expect(await caches.keys()).not.toContain("shell-old");
+    expect(retry.claims()).toBe(1);
+  });
+
+  test("rejects a stale secondary HTML page even when the root is current", async () => {
+    const fetcher = async (request: RequestInfo | URL) => {
+      const url = requestUrl(request);
+      if (url === `${origin}/preferences`) return new Response(buildDocument("old"));
+      return assetResponse(request, "new");
+    };
+    const caches = new MemoryCacheStorage(fetcher);
+    const worker = loadWorker(builtWorker("new", ["/_astro/app.new.js"], [], []), caches, fetcher);
+
+    await expect(worker.waitFor("install")).rejects.toThrow(
+      "Shell build mismatch for /preferences: expected new, found old",
+    );
+    expect(await caches.keys()).not.toContain("shell-new");
   });
 });
