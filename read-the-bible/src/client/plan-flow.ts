@@ -21,6 +21,24 @@ const root = (): HTMLElement | null => document.getElementById("plan-flow");
 const selected = (id: string): CatalogPlan | undefined => profile?.planStates.find((plan) => plan.id === id);
 const badge = (plan: CatalogPlan): string => plan.state === "active" ? "Current" : plan.state === "paused" ? `Paused · day ${plan.day}` : plan.state === "finished" ? "Finished" : "";
 
+type PlanCardScope = { querySelectorAll<E extends Element = Element>(selectors: string): NodeListOf<E> };
+
+export function decoratePlanCards(scope: PlanCardScope, nextProfile: Profile): void {
+  scope.querySelectorAll<HTMLElement>("[data-plan-card]").forEach((card) => {
+    const plan = nextProfile.planStates.find((candidate) => candidate.id === card.dataset.planCard);
+    if (!plan) { card.hidden = true; return; }
+    const mark = card.querySelector<HTMLElement>("[data-plan-badge]");
+    if (mark) { mark.textContent = badge(plan); mark.hidden = !mark.textContent; }
+    if (plan.state === "active") card.setAttribute("aria-current", "true");
+    else card.removeAttribute("aria-current");
+  });
+}
+
+export async function hydratePlanCards(scope: PlanCardScope): Promise<void> {
+  await refresh();
+  if (profile) decoratePlanCards(scope, profile);
+}
+
 async function refresh(): Promise<void> {
   const response = await fetch("/api/profile", { cache: "no-store" });
   if (!response.ok) throw new Error("profile");
@@ -31,13 +49,7 @@ function show(view: View): void {
   const host = root(); if (!host || !profile) return;
   host.querySelectorAll<HTMLElement>("[data-plan-view]").forEach((node) => { node.hidden = node.dataset.planView !== view.name; });
   if (view.name === "catalog") {
-    host.querySelectorAll<HTMLElement>("[data-plan-card]").forEach((card) => {
-      const plan = selected(card.dataset.planCard!); if (!plan) { card.hidden = true; return; }
-      const mark = card.querySelector<HTMLElement>("[data-plan-badge]")!;
-      mark.textContent = badge(plan); mark.hidden = !mark.textContent;
-      if (plan.state === "active") card.setAttribute("aria-current", "true");
-      else card.removeAttribute("aria-current");
-    });
+    decoratePlanCards(host, profile);
     return;
   }
   const plan = selected(view.planId); if (!plan) return;

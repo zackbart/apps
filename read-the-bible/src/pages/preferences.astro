@@ -8,14 +8,14 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
   <main class="page col">
     <div class="page-head"><span>Preferences</span></div>
-    <h1 class="page-title">What you read, and when it arrives.</h1>
-    <p class="lede" id="profile-copy">Loading your profile…</p>
+    <h1 class="page-title">Preferences</h1>
+    <p class="lede" id="profile-copy">When the reading arrives, and what it is set in.</p>
 
-    <section class="preference-section" id="plan-section" hidden>
+    <section class="preference-section" id="plan-section">
       <p class="group-label">Reading plan</p>
       <div class="group">
         <a class="row" href="/plan">
-          <span class="row-name" id="plan-name">Your plan<small id="plan-place"></small></span>
+          <span class="row-name" id="plan-name">No plan<small id="plan-place">Nothing scheduled</small></span>
           <span class="row-value" aria-hidden="true">›</span>
         </a>
       </div>
@@ -41,7 +41,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
           <h2 class="preference-block-title">Email</h2>
           <div class="group">
             <button class="row" id="daily-email-row" type="button" role="switch" aria-checked="false">
-              <span class="row-name">Daily email</span>
+              <span class="row-name">Daily email<small id="email-plan-summary">Nothing scheduled</small></span>
               <span class="switch" aria-hidden="true"><i></i></span>
             </button>
             <div class="row">
@@ -77,7 +77,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
               <button class="kindle-address-action" id="kindle-add" type="button">Add</button>
             </div>
             <button class="row" id="kindle-enabled-row" type="button" role="switch" aria-checked="false">
-              <span class="row-name">Daily Kindle delivery</span>
+              <span class="row-name">Daily Kindle delivery<small id="kindle-plan-summary">Nothing scheduled</small></span>
               <span class="switch" aria-hidden="true"><i></i></span>
             </button>
             <button class="row" id="kindle-confirmed-row" type="button" role="switch" aria-checked="false">
@@ -102,7 +102,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         <h2 class="preference-block-title">Push notifications</h2>
         <div class="group" id="notify-controls" hidden>
           <button class="row" id="notify-row" type="button" role="switch" aria-checked="false" hidden>
-            <span class="row-name">Daily notification</span>
+            <span class="row-name">Daily notification<small id="push-plan-summary">Nothing scheduled</small></span>
             <span class="switch" aria-hidden="true"><i></i></span>
           </button>
           <button class="row" id="notify-test" type="button" hidden>
@@ -227,6 +227,9 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const planSection = byId<HTMLElement>("plan-section");
   const planName = byId<HTMLElement>("plan-name");
   const planPlace = byId<HTMLElement>("plan-place");
+  const emailPlanSummary = byId<HTMLElement>("email-plan-summary");
+  const kindlePlanSummary = byId<HTMLElement>("kindle-plan-summary");
+  const pushPlanSummary = byId<HTMLElement>("push-plan-summary");
   const offlineSection = byId<HTMLElement>("offline-section");
   const offlineEditions = byId<HTMLElement>("offline-editions");
   const offlineMessage = byId<HTMLElement>("offline-message");
@@ -418,12 +421,19 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   };
 
   function renderProfile(profile: Profile): void {
-    planSection.hidden = !profile.plan;
+    const deliveryPlan = profile.plan?.shortName ?? "Nothing scheduled";
+    planSection.hidden = false;
+    emailPlanSummary.textContent = deliveryPlan;
+    kindlePlanSummary.textContent = deliveryPlan;
+    pushPlanSummary.textContent = deliveryPlan;
     if (profile.plan) {
       planName.firstChild!.textContent = profile.plan.name;
       planPlace.textContent = profile.plan.kind === "finite"
         ? `Day ${profile.plan.day} of ${profile.plan.totalDays}`
         : `Day ${profile.plan.day.toLocaleString()} · cycling`;
+    } else {
+      planName.firstChild!.textContent = "No plan";
+      planPlace.textContent = "Nothing scheduled";
     }
     hasKindleSender = Boolean(profile.kindleSender);
     activeTranslation = profile.translationPreference;
@@ -483,9 +493,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       const response = await fetch("/api/profile");
       if (!response.ok) throw new Error("Unable to load the profile");
       renderProfile(await response.json() as Profile);
-    } catch {
-      profileCopy.textContent = "Your profile could not be loaded. Check your connection and refresh.";
-    }
+    } catch { /* The static summaries remain useful when the profile is unavailable. */ }
   }
 
   const saving = async (

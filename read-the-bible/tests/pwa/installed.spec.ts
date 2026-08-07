@@ -169,8 +169,8 @@ test("warm and offline launches render real Scripture from the device", async ({
   expect(await firstReference(page)).toBe(onlineReference);
 
   await page.goto("/about");
-  await expect(page.getByRole("heading", { name: "Ten lists, ten chapters, every day." })).toBeVisible();
-  await expect(page.locator("[data-list-today]:not([hidden])").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
+  await expect(page.locator("[data-about-plan-catalog] [data-plan-card]")).toHaveCount(3);
 });
 
 test("offline version controls stay out of an ordinary browser tab", async ({ page }) => {
@@ -270,6 +270,7 @@ test("an installed reader can download a version and generate a later day offlin
 
   await page.goto("/preferences");
   await expect(page.locator("#offline-section")).toBeVisible();
+  await page.locator("#offline-details > summary").click();
   const esv = page.locator('[data-offline-edition="esv"]');
   await expect(esv).toHaveText("Download");
   await esv.click();
@@ -517,7 +518,7 @@ test("profile restore bypasses the prior reader snapshot", async ({ page, contex
   expect(newReference).not.toBe(restoredReference);
 
   await page.goto(`/r/${cookie!.value}?to=/preferences`);
-  await expect(page.getByRole("heading", { name: "What you read, and when it arrives." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Preferences", exact: true })).toBeVisible();
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
