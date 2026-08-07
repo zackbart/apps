@@ -101,7 +101,10 @@ const lists = LISTS.map((list) => {
   const cached = await readCachedToday();
   if (cached) showToday(cached);
   try {
-    const response = await fetch("/api/readings");
+    const response = await fetch("/api/readings", {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
     if (response.ok) {
       const data = await response.json() as ReadingsPayload;
       showToday(data);
