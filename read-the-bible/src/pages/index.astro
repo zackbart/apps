@@ -460,6 +460,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   let inflight: AbortController | null = null;
 
   async function loadReadings(translation?: string): Promise<void> {
+    readingAudio?.readingsWillChange();
     inflight?.abort();
     const controller = new AbortController();
     inflight = controller;

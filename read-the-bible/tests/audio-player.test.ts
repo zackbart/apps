@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AUDIO_ASSET_VERSION } from "../src/audio";
 import {
   audioPositionIdentity,
   audioPlaybackUrl,
+  createAudioPrefetchController,
   findPlayableReadingIndex,
   parseAudioPositionStore,
 } from "../src/client/audio";
@@ -89,5 +90,206 @@ describe("audio resume identity", () => {
     }));
     expect(positions.get("bsb/JHN/003.mp3")).toBe(47);
     expect([...positions.keys()]).toEqual(["esv/JHN/003.mp3", "bsb/JHN/003.mp3"]);
+  });
+});
+
+const deferred = () => {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+};
+
+const prefetchHarness = () => {
+  const playback = { active: false, currentTime: 81, duration: 100 };
+  let candidate = {
+    currentIdentity: "bsb/GEN/001.mp3",
+    nextIdentity: "bsb/EXO/001.mp3",
+    url: `/api/audio/${AUDIO_ASSET_VERSION}/bsb/EXO/001.mp3`,
+  };
+  let hasCandidate = true;
+  let online = true;
+  let saveData = false;
+  const requests: Array<{
+    url: string;
+    signal: AbortSignal;
+    pending: ReturnType<typeof deferred>;
+  }> = [];
+  const reports: Array<{ reason: string; url?: string }> = [];
+  const request = vi.fn((url: string, signal: AbortSignal) => {
+    const pending = deferred();
+    requests.push({ url, signal, pending });
+    return pending.promise;
+  });
+  const controller = createAudioPrefetchController({
+    playback: () => playback,
+    candidate: () => hasCandidate ? candidate : null,
+    online: () => online,
+    saveData: () => saveData,
+    request,
+    report: (debug) => reports.push(debug),
+  });
+  return {
+    playback,
+    requests,
+    reports,
+    request,
+    controller,
+    setCandidate(next: typeof candidate | null) {
+      if (next) candidate = next;
+      hasCandidate = next !== null;
+    },
+    setOnline(value: boolean) { online = value; },
+    setSaveData(value: boolean) { saveData = value; },
+  };
+};
+
+describe("near-end audio prefetch", () => {
+  it("does nothing before active playback or before the near-end window", () => {
+    const harness = prefetchHarness();
+    harness.controller.evaluate();
+    expect(harness.request).not.toHaveBeenCalled();
+    expect(harness.reports.at(-1)).toEqual({ reason: "not-playing" });
+
+    harness.playback.active = true;
+    harness.playback.currentTime = 79;
+    harness.controller.evaluate();
+    expect(harness.request).not.toHaveBeenCalled();
+    expect(harness.reports.at(-1)).toEqual({ reason: "not-near-end" });
+  });
+
+  it("makes exactly one request for repeated near-end updates", async () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.controller.evaluate();
+    harness.controller.evaluate();
+    harness.playback.currentTime = 99;
+    harness.controller.evaluate();
+
+    expect(harness.request).toHaveBeenCalledTimes(1);
+    expect(harness.requests[0].url).toBe(`/api/audio/${AUDIO_ASSET_VERSION}/bsb/EXO/001.mp3`);
+    harness.requests[0].pending.resolve();
+    await harness.requests[0].pending.promise;
+    expect(harness.reports.at(-1)).toEqual({
+      reason: "ready",
+      url: `/api/audio/${AUDIO_ASSET_VERSION}/bsb/EXO/001.mp3`,
+    });
+
+    harness.controller.evaluate();
+    expect(harness.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits while offline or Save-Data is enabled", () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.setOnline(false);
+    harness.controller.evaluate();
+    expect(harness.request).not.toHaveBeenCalled();
+    expect(harness.reports.at(-1)).toEqual({ reason: "offline" });
+
+    harness.setOnline(true);
+    harness.setSaveData(true);
+    harness.controller.evaluate();
+    expect(harness.request).not.toHaveBeenCalled();
+    expect(harness.reports.at(-1)).toEqual({ reason: "save-data" });
+
+    harness.setSaveData(false);
+    harness.controller.evaluate();
+    expect(harness.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts stale work and can preload the new chapter's successor", async () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.controller.evaluate();
+    const stale = harness.requests[0];
+
+    harness.controller.cancel("chapter-changed");
+    expect(stale.signal.aborted).toBe(true);
+    harness.setCandidate({
+      currentIdentity: "bsb/EXO/001.mp3",
+      nextIdentity: "bsb/LEV/001.mp3",
+      url: `/api/audio/${AUDIO_ASSET_VERSION}/bsb/LEV/001.mp3`,
+    });
+    harness.controller.evaluate();
+    expect(harness.request).toHaveBeenCalledTimes(2);
+
+    // Even a request stub that ignores AbortSignal cannot publish stale ready
+    // state after a chapter/edition change.
+    stale.pending.resolve();
+    await stale.pending.promise;
+    expect(harness.reports.at(-1)).toEqual({
+      reason: "fetching",
+      url: `/api/audio/${AUDIO_ASSET_VERSION}/bsb/LEV/001.mp3`,
+    });
+  });
+
+  it("aborts when playback moves away from the end and does not retry", () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.controller.evaluate();
+    harness.playback.currentTime = 20;
+    harness.controller.evaluate();
+    expect(harness.requests[0].signal.aborted).toBe(true);
+    expect(harness.reports.at(-1)).toEqual({
+      reason: "not-near-end",
+      url: `/api/audio/${AUDIO_ASSET_VERSION}/bsb/EXO/001.mp3`,
+    });
+
+    harness.playback.currentTime = 90;
+    harness.controller.evaluate();
+    expect(harness.request).toHaveBeenCalledTimes(1);
+    expect(harness.reports.at(-1)?.reason).toBe("already-requested");
+  });
+
+  it("keeps failures silent and leaves normal loading as the fallback", async () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.controller.evaluate();
+    harness.requests[0].pending.reject(new Error("network failed"));
+    await expect(harness.requests[0].pending.promise).rejects.toThrow("network failed");
+    await Promise.resolve();
+    expect(harness.reports.at(-1)).toEqual({
+      reason: "failed",
+      url: `/api/audio/${AUDIO_ASSET_VERSION}/bsb/EXO/001.mp3`,
+    });
+  });
+
+  it("does not request when no later supported chapter exists", () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.setCandidate(null);
+    harness.controller.evaluate();
+    expect(harness.request).not.toHaveBeenCalled();
+    expect(harness.reports.at(-1)).toEqual({ reason: "no-next-chapter" });
+  });
+
+  it("aborts an in-flight request on unload", () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.controller.evaluate();
+    harness.controller.cancel("unload");
+    expect(harness.requests[0].signal.aborted).toBe(true);
+    expect(harness.reports.at(-1)?.reason).toBe("unload");
+  });
+
+  it("stays suspended throughout an asynchronous edition change", () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.playback.currentTime = 79;
+    harness.controller.evaluate();
+    expect(harness.request).not.toHaveBeenCalled();
+
+    harness.controller.suspend("chapter-changed");
+    harness.playback.currentTime = 80;
+    harness.controller.evaluate();
+    expect(harness.request).not.toHaveBeenCalled();
+    expect(harness.reports.at(-1)).toEqual({ reason: "chapter-changed" });
+
+    harness.controller.resume();
+    expect(harness.request).toHaveBeenCalledTimes(1);
   });
 });

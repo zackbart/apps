@@ -12,10 +12,19 @@ export default defineConfig({
   reporter: "line",
   use: {
     baseURL: external || local,
-    ...devices["Desktop Chrome"],
-    channel: "chrome",
     serviceWorkers: "allow",
   },
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"], channel: "chrome" },
+    },
+    {
+      name: "webkit-audio-prefetch",
+      testMatch: "**/audio-prefetch.spec.ts",
+      use: { ...devices["Desktop Safari"] },
+    },
+  ],
   webServer: external ? undefined : {
     command: "npm run dev -- --port 8797",
     url: `${local}/health`,
