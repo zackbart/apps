@@ -21,7 +21,7 @@ export default defineConfig({
     },
     {
       name: "webkit-audio-prefetch",
-      testMatch: "**/audio-prefetch.spec.ts",
+      testMatch: ["**/audio-prefetch.spec.ts", "**/offline-audio.spec.ts"],
       use: { ...devices["Desktop Safari"] },
     },
   ],

@@ -9,7 +9,9 @@
 const SHELL_CACHE = "shell-__SHELL_VERSION__";
 const READING_CACHE = "reading-data-v1";
 const FONT_CACHE = "fonts-v1";
-const KNOWN_CACHES = new Set([SHELL_CACHE, READING_CACHE, FONT_CACHE]);
+const OFFLINE_AUDIO_CACHE = "audio-offline-v1";
+const OFFLINE_AUDIO_ASSET_VERSION = "__AUDIO_ASSET_VERSION__";
+const KNOWN_CACHES = new Set([SHELL_CACHE, READING_CACHE, FONT_CACHE, OFFLINE_AUDIO_CACHE]);
 const SHELL_PAGES = new Set(["/", "/about", "/preferences"]);
 
 // A post-build step replaces this array in dist/sw.js with the complete set of
@@ -89,6 +91,14 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+  if (event.data?.type === "offline-audio-capability") {
+    event.ports?.[0]?.postMessage({
+      type: "offline-audio-capability",
+      schema: 1,
+      assetVersion: OFFLINE_AUDIO_ASSET_VERSION,
+    });
+    return;
+  }
   if (event.data?.type !== "cache-font") return;
   const prefix = FONT_PREFIXES[event.data.font];
   if (typeof prefix !== "string") return;
@@ -110,29 +120,103 @@ async function cacheFirst(cacheName, request) {
   return response;
 }
 
+function offlineAudioPath(pathname) {
+  const escapedVersion = OFFLINE_AUDIO_ASSET_VERSION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^/api/audio/${escapedVersion}/(?:bsb|csb|esv|nasb|niv)/[0-9A-Z]{3}/\\d{3}\\.mp3$`).test(pathname);
+}
+
+function offlineByteRange(value, size) {
+  const match = value.match(/^bytes=(\d*)-(\d*)$/);
+  if (!match || (!match[1] && !match[2]) || size <= 0) return null;
+  const rawStart = match[1];
+  const rawEnd = match[2];
+  if (!rawStart) {
+    const suffix = Number(rawEnd);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return null;
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(rawStart);
+  const requestedEnd = rawEnd ? Number(rawEnd) : size - 1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd)
+    || start >= size || requestedEnd < start) return null;
+  return { start, end: Math.min(requestedEnd, size - 1) };
+}
+
+function offlineRangeFailure(headers, size) {
+  headers.set("content-range", `bytes */${size}`);
+  headers.set("content-length", "0");
+  return new Response(null, { status: 416, headers });
+}
+
+async function offlineAudioResponse(request) {
+  const key = new Request(request.url, { method: "GET" });
+  // CacheStorage.match can name a cache without creating it. A normal online
+  // play or a size-only HEAD probe must not manufacture an empty "download".
+  const cached = await caches.match(key, { cacheName: OFFLINE_AUDIO_CACHE });
+  if (!cached) return null;
+
+  const headers = new Headers(cached.headers);
+  headers.set("accept-ranges", "bytes");
+  headers.delete("content-range");
+  const declaredSize = Number(headers.get("content-length"));
+  if (!Number.isSafeInteger(declaredSize) || declaredSize <= 0) return null;
+  headers.set("content-length", String(declaredSize));
+
+  if (request.method === "HEAD") return new Response(null, { status: 200, headers });
+  const rangeHeader = request.headers.get("range");
+  if (!rangeHeader || rangeHeader.includes(",")) {
+    // This cache synthesizes one range. A valid multi-range would require a
+    // multipart body, so ignore it and return the full representation just as
+    // the Worker/R2 fallback does.
+    return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+  }
+
+  const ifRange = request.headers.get("if-range");
+  if (ifRange) {
+    const etag = headers.get("etag");
+    const modified = headers.get("last-modified");
+    if (ifRange !== etag && ifRange !== modified) {
+      return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+    }
+  }
+
+  const range = offlineByteRange(rangeHeader, declaredSize);
+  if (!range) return offlineRangeFailure(headers, declaredSize);
+  const bytes = await cached.arrayBuffer();
+  // A truncated or externally modified Cache entry is not a representation we
+  // can safely range. Fall through to the network while one still exists.
+  if (bytes.byteLength !== declaredSize) return null;
+  const body = bytes.slice(range.start, range.end + 1);
+  headers.set("content-range", `bytes ${range.start}-${range.end}/${declaredSize}`);
+  headers.set("content-length", String(body.byteLength));
+  return new Response(body, { status: 206, headers });
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET") return;
+  if (request.method !== "GET" && request.method !== "HEAD") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate") {
+  if (offlineAudioPath(url.pathname)) {
+    event.respondWith((async () => await offlineAudioResponse(request) ?? fetch(request))());
+  } else if (request.method === "GET" && request.mode === "navigate") {
     // Only static application pages are shell routes. Identity, reset, preview,
     // and unknown navigations must reach the Worker and must never fall back to
     // a cached page carrying the previous reader's local state.
     if (SHELL_PAGES.has(url.pathname)) {
       event.respondWith(cacheFirst(SHELL_CACHE, new Request(new URL(url.pathname, self.location.origin))));
     }
-  } else if (FONT_URL_SET.has(url.pathname)) {
+  } else if (request.method === "GET" && FONT_URL_SET.has(url.pathname)) {
     // Canonicalize the key so query strings cannot create entries that evade
     // the next activation's complete-manifest garbage collection.
     event.respondWith(cacheFirst(FONT_CACHE, new Request(new URL(url.pathname, self.location.origin))));
-  } else if (
+  } else if (request.method === "GET" && (
     url.pathname.startsWith("/_astro/")
     || url.pathname.startsWith("/icons/")
     || url.pathname === "/manifest.webmanifest"
     || url.pathname === "/favicon.svg"
-  ) {
+  )) {
     event.respondWith(cacheFirst(SHELL_CACHE, request));
   }
   // Personalized APIs and every mutation always go to the network. Their

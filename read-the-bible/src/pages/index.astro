@@ -9,6 +9,7 @@ import SeekIcon from "../components/SeekIcon.astro";
 // a circular arrow, and the numeral being off-centre is what made the old
 // hand-drawn pair look homemade. SeekIcon centres it by construction.
 import BookOpen from "@lucide/astro/icons/book-open";
+import Download from "@lucide/astro/icons/download";
 import ListMusic from "@lucide/astro/icons/list-music";
 import Pause from "@lucide/astro/icons/pause";
 import Play from "@lucide/astro/icons/play";
@@ -142,6 +143,21 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   <Sheet id="audio-sheet" label="Choose a chapter to listen to" title="Today’s chapters" metaId="audio-sheet-meta">
     <button slot="title-action" class="sheet-done" id="audio-sheet-done" type="button">Done</button>
     <ol class="audio-queue" id="audio-queue"></ol>
+    <section class="offline-audio" id="offline-audio" aria-labelledby="offline-audio-title" data-state="unavailable">
+      <div class="offline-audio-head">
+        <Download size={18} aria-hidden="true" />
+        <div>
+          <h3 id="offline-audio-title">Offline audio</h3>
+          <strong id="offline-audio-summary" role="status" aria-live="polite">Checking availability…</strong>
+        </div>
+      </div>
+      <p id="offline-audio-detail">All ten chapters stay on this device until you remove them.</p>
+      <progress id="offline-audio-progress" max="1" value="0" aria-label="Audio download progress" hidden></progress>
+      <div class="offline-audio-actions">
+        <button class="action" id="offline-audio-primary" type="button" disabled>Download unavailable</button>
+        <button class="text-button" id="offline-audio-secondary" type="button" hidden>Cancel</button>
+      </div>
+    </section>
   </Sheet>
 
   <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
@@ -179,6 +195,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   } from "../client/reading-cache";
   import { createSheet } from "../client/sheet";
   import { createReadingAudio } from "../client/audio";
+  import { createOfflineAudioDownloads } from "../client/offline-audio";
   import { revealChrome } from "../client/chrome";
   import { startOnboarding } from "../client/onboarding";
 
@@ -221,6 +238,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   let readingReady = false;
   let visiblePayload: ReadingsPayload | null = null;
   let readingAudio: ReturnType<typeof createReadingAudio> | null = null;
+  let offlineAudio: ReturnType<typeof createOfflineAudioDownloads> | null = null;
 
   const pad = (value: number): string => String(value).padStart(2, "0");
 
@@ -417,6 +435,15 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     closeQueue: () => audioSheet?.close(),
   });
 
+  offlineAudio = createOfflineAudioDownloads({
+    root: byId<HTMLElement>("offline-audio"),
+    summary: byId<HTMLElement>("offline-audio-summary"),
+    detail: byId<HTMLElement>("offline-audio-detail"),
+    progress: byId<HTMLProgressElement>("offline-audio-progress"),
+    primary: byId<HTMLButtonElement>("offline-audio-primary"),
+    secondary: byId<HTMLButtonElement>("offline-audio-secondary"),
+  });
+
   // ---------------------------------------------------------------------------
   // Loading
   // ---------------------------------------------------------------------------
@@ -439,6 +466,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     // A translation change re-renders in place; the open chapter stays open.
     showChapter(current, false);
     readingAudio?.readingsChanged();
+    void offlineAudio?.sync(data.date, data.dateLabel, data.translation, readings);
     // Only the sentence is replaced, never the paragraph, so the colophon's
     // quieter treatment survives a translation change.
     translationNote.innerHTML = `Scripture from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
