@@ -5,8 +5,16 @@ import { AUDIO_ASSET_VERSION, audioObjectKey, type AudioTranslation } from "./au
 // license and rollout policy have been reviewed.
 export const EDGE_CACHE_AUDIO_TRANSLATIONS = ["bsb", "csb", "esv", "nasb", "niv"] as const satisfies readonly AudioTranslation[];
 
-const ESCAPED_AUDIO_ASSET_VERSION = AUDIO_ASSET_VERSION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const AUDIO_ROUTE = new RegExp(`^/api/audio/(?:${ESCAPED_AUDIO_ASSET_VERSION}/)?(${EDGE_CACHE_AUDIO_TRANSLATIONS.join("|")})/([0-9A-Z]{3})/(\\d{3})\\.mp3$`);
+// Keep the immediately previous preview namespace readable while installed
+// shells update. Its bytes are identical to the promoted canonical corpus;
+// new shells use AUDIO_ASSET_VERSION so stale staging-era edge metadata cannot
+// follow them. The original unversioned route remains the older compatibility
+// path. No arbitrary version is accepted.
+const AUDIO_ASSET_VERSION_ALIASES = [AUDIO_ASSET_VERSION, "2026-08-32k"] as const;
+const ESCAPED_AUDIO_ASSET_VERSIONS = AUDIO_ASSET_VERSION_ALIASES
+  .map((version) => version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .join("|");
+const AUDIO_ROUTE = new RegExp(`^/api/audio/(?:(?:${ESCAPED_AUDIO_ASSET_VERSIONS})/)?(${EDGE_CACHE_AUDIO_TRANSLATIONS.join("|")})/([0-9A-Z]{3})/(\\d{3})\\.mp3$`);
 
 // Transition policy for #43: Cloudflare may retain complete objects for a day,
 // while browsers must revalidate. Do not add a long browser TTL or `immutable`

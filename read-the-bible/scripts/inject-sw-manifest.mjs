@@ -5,6 +5,7 @@ const dist = new URL("../dist/", import.meta.url);
 const astro = new URL("_astro/", dist);
 const serviceWorker = new URL("sw.js", dist);
 const sourceRoot = new URL("../src/", import.meta.url);
+const audioSource = new URL("audio.ts", sourceRoot);
 
 const emitted = await readdir(astro);
 const assets = emitted
@@ -29,8 +30,9 @@ const coreFonts = coreFontPrefixes.map((prefix) => {
   return matches[0];
 }).sort();
 
+const shellPageUrls = ["/", "/about", "/preferences"];
 const shellUrls = [...new Set([
-  "/", "/about", "/preferences", "/manifest.webmanifest", "/favicon.svg",
+  ...shellPageUrls, "/manifest.webmanifest", "/favicon.svg",
   "/icons/icon-192.png", "/icons/icon-monochrome-512.png",
   ...assets,
 ])].sort();
@@ -39,7 +41,7 @@ const shellUrls = [...new Set([
 // exist. Route URLs map to Astro's file-format output.
 const releaseEntries = [];
 const fileForUrl = (url) => url === "/" ? "index.html"
-  : ["/about", "/preferences"].includes(url) ? `${url.slice(1)}.html`
+  : shellPageUrls.includes(url) ? `${url.slice(1)}.html`
     : url.slice(1);
 
 let shellBytes = 0;
@@ -75,6 +77,9 @@ await addSourceEntries(sourceRoot, "source");
 releaseEntries.push({ url: "source/public/sw.js", contents: await readFile(serviceWorker) });
 
 const source = await readFile(serviceWorker, "utf8");
+const audioSourceText = await readFile(audioSource, "utf8");
+const audioVersion = audioSourceText.match(/export const AUDIO_ASSET_VERSION = "([^"]+)";/)?.[1];
+if (!audioVersion) throw new Error("AUDIO_ASSET_VERSION is missing from src/audio.ts");
 const injectArray = (input, marker, urls) => {
   const markerAt = input.indexOf(marker);
   if (markerAt < 0) throw new Error(`Service-worker marker is missing: ${marker}`);
@@ -88,8 +93,14 @@ const shellVersion = releaseVersion(releaseEntries);
 let withManifest = injectArray(source, "/* __PRECACHE_MANIFEST__ */", shellUrls);
 withManifest = injectArray(withManifest, "/* __CORE_FONT_MANIFEST__ */", coreFonts);
 withManifest = injectArray(withManifest, "/* __FONT_MANIFEST__ */", fonts);
-const output = withManifest.replace("__SHELL_VERSION__", shellVersion);
-if (output === withManifest) throw new Error("Service-worker shell version token is missing");
+if (!withManifest.includes("__SHELL_VERSION__")) throw new Error("Service-worker shell version token is missing");
+if (!withManifest.includes("__AUDIO_ASSET_VERSION__")) throw new Error("Service-worker audio version token is missing");
+const output = withManifest
+  .replace("__SHELL_VERSION__", shellVersion)
+  .replace("__AUDIO_ASSET_VERSION__", audioVersion);
+if (output.includes("__SHELL_VERSION__") || output.includes("__AUDIO_ASSET_VERSION__")) {
+  throw new Error("Service-worker build tokens were not fully replaced");
+}
 await writeFile(serviceWorker, output);
 
 // Astro emits the same placeholder on every BaseLayout page. Replacing it
@@ -98,14 +109,21 @@ await writeFile(serviceWorker, output);
 // CSS, client, or service-worker release under the same build-wide value.
 const buildToken = "__RTB_BUILD_VERSION__";
 let injectedPages = 0;
+const stampedShellPages = new Set();
 for (const file of (await readdir(dist)).filter((name) => name.endsWith(".html"))) {
   const page = new URL(file, dist);
   const html = await readFile(page, "utf8");
   if (!html.includes(buildToken)) continue;
   await writeFile(page, html.replaceAll(buildToken, shellVersion));
   injectedPages += 1;
+  const shellPage = shellPageUrls.find((url) => fileForUrl(url) === file);
+  if (shellPage) stampedShellPages.add(shellPage);
 }
 if (injectedPages === 0) throw new Error("No page carried the app build placeholder");
+const unstampedShellPages = shellPageUrls.filter((url) => !stampedShellPages.has(url));
+if (unstampedShellPages.length > 0) {
+  throw new Error(`Shell pages missing the app build placeholder: ${unstampedShellPages.join(", ")}`);
+}
 
 const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 console.log(

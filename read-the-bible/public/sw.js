@@ -7,9 +7,12 @@
 // in the shell precache. A waiting worker therefore installs into its own cache
 // and cannot mix a new release into the active worker's shell.
 const SHELL_CACHE = "shell-__SHELL_VERSION__";
+const SHELL_VERSION = SHELL_CACHE.slice("shell-".length);
 const READING_CACHE = "reading-data-v1";
 const FONT_CACHE = "fonts-v1";
-const KNOWN_CACHES = new Set([SHELL_CACHE, READING_CACHE, FONT_CACHE]);
+const OFFLINE_AUDIO_CACHE = "audio-offline-v1";
+const OFFLINE_AUDIO_ASSET_VERSION = "__AUDIO_ASSET_VERSION__";
+const KNOWN_CACHES = new Set([SHELL_CACHE, READING_CACHE, FONT_CACHE, OFFLINE_AUDIO_CACHE]);
 const SHELL_PAGES = new Set(["/", "/about", "/preferences"]);
 
 // A post-build step replaces this array in dist/sw.js with the complete set of
@@ -58,19 +61,54 @@ async function migrateCurrentFontsFromOldShells() {
   }
 }
 
+function cachedPageBuildVersion(html) {
+  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = match[0];
+    const name = tag.match(/\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    if ((name?.[1] ?? name?.[2]) !== "read-the-bible-build") continue;
+    const content = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    return content?.[1] ?? content?.[2] ?? null;
+  }
+  return null;
+}
+
+async function installShell() {
+  try {
+    const cache = await caches.open(SHELL_CACHE);
+    // A browser HTTP-cache entry can outlive a transient split deploy. Force
+    // revalidation, then use each shell page's injected build marker to prove
+    // that all cached HTML came from the same release as this worker.
+    const requests = PRECACHE_URLS.map((url) => new Request(
+      new URL(url, self.location.origin),
+      { cache: "reload" },
+    ));
+    await cache.addAll(requests);
+
+    for (const pathname of SHELL_PAGES) {
+      const page = await cache.match(new Request(new URL(pathname, self.location.origin)));
+      const foundVersion = page ? cachedPageBuildVersion(await page.text()) : null;
+      if (foundVersion !== SHELL_VERSION) {
+        throw new Error(
+          `Shell build mismatch for ${pathname}: expected ${SHELL_VERSION}, found ${foundVersion ?? "missing"}`,
+        );
+      }
+    }
+
+    // Run the one-time old-shell migration while this worker is still
+    // installing. Quota/copy failure therefore rejects installation and
+    // leaves the prior active worker and its shell cache authoritative.
+    await migrateCurrentFontsFromOldShells();
+    await addMissing(FONT_CACHE, CORE_FONT_URLS);
+  } catch (error) {
+    // Never leave an incomplete or cross-release cache under this worker's
+    // cache name. A later browser retry starts from a clean shell.
+    await caches.delete(SHELL_CACHE);
+    throw error;
+  }
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    Promise.all([
-      caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE_URLS)),
-      (async () => {
-        // Run the one-time old-shell migration while this worker is still
-        // installing. Quota/copy failure therefore rejects installation and
-        // leaves the prior active worker and its shell cache authoritative.
-        await migrateCurrentFontsFromOldShells();
-        await addMissing(FONT_CACHE, CORE_FONT_URLS);
-      })(),
-    ]),
-  );
+  event.waitUntil(installShell());
 });
 
 self.addEventListener("activate", (event) => {
@@ -89,6 +127,14 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+  if (event.data?.type === "offline-audio-capability") {
+    event.ports?.[0]?.postMessage({
+      type: "offline-audio-capability",
+      schema: 1,
+      assetVersion: OFFLINE_AUDIO_ASSET_VERSION,
+    });
+    return;
+  }
   if (event.data?.type !== "cache-font") return;
   const prefix = FONT_PREFIXES[event.data.font];
   if (typeof prefix !== "string") return;
@@ -110,29 +156,103 @@ async function cacheFirst(cacheName, request) {
   return response;
 }
 
+function offlineAudioPath(pathname) {
+  const escapedVersion = OFFLINE_AUDIO_ASSET_VERSION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^/api/audio/${escapedVersion}/(?:bsb|csb|esv|nasb|niv)/[0-9A-Z]{3}/\\d{3}\\.mp3$`).test(pathname);
+}
+
+function offlineByteRange(value, size) {
+  const match = value.match(/^bytes=(\d*)-(\d*)$/);
+  if (!match || (!match[1] && !match[2]) || size <= 0) return null;
+  const rawStart = match[1];
+  const rawEnd = match[2];
+  if (!rawStart) {
+    const suffix = Number(rawEnd);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return null;
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(rawStart);
+  const requestedEnd = rawEnd ? Number(rawEnd) : size - 1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd)
+    || start >= size || requestedEnd < start) return null;
+  return { start, end: Math.min(requestedEnd, size - 1) };
+}
+
+function offlineRangeFailure(headers, size) {
+  headers.set("content-range", `bytes */${size}`);
+  headers.set("content-length", "0");
+  return new Response(null, { status: 416, headers });
+}
+
+async function offlineAudioResponse(request) {
+  const key = new Request(request.url, { method: "GET" });
+  // CacheStorage.match can name a cache without creating it. A normal online
+  // play or a size-only HEAD probe must not manufacture an empty "download".
+  const cached = await caches.match(key, { cacheName: OFFLINE_AUDIO_CACHE });
+  if (!cached) return null;
+
+  const headers = new Headers(cached.headers);
+  headers.set("accept-ranges", "bytes");
+  headers.delete("content-range");
+  const declaredSize = Number(headers.get("content-length"));
+  if (!Number.isSafeInteger(declaredSize) || declaredSize <= 0) return null;
+  headers.set("content-length", String(declaredSize));
+
+  if (request.method === "HEAD") return new Response(null, { status: 200, headers });
+  const rangeHeader = request.headers.get("range");
+  if (!rangeHeader || rangeHeader.includes(",")) {
+    // This cache synthesizes one range. A valid multi-range would require a
+    // multipart body, so ignore it and return the full representation just as
+    // the Worker/R2 fallback does.
+    return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+  }
+
+  const ifRange = request.headers.get("if-range");
+  if (ifRange) {
+    const etag = headers.get("etag");
+    const modified = headers.get("last-modified");
+    if (ifRange !== etag && ifRange !== modified) {
+      return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+    }
+  }
+
+  const range = offlineByteRange(rangeHeader, declaredSize);
+  if (!range) return offlineRangeFailure(headers, declaredSize);
+  const bytes = await cached.arrayBuffer();
+  // A truncated or externally modified Cache entry is not a representation we
+  // can safely range. Fall through to the network while one still exists.
+  if (bytes.byteLength !== declaredSize) return null;
+  const body = bytes.slice(range.start, range.end + 1);
+  headers.set("content-range", `bytes ${range.start}-${range.end}/${declaredSize}`);
+  headers.set("content-length", String(body.byteLength));
+  return new Response(body, { status: 206, headers });
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET") return;
+  if (request.method !== "GET" && request.method !== "HEAD") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate") {
+  if (offlineAudioPath(url.pathname)) {
+    event.respondWith((async () => await offlineAudioResponse(request) ?? fetch(request))());
+  } else if (request.method === "GET" && request.mode === "navigate") {
     // Only static application pages are shell routes. Identity, reset, preview,
     // and unknown navigations must reach the Worker and must never fall back to
     // a cached page carrying the previous reader's local state.
     if (SHELL_PAGES.has(url.pathname)) {
       event.respondWith(cacheFirst(SHELL_CACHE, new Request(new URL(url.pathname, self.location.origin))));
     }
-  } else if (FONT_URL_SET.has(url.pathname)) {
+  } else if (request.method === "GET" && FONT_URL_SET.has(url.pathname)) {
     // Canonicalize the key so query strings cannot create entries that evade
     // the next activation's complete-manifest garbage collection.
     event.respondWith(cacheFirst(FONT_CACHE, new Request(new URL(url.pathname, self.location.origin))));
-  } else if (
+  } else if (request.method === "GET" && (
     url.pathname.startsWith("/_astro/")
     || url.pathname.startsWith("/icons/")
     || url.pathname === "/manifest.webmanifest"
     || url.pathname === "/favicon.svg"
-  ) {
+  )) {
     event.respondWith(cacheFirst(SHELL_CACHE, request));
   }
   // Personalized APIs and every mutation always go to the network. Their
