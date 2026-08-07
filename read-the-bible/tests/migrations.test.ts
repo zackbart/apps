@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { unstable_splitSqlQuery } from "wrangler";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MIGRATIONS = join(ROOT, "migrations");
@@ -53,6 +54,22 @@ type LegacyProgress = {
 };
 
 describe("reading-plan migration", () => {
+  it("keeps pending migrations separable by Wrangler's remote D1 parser", () => {
+    for (const file of migrationFiles().slice(13)) {
+      const migration = readFileSync(join(MIGRATIONS, file), "utf8");
+      const ledger = `INSERT INTO d1_migrations (name) VALUES ('${file}');`;
+      const statements = unstable_splitSqlQuery(`${migration}\n${ledger}`);
+
+      // Wrangler/D1 only recognizes a nested CASE terminator when END is
+      // separated from the following comma or semicolon by whitespace.
+      expect(migration, file).not.toMatch(/\bEND,/);
+      expect(migration, file).not.toMatch(/^\s+END;/m);
+      expect(statements.at(-1), file).toBe(
+        `INSERT INTO d1_migrations (name) VALUES ('${file}')`,
+      );
+    }
+  });
+
   it("converts legacy in-flight claims to terminal attempted leases", () => {
     const db = database();
     try {

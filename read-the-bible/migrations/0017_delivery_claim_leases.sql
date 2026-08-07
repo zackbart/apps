@@ -27,7 +27,7 @@ INSERT INTO delivery_claims (
   status, claimed_at, lease_expires_at, finished_at
 )
 SELECT surface, destination_id, delivery_date, reader_id, plan_id, plan_revision,
-       CASE status WHEN 'claimed' THEN 'attempted' ELSE status END,
+       CASE status WHEN 'claimed' THEN 'attempted' ELSE status END ,
        claimed_at, datetime(claimed_at, '+10 minutes'), finished_at
 FROM delivery_claims_unleased;
 

@@ -47,7 +47,7 @@ BEGIN
       WHEN 8 THEN 'history'
       WHEN 9 THEN 'prophets'
       WHEN 10 THEN 'acts'
-    END,
+    END ,
     NEW.position, NEW.anchor_date, NEW.completed_count, NEW.updated_at
   )
   ON CONFLICT (reader_id, plan_id, track_id) DO UPDATE SET
@@ -82,7 +82,7 @@ BEGIN
       WHEN 8 THEN 'history'
       WHEN 9 THEN 'prophets'
       WHEN 10 THEN 'acts'
-    END,
+    END ,
     NEW.position, NEW.anchor_date, NEW.completed_count, NEW.updated_at
   )
   ON CONFLICT (reader_id, plan_id, track_id) DO UPDATE SET
@@ -115,7 +115,7 @@ BEGIN
       WHEN 8 THEN 'history'
       WHEN 9 THEN 'prophets'
       WHEN 10 THEN 'acts'
-    END;
+    END ;
   UPDATE reader_plans SET
     day_position = 0,
     anchor_date = (SELECT MAX(anchor_date) FROM progress WHERE reader_id = OLD.reader_id),
