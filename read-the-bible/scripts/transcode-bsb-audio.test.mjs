@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
@@ -7,15 +7,22 @@ import {
   CANONICAL_AUDIO,
   EXPECTED_CHAPTERS,
   STALE_ATOMIC_TEMP_MS,
+  assertSafeAcquisitionPaths,
   assertSafePaths,
   atomicWriteJson,
   canonicalIssues,
   compareKeys,
+  corpusFilePath,
   expectedBsbFiles,
   inspectAudio,
+  loadSourceManifest,
   run,
+  sha256,
+  sourceManifestDocument,
   unexpectedStageFiles,
+  verifySourceManifest,
 } from "./bsb-transcode-lib.mjs";
+import { acquireBsbAudio, parseAcquireArguments } from "./acquire-bsb-audio.mjs";
 import { parseArguments, runWorkflow } from "./transcode-bsb-audio.mjs";
 
 test("the production plan contains exactly the canonical 1,189 BSB keys", () => {
@@ -33,6 +40,8 @@ test("argument parsing rejects ambiguous or excessive execution", () => {
   assert.throws(() => parseArguments(["--dry-run", "--verify-only"]));
   assert.throws(() => parseArguments(["--concurrency", "9"]));
   assert.throws(() => parseArguments(["--source", "value", "--unknown"]));
+  assert.throws(() => parseAcquireArguments(["--concurrency", "0"]));
+  assert.throws(() => parseAcquireArguments(["--source", "value", "--unknown"]));
 });
 
 test("path safeguards reject overlap and control files in either audio tree", async () => {
@@ -53,6 +62,33 @@ test("path safeguards reject overlap and control files in either audio tree", as
     await assert.rejects(() => assertSafePaths(
       source, resolve(root, "stage"), resolve(root, "control.json"), resolve(root, "control.json"),
     ));
+    await assert.rejects(
+      () => assertSafePaths(source, resolve(root, "stage"), resolve(root, "manifest.json"), null, resolve(source, "source.json")),
+      /Source manifest must live outside/,
+    );
+    await assert.rejects(() => assertSafePaths("/", resolve(root, "stage"), resolve(root, "manifest.json")), /unsafe source/);
+    await assert.rejects(() => assertSafePaths(source, "/", resolve(root, "manifest.json")), /unsafe stage/);
+    await assert.rejects(
+      () => assertSafePaths(process.env.HOME, resolve(root, "stage"), resolve(root, "manifest.json")),
+      /unsafe source/,
+    );
+    await assert.rejects(
+      () => assertSafePaths(source, process.env.HOME, resolve(root, "manifest.json")),
+      /unsafe stage/,
+    );
+    await assert.rejects(() => assertSafeAcquisitionPaths("/", resolve(root, "source.json")), /unsafe source/);
+    await assert.rejects(
+      () => assertSafeAcquisitionPaths(process.env.HOME, resolve(root, "source.json")),
+      /unsafe source/,
+    );
+    await assert.rejects(
+      () => assertSafeAcquisitionPaths(source, resolve(source, "source.json")),
+      /must live outside/,
+    );
+    const sibling = resolve(root, "source-sibling");
+    const accepted = await assertSafePaths(source, sibling, resolve(root, "manifest.json"));
+    assert.ok(accepted.stage.endsWith("/source-sibling"));
+    assert.throws(() => corpusFilePath(source, { relativePath: "../escape.mp3" }), /invalid corpus relative path/);
     await symlink(root, resolve(root, "linked-parent"));
     await assert.rejects(() => assertSafePaths(source, resolve(root, "linked-parent/stage"), resolve(root, "manifest.json")));
   } finally {
@@ -90,20 +126,316 @@ const generateSource = async (file, frequency = 440) => {
   ]);
 };
 
+const writeFixtureSourceManifest = async (source, manifest, fixtures = fixtureChapters) => {
+  const bindings = new Map();
+  for (const fixture of fixtures) {
+    const file = resolve(source, fixture.relativePath);
+    const details = await stat(file);
+    bindings.set(fixture.key, {
+      relativePath: fixture.relativePath,
+      bytes: details.size,
+      sha256: await sha256(file),
+    });
+  }
+  await atomicWriteJson(manifest, sourceManifestDocument(bindings, fixtures.length));
+  return manifest;
+};
+
+test("acquisition uses direct argv, replaces unbound files, and reuses only trusted bindings", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "bsb-acquire-argv-"));
+  const source = resolve(root, "source with spaces;not-shell");
+  const sourceManifest = resolve(root, "source manifest.json");
+  const fakeWrangler = resolve(root, "fake wrangler;safe");
+  const argvLog = resolve(root, "argv.jsonl");
+  const fixture = [fixtureChapters[0]];
+  try {
+    await mkdir(dirname(resolve(source, fixture[0].relativePath)), { recursive: true });
+    await writeFile(resolve(source, fixture[0].relativePath), "untrusted existing bytes");
+    await writeFile(fakeWrangler, `#!/usr/bin/env node
+const { appendFileSync, writeFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify(args) + "\\n");
+writeFileSync(args[args.indexOf("--file") + 1], "trusted R2 bytes");
+`);
+    await chmod(fakeWrangler, 0o700);
+
+    const options = {
+      source, sourceManifest, wrangler: fakeWrangler, concurrency: 1, allowFixtureCorpus: true,
+    };
+    const first = await acquireBsbAudio(options, fixture);
+    assert.equal(first.acquired, 1);
+    assert.equal(first.reused, 0);
+    assert.equal(await readFile(resolve(source, fixture[0].relativePath), "utf8"), "trusted R2 bytes");
+    const calls = (await readFile(argvLog, "utf8")).trim().split("\n").map(JSON.parse);
+    assert.deepEqual(calls, [[
+      "r2", "object", "get", `readthebible-audio/${fixture[0].key}`,
+      "--remote", "--file", `${resolve(first.source, fixture[0].relativePath)}.downloading`,
+    ]]);
+
+    const second = await acquireBsbAudio(options, fixture);
+    assert.equal(second.acquired, 0);
+    assert.equal(second.reused, 1);
+    assert.equal((await readFile(argvLog, "utf8")).trim().split("\n").length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("acquisition resumes safely on either side of rename and checkpoint", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "bsb-acquire-crash-"));
+  const fixture = [fixtureChapters[0]];
+  const downloadObject = async ({ key, temporary }) => {
+    await writeFile(temporary, `downloaded:${key}`);
+  };
+  try {
+    const beforeCheckpointSource = resolve(root, "before-checkpoint-source");
+    const beforeCheckpointManifest = resolve(root, "before-checkpoint.json");
+    const options = {
+      source: beforeCheckpointSource,
+      sourceManifest: beforeCheckpointManifest,
+      concurrency: 1,
+      allowFixtureCorpus: true,
+    };
+    let renamed = false;
+    await assert.rejects(
+      () => acquireBsbAudio(options, fixture, {
+        downloadObject,
+        afterRename: async () => {
+          if (!renamed) { renamed = true; throw new Error("simulated crash after rename"); }
+        },
+      }),
+      /simulated crash after rename/,
+    );
+    assert.equal(await readFile(resolve(beforeCheckpointSource, fixture[0].relativePath), "utf8"), `downloaded:${fixture[0].key}`);
+    await assert.rejects(() => stat(beforeCheckpointManifest), { code: "ENOENT" });
+    let reacquired = 0;
+    const resumed = await acquireBsbAudio(options, fixture, {
+      downloadObject: async (input) => { reacquired += 1; await downloadObject(input); },
+    });
+    assert.equal(reacquired, 1);
+    assert.equal(resumed.acquired, 1);
+
+    const afterCheckpointSource = resolve(root, "after-checkpoint-source");
+    const afterCheckpointManifest = resolve(root, "after-checkpoint.json");
+    const afterOptions = {
+      ...options,
+      source: afterCheckpointSource,
+      sourceManifest: afterCheckpointManifest,
+    };
+    await assert.rejects(
+      () => acquireBsbAudio(afterOptions, fixture, {
+        downloadObject,
+        afterCheckpoint: async () => { throw new Error("simulated crash after checkpoint"); },
+      }),
+      /simulated crash after checkpoint/,
+    );
+    assert.equal((await loadSourceManifest(afterCheckpointManifest, fixture)).size, 1);
+    const afterResume = await acquireBsbAudio(afterOptions, fixture, {
+      downloadObject: async () => { throw new Error("bound file must not be downloaded"); },
+    });
+    assert.equal(afterResume.reused, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("acquisition hard-fails when a bound source changes", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "bsb-acquire-binding-"));
+  const fixture = [fixtureChapters[0]];
+  const source = resolve(root, "source");
+  const sourceManifest = resolve(root, "source.json");
+  const options = { source, sourceManifest, concurrency: 1, allowFixtureCorpus: true };
+  try {
+    await acquireBsbAudio(options, fixture, {
+      downloadObject: async ({ temporary }) => writeFile(temporary, "original bytes"),
+    });
+    await writeFile(resolve(source, fixture[0].relativePath), "changed! bytes");
+    await assert.rejects(
+      () => acquireBsbAudio(options, fixture, {
+        downloadObject: async () => { throw new Error("must not reacquire a bound file"); },
+      }),
+      /source does not match the trusted acquisition manifest/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("acquisition bounds concurrency, stops scheduling, and drains in-flight failures", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "bsb-acquire-drain-"));
+  const fixtures = [
+    fixtureChapters[0],
+    fixtureChapters[1],
+    { key: "bsb/GEN/002.mp3", bookCode: "GEN", chapter: 2, relativePath: "GEN/002.mp3" },
+  ];
+  let active = 0;
+  let maximumActive = 0;
+  const started = [];
+  const finished = [];
+  try {
+    await assert.rejects(
+      () => acquireBsbAudio({
+        source: resolve(root, "source"),
+        sourceManifest: resolve(root, "source.json"),
+        concurrency: 2,
+        allowFixtureCorpus: true,
+      }, fixtures, {
+        downloadObject: async ({ item, temporary }) => {
+          active += 1;
+          maximumActive = Math.max(maximumActive, active);
+          started.push(item.key);
+          try {
+            await new Promise((resolveDelay) => setTimeout(resolveDelay, item === fixtures[0] ? 10 : 40));
+            if (item === fixtures[0]) throw new Error("first download failed");
+            await writeFile(temporary, item.key);
+          } finally {
+            active -= 1;
+            finished.push(item.key);
+          }
+        },
+      }),
+      /first download failed/,
+    );
+    assert.equal(maximumActive, 2);
+    assert.equal(active, 0);
+    assert.deepEqual(new Set(started), new Set(fixtures.slice(0, 2).map(({ key }) => key)));
+    assert.deepEqual(new Set(finished), new Set(started));
+    assert.ok(!started.includes(fixtures[2].key));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("source manifests reject missing, wrong, and extra bindings", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "bsb-source-manifest-negative-"));
+  const source = resolve(root, "source");
+  const sourceManifest = resolve(root, "source.json");
+  try {
+    for (const [index, fixture] of fixtureChapters.entries()) {
+      await generateSource(resolve(source, fixture.relativePath), 440 + index * 110);
+    }
+    await writeFixtureSourceManifest(source, sourceManifest);
+    const valid = JSON.parse(await readFile(sourceManifest, "utf8"));
+
+    await atomicWriteJson(sourceManifest, {
+      ...valid,
+      complete: false,
+      entries: valid.entries.slice(0, 1),
+    });
+    await assert.rejects(
+      () => verifySourceManifest(source, sourceManifest, fixtureChapters),
+      /Source manifest is incomplete/,
+    );
+
+    await atomicWriteJson(sourceManifest, {
+      ...valid,
+      entries: valid.entries.map((entry, index) => index === 0 ? { ...entry, sha256: "0".repeat(64) } : entry),
+    });
+    await assert.rejects(
+      () => verifySourceManifest(source, sourceManifest, fixtureChapters),
+      /source does not match the trusted acquisition manifest/,
+    );
+
+    await atomicWriteJson(sourceManifest, {
+      ...valid,
+      complete: false,
+      entries: [...valid.entries, {
+        key: "bsb/GEN/002.mp3",
+        relativePath: "GEN/002.mp3",
+        sha256: "1".repeat(64),
+        bytes: 1,
+      }],
+    });
+    await assert.rejects(
+      () => loadSourceManifest(sourceManifest, fixtureChapters),
+      /wrong, extra, or duplicate binding/,
+    );
+
+    await rm(sourceManifest);
+    const untouchedStage = resolve(root, "untouched-stage");
+    await assert.rejects(
+      () => runWorkflow({
+        source,
+        sourceManifest,
+        stage: untouchedStage,
+        concurrency: 1,
+        ffmpeg: "ffmpeg",
+        ffprobe: "ffprobe",
+        allowFixtureCorpus: true,
+      }, fixtureChapters),
+      /Source manifest is required/,
+    );
+    await assert.rejects(() => stat(untouchedStage), { code: "ENOENT" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an equal-duration source swap is rejected before the stage is touched", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "bsb-source-swap-"));
+  const origin = resolve(root, "origin-fixtures");
+  const source = resolve(root, "source");
+  const sourceManifest = resolve(root, "source.json");
+  const stage = resolve(root, "stage");
+  try {
+    for (const [index, fixture] of fixtureChapters.entries()) {
+      await generateSource(resolve(origin, fixture.relativePath), 330 + index * 330);
+    }
+    await acquireBsbAudio({
+      source,
+      sourceManifest,
+      concurrency: 2,
+      allowFixtureCorpus: true,
+    }, fixtureChapters, {
+      downloadObject: async ({ item, temporary }) => {
+        await writeFile(temporary, await readFile(resolve(origin, item.relativePath)));
+      },
+    });
+    const first = resolve(source, fixtureChapters[0].relativePath);
+    const second = resolve(source, fixtureChapters[1].relativePath);
+    const swap = resolve(root, "swap.mp3");
+    await rename(first, swap);
+    await rename(second, first);
+    await rename(swap, second);
+
+    await assert.rejects(
+      () => runWorkflow({
+        source,
+        sourceManifest,
+        stage,
+        manifest: resolve(root, "output.json"),
+        concurrency: 1,
+        ffmpeg: "ffmpeg",
+        ffprobe: "ffprobe",
+        allowFixtureCorpus: true,
+      }, fixtureChapters),
+      /source does not match the trusted acquisition manifest/,
+    );
+    await assert.rejects(() => stat(stage), { code: "ENOENT" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("tiny corpus transcodes, validates, resumes, dry-runs, and rejects extras", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "bsb-transcode-integration-"));
   const source = resolve(root, "source");
   const stage = resolve(root, "stage");
   const dryStage = resolve(root, "dry-stage");
   const manifest = resolve(root, "manifest.json");
+  const sourceManifest = resolve(root, "source-manifest.json");
   const fixtures = fixtureChapters;
   try {
     for (const [index, fixture] of fixtures.entries()) {
       const file = resolve(source, fixture.relativePath);
       await generateSource(file, 440 + index * 110);
     }
+    await writeFixtureSourceManifest(source, sourceManifest, fixtures);
 
-    const options = { source, stage, manifest, concurrency: 2, ffmpeg: "ffmpeg", ffprobe: "ffprobe", allowFixtureCorpus: true };
+    const options = {
+      source, sourceManifest, stage, manifest, concurrency: 2,
+      ffmpeg: "ffmpeg", ffprobe: "ffprobe", allowFixtureCorpus: true,
+    };
     const first = await runWorkflow(options, fixtures);
     assert.equal(first.valid, true);
     assert.equal(first.summary.transcoded, 2);
@@ -148,12 +480,15 @@ test("checkpoint provenance rejects swapped equal-duration chapters in resume an
   const stage = resolve(root, "stage");
   const manifest = resolve(root, "manifest.json");
   const checkpoint = resolve(root, "checkpoint.json");
+  const sourceManifest = resolve(root, "source-manifest.json");
   try {
     for (const [index, fixture] of fixtureChapters.entries()) {
       await generateSource(resolve(source, fixture.relativePath), 330 + index * 330);
     }
+    await writeFixtureSourceManifest(source, sourceManifest);
     const options = {
-      source, stage, manifest, checkpoint, concurrency: 2, ffmpeg: "ffmpeg", ffprobe: "ffprobe", allowFixtureCorpus: true,
+      source, sourceManifest, stage, manifest, checkpoint, concurrency: 2,
+      ffmpeg: "ffmpeg", ffprobe: "ffprobe", allowFixtureCorpus: true,
     };
     await runWorkflow(options, fixtureChapters);
     const first = resolve(stage, fixtureChapters[0].relativePath);
@@ -181,14 +516,17 @@ test("a durable partial checkpoint safely resumes after interruption", async () 
   const stage = resolve(root, "stage");
   const manifest = resolve(root, "manifest.json");
   const checkpoint = resolve(root, "checkpoint.json");
+  const sourceManifest = resolve(root, "source-manifest.json");
   const options = {
-    source, stage, manifest, checkpoint, concurrency: 1, ffmpeg: "ffmpeg", ffprobe: "ffprobe", allowFixtureCorpus: true,
+    source, sourceManifest, stage, manifest, checkpoint, concurrency: 1,
+    ffmpeg: "ffmpeg", ffprobe: "ffprobe", allowFixtureCorpus: true,
   };
   try {
     await generateSource(resolve(source, fixtureChapters[0].relativePath));
     const broken = resolve(source, fixtureChapters[1].relativePath);
     await mkdir(dirname(broken), { recursive: true });
     await writeFile(broken, "interrupted download");
+    await writeFixtureSourceManifest(source, sourceManifest);
     await assert.rejects(() => runWorkflow(options, fixtureChapters), /ffprobe exited/);
     const partial = JSON.parse(await readFile(checkpoint, "utf8"));
     assert.equal(partial.complete, false);
@@ -196,6 +534,7 @@ test("a durable partial checkpoint safely resumes after interruption", async () 
     const completedBefore = await stat(resolve(stage, fixtureChapters[0].relativePath));
 
     await generateSource(broken, 880);
+    await writeFixtureSourceManifest(source, sourceManifest);
     const resumed = await runWorkflow(options, fixtureChapters);
     const completedAfter = await stat(resolve(stage, fixtureChapters[0].relativePath));
     assert.equal(resumed.summary.reused, 1);

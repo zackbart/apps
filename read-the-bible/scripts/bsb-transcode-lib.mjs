@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, rename, rm } from "node:fs/promises";
-import { basename, dirname, relative, resolve, sep } from "node:path";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from "node:fs/promises";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { audioObjectKey } from "../src/audio.ts";
 import { LISTS } from "../src/plan.ts";
@@ -10,6 +10,9 @@ export const EXPECTED_CHAPTERS = 1_189;
 export const DURATION_TOLERANCE_SECONDS = 0.1;
 export const MAX_CONTAINER_OVERHEAD_BYTES = 4_096;
 export const STALE_ATOMIC_TEMP_MS = 5 * 60 * 1_000;
+export const AUDIO_BUCKET = "readthebible-audio";
+export const SOURCE_MANIFEST_KIND = "bsb-r2-source-acquisition";
+export const HASH_PATTERN = /^[0-9a-f]{64}$/;
 export const CANONICAL_AUDIO = Object.freeze({
   container: "mp3",
   codec: "mp3",
@@ -43,6 +46,26 @@ export function expectedBsbFiles() {
   return files;
 }
 
+export function validateExpectedFiles(expected, { allowFixtureCorpus = false } = {}) {
+  if (!Array.isArray(expected) || (!allowFixtureCorpus && expected.length !== EXPECTED_CHAPTERS)) {
+    throw new Error(`Production workflow requires exactly ${EXPECTED_CHAPTERS} expected chapters`);
+  }
+  const keys = new Set();
+  const paths = new Set();
+  for (const item of expected) {
+    if (!item || typeof item.key !== "string" || typeof item.relativePath !== "string" ||
+        !/^bsb\/[0-9A-Z]{3}\/\d{3}\.mp3$/.test(item.key) ||
+        !/^[0-9A-Z]{3}\/\d{3}\.mp3$/.test(item.relativePath) ||
+        item.key !== `bsb/${item.relativePath}` || keys.has(item.key) || paths.has(item.relativePath)) {
+      throw new Error("Expected corpus contains an invalid or duplicate key/path binding");
+    }
+    keys.add(item.key);
+    paths.add(item.relativePath);
+  }
+  if (expected.length === 0) throw new Error("Expected corpus must not be empty");
+  return expected;
+}
+
 export function run(command, arguments_, { stdout = "capture" } = {}) {
   return new Promise((resolveRun, rejectRun) => {
     const child = spawn(command, arguments_, {
@@ -67,6 +90,58 @@ export async function sha256(file) {
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(file)) digest.update(chunk);
   return digest.digest("hex");
+}
+
+export const sourceManifestDocument = (bindings, expectedLength) => ({
+  schemaVersion: 1,
+  kind: SOURCE_MANIFEST_KIND,
+  bucket: AUDIO_BUCKET,
+  expectedPrefix: "bsb/",
+  expectedObjects: expectedLength,
+  complete: bindings.size === expectedLength,
+  entries: [...bindings].map(([key, binding]) => ({ key, ...binding }))
+    .sort((left, right) => compareKeys(left.key, right.key)),
+});
+
+export async function loadSourceManifest(file, expected, { allowPartial = false } = {}) {
+  let raw;
+  try { raw = await readFile(file, "utf8"); } catch (error) {
+    if (error.code === "ENOENT" && allowPartial) return new Map();
+    if (error.code === "ENOENT") throw new Error(`Source manifest is required: ${file}`);
+    throw error;
+  }
+  let document;
+  try { document = JSON.parse(raw); } catch {
+    throw new Error(`Source manifest is not valid JSON: ${file}`);
+  }
+  if (document.schemaVersion !== 1 || document.kind !== SOURCE_MANIFEST_KIND ||
+      document.bucket !== AUDIO_BUCKET || document.expectedPrefix !== "bsb/" ||
+      document.expectedObjects !== expected.length || !Array.isArray(document.entries)) {
+    throw new Error(`Source manifest metadata does not match this corpus: ${file}`);
+  }
+  const expectedByKey = new Map(expected.map((item) => [item.key, item]));
+  const bindings = new Map();
+  for (const entry of document.entries) {
+    const item = entry && expectedByKey.get(entry.key);
+    if (!item || bindings.has(entry.key) || entry.relativePath !== item.relativePath ||
+        !HASH_PATTERN.test(entry.sha256) || !Number.isSafeInteger(entry.bytes) || entry.bytes <= 0) {
+      throw new Error(`Source manifest contains a wrong, extra, or duplicate binding: ${file}`);
+    }
+    bindings.set(entry.key, {
+      relativePath: entry.relativePath,
+      sha256: entry.sha256,
+      bytes: entry.bytes,
+    });
+  }
+  const complete = bindings.size === expected.length;
+  if (document.complete !== complete) {
+    throw new Error(`Source manifest completeness does not match its bindings: ${file}`);
+  }
+  if (!allowPartial && !complete) {
+    const missing = expected.filter(({ key }) => !bindings.has(key)).map(({ key }) => key);
+    throw new Error(`Source manifest is incomplete; missing ${missing.length} binding(s): ${missing.slice(0, 3).join(", ")}`);
+  }
+  return bindings;
 }
 
 async function inspectMp3Headers(file) {
@@ -215,6 +290,8 @@ export async function transcodeAudio(source, output, {
   ffmpeg = "ffmpeg",
   ffprobe = "ffprobe",
   tolerance = DURATION_TOLERANCE_SECONDS,
+  expectedSource = null,
+  sourceKey = source,
 } = {}) {
   await mkdir(dirname(output), { recursive: true });
   const temporary = `${output}.transcoding`;
@@ -230,6 +307,7 @@ export async function transcodeAudio(source, output, {
       inspectAudio(source, { ffmpeg, ffprobe, packets: false }),
       inspectAudio(temporary, { ffmpeg, ffprobe }),
     ]);
+    if (expectedSource) assertSourceBinding(sourceKey, sourceAudio, expectedSource);
     const issues = outputIssues(sourceAudio, outputAudio, tolerance);
     if (issues.length) throw new Error(`Transcoded output failed validation: ${issues.join("; ")}`);
     const durableOutput = await open(temporary, "r");
@@ -249,6 +327,20 @@ export async function transcodeAudio(source, output, {
 }
 
 const normalizedRelative = (root, file) => relative(root, file).split(sep).join("/");
+
+export function pathIsInside(parent, candidate) {
+  const fromParent = relative(parent, candidate);
+  return fromParent === "" || (fromParent !== ".." && !fromParent.startsWith(`..${sep}`) && !isAbsolute(fromParent));
+}
+
+export function corpusFilePath(root, item) {
+  if (!item || typeof item.relativePath !== "string" || !/^[0-9A-Z]{3}\/\d{3}\.mp3$/.test(item.relativePath)) {
+    throw new Error("Refusing invalid corpus relative path");
+  }
+  const candidate = resolve(root, item.relativePath);
+  if (candidate === root || !pathIsInside(root, candidate)) throw new Error(`Corpus path escapes its root: ${item.relativePath}`);
+  return candidate;
+}
 
 async function walk(root, current = root) {
   let entries;
@@ -274,43 +366,120 @@ export async function unexpectedStageFiles(stage, expectedFiles, { allowScratch 
     .sort();
 }
 
-export async function assertSafePaths(source, stage, manifest, checkpoint = null) {
-  const canonicalTarget = async (value) => {
-    let existing = resolve(value);
-    const missing = [];
-    while (true) {
-      try {
-        const details = await lstat(existing);
-        if (details.isSymbolicLink()) throw new Error(`Refusing symlink path component: ${existing}`);
-        return resolve(await realpath(existing), ...missing);
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-        const parent = dirname(existing);
-        if (parent === existing) throw error;
-        missing.unshift(basename(existing));
-        existing = parent;
+export async function unexpectedSourceFiles(source, expectedFiles, { allowScratch = false } = {}) {
+  const expected = new Set(expectedFiles.map(({ relativePath }) => relativePath));
+  const expectedScratch = new Set([...expected].map((path) => `${path}.downloading`));
+  return (await walk(source))
+    .filter((entry) => !entry.regularFile || (!expected.has(entry.path) && !(allowScratch && expectedScratch.has(entry.path))))
+    .map((entry) => entry.path)
+    .sort();
+}
+
+export function assertSourceBinding(key, actual, binding) {
+  if (!binding || actual.sha256 !== binding.sha256 || actual.bytes !== binding.bytes) {
+    throw new Error(`${key}: source does not match the trusted acquisition manifest`);
+  }
+}
+
+export async function verifySourceManifest(source, manifest, expected, { concurrency = 2 } = {}) {
+  const bindings = await loadSourceManifest(manifest, expected);
+  const extras = await unexpectedSourceFiles(source, expected);
+  if (extras.length) throw new Error(`Unexpected source files: ${extras.slice(0, 10).join(", ")}`);
+
+  let cursor = 0;
+  let failure = null;
+  const worker = async () => {
+    try {
+      while (!failure && cursor < expected.length) {
+        const item = expected[cursor++];
+        const file = corpusFilePath(source, item);
+        const details = await lstat(file);
+        if (!details.isFile() || details.isSymbolicLink() || details.size === 0) {
+          throw new Error(`${item.key}: source is missing or not a regular file`);
+        }
+        const actual = { bytes: details.size, sha256: await sha256(file) };
+        assertSourceBinding(item.key, actual, bindings.get(item.key));
       }
+    } catch (error) {
+      failure ??= error;
+      throw error;
     }
   };
+  await Promise.allSettled(Array.from({ length: concurrency }, worker));
+  if (failure) throw failure;
+  return bindings;
+}
+
+export async function canonicalTarget(value) {
+  let existing = resolve(value);
+  const missing = [];
+  while (true) {
+    try {
+      const details = await lstat(existing);
+      if (details.isSymbolicLink()) throw new Error(`Refusing symlink path component: ${existing}`);
+      return resolve(await realpath(existing), ...missing);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      const parent = dirname(existing);
+      if (parent === existing) throw error;
+      missing.unshift(basename(existing));
+      existing = parent;
+    }
+  }
+}
+
+async function unsafeDirectorySet() {
+  const unsafe = new Set([resolve(sep)]);
+  if (process.env.HOME) unsafe.add(await canonicalTarget(process.env.HOME));
+  return unsafe;
+}
+
+async function assertSafeAudioRoot(label, path) {
+  if ((await unsafeDirectorySet()).has(path)) throw new Error(`Refusing unsafe ${label} directory: ${path}`);
+}
+
+export async function assertSafeAcquisitionPaths(source, manifest) {
+  const sourcePath = await canonicalTarget(source);
+  const manifestPath = await canonicalTarget(manifest);
+  await assertSafeAudioRoot("source", sourcePath);
+  if (pathIsInside(sourcePath, manifestPath)) {
+    throw new Error("Source manifest must live outside the source audio directory");
+  }
+  try {
+    const details = await lstat(sourcePath);
+    if (!details.isDirectory() || details.isSymbolicLink()) throw new Error("Source must be a real directory");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  return { source: sourcePath, sourceManifest: manifestPath };
+}
+
+export async function assertSafePaths(source, stage, manifest, checkpoint = null, sourceManifest = null) {
   const sourcePath = await canonicalTarget(source);
   const stagePath = await canonicalTarget(stage);
   const manifestPath = await canonicalTarget(manifest);
   const checkpointPath = checkpoint === null ? null : await canonicalTarget(checkpoint);
-  const root = resolve(sep);
+  const sourceManifestPath = sourceManifest === null ? null : await canonicalTarget(sourceManifest);
   if (sourcePath === stagePath) throw new Error("Source and stage directories must differ");
-  if ([root, process.env.HOME].includes(stagePath)) throw new Error(`Refusing unsafe stage directory: ${stagePath}`);
-  if (stagePath.startsWith(`${sourcePath}${sep}`) || sourcePath.startsWith(`${stagePath}${sep}`)) {
+  await assertSafeAudioRoot("source", sourcePath);
+  await assertSafeAudioRoot("stage", stagePath);
+  if (pathIsInside(sourcePath, stagePath) || pathIsInside(stagePath, sourcePath)) {
     throw new Error("Source and stage directories must not contain one another");
   }
-  const inside = (parent, candidate) => candidate === parent || candidate.startsWith(`${parent}${sep}`);
-  for (const [label, controlPath] of [["Manifest", manifestPath], ["Checkpoint", checkpointPath]]) {
+  const controls = [
+    ["Manifest", manifestPath],
+    ["Checkpoint", checkpointPath],
+    ["Source manifest", sourceManifestPath],
+  ];
+  for (const [label, controlPath] of controls) {
     if (controlPath === null) continue;
-    if (inside(stagePath, controlPath) || inside(sourcePath, controlPath)) {
+    if (pathIsInside(stagePath, controlPath) || pathIsInside(sourcePath, controlPath)) {
       throw new Error(`${label} must live outside the source and staged audio directories`);
     }
   }
-  if (checkpointPath !== null && checkpointPath === manifestPath) {
-    throw new Error("Manifest and checkpoint paths must differ");
+  const controlPaths = controls.filter(([, path]) => path !== null).map(([, path]) => path);
+  if (new Set(controlPaths).size !== controlPaths.length) {
+    throw new Error("Manifest, checkpoint, and source manifest paths must differ");
   }
   const sourceDetails = await lstat(sourcePath);
   if (!sourceDetails.isDirectory() || sourceDetails.isSymbolicLink()) throw new Error("Source must be a real directory");
@@ -320,7 +489,13 @@ export async function assertSafePaths(source, stage, manifest, checkpoint = null
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  return { source: sourcePath, stage: stagePath, manifest: manifestPath, checkpoint: checkpointPath };
+  return {
+    source: sourcePath,
+    stage: stagePath,
+    manifest: manifestPath,
+    checkpoint: checkpointPath,
+    sourceManifest: sourceManifestPath,
+  };
 }
 
 export async function atomicWriteJson(file, value) {

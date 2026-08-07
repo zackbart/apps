@@ -60,10 +60,10 @@ objects.
 
 Requirements: Node, FFmpeg/ffprobe, authenticated Wrangler, and at least 7 GB
 free for the 5.5 GB original corpus plus the stage. Keep source and stage as
-sibling directories. Put the manifest and checkpoint alongside those
-directories, never inside either one. The script refuses `/`, the home
-directory, symlink roots, overlapping roots, control files inside either
-audio tree, and a manifest/checkpoint path collision.
+sibling directories. Put the acquisition manifest, output manifest, and output
+checkpoint alongside those directories, never inside either one. Both scripts
+refuse `/` or the home directory as source or stage, symlink roots, overlapping
+roots, control files inside either audio tree, and control-file collisions.
 
 Generate and inspect the exact plan:
 
@@ -73,26 +73,35 @@ jq '.expectedObjects, .objects[0], .objects[-1]' /tmp/bsb-expected.json
 ```
 
 It must contain exactly 1,189 unique `bsb/BOOK/NNN.mp3` keys. Acquire the
-original objects into an otherwise empty, durable source directory. This loop
-is read-only against R2 and resumes by retaining existing local files; the
-workflow's full decode and hashes reject a partial or corrupt source.
+original objects into a durable source directory with the repository command:
 
 ```sh
 export BSB_SOURCE_DIR=/Volumes/readthebible-audio/issue-43-source
-while IFS= read -r object_key; do
-  relative_key=${object_key#bsb/}
-  destination="$BSB_SOURCE_DIR/$relative_key"
-  partial="$destination.downloading"
-  test -f "$destination" && continue
-  mkdir -p "${destination%/*}"
-  rm -f "$partial"
-  wrangler r2 object get "readthebible-audio/$object_key" --remote --file "$partial"
-  mv "$partial" "$destination"
-done < <(jq -r '.objects[].key' /tmp/bsb-expected.json)
+export BSB_SOURCE_MANIFEST_FILE=/Volumes/readthebible-audio/issue-43-source-manifest.json
+
+npm run acquire:audio:bsb -- \
+  --source "$BSB_SOURCE_DIR" \
+  --source-manifest "$BSB_SOURCE_MANIFEST_FILE" \
+  --concurrency 2
 ```
 
+The command derives every key internally from the same 1,189-key plan. It
+invokes `wrangler r2 object get` with direct argv and no shell, downloads to an
+adjacent `.downloading` file, hashes and flushes those temporary bytes, then
+atomically renames and immediately atomically checkpoints
+`key → relativePath/sha256/bytes`. Concurrency is limited to 1–8 (default 2),
+and a failure stops new scheduling while allowing in-flight downloads and
+checkpoint writes to drain.
+
+Only a bound file whose current size and SHA-256 still match is reused. A bound
+file that is missing or changed is a hard failure. An existing file with no
+trusted binding—including a crash after rename but before checkpoint—is
+reacquired. A crash after checkpoint resumes by verifying and reusing the
+binding. Do not hand-edit the acquisition manifest.
+
 Do not use `mirror:audio:bsb`: it writes directly to canonical remote keys.
-Make the downloaded source read-only and keep it through the rollback window.
+After acquisition completes, make the downloaded source and its manifest
+read-only and keep both through the rollback window.
 
 Plan, transcode, then independently verify:
 
@@ -102,30 +111,40 @@ export BSB_MANIFEST_FILE=/Volumes/readthebible-audio/issue-43-manifest.json
 export BSB_CHECKPOINT_FILE=/Volumes/readthebible-audio/issue-43-checkpoint.json
 
 npm run transcode:audio:bsb -- \
-  --source "$BSB_SOURCE_DIR" --stage "$BSB_STAGE_DIR" \
+  --source "$BSB_SOURCE_DIR" --source-manifest "$BSB_SOURCE_MANIFEST_FILE" \
+  --stage "$BSB_STAGE_DIR" \
   --manifest "$BSB_MANIFEST_FILE" --checkpoint "$BSB_CHECKPOINT_FILE" --dry-run
 
 npm run transcode:audio:bsb -- \
-  --source "$BSB_SOURCE_DIR" --stage "$BSB_STAGE_DIR" \
+  --source "$BSB_SOURCE_DIR" --source-manifest "$BSB_SOURCE_MANIFEST_FILE" \
+  --stage "$BSB_STAGE_DIR" \
   --manifest "$BSB_MANIFEST_FILE" --checkpoint "$BSB_CHECKPOINT_FILE" \
   --concurrency 2
 
 npm run transcode:audio:bsb -- \
-  --source "$BSB_SOURCE_DIR" --stage "$BSB_STAGE_DIR" \
+  --source "$BSB_SOURCE_DIR" --source-manifest "$BSB_SOURCE_MANIFEST_FILE" \
+  --stage "$BSB_STAGE_DIR" \
   --manifest "$BSB_MANIFEST_FILE" --checkpoint "$BSB_CHECKPOINT_FILE" \
   --verify-only --concurrency 4
 
 jq '{complete, valid, expectedObjects, summary, unexpectedFiles}' "$BSB_MANIFEST_FILE"
 ```
 
+Before touching the stage—even in fixture or dry-run mode—the workflow requires
+a complete acquisition manifest with exactly the expected keys and rehashes all
+1,189 source files against it. It checks each source binding again immediately
+before output processing and before a transcoded temporary file is promoted.
+Missing, extra, duplicate, changed, or wrong-key bindings are hard failures;
+equal-duration source swaps are not accepted.
+
 Each output is written as an adjacent `.transcoding` file, fully decoded and
-validated, then atomically renamed. Immediately afterward, a durable atomic
-checkpoint binds that key to both the source and output SHA-256. A rerun only
-reuses an output when both hashes still match its binding; verify-only enforces
-the same rule. A same-duration chapter swap is therefore a hard failure. If a
-run stops before a rename, its `.transcoding` file is discarded. If it stops
-after the rename but before the binding is durable, that unbound output is
-transcoded again. Bound completed outputs retain their modification times.
+validated, then atomically renamed. Immediately afterward, the separate durable
+output checkpoint binds that key to both the trusted source and output SHA-256.
+A rerun only reuses an output when both hashes still match its binding;
+verify-only enforces the same rule. If a run stops before a rename, its
+`.transcoding` file is discarded. If it stops after the rename but before the
+output binding is durable, that unbound output is transcoded again. Bound
+completed outputs retain their modification times.
 
 Checkpoint and manifest writes use unique temporary names, flush before their
 atomic rename, and remove stale crash temps. Run only one workflow process for
@@ -159,8 +178,8 @@ preview checks pass.
 
 ## Backup, promotion, cache coordination, and rollback
 
-The untouched local source plus its source SHA-256 values is the minimum
-recovery copy. Before promotion, also copy canonical `bsb/` to a dated,
+The untouched local source plus its completed acquisition manifest is the
+minimum recovery copy. Before promotion, also copy canonical `bsb/` to a dated,
 write-once R2 backup prefix and prove it contains exactly the 1,189 source
 hashes. Never use a broad bucket delete or a recursive target assembled from
 an unvalidated environment variable.

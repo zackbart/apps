@@ -6,38 +6,44 @@ import {
   CANONICAL_AUDIO,
   DURATION_TOLERANCE_SECONDS,
   EXPECTED_CHAPTERS,
+  assertSourceBinding,
   assertSafePaths,
   atomicWriteJson,
   compareKeys,
+  corpusFilePath,
   durationDelta,
   expectedBsbFiles,
   inspectAudio,
   outputIssues,
   transcodeAudio,
   unexpectedStageFiles,
+  validateExpectedFiles,
+  verifySourceManifest,
 } from "./bsb-transcode-lib.mjs";
 
 const usage = `Usage:
   node --experimental-strip-types scripts/transcode-bsb-audio.mjs --list
   node --experimental-strip-types scripts/transcode-bsb-audio.mjs \\
-    --source <original-bsb-directory> --stage <staging-directory> [options]
+    --source <original-bsb-directory> --source-manifest <acquisition-manifest> \\
+    --stage <staging-directory> [options]
 
 Options:
-  --manifest <file>       Default: <stage>.manifest.json
-  --checkpoint <file>     Default: <manifest>.checkpoint.json
-  --dry-run               Inspect and report without writing
-  --verify-only           Validate an already complete stage; never transcode
-  --concurrency <1-8>     Default: 2
-  --ffmpeg <executable>   Default: ffmpeg
-  --ffprobe <executable>  Default: ffprobe
-  --list                  Print all 1,189 expected keys as JSON
+  --source-manifest <file>  Required complete acquisition manifest
+  --manifest <file>         Default: <stage>.manifest.json
+  --checkpoint <file>       Default: <manifest>.checkpoint.json
+  --dry-run                 Inspect and report without writing
+  --verify-only             Validate an already complete stage; never transcode
+  --concurrency <1-8>       Default: 2
+  --ffmpeg <executable>     Default: ffmpeg
+  --ffprobe <executable>    Default: ffprobe
+  --list                    Print all 1,189 expected keys as JSON
 `;
 
 export function parseArguments(arguments_) {
   const options = { concurrency: 2, ffmpeg: "ffmpeg", ffprobe: "ffprobe", dryRun: false, verifyOnly: false, list: false };
   for (let index = 0; index < arguments_.length; index += 1) {
     const argument = arguments_[index];
-    if (["--source", "--stage", "--manifest", "--checkpoint", "--concurrency", "--ffmpeg", "--ffprobe"].includes(argument)) {
+    if (["--source", "--source-manifest", "--stage", "--manifest", "--checkpoint", "--concurrency", "--ffmpeg", "--ffprobe"].includes(argument)) {
       const value = arguments_[index + 1];
       if (!value || value.startsWith("--")) throw new Error(`Missing value for ${argument}`);
       const key = argument.slice(2).replace(/-([a-z])/g, (_match, letter) => letter.toUpperCase());
@@ -121,13 +127,30 @@ const checkpointDocument = (bindings, expectedLength) => ({
 });
 
 export async function runWorkflow(options, expected = expectedBsbFiles()) {
-  if (expected.length !== EXPECTED_CHAPTERS && !options.allowFixtureCorpus) {
-    throw new Error(`Production workflow requires exactly ${EXPECTED_CHAPTERS} expected chapters`);
+  validateExpectedFiles(expected, { allowFixtureCorpus: options.allowFixtureCorpus });
+  if (!Number.isInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > 8) {
+    throw new Error("concurrency must be an integer from 1 to 8");
   }
-  if (!options.source || !options.stage) throw new Error("--source and --stage are required");
+  if (!options.source || !options.sourceManifest || !options.stage) {
+    throw new Error("--source, --source-manifest, and --stage are required");
+  }
   const manifestArgument = options.manifest ?? `${resolve(options.stage)}.manifest.json`;
   const checkpointArgument = options.checkpoint ?? `${resolve(manifestArgument)}.checkpoint.json`;
-  const paths = await assertSafePaths(options.source, options.stage, manifestArgument, checkpointArgument);
+  const paths = await assertSafePaths(
+    options.source,
+    options.stage,
+    manifestArgument,
+    checkpointArgument,
+    options.sourceManifest,
+  );
+  // Verify every source hash before creating, removing, or transcoding any
+  // output. This acquisition manifest is the trust root for the whole run.
+  const sourceBindings = await verifySourceManifest(
+    paths.source,
+    paths.sourceManifest,
+    expected,
+    { concurrency: options.concurrency },
+  );
   const initialExtras = await unexpectedStageFiles(paths.stage, expected);
   if (initialExtras.length) throw new Error(`Unexpected staged files: ${initialExtras.slice(0, 10).join(", ")}`);
   if (!options.dryRun) await mkdir(paths.stage, { recursive: true });
@@ -148,15 +171,17 @@ export async function runWorkflow(options, expected = expectedBsbFiles()) {
     try {
       while (!workerFailure && cursor < expected.length) {
         const item = expected[cursor++];
-        const sourceFile = resolve(paths.source, item.relativePath);
-        const outputFile = resolve(paths.stage, item.relativePath);
-        if (!options.dryRun) await rm(`${outputFile}.transcoding`, { force: true });
+        const sourceFile = corpusFilePath(paths.source, item);
+        const outputFile = corpusFilePath(paths.stage, item);
+        const trustedSource = sourceBindings.get(item.key);
         const source = await inspectAudio(sourceFile, {
           ffmpeg: options.ffmpeg,
           ffprobe: options.ffprobe,
           decode: !options.dryRun,
           packets: false,
         });
+        assertSourceBinding(item.key, source, trustedSource);
+        if (!options.dryRun) await rm(`${outputFile}.transcoding`, { force: true });
         let output = null;
         let issues = ["missing"];
         if (await fileExists(outputFile)) {
@@ -173,7 +198,7 @@ export async function runWorkflow(options, expected = expectedBsbFiles()) {
         }
 
         const binding = bindings.get(item.key);
-        if (binding && (binding.sourceSha256 !== source.sha256 ||
+        if (binding && (binding.sourceSha256 !== trustedSource.sha256 ||
             (output && binding.outputSha256 !== output.sha256))) {
           throw new Error(`${item.key}: provenance mismatch with checkpoint`);
         }
@@ -185,11 +210,15 @@ export async function runWorkflow(options, expected = expectedBsbFiles()) {
           if (options.verifyOnly) throw new Error(`${item.key}: ${issues.join("; ")}`);
           if (options.dryRun) status = "would-transcode";
           else {
-            const transcoded = await transcodeAudio(sourceFile, outputFile, options);
+            const transcoded = await transcodeAudio(sourceFile, outputFile, {
+              ...options,
+              expectedSource: trustedSource,
+              sourceKey: item.key,
+            });
             output = transcoded.output;
             issues = [];
             status = "transcoded";
-            await bindOutput(item.key, transcoded.source.sha256, output.sha256);
+            await bindOutput(item.key, trustedSource.sha256, output.sha256);
           }
         }
         entries.push({
@@ -226,6 +255,7 @@ export async function runWorkflow(options, expected = expectedBsbFiles()) {
     expectedObjects: expected.length,
     durationToleranceSeconds: DURATION_TOLERANCE_SECONDS,
     checkpoint: paths.checkpoint,
+    sourceManifest: paths.sourceManifest,
     canonical: CANONICAL_AUDIO,
     summary: {
       valid: entries.filter((entry) => entry.valid).length,
