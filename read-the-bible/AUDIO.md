@@ -93,6 +93,12 @@ READER_COOKIE_2='read_the_bible_reader=<second-preview-reader-id>' \
   npm run verify:audio:edge -- https://preview.readthebible.nyc
 ```
 
+Each variable must contain exactly `read_the_bible_reader=<UUID>`—not a bare
+UUID, a `Cookie:` prefix, cookie attributes, or additional cookies.
+`READER_COOKIE_2` is accepted only with `READER_COOKIE`, and the two UUIDs must
+be distinct. The verifier validates all supplied identities before making its
+first request, so malformed cookie input cannot create a new preview reader.
+
 The personalized pass requires `Cf-Cache-Status: BYPASS` twice per reader for
 bootstrap, readings, profile, email preview, and Kindle preview. A first
 `MISS` is not sufficient evidence: an accidentally cacheable response could

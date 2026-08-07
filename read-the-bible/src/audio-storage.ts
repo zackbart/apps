@@ -69,15 +69,51 @@ function weakEtagMatches(value: string, etag: string): boolean {
   return entityTags(value).some((candidate) => candidate === "*" || opaque(candidate) === opaque(etag));
 }
 
+const HTTP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const HTTP_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+// Date.parse accepts non-HTTP inputs such as "0" and "9999". Conditional
+// request dates use the fixed IMF-fixdate grammar, so validate every component
+// before comparing it with an object's Last-Modified timestamp.
+function parseHttpDate(value: string): number | null {
+  const match = value.match(/^([A-Z]{3}), (\d{2}) ([A-Z]{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/i);
+  if (!match) return null;
+
+  const [, rawWeekday, rawDay, rawMonth, rawYear, rawHour, rawMinute, rawSecond] = match;
+  const weekday = HTTP_WEEKDAYS.findIndex((candidate) => candidate.toLowerCase() === rawWeekday.toLowerCase());
+  const month = HTTP_MONTHS.findIndex((candidate) => candidate.toLowerCase() === rawMonth.toLowerCase());
+  if (weekday === -1 || month === -1) return null;
+
+  const year = Number(rawYear);
+  const day = Number(rawDay);
+  const hour = Number(rawHour);
+  const minute = Number(rawMinute);
+  const second = Number(rawSecond);
+  const parsed = new Date(0);
+  parsed.setUTCFullYear(year, month, day);
+  parsed.setUTCHours(hour, minute, second, 0);
+
+  if (
+    parsed.getUTCFullYear() !== year
+    || parsed.getUTCMonth() !== month
+    || parsed.getUTCDate() !== day
+    || parsed.getUTCHours() !== hour
+    || parsed.getUTCMinutes() !== minute
+    || parsed.getUTCSeconds() !== second
+    || parsed.getUTCDay() !== weekday
+  ) return null;
+  return parsed.getTime();
+}
+
 function uploadedAfter(value: string, object: R2Object): boolean | null {
-  const date = Date.parse(value);
-  if (!Number.isFinite(date)) return null;
+  const date = parseHttpDate(value);
+  if (date === null) return null;
   return Math.floor(object.uploaded.getTime() / 1000) * 1000 > date;
 }
 
 function preconditionStatus(request: Request, object: R2Object): 304 | 412 | null {
   const ifMatch = request.headers.get("if-match");
-  if (ifMatch) {
+  if (ifMatch !== null) {
     if (!strongEtagMatches(ifMatch, object.httpEtag)) return 412;
   } else {
     const ifUnmodifiedSince = request.headers.get("if-unmodified-since");
@@ -96,8 +132,8 @@ function ifRangeMatches(value: string, object: R2Object): boolean {
     // If-Range requires a strong validator; weak ETags never match.
     return !value.startsWith("W/") && value.trim() === object.httpEtag;
   }
-  const date = Date.parse(value);
-  return Number.isFinite(date) && Math.floor(object.uploaded.getTime() / 1000) * 1000 <= date;
+  const date = parseHttpDate(value);
+  return date !== null && Math.floor(object.uploaded.getTime() / 1000) * 1000 <= date;
 }
 
 function notModified(object: R2Object, translation: AudioTranslation): Response {
@@ -115,6 +151,13 @@ function preconditionFailed(object: R2Object, translation: AudioTranslation): Re
   headers.delete("content-length");
   headers.delete("content-range");
   return new Response(null, { status: 412, headers });
+}
+
+function missingPreconditionFailed(): Response {
+  return new Response(null, {
+    status: 412,
+    headers: { "cache-control": NO_STORE },
+  });
 }
 
 function completeHead(object: R2Object, translation: AudioTranslation): Response {
@@ -176,7 +219,12 @@ async function fromR2(request: Request, bucket: R2Bucket, audio: AudioRoute): Pr
     } catch {
       return unavailable(503, "Audio storage unavailable");
     }
-    if (!metadata) return unavailable(404, "Audio not found");
+    if (!metadata) {
+      // If-Match is false when the selected representation does not exist,
+      // including for "*". Do not disclose or cache an origin-generated body.
+      if (request.headers.has("if-match")) return missingPreconditionFailed();
+      return unavailable(404, "Audio not found");
+    }
     const condition = preconditionStatus(request, metadata);
     if (condition === 304) return notModified(metadata, audio.translation);
     if (condition === 412) return preconditionFailed(metadata, audio.translation);

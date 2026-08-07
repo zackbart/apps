@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
-import { readResponseBody } from "./verify-audio-edge-lib.mjs";
+import { readResponseBody, readerCookiesFromEnv } from "./verify-audio-edge-lib.mjs";
 
 const EDITIONS = ["bsb", "csb", "esv", "nasb", "niv"];
 const PERSONALIZED_PATHS = [
@@ -25,6 +25,16 @@ if (base.hostname !== "preview.readthebible.nyc" && process.env.ALLOW_NON_PREVIE
 }
 if (process.env.AUDIO_CACHE_IS_CLEAN !== "1") {
   console.error("Refusing to claim a cold result. Deploy a clean Worker version or perform an approved audio-tag purge, then set AUDIO_CACHE_IS_CLEAN=1.");
+  process.exit(2);
+}
+
+let readerCookies;
+try {
+  // Validate identities before the first request. A malformed Cookie header
+  // would otherwise make a personalized endpoint create a new reader.
+  readerCookies = readerCookiesFromEnv(process.env);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
   process.exit(2);
 }
 
@@ -129,7 +139,6 @@ for (const edition of EDITIONS) {
   await probeUntilHit(`${edition}: unsatisfiable`, url, { headers: { range: `bytes=${size + 1}-` } }, 416, cold.colo);
 }
 
-const readerCookies = [process.env.READER_COOKIE, process.env.READER_COOKIE_2].filter(Boolean);
 if (readerCookies.length) {
   for (const [readerIndex, readerCookie] of readerCookies.entries()) {
     for (const path of PERSONALIZED_PATHS) {

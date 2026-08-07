@@ -196,6 +196,30 @@ describe("R2 audio routes", () => {
     expect(ifNoneMatchWins.get).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["If-Modified-Since", { "if-modified-since": "9999" }],
+    ["If-Unmodified-Since", { "if-unmodified-since": "0" }],
+  ])("ignores a numeric non-HTTP %s date", async (_name, headers) => {
+    const bucket = bucketWith();
+    const response = await serveAudio(new Request(URL, { headers }), bucket);
+
+    expect(response.status).toBe(200);
+    expect(bucket.get).toHaveBeenCalledOnce();
+    expect(await response.text()).toBe("0123456789");
+  });
+
+  it.each(["*", '"etag"', ""])("returns a bodyless, uncacheable 412 when If-Match %j targets a missing object", async (validator) => {
+    const bucket = bucketWith(null);
+    const response = await serveAudio(new Request(URL, { headers: { "if-match": validator } }), bucket);
+
+    expect(response.status).toBe(412);
+    expect(response.body).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("content-type")).toBeNull();
+    expect(bucket.head).toHaveBeenCalledWith(KEY);
+    expect(bucket.get).not.toHaveBeenCalled();
+  });
+
   it("serves the requested range when a strong If-Range validator matches", async () => {
     const bucket = bucketWith(objectBody({ offset: 2, length: 4 }));
     const response = await serveAudio(new Request(URL, {
@@ -222,6 +246,7 @@ describe("R2 audio routes", () => {
     ["weak ETag", 'W/"etag"'],
     ["stale date", "Fri, 31 Jul 2026 12:00:00 GMT"],
     ["invalid date", "not-a-date"],
+    ["numeric non-HTTP date", "9999"],
   ])("returns the complete object when a %s If-Range cannot match", async (_name, validator) => {
     const bucket = bucketWith();
     const response = await serveAudio(new Request(URL, {
