@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { access, mkdir, rm } from "node:fs/promises";
+import { access, mkdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -8,6 +8,7 @@ import {
   EXPECTED_CHAPTERS,
   assertSafePaths,
   atomicWriteJson,
+  compareKeys,
   durationDelta,
   expectedBsbFiles,
   inspectAudio,
@@ -23,6 +24,7 @@ const usage = `Usage:
 
 Options:
   --manifest <file>       Default: <stage>.manifest.json
+  --checkpoint <file>     Default: <manifest>.checkpoint.json
   --dry-run               Inspect and report without writing
   --verify-only           Validate an already complete stage; never transcode
   --concurrency <1-8>     Default: 2
@@ -35,7 +37,7 @@ export function parseArguments(arguments_) {
   const options = { concurrency: 2, ffmpeg: "ffmpeg", ffprobe: "ffprobe", dryRun: false, verifyOnly: false, list: false };
   for (let index = 0; index < arguments_.length; index += 1) {
     const argument = arguments_[index];
-    if (["--source", "--stage", "--manifest", "--concurrency", "--ffmpeg", "--ffprobe"].includes(argument)) {
+    if (["--source", "--stage", "--manifest", "--checkpoint", "--concurrency", "--ffmpeg", "--ffprobe"].includes(argument)) {
       const value = arguments_[index + 1];
       if (!value || value.startsWith("--")) throw new Error(`Missing value for ${argument}`);
       const key = argument.slice(2).replace(/-([a-z])/g, (_match, letter) => letter.toUpperCase());
@@ -69,9 +71,53 @@ const manifestAudio = (audio) => ({
   channels: audio.channels,
   channelLayout: audio.channelLayout,
   bitrate: audio.bitrate,
+  formatBitrate: audio.formatBitrate,
   bitrateMode: audio.packetSizes.length === 1 ? "cbr" : "unknown",
   packetSizes: audio.packetSizes,
   encoderTag: audio.encoderTag,
+  id3Version: audio.id3Version,
+  xingHeader: audio.xingHeader,
+  containerOverheadBytes: audio.containerOverheadBytes,
+});
+
+const HASH_PATTERN = /^[0-9a-f]{64}$/;
+
+async function loadCheckpoint(file, expected) {
+  let raw;
+  try { raw = await readFile(file, "utf8"); } catch (error) {
+    if (error.code === "ENOENT") return new Map();
+    throw error;
+  }
+  let checkpoint;
+  try { checkpoint = JSON.parse(raw); } catch {
+    throw new Error(`Checkpoint is not valid JSON: ${file}`);
+  }
+  if (checkpoint.schemaVersion !== 1 || checkpoint.expectedPrefix !== "bsb/" ||
+      checkpoint.expectedObjects !== expected.length || !Array.isArray(checkpoint.entries)) {
+    throw new Error(`Checkpoint metadata does not match this corpus: ${file}`);
+  }
+  const expectedKeys = new Set(expected.map(({ key }) => key));
+  const bindings = new Map();
+  for (const entry of checkpoint.entries) {
+    if (!entry || !expectedKeys.has(entry.key) || bindings.has(entry.key) ||
+        !HASH_PATTERN.test(entry.sourceSha256) || !HASH_PATTERN.test(entry.outputSha256)) {
+      throw new Error(`Checkpoint contains an invalid provenance binding: ${file}`);
+    }
+    bindings.set(entry.key, { sourceSha256: entry.sourceSha256, outputSha256: entry.outputSha256 });
+  }
+  if (checkpoint.complete !== (bindings.size === expected.length)) {
+    throw new Error(`Checkpoint completeness does not match its bindings: ${file}`);
+  }
+  return bindings;
+}
+
+const checkpointDocument = (bindings, expectedLength) => ({
+  schemaVersion: 1,
+  expectedPrefix: "bsb/",
+  expectedObjects: expectedLength,
+  complete: bindings.size === expectedLength,
+  entries: [...bindings].map(([key, hashes]) => ({ key, ...hashes }))
+    .sort((left, right) => compareKeys(left.key, right.key)),
 });
 
 export async function runWorkflow(options, expected = expectedBsbFiles()) {
@@ -80,71 +126,94 @@ export async function runWorkflow(options, expected = expectedBsbFiles()) {
   }
   if (!options.source || !options.stage) throw new Error("--source and --stage are required");
   const manifestArgument = options.manifest ?? `${resolve(options.stage)}.manifest.json`;
-  const paths = await assertSafePaths(options.source, options.stage, manifestArgument);
+  const checkpointArgument = options.checkpoint ?? `${resolve(manifestArgument)}.checkpoint.json`;
+  const paths = await assertSafePaths(options.source, options.stage, manifestArgument, checkpointArgument);
   const initialExtras = await unexpectedStageFiles(paths.stage, expected);
   if (initialExtras.length) throw new Error(`Unexpected staged files: ${initialExtras.slice(0, 10).join(", ")}`);
   if (!options.dryRun) await mkdir(paths.stage, { recursive: true });
+  const bindings = await loadCheckpoint(paths.checkpoint, expected);
+  let checkpointWrites = Promise.resolve();
+  const bindOutput = async (key, sourceSha256, outputSha256) => {
+    bindings.set(key, { sourceSha256, outputSha256 });
+    checkpointWrites = checkpointWrites.then(() =>
+      atomicWriteJson(paths.checkpoint, checkpointDocument(bindings, expected.length)));
+    await checkpointWrites;
+  };
 
   let cursor = 0;
   let completed = 0;
+  let workerFailure = null;
   const entries = [];
   const worker = async () => {
-    while (cursor < expected.length) {
-      const item = expected[cursor++];
-      const sourceFile = resolve(paths.source, item.relativePath);
-      const outputFile = resolve(paths.stage, item.relativePath);
-      if (!options.dryRun) await rm(`${outputFile}.transcoding`, { force: true });
-      const source = await inspectAudio(sourceFile, {
-        ffmpeg: options.ffmpeg,
-        ffprobe: options.ffprobe,
-        decode: !options.dryRun,
-        hash: !options.dryRun,
-        packets: false,
-      });
-      let output = null;
-      let issues = ["missing"];
-      if (await fileExists(outputFile)) {
-        try {
-          output = await inspectAudio(outputFile, {
-            ffmpeg: options.ffmpeg,
-            ffprobe: options.ffprobe,
-            decode: !options.dryRun,
-            hash: !options.dryRun,
-          });
-          issues = outputIssues(source, output);
-        } catch (error) {
-          issues = [error.message];
+    try {
+      while (!workerFailure && cursor < expected.length) {
+        const item = expected[cursor++];
+        const sourceFile = resolve(paths.source, item.relativePath);
+        const outputFile = resolve(paths.stage, item.relativePath);
+        if (!options.dryRun) await rm(`${outputFile}.transcoding`, { force: true });
+        const source = await inspectAudio(sourceFile, {
+          ffmpeg: options.ffmpeg,
+          ffprobe: options.ffprobe,
+          decode: !options.dryRun,
+          packets: false,
+        });
+        let output = null;
+        let issues = ["missing"];
+        if (await fileExists(outputFile)) {
+          try {
+            output = await inspectAudio(outputFile, {
+              ffmpeg: options.ffmpeg,
+              ffprobe: options.ffprobe,
+              decode: !options.dryRun,
+            });
+            issues = outputIssues(source, output);
+          } catch (error) {
+            issues = [error.message];
+          }
         }
-      }
 
-      let status = "reused";
-      if (issues.length) {
-        if (options.verifyOnly) throw new Error(`${item.key}: ${issues.join("; ")}`);
-        if (options.dryRun) status = "would-transcode";
-        else {
-          const transcoded = await transcodeAudio(sourceFile, outputFile, options);
-          output = transcoded.output;
-          issues = [];
-          status = "transcoded";
+        const binding = bindings.get(item.key);
+        if (binding && (binding.sourceSha256 !== source.sha256 ||
+            (output && binding.outputSha256 !== output.sha256))) {
+          throw new Error(`${item.key}: provenance mismatch with checkpoint`);
+        }
+        if (binding && !output) throw new Error(`${item.key}: checkpoint binds a missing staged output`);
+        if (!binding && output && issues.length === 0) issues = ["missing provenance binding"];
+
+        let status = "reused";
+        if (issues.length) {
+          if (options.verifyOnly) throw new Error(`${item.key}: ${issues.join("; ")}`);
+          if (options.dryRun) status = "would-transcode";
+          else {
+            const transcoded = await transcodeAudio(sourceFile, outputFile, options);
+            output = transcoded.output;
+            issues = [];
+            status = "transcoded";
+            await bindOutput(item.key, transcoded.source.sha256, output.sha256);
+          }
+        }
+        entries.push({
+          key: item.key,
+          status,
+          valid: issues.length === 0,
+          issues,
+          source: manifestAudio(source),
+          output: output ? manifestAudio(output) : null,
+          durationDeltaSeconds: output ? durationDelta(source, output) : null,
+        });
+        completed += 1;
+        if (completed % 25 === 0 || completed === expected.length) {
+          console.log(`${options.dryRun ? "Planned" : "Validated"} ${completed}/${expected.length} chapters`);
         }
       }
-      entries.push({
-        key: item.key,
-        status,
-        valid: issues.length === 0,
-        issues,
-        source: manifestAudio(source),
-        output: output ? manifestAudio(output) : null,
-        durationDeltaSeconds: output ? durationDelta(source, output) : null,
-      });
-      completed += 1;
-      if (completed % 25 === 0 || completed === expected.length) {
-        console.log(`${options.dryRun ? "Planned" : "Validated"} ${completed}/${expected.length} chapters`);
-      }
+    } catch (error) {
+      workerFailure ??= error;
+      throw error;
     }
   };
-  await Promise.all(Array.from({ length: options.concurrency }, worker));
-  entries.sort((left, right) => left.key.localeCompare(right.key));
+  await Promise.allSettled(Array.from({ length: options.concurrency }, worker));
+  if (workerFailure) throw workerFailure;
+  entries.sort((left, right) => compareKeys(left.key, right.key));
 
   const finalExtras = await unexpectedStageFiles(paths.stage, expected, { allowScratch: options.dryRun });
   const valid = entries.length === expected.length && entries.every((entry) => entry.valid) && finalExtras.length === 0;
@@ -156,6 +225,7 @@ export async function runWorkflow(options, expected = expectedBsbFiles()) {
     expectedPrefix: "bsb/",
     expectedObjects: expected.length,
     durationToleranceSeconds: DURATION_TOLERANCE_SECONDS,
+    checkpoint: paths.checkpoint,
     canonical: CANONICAL_AUDIO,
     summary: {
       valid: entries.filter((entry) => entry.valid).length,

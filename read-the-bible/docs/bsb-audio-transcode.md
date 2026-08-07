@@ -38,7 +38,7 @@ ffprobe -v error -select_streams a:0 -read_intervals '%+#64' -show_packets \
 | NIV | 1,178,061 | 294.426125 s | 48,000 Hz | mono | 32,000 bps |
 
 All four licensed samples are mono MP3 at 48 kHz and constant 32 kbps. Their
-sampled MPEG frames are uniformly 96 bytes. They carry an MP3/Xing header and
+sampled MPEG frames are uniformly 96 bytes. They carry an MP3 Info/Xing header and
 a Lavf encoder tag. Lavf versions differ between corpus generations, so the
 manifest records that tag without requiring a particular version. Canonical
 FFmpeg settings are:
@@ -49,15 +49,21 @@ FFmpeg settings are:
 ```
 
 The validator requires one MP3 stream, mono, 48 kHz, 32,000 bps, 96-byte
-sampled frames, successful full decode, positive duration, and no more than
-0.1 seconds duration difference from the source.
+sampled frames, an Info/Xing seek header, ID3v2.4, successful full decode,
+positive duration, and no more than 0.1 seconds duration difference from the
+source. It also checks both ffprobe's container bitrate and the physical file
+size, allowing at most 4,096 bytes beyond the 32 kbps duration payload. This
+keeps accidental embedded artwork or large metadata out of the canonical
+objects.
 
-## Local source, stage, and manifest
+## Local source, stage, manifest, and checkpoint
 
 Requirements: Node, FFmpeg/ffprobe, authenticated Wrangler, and at least 7 GB
 free for the 5.5 GB original corpus plus the stage. Keep source and stage as
-sibling directories. The script refuses `/`, the home directory, symlink
-roots, overlapping roots, and a manifest inside the stage.
+sibling directories. Put the manifest and checkpoint alongside those
+directories, never inside either one. The script refuses `/`, the home
+directory, symlink roots, overlapping roots, control files inside either
+audio tree, and a manifest/checkpoint path collision.
 
 Generate and inspect the exact plan:
 
@@ -76,9 +82,12 @@ export BSB_SOURCE_DIR=/Volumes/readthebible-audio/issue-43-source
 while IFS= read -r object_key; do
   relative_key=${object_key#bsb/}
   destination="$BSB_SOURCE_DIR/$relative_key"
+  partial="$destination.downloading"
   test -f "$destination" && continue
   mkdir -p "${destination%/*}"
-  wrangler r2 object get "readthebible-audio/$object_key" --remote --file "$destination"
+  rm -f "$partial"
+  wrangler r2 object get "readthebible-audio/$object_key" --remote --file "$partial"
+  mv "$partial" "$destination"
 done < <(jq -r '.objects[].key' /tmp/bsb-expected.json)
 ```
 
@@ -90,28 +99,41 @@ Plan, transcode, then independently verify:
 ```sh
 export BSB_STAGE_DIR=/Volumes/readthebible-audio/issue-43-stage
 export BSB_MANIFEST_FILE=/Volumes/readthebible-audio/issue-43-manifest.json
+export BSB_CHECKPOINT_FILE=/Volumes/readthebible-audio/issue-43-checkpoint.json
 
 npm run transcode:audio:bsb -- \
   --source "$BSB_SOURCE_DIR" --stage "$BSB_STAGE_DIR" \
-  --manifest "$BSB_MANIFEST_FILE" --dry-run
+  --manifest "$BSB_MANIFEST_FILE" --checkpoint "$BSB_CHECKPOINT_FILE" --dry-run
 
 npm run transcode:audio:bsb -- \
   --source "$BSB_SOURCE_DIR" --stage "$BSB_STAGE_DIR" \
-  --manifest "$BSB_MANIFEST_FILE" --concurrency 2
+  --manifest "$BSB_MANIFEST_FILE" --checkpoint "$BSB_CHECKPOINT_FILE" \
+  --concurrency 2
 
 npm run transcode:audio:bsb -- \
   --source "$BSB_SOURCE_DIR" --stage "$BSB_STAGE_DIR" \
-  --manifest "$BSB_MANIFEST_FILE" --verify-only --concurrency 4
+  --manifest "$BSB_MANIFEST_FILE" --checkpoint "$BSB_CHECKPOINT_FILE" \
+  --verify-only --concurrency 4
 
 jq '{complete, valid, expectedObjects, summary, unexpectedFiles}' "$BSB_MANIFEST_FILE"
 ```
 
 Each output is written as an adjacent `.transcoding` file, fully decoded and
-validated, then atomically renamed. A rerun reuses conforming outputs without
-touching their modification times. Only the scratch path derived from an
-expected key can be removed; any other staged file is a hard failure. The
-manifest contains source/output SHA-256, sizes, durations, codec parameters,
-encoder tag, status, and duration delta for every key.
+validated, then atomically renamed. Immediately afterward, a durable atomic
+checkpoint binds that key to both the source and output SHA-256. A rerun only
+reuses an output when both hashes still match its binding; verify-only enforces
+the same rule. A same-duration chapter swap is therefore a hard failure. If a
+run stops before a rename, its `.transcoding` file is discarded. If it stops
+after the rename but before the binding is durable, that unbound output is
+transcoded again. Bound completed outputs retain their modification times.
+
+Checkpoint and manifest writes use unique temporary names, flush before their
+atomic rename, and remove stale crash temps. Run only one workflow process for
+a given checkpoint at a time. Only the audio scratch path derived from an
+expected key can be removed; any other staged file is a hard failure. Keep the
+checkpoint with the manifest through verification and promotion. The manifest
+contains source/output SHA-256, sizes, durations, codec/container parameters,
+seek and ID3 metadata, encoder tag, status, and duration delta for every key.
 
 ## Remote staging and preview gate
 

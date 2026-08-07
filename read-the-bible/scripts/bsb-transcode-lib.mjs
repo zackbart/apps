@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, mkdir, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { audioObjectKey } from "../src/audio.ts";
@@ -8,6 +8,8 @@ import { LISTS } from "../src/plan.ts";
 
 export const EXPECTED_CHAPTERS = 1_189;
 export const DURATION_TOLERANCE_SECONDS = 0.1;
+export const MAX_CONTAINER_OVERHEAD_BYTES = 4_096;
+export const STALE_ATOMIC_TEMP_MS = 5 * 60 * 1_000;
 export const CANONICAL_AUDIO = Object.freeze({
   container: "mp3",
   codec: "mp3",
@@ -25,6 +27,7 @@ export const CANONICAL_AUDIO = Object.freeze({
 });
 
 const pad = (value) => String(value).padStart(3, "0");
+export const compareKeys = (left, right) => left < right ? -1 : left > right ? 1 : 0;
 
 export function expectedBsbFiles() {
   const unique = new Map();
@@ -33,7 +36,7 @@ export function expectedBsbFiles() {
     if (!key) throw new Error(`Missing BSB object mapping for ${bookCode} ${chapter}`);
     unique.set(key, { key, bookCode, chapter, relativePath: `${bookCode}/${pad(chapter)}.mp3` });
   }
-  const files = [...unique.values()].sort((left, right) => left.key.localeCompare(right.key));
+  const files = [...unique.values()].sort((left, right) => compareKeys(left.key, right.key));
   if (files.length !== EXPECTED_CHAPTERS) {
     throw new Error(`Expected ${EXPECTED_CHAPTERS} unique BSB chapters, found ${files.length}`);
   }
@@ -64,6 +67,50 @@ export async function sha256(file) {
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(file)) digest.update(chunk);
   return digest.digest("hex");
+}
+
+async function inspectMp3Headers(file) {
+  const handle = await open(file, "r");
+  try {
+    const header = Buffer.alloc(10);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    let id3Version = null;
+    let firstFrameOffset = 0;
+    if (bytesRead === header.length && header.subarray(0, 3).toString("ascii") === "ID3") {
+      id3Version = header[3];
+      const tagSize = ((header[6] & 0x7f) << 21) | ((header[7] & 0x7f) << 14) |
+        ((header[8] & 0x7f) << 7) | (header[9] & 0x7f);
+      firstFrameOffset = 10 + tagSize + ((header[5] & 0x10) === 0x10 ? 10 : 0);
+    }
+    const frame = Buffer.alloc(4_096);
+    const frameRead = await handle.read(frame, 0, frame.length, firstFrameOffset);
+    const bytes = frame.subarray(0, frameRead.bytesRead);
+    let frameStart = -1;
+    for (let index = 0; index < bytes.length - 4; index += 1) {
+      const version = (bytes[index + 1] >> 3) & 0x03;
+      const layer = (bytes[index + 1] >> 1) & 0x03;
+      const bitrateIndex = (bytes[index + 2] >> 4) & 0x0f;
+      const sampleRateIndex = (bytes[index + 2] >> 2) & 0x03;
+      if (bytes[index] === 0xff && (bytes[index + 1] & 0xe0) === 0xe0 &&
+          version !== 1 && layer !== 0 && bitrateIndex !== 0 && bitrateIndex !== 15 && sampleRateIndex !== 3) {
+        frameStart = index;
+        break;
+      }
+    }
+    let xingHeader = null;
+    if (frameStart >= 0) {
+      const version = (bytes[frameStart + 1] >> 3) & 0x03;
+      const hasCrc = (bytes[frameStart + 1] & 0x01) === 0;
+      const mono = ((bytes[frameStart + 3] >> 6) & 0x03) === 0x03;
+      const sideInformationBytes = version === 3 ? (mono ? 17 : 32) : (mono ? 9 : 17);
+      const markerOffset = frameStart + 4 + (hasCrc ? 2 : 0) + sideInformationBytes;
+      const marker = bytes.subarray(markerOffset, markerOffset + 4).toString("ascii");
+      if (marker === "Xing" || marker === "Info") xingHeader = marker;
+    }
+    return { id3Version, xingHeader };
+  } finally {
+    await handle.close();
+  }
 }
 
 export async function inspectAudio(file, {
@@ -99,10 +146,12 @@ export async function inspectAudio(file, {
   const streams = Array.isArray(probe.streams) ? probe.streams : [];
   const stream = streams.find((candidate) => candidate.codec_type === "audio") ?? null;
   const format = probe.format ?? {};
+  const durationSeconds = Number(format.duration ?? stream?.duration);
+  const headers = await inspectMp3Headers(file);
   return {
     bytes: details.size,
     sha256: hash ? await sha256(file) : null,
-    durationSeconds: Number(format.duration ?? stream?.duration),
+    durationSeconds,
     format: String(format.format_name ?? ""),
     formatBitrate: Number(format.bit_rate),
     encoderTag: format.tags?.encoder ?? null,
@@ -114,6 +163,11 @@ export async function inspectAudio(file, {
     bitrate: Number(stream?.bit_rate),
     startTimeSeconds: Number(stream?.start_time ?? format.start_time),
     packetSizes,
+    id3Version: headers.id3Version,
+    xingHeader: headers.xingHeader,
+    containerOverheadBytes: Number.isFinite(durationSeconds)
+      ? details.size - (durationSeconds * CANONICAL_AUDIO.bitrate / 8)
+      : Number.NaN,
   };
 }
 
@@ -126,10 +180,22 @@ export function canonicalIssues(audio) {
   if (audio.channelLayout !== CANONICAL_AUDIO.channelLayout) issues.push(`layout=${audio.channelLayout}`);
   if (audio.sampleRate !== CANONICAL_AUDIO.sampleRate) issues.push(`sampleRate=${audio.sampleRate}`);
   if (audio.bitrate !== CANONICAL_AUDIO.bitrate) issues.push(`bitrate=${audio.bitrate}`);
+  if (audio.id3Version !== 4) issues.push(`id3Version=${audio.id3Version ?? "none"}`);
+  if (!["Xing", "Info"].includes(audio.xingHeader)) issues.push(`xingHeader=${audio.xingHeader ?? "none"}`);
   if (audio.packetSizes.length !== 1 || audio.packetSizes[0] !== CANONICAL_AUDIO.frameBytes) {
     issues.push(`packetSizes=${audio.packetSizes.join(",") || "none"}`);
   }
   if (!Number.isFinite(audio.durationSeconds) || audio.durationSeconds <= 0) issues.push("duration=invalid");
+  if (!Number.isFinite(audio.containerOverheadBytes) || audio.containerOverheadBytes > MAX_CONTAINER_OVERHEAD_BYTES) {
+    issues.push(`containerOverheadBytes=${audio.containerOverheadBytes}`);
+  }
+  const maximumFormatBitrate = Number.isFinite(audio.durationSeconds) && audio.durationSeconds > 0
+    ? CANONICAL_AUDIO.bitrate + (MAX_CONTAINER_OVERHEAD_BYTES * 8 / audio.durationSeconds)
+    : Number.NaN;
+  if (!Number.isFinite(audio.formatBitrate) || !Number.isFinite(maximumFormatBitrate) ||
+      audio.formatBitrate > maximumFormatBitrate) {
+    issues.push(`formatBitrate=${audio.formatBitrate}`);
+  }
   return issues;
 }
 
@@ -166,7 +232,15 @@ export async function transcodeAudio(source, output, {
     ]);
     const issues = outputIssues(sourceAudio, outputAudio, tolerance);
     if (issues.length) throw new Error(`Transcoded output failed validation: ${issues.join("; ")}`);
+    const durableOutput = await open(temporary, "r");
+    try { await durableOutput.sync(); } finally { await durableOutput.close(); }
     await rename(temporary, output);
+    const outputDirectory = await open(dirname(output), "r");
+    try { await outputDirectory.sync(); } catch (error) {
+      if (!["EINVAL", "ENOTSUP"].includes(error.code)) throw error;
+    } finally {
+      await outputDirectory.close();
+    }
     return { source: sourceAudio, output: outputAudio, durationDeltaSeconds: durationDelta(sourceAudio, outputAudio) };
   } catch (error) {
     await rm(temporary, { force: true });
@@ -200,7 +274,7 @@ export async function unexpectedStageFiles(stage, expectedFiles, { allowScratch 
     .sort();
 }
 
-export async function assertSafePaths(source, stage, manifest) {
+export async function assertSafePaths(source, stage, manifest, checkpoint = null) {
   const canonicalTarget = async (value) => {
     let existing = resolve(value);
     const missing = [];
@@ -221,14 +295,22 @@ export async function assertSafePaths(source, stage, manifest) {
   const sourcePath = await canonicalTarget(source);
   const stagePath = await canonicalTarget(stage);
   const manifestPath = await canonicalTarget(manifest);
+  const checkpointPath = checkpoint === null ? null : await canonicalTarget(checkpoint);
   const root = resolve(sep);
   if (sourcePath === stagePath) throw new Error("Source and stage directories must differ");
   if ([root, process.env.HOME].includes(stagePath)) throw new Error(`Refusing unsafe stage directory: ${stagePath}`);
   if (stagePath.startsWith(`${sourcePath}${sep}`) || sourcePath.startsWith(`${stagePath}${sep}`)) {
     throw new Error("Source and stage directories must not contain one another");
   }
-  if (manifestPath === stagePath || manifestPath.startsWith(`${stagePath}${sep}`)) {
-    throw new Error("Manifest must live outside the staged audio directory");
+  const inside = (parent, candidate) => candidate === parent || candidate.startsWith(`${parent}${sep}`);
+  for (const [label, controlPath] of [["Manifest", manifestPath], ["Checkpoint", checkpointPath]]) {
+    if (controlPath === null) continue;
+    if (inside(stagePath, controlPath) || inside(sourcePath, controlPath)) {
+      throw new Error(`${label} must live outside the source and staged audio directories`);
+    }
+  }
+  if (checkpointPath !== null && checkpointPath === manifestPath) {
+    throw new Error("Manifest and checkpoint paths must differ");
   }
   const sourceDetails = await lstat(sourcePath);
   if (!sourceDetails.isDirectory() || sourceDetails.isSymbolicLink()) throw new Error("Source must be a real directory");
@@ -238,14 +320,37 @@ export async function assertSafePaths(source, stage, manifest) {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  return { source: sourcePath, stage: stagePath, manifest: manifestPath };
+  return { source: sourcePath, stage: stagePath, manifest: manifestPath, checkpoint: checkpointPath };
 }
 
 export async function atomicWriteJson(file, value) {
-  await mkdir(dirname(file), { recursive: true });
-  const temporary = resolve(dirname(file), `.${basename(file)}.${process.pid}.tmp`);
-  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx" });
-  try { await rename(temporary, file); } catch (error) {
+  const parent = dirname(file);
+  await mkdir(parent, { recursive: true });
+  const prefix = `.${basename(file)}.`;
+  const now = Date.now();
+  for (const entry of await readdir(parent, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.startsWith(prefix) || !entry.name.endsWith(".tmp")) continue;
+    const stale = resolve(parent, entry.name);
+    const details = await lstat(stale);
+    if (now - details.mtimeMs >= STALE_ATOMIC_TEMP_MS) await rm(stale, { force: true });
+  }
+  const temporary = resolve(parent, `${prefix}${process.pid}.${randomUUID()}.tmp`);
+  const handle = await open(temporary, "wx", 0o600);
+  try {
+    await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  try {
+    await rename(temporary, file);
+    const directory = await open(parent, "r");
+    try { await directory.sync(); } catch (error) {
+      if (!["EINVAL", "ENOTSUP"].includes(error.code)) throw error;
+    } finally {
+      await directory.close();
+    }
+  } catch (error) {
     await rm(temporary, { force: true });
     throw error;
   }
