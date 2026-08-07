@@ -651,31 +651,6 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 }
 .audio-chapters:hover { background:var(--hair) !important; }
 .audio-chapters svg { flex:none; }
-
-/* A short phone — an SE with both of Safari's bars up — is the same screen,
-   drawn tighter. The room comes out of the air around the chapter first, then
-   off the transport, so the screen still ends where the screen ends rather
-   than spilling the last control past the bottom edge. */
-@media (max-height: 700px) {
-  .audio-chapter h1 { font-size:clamp(32px,8.5vw,42px); }
-  .audio-now { padding:18px 0 14px; }
-  .audio-timeline { margin-top:24px; }
-  .audio-transport { margin-bottom:14px; }
-  .audio-transport button { min-height:56px; }
-  .audio-transport .audio-toggle { width:66px; height:66px; min-height:66px; }
-  .audio-chapters { min-height:46px; }
-}
-/* Shorter than the transport can be drawn in at any spacing — a phone on its
-   side, or the error line arriving on a screen with no air left to take it
-   out of. Listening goes back to being a document there: a scroll is kinder
-   than laying the transport over the chapter. Where it still fits, the
-   min-height holds it to exactly the screen and nothing scrolls. */
-@media (max-height: 600px) {
-  .audio-player {
-    height:auto;
-    min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
-  }
-}
 .sheet-done { margin-left:auto; padding:7px 0 7px 10px; font-size:13px; font-weight:600; }
 #audio-sheet .sheet-title { justify-content:flex-start; }
 #audio-sheet .sheet-meta { margin-left:auto; }
@@ -1042,6 +1017,40 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
    last thing to give. */
 @media (max-width:375px) {
   .dock .dock-where { padding:0 6px; }
+}
+
+/* ---------------------------------------------------------------------------
+   Short
+
+   Only listening cares how tall the screen is: it is the one view sized to the
+   viewport rather than to its content. After Narrow on purpose — every phone
+   in portrait is under 400px wide, so the transport sizes set there have to be
+   the ones being overridden, not the other way round.
+   --------------------------------------------------------------------------- */
+
+/* A short phone — an SE with both of Safari's bars up — is the same screen,
+   drawn tighter. The room comes out of the air around the chapter first, then
+   off the transport, so the screen still ends where the screen ends rather
+   than spilling the last control past the bottom edge. */
+@media (max-height:700px) {
+  .audio-chapter h1 { font-size:clamp(32px,8.5vw,42px); }
+  .audio-now { padding:18px 0 14px; }
+  .audio-timeline { margin-top:24px; }
+  .audio-transport { margin-bottom:14px; }
+  .audio-transport button { min-height:56px; }
+  .audio-transport .audio-toggle { width:66px; height:66px; min-height:66px; }
+  .audio-chapters { min-height:46px; }
+}
+/* Shorter than the transport can be drawn in at any spacing — a phone on its
+   side, or the error line arriving on a screen with no air left to take it out
+   of. Listening goes back to being a document there: a scroll is kinder than
+   laying the transport over the chapter. Where it still fits, the min-height
+   holds it to exactly the screen and nothing scrolls. */
+@media (max-height:600px) {
+  .audio-player {
+    height:auto;
+    min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
+  }
 }
 
 @media (prefers-reduced-motion:reduce) {

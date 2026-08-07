@@ -162,8 +162,9 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
         });
       }
       // The surface, the reading face, and the text settings all live in the
-      // Aa sheet on the dock (src/client/prefs.ts), which also keeps the
-      // theme-color meta in step.
+      // Aa sheet on the dock (src/client/prefs.ts). The theme-color meta is
+      // set above, before first paint, and kept in step afterwards by
+      // client/chrome.ts and that sheet.
       (() => {
         const bar = document.getElementById("install-bar");
         const copy = document.getElementById("install-copy");
