@@ -342,6 +342,18 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 .preference-section .sheet-actions { margin-top:12px; }
 .preference-section .profile-message:empty { min-height:0; margin-top:0; }
 
+/* Offline editions are books on a shelf, not switches: each row names the
+   edition, its footprint, and the one concrete action available now. */
+.offline-edition-row { min-height:64px; }
+.offline-edition-row .row-name { flex:1 1 auto; }
+.offline-edition-action {
+  flex:none; min-width:72px; min-height:36px; padding:0 12px;
+  border:1px solid var(--rule); border-radius:18px; background:var(--paper);
+  color:var(--ink); font:inherit; font-size:12px; cursor:pointer;
+}
+.offline-edition-action:hover:not(:disabled) { border-color:var(--ink); }
+.offline-edition-action:disabled { color:var(--faint); cursor:wait; }
+
 .row {
   display:flex; align-items:center; gap:12px; width:100%; min-height:54px;
   padding:9px 16px; border:0; background:none; text-align:left; font-size:15px;
@@ -794,6 +806,20 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .sheet-actions .action { margin-left:auto; }
 .sheet-step strong { font-weight:600; }
 .sheet-step > .field-label { margin-top:20px; }
+
+/* The complete book arriving is shown as one accumulating folio edge. The
+   small vertical cuts make the progress line read as pages without turning it
+   into an illustration that competes with the text. */
+.offline-offer-copy { color:var(--muted); font-size:15px; line-height:24px; text-wrap:pretty; }
+.offline-meter {
+  position:relative; height:8px; margin:22px 0 2px; overflow:hidden;
+  border-radius:4px; background:repeating-linear-gradient(90deg,var(--hair) 0 11px,var(--paper) 11px 12px);
+}
+.offline-meter span {
+  position:absolute; inset:0; background:var(--ink); transform:scaleX(0);
+  transform-origin:left center; transition:transform .18s ease;
+}
+#offline-sheet .profile-message { min-height:20px; margin-top:12px; }
 /* The sheet is a narrow column whatever the viewport is, so its forms take the
    narrow layout regardless of the page's breakpoint. */
 .sheet .schedule { grid-template-columns:1fr; }

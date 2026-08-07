@@ -16,6 +16,13 @@ import {
   registerSubscription, standalone,
 } from "./push";
 
+const OFFLINE_OFFERED_KEY = "read-the-bible-offline-offered";
+const OFFLINE_OFFER_RESOLVED_EVENT = "read-the-bible:offline-offer-resolved";
+const offlineAnswered = (): boolean => {
+  try { return localStorage.getItem(OFFLINE_OFFERED_KEY) !== null; } catch { return false; }
+};
+let offlineResolved = offlineAnswered();
+
 const copy = document.getElementById("notify-copy");
 const action = document.getElementById("notify-action") as HTMLButtonElement | null;
 const dismiss = document.getElementById("notify-dismiss") as HTMLButtonElement | null;
@@ -55,22 +62,37 @@ if (copy && action && dismiss) {
   // Standalone only, once, and only while the question is still open — a
   // reader who has already answered the browser is not asked again.
   const wanted = (): boolean =>
-    standalone() && pushSupported() && !offered() && Notification.permission === "default";
+    standalone() && pushSupported() && !offered() && Notification.permission === "default"
+    // The first installed conversation is making the Bible available offline.
+    // The reminder waits for a later launch rather than stacking two sheets.
+    && offlineResolved;
 
-  if (sheet && wanted()) {
-    if (!onboardingPending()) {
-      setTimeout(() => sheet.open(), 600);
-    } else {
-      // The walkthrough may still claim this page load. If it stands down
-      // because a profile already exists — the first standalone open of an app
-      // installed from Safari — the reading page announces install-invite, and
-      // that is this sheet's moment: the first open from the Home Screen is
-      // exactly when the reminder question makes sense. If the walkthrough
-      // actually runs, no invite fires, and this waits for the next morning
-      // rather than stacking a second sheet on the first.
-      addEventListener("read-the-bible:install-invite", () => {
-        if (wanted()) setTimeout(() => sheet.open(), 600);
-      }, { once: true });
+  if (sheet) {
+    let openTimer: number | null = null;
+    const openWhenWanted = (): void => {
+      if (!wanted() || sheet.isOpen() || openTimer !== null) return;
+      openTimer = window.setTimeout(() => {
+        openTimer = null;
+        if (wanted() && !sheet.isOpen()) sheet.open();
+      }, 600);
+    };
+    addEventListener(OFFLINE_OFFER_RESOLVED_EVENT, () => {
+      offlineResolved = true;
+      openWhenWanted();
+    });
+    if (wanted()) {
+      if (!onboardingPending()) {
+        openWhenWanted();
+      } else {
+        // The walkthrough may still claim this page load. If it stands down
+        // because a profile already exists — the first standalone open of an app
+        // installed from Safari — the reading page announces install-invite, and
+        // that is this sheet's moment: the first open from the Home Screen is
+        // exactly when the reminder question makes sense. If the walkthrough
+        // actually runs, no invite fires, and this waits for the next morning
+        // rather than stacking a second sheet on the first.
+        addEventListener("read-the-bible:install-invite", openWhenWanted, { once: true });
+      }
     }
   }
 }

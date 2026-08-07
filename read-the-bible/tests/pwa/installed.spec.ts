@@ -4,6 +4,25 @@ import { AUDIO_ASSET_VERSION } from "../../src/audio";
 const firstReference = (page: import("@playwright/test").Page): Promise<string | null> =>
   page.locator("#chapter-reference").textContent();
 
+const emulateStandalone = (
+  page: import("@playwright/test").Page,
+  options: { offered?: boolean; onboarded?: boolean } = {},
+): Promise<void> => page.addInitScript(({ offered, onboarded }) => {
+  const browserMatchMedia = window.matchMedia.bind(window);
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: (query: string) => query === "(display-mode: standalone)"
+      ? {
+        matches: true, media: query, onchange: null,
+        addListener: () => {}, removeListener: () => {},
+        addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+      }
+      : browserMatchMedia(query),
+  });
+  if (offered) localStorage.setItem("read-the-bible-offline-offered", "1");
+  if (onboarded) localStorage.setItem("read-the-bible-onboarded", "completed");
+}, options);
+
 test("reading-ready telemetry is once-per-load across network and device paths", async ({ page }) => {
   const events: Array<Record<string, unknown>> = [];
   await page.route("**/api/telemetry/reading-ready", async (route) => {
@@ -152,6 +171,191 @@ test("warm and offline launches render real Scripture from the device", async ({
   await page.goto("/about");
   await expect(page.getByRole("heading", { name: "Ten lists, ten chapters, every day." })).toBeVisible();
   await expect(page.locator("[data-list-today]:not([hidden])").first()).toBeVisible();
+});
+
+test("offline version controls stay out of an ordinary browser tab", async ({ page }) => {
+  await page.goto("/preferences");
+  await expect(page.locator("#offline-section")).toBeHidden();
+});
+
+test("the first installed launch offers the selected version once", async ({ page }) => {
+  await emulateStandalone(page, { onboarded: true });
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect(page.locator('#offline-sheet[data-state="open"]')).toBeVisible();
+  await expect(page.locator("#offline-offer-copy")).toContainText("English Standard Version");
+  await page.locator("#offline-offer-dismiss").click();
+  await expect(page.locator("#offline-sheet")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("read-the-bible-offline-offered"))).toBe("1");
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(page.locator("#offline-sheet")).toBeHidden();
+});
+
+test("an unavailable offline edition does not suppress the notification offer", async ({ page }) => {
+  await emulateStandalone(page, { onboarded: true });
+  await page.route("**/offline/manifest.json", (route) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({ schema: 1, editions: [] }),
+  }));
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect(page.locator("#offline-sheet")).toBeHidden();
+  await expect(page.locator('#notify-sheet[data-state="open"]')).toBeVisible();
+});
+
+test("the offline offer follows a newer network translation instead of a cached one", async ({ page }) => {
+  await emulateStandalone(page, { onboarded: true });
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    localStorage.removeItem("read-the-bible-offline-offered");
+    const response = await fetch("/api/profile/preferences", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ translationPreference: "niv" }),
+    });
+    if (!response.ok) throw new Error("Could not change translation");
+  });
+
+  // The device snapshot still contains ESV, while the authoritative bootstrap
+  // now contains NIV. The delayed offer must reconcile with the latter.
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect(page.locator('#offline-sheet[data-state="open"]')).toBeVisible();
+  await expect(page.locator("#offline-offer-copy")).toContainText("New International Version");
+});
+
+test("offline settings move the current-version badge when the version changes", async ({ page }) => {
+  await emulateStandalone(page, { offered: true });
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `offline-settings-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save profile");
+  });
+  await page.goto("/preferences");
+  await expect(page.locator('[data-offline-edition="esv"]').locator("xpath=../span")).toContainText("Current reading version");
+  await page.locator('#translation-options input[value="niv"]').check({ force: true });
+  await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+  await expect(page.locator('[data-offline-edition="niv"]').locator("xpath=../span")).toContainText("Current reading version");
+  await expect(page.locator('[data-offline-edition="esv"]').locator("xpath=../span")).not.toContainText("Current reading version");
+});
+
+test("an installed reader can download a version and generate a later day offline", async ({ page, context }) => {
+  // This test exercises the permanent Preferences path, not the one-time
+  // first-launch conversation.
+  await emulateStandalone(page, { offered: true });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const expected = await page.evaluate(async () => {
+    const bootstrap = await fetch("/api/bootstrap").then((response) => response.json()) as {
+      date: string;
+      readings: Array<{ reference: string }>;
+    };
+    const [year, month, day] = bootstrap.date.split("-").map(Number);
+    const tomorrow = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+    const reading = await fetch(`/api/readings?date=${tomorrow}`).then((response) => response.json()) as {
+      readings: Array<{ reference: string }>;
+    };
+    return { today: bootstrap.date, reference: reading.readings[0].reference };
+  });
+
+  await page.goto("/preferences");
+  await expect(page.locator("#offline-section")).toBeVisible();
+  const esv = page.locator('[data-offline-edition="esv"]');
+  await expect(esv).toHaveText("Download");
+  await esv.click();
+  await expect(page.locator("#offline-message")).toHaveText("ESV is ready offline.", { timeout: 15_000 });
+  await expect(esv).toHaveText("Remove");
+
+  // Move the authoritative device anchor back one calendar day while keeping
+  // today's server positions. The offline generator must therefore select the
+  // next position in every list, which we compare with tomorrow's API result.
+  await page.evaluate(async ({ today }) => {
+    const scope = localStorage.getItem("read-the-bible-cache-scope");
+    if (!scope) throw new Error("Missing reader cache scope");
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open("read-the-bible-offline", 1);
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const tx = database.transaction("anchors", "readwrite");
+    const store = tx.objectStore("anchors");
+    const anchor = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const reading = store.get(scope);
+      reading.onsuccess = () => resolve(reading.result as Record<string, unknown>);
+      reading.onerror = () => reject(reading.error);
+    });
+    const profile = anchor.profile as Record<string, unknown>;
+    if ("email" in profile || typeof profile.hasProfile !== "boolean") {
+      throw new Error("Offline anchor retained private profile data");
+    }
+    const [year, month, day] = today.split("-").map(Number);
+    anchor.date = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+    store.put(anchor);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    await caches.delete("reading-data-v1");
+  }, expected);
+
+  await context.setOffline(true);
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect(page.locator("#chapter-reference")).toHaveText(expected.reference);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  await expect(page.locator("#chapter-listen")).toBeHidden();
+});
+
+test("reset closes another page's offline database before deleting it", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/");
+  await expect(other.locator("#chapter-text .verse").first()).toBeVisible();
+  await other.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open("read-the-bible-offline", 1);
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const tx = database.transaction("corpora", "readwrite");
+    tx.objectStore("corpora").put({
+      id: "reset-marker", hash: "marker", compressedBytes: 1, expandedBytes: 1, installedAt: new Date().toISOString(),
+    });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  });
+
+  await page.goto("/reset");
+  await page.waitForURL(/\/$/);
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open("read-the-bible-offline", 1);
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const tx = database.transaction("corpora");
+    const marker = await new Promise((resolve, reject) => {
+      const reading = tx.objectStore("corpora").get("reset-marker");
+      reading.onsuccess = () => resolve(reading.result);
+      reading.onerror = () => reject(reading.error);
+    });
+    database.close();
+    return marker === undefined;
+  })).toBe(true);
 });
 
 test("optional reading fonts enter the persistent cache and render offline", async ({ page, context }) => {

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "npm run build && wrangler dev",
     "dev:astro": "astro dev",
-    "build": "astro build && node scripts/inject-sw-manifest.mjs",
+    "build": "astro build && node scripts/build-offline-corpora.mjs && node scripts/inject-sw-manifest.mjs",
     "preview": "astro preview",
     "check": "astro check && tsc --noEmit && npm run verify:seed",
     "test:unit": "vitest run",

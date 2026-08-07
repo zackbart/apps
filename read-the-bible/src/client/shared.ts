@@ -10,6 +10,8 @@ export type { AudioChapter };
 export type Reading = {
   listId: number;
   listName: string;
+  listLength?: number;
+  position?: number;
   reference: string;
   bookCode: string;
   chapter: number;
