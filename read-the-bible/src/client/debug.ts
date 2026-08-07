@@ -11,6 +11,7 @@ type DebugInfo = {
   kindles: number;
   date: string;
   hour: number;
+  audioCorpus: { bsb: "canonical" | "invalid" } | { bsb: "staged"; id: string };
 };
 
 const info = async (): Promise<DebugInfo | null> => {
@@ -59,8 +60,11 @@ const render = (initial: DebugInfo): void => {
 
   let known = initial;
   const showStats = (): void => {
+    const bsbCorpus = known.audioCorpus.bsb === "staged"
+      ? `BSB stage ${known.audioCorpus.id}`
+      : known.audioCorpus.bsb === "canonical" ? "BSB canonical" : "BSB config invalid";
     stats.textContent = `${known.readers} readers · ${known.subscriptions} push subs · `
-      + `${known.emails} email · ${known.kindles} kindle — server day ${known.date}, hour ${known.hour}`;
+      + `${known.emails} email · ${known.kindles} kindle · ${bsbCorpus} — server day ${known.date}, hour ${known.hour}`;
   };
   const refresh = async (): Promise<void> => {
     const next = await info();

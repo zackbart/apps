@@ -1,6 +1,6 @@
 import { readingEmail, type EmailContentPreference, type FontPreference } from "./email";
 import { audioForTranslation, type AudioChapter } from "./audio";
-import { serveAudio } from "./audio-storage";
+import { audioCorpusStatus, serveAudio } from "./audio-storage";
 import { kindleDocument } from "./kindle";
 import { LISTS } from "./plan";
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
@@ -34,6 +34,9 @@ interface Bindings extends RumEnv {
   EMAIL_FROM?: string;
   KINDLE_EMAIL_FROM?: string;
   APP_URL?: string;
+  // Preview-only override for the verified #43 BSB stage. Production omits it
+  // and therefore reads the canonical `bsb/` keys exactly as before.
+  BSB_AUDIO_R2_PREFIX?: string;
   // The public half is a var (the browser has to be handed it to subscribe at
   // all); the private half is a secret. Without both, push is simply off.
   VAPID_PUBLIC_KEY?: string;
@@ -1280,6 +1283,7 @@ async function debugInfo(env: RequestEnv): Promise<Response> {
     subscriptions: first(subscriptions),
     emails: first(emails),
     kindles: first(kindles),
+    audioCorpus: audioCorpusStatus(env.BSB_AUDIO_R2_PREFIX),
     date: localDate(),
     hour: localHour(DEFAULT_TIME_ZONE, Date.now()),
   });
@@ -1355,6 +1359,7 @@ const requestEnv = (env: Env, DB: D1Executor): RequestEnv => ({
   EMAIL_FROM: env.EMAIL_FROM,
   KINDLE_EMAIL_FROM: env.KINDLE_EMAIL_FROM,
   APP_URL: env.APP_URL,
+  BSB_AUDIO_R2_PREFIX: env.BSB_AUDIO_R2_PREFIX,
   VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY,
   VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY,
   DEBUG_TOOLS: env.DEBUG_TOOLS,
@@ -1383,7 +1388,7 @@ export default {
       return recordReadingReady(request, env);
     }
     if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/api/audio/")) {
-      return serveAudio(request, env.AUDIO);
+      return serveAudio(request, env.AUDIO, env.BSB_AUDIO_R2_PREFIX);
     }
     if (request.method === "GET" && url.pathname === "/api/profile") return session("replica-ok", getProfile);
     if (request.method === "GET" && url.pathname === "/api/push/key") return getPushKey(env);
