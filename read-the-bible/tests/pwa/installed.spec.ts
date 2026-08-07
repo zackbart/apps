@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { AUDIO_ASSET_VERSION } from "../../src/audio";
 
 const firstReference = (page: import("@playwright/test").Page): Promise<string | null> =>
   page.locator("#chapter-reference").textContent();
@@ -320,6 +321,116 @@ test("audio availability follows the saved translation online and offline", asyn
   await expect(page.locator("#chapter-sub")).toContainText("King James Version");
   await expect(page.locator("#chapter-listen")).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+});
+
+test("the corpus URL transition preserves an old resume position", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+
+  const reading = await page.evaluate(async () => {
+    const response = await fetch("/api/bootstrap");
+    if (!response.ok) throw new Error("Could not read bootstrap payload");
+    const payload = await response.json() as {
+      readings: Array<{
+        bookCode: string;
+        chapter: number;
+        audio: { translation: string; url: string; assetUrl: string } | null;
+      }>;
+    };
+    return payload.readings.find((entry) => entry.audio) ?? null;
+  });
+  expect(reading?.audio).not.toBeNull();
+
+  const chapter = String(reading!.chapter).padStart(3, "0");
+  const stableKey = `${reading!.audio!.translation}/${reading!.bookCode}/${chapter}.mp3`;
+  const legacyUrl = `/api/audio/${stableKey}`;
+  expect(reading!.audio).toMatchObject({
+    url: legacyUrl,
+    assetUrl: `/api/audio/${AUDIO_ASSET_VERSION}/${stableKey}`,
+  });
+
+  await page.evaluate(({ legacyUrl }) => {
+    localStorage.setItem("read-the-bible-audio-positions", JSON.stringify({ [legacyUrl]: 37 }));
+  }, { legacyUrl });
+  await page.reload();
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+
+  const migrated = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("read-the-bible-audio-positions") ?? "{}") as Record<string, number>);
+  expect(migrated).toEqual({ [stableKey]: 37 });
+
+  await page.evaluate(() => {
+    const audio = document.querySelector("#chapter-audio") as HTMLAudioElement;
+    Object.defineProperties(audio, {
+      currentTime: { configurable: true, writable: true, value: 0 },
+      duration: { configurable: true, value: 120 },
+      load: { configurable: true, value: () => {} },
+      play: { configurable: true, value: async () => {} },
+    });
+  });
+  await page.locator("#chapter-listen").click();
+  const restored = await page.evaluate(() => {
+    const audio = document.querySelector("#chapter-audio") as HTMLAudioElement;
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    return { currentTime: audio.currentTime, pathname: new URL(audio.src).pathname };
+  });
+  expect(restored).toEqual({
+    currentTime: 37,
+    pathname: `/api/audio/${AUDIO_ASSET_VERSION}/${stableKey}`,
+  });
+
+  const rejected = await page.evaluate(async ({ stableKey, version }) => {
+    const [unknown, query] = await Promise.all([
+      fetch(`/api/audio/not-${version}/${stableKey}`),
+      fetch(`/api/audio/${version}/${stableKey}?nonce=1`),
+    ]);
+    return [
+      { status: unknown.status, cacheControl: unknown.headers.get("cache-control") },
+      { status: query.status, cacheControl: query.headers.get("cache-control") },
+    ];
+  }, { stableKey, version: AUDIO_ASSET_VERSION });
+  expect(rejected).toEqual([
+    { status: 404, cacheControl: "private, no-store" },
+    { status: 404, cacheControl: "private, no-store" },
+  ]);
+});
+
+test("a new shell upgrades an old device-shaped audio payload", async ({ page }) => {
+  let stableKey = "";
+  await page.route("**/api/bootstrap", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json() as {
+      readings: Array<{
+        bookCode: string;
+        chapter: number;
+        audio: { translation: string; assetUrl?: string } | null;
+      }>;
+    };
+    for (const reading of payload.readings) {
+      if (!reading.audio) continue;
+      if (!stableKey) {
+        stableKey = `${reading.audio.translation}/${reading.bookCode}/${String(reading.chapter).padStart(3, "0")}.mp3`;
+      }
+      delete reading.audio.assetUrl;
+    }
+    await route.fulfill({ response, json: payload });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  expect(stableKey).not.toBe("");
+  await page.evaluate(() => {
+    const audio = document.querySelector("#chapter-audio") as HTMLAudioElement;
+    Object.defineProperties(audio, {
+      load: { configurable: true, value: () => {} },
+      play: { configurable: true, value: async () => {} },
+    });
+  });
+  await page.locator("#chapter-listen").click();
+  await expect.poll(() => page.evaluate(() =>
+    new URL((document.querySelector("#chapter-audio") as HTMLAudioElement).src).pathname)).toBe(
+    `/api/audio/${AUDIO_ASSET_VERSION}/${stableKey}`,
+  );
 });
 
 test("rapid preference taps persist and cache the last choice", async ({ page, context }) => {

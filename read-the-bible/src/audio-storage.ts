@@ -1,11 +1,12 @@
-import { audioObjectKey, type AudioTranslation } from "./audio.ts";
+import { AUDIO_ASSET_VERSION, audioObjectKey, type AudioTranslation } from "./audio.ts";
 
 // This is deliberately separate from AUDIO_TRANSLATIONS. Adding playback for a
 // new edition must not accidentally make its bytes public-cacheable before its
 // license and rollout policy have been reviewed.
 export const EDGE_CACHE_AUDIO_TRANSLATIONS = ["bsb", "csb", "esv", "nasb", "niv"] as const satisfies readonly AudioTranslation[];
 
-const AUDIO_ROUTE = new RegExp(`^/api/audio/(${EDGE_CACHE_AUDIO_TRANSLATIONS.join("|")})/([0-9A-Z]{3})/(\\d{3})\\.mp3$`);
+const ESCAPED_AUDIO_ASSET_VERSION = AUDIO_ASSET_VERSION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const AUDIO_ROUTE = new RegExp(`^/api/audio/(?:${ESCAPED_AUDIO_ASSET_VERSION}/)?(${EDGE_CACHE_AUDIO_TRANSLATIONS.join("|")})/([0-9A-Z]{3})/(\\d{3})\\.mp3$`);
 
 // Transition policy for #43: Cloudflare may retain complete objects for a day,
 // while browsers must revalidate. Do not add a long browser TTL or `immutable`

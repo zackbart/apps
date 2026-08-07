@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AUDIO_TRANSLATIONS } from "../src/audio";
+import { AUDIO_ASSET_VERSION, AUDIO_TRANSLATIONS } from "../src/audio";
 import {
   EDGE_CACHE_AUDIO_TRANSLATIONS,
   audioRequestFromPath,
@@ -7,7 +7,7 @@ import {
 } from "../src/audio-storage";
 
 const KEY = "bsb/JHN/003.mp3";
-const URL = `https://readthebible.nyc/api/audio/${KEY}`;
+const URL = `https://readthebible.nyc/api/audio/${AUDIO_ASSET_VERSION}/${KEY}`;
 const UPLOADED = new Date("2026-08-01T12:00:00.000Z");
 
 const objectMetadata = (overrides: Partial<R2Object> = {}): R2Object => ({
@@ -50,6 +50,9 @@ describe("R2 audio routes", () => {
     expect(new Set(EDGE_CACHE_AUDIO_TRANSLATIONS)).toEqual(new Set(AUDIO_TRANSLATIONS));
 
     for (const edition of EDGE_CACHE_AUDIO_TRANSLATIONS) {
+      expect(audioRequestFromPath(`/api/audio/${AUDIO_ASSET_VERSION}/${edition}/JHN/003.mp3`)).toEqual({
+        key: `${edition}/JHN/003.mp3`,
+      });
       expect(audioRequestFromPath(`/api/audio/${edition}/JHN/003.mp3`)).toEqual({
         key: `${edition}/JHN/003.mp3`,
       });
@@ -57,14 +60,15 @@ describe("R2 audio routes", () => {
   });
 
   it("accepts only canonical chapter object paths", () => {
-    expect(audioRequestFromPath("/api/audio/bsb/JHN/3.mp3")).toBeNull();
-    expect(audioRequestFromPath("/api/audio/nlt/JHN/003.mp3")).toBeNull();
-    expect(audioRequestFromPath("/api/audio/bsb/NOPE/003.mp3")).toBeNull();
+    expect(audioRequestFromPath(`/api/audio/${AUDIO_ASSET_VERSION}/bsb/JHN/3.mp3`)).toBeNull();
+    expect(audioRequestFromPath(`/api/audio/${AUDIO_ASSET_VERSION}/nlt/JHN/003.mp3`)).toBeNull();
+    expect(audioRequestFromPath(`/api/audio/${AUDIO_ASSET_VERSION}/bsb/NOPE/003.mp3`)).toBeNull();
+    expect(audioRequestFromPath("/api/audio/unknown-version/bsb/JHN/003.mp3")).toBeNull();
   });
 
   it.each(EDGE_CACHE_AUDIO_TRANSLATIONS)("applies the same edge policy to %s", async (edition) => {
     const response = await serveAudio(
-      new Request(`https://readthebible.nyc/api/audio/${edition}/JHN/003.mp3`),
+      new Request(`https://readthebible.nyc/api/audio/${AUDIO_ASSET_VERSION}/${edition}/JHN/003.mp3`),
       bucketWith(),
     );
 
@@ -72,6 +76,18 @@ describe("R2 audio routes", () => {
     expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate, s-maxage=86400");
     expect(response.headers.get("cdn-cache-control")).toBe("public, max-age=86400");
     expect(response.headers.get("cache-tag")).toBe(`audio,audio-${edition}`);
+  });
+
+  it("continues serving the legacy path to already-installed clients", async () => {
+    const bucket = bucketWith();
+    const response = await serveAudio(
+      new Request("https://readthebible.nyc/api/audio/bsb/JHN/003.mp3"),
+      bucket,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate, s-maxage=86400");
+    expect(bucket.get).toHaveBeenCalledWith(KEY, undefined);
   });
 
   it("serves a complete, publicly edge-cacheable object when Range was stripped", async () => {
@@ -141,6 +157,19 @@ describe("R2 audio routes", () => {
     const response = await serveAudio(new Request(`${URL}?nonce=unbounded`, {
       headers: { range: "bytes=0-1" },
     }), bucket);
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(bucket.get).not.toHaveBeenCalled();
+    expect(bucket.head).not.toHaveBeenCalled();
+  });
+
+  it("rejects unknown asset versions without touching R2", async () => {
+    const bucket = bucketWith();
+    const response = await serveAudio(
+      new Request("https://readthebible.nyc/api/audio/2027-01-invented/bsb/JHN/003.mp3"),
+      bucket,
+    );
 
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
