@@ -4,7 +4,8 @@ This is a staged experiment for issue #47, not a production rollout. The code
 is safe to exercise while replication is disabled: D1 Sessions continue to use
 the primary database until replication is enabled. Do not enable replication
 on `readthebible-db`, deploy to production, or change production data as part
-of the preview trial.
+of the preview trial. Issue #47 remains open until the preview baseline,
+replication trial, correctness matrix, and keep/revert decision are complete.
 
 ## Platform contract
 
@@ -47,9 +48,9 @@ privacy-safe `Server-Timing` data to D1-backed responses:
 | Metric | Meaning |
 | --- | --- |
 | `app` | Total Worker handler time for the D1-backed route |
-| `d1` | Wall time awaited at the D1 binding; description has calls/statements |
+| `d1` | Union of wall-clock intervals with one or more active D1 calls; description has calls/statements |
 | `d1-sql` | Sum of D1's internal SQL durations when metadata is available |
-| `worker` | Handler time outside sequential D1 waits (most useful on bootstrap) |
+| `worker` | Handler time outside D1 waits (`app - d1`, including concurrent calls only once) |
 | `d1-primary` | Primary-served statements over statements with remote metadata |
 | `d1-region` | Set of coarse D1 serving regions, such as `APAC` or `WNAM` |
 
@@ -67,7 +68,11 @@ The expected bounded exceptions are:
 
 Use database `readthebible-db-preview`
 (`240dfe01-86ee-4d26-b99e-8ec803602102`) only. Keep a timestamped worksheet of
-every command, build ID, database mode, probe location, and result.
+every command, build ID, database mode, probe location, and result. Never put a
+request `Cookie`, response `Set-Cookie`, cookie-jar content, or other raw header
+value in the worksheet. Record only pass/fail assertions and the specific
+privacy-safe aggregate fields needed for the comparison, such as parsed
+`Server-Timing` durations and statement counts.
 
 1. With a read-only Cloudflare credential, GET
    `/accounts/ea1b650c245740ad1e2122b1941e616f/d1/database/240dfe01-86ee-4d26-b99e-8ec803602102`.
@@ -95,15 +100,22 @@ every command, build ID, database mode, probe location, and result.
 9. Record p50/p75/p95 and bootstrap operation costs before/after. Make the
    keep/revert decision using the thresholds below before any production work.
 
-Example response capture (the cookie jar is intentionally local and ignored):
+Example response capture uses a temporary directory that is removed on exit.
+Inspect cookie attributes locally, but never copy their values or the raw
+header file into the worksheet:
 
 ```sh
-curl --silent --show-error --dump-header headers.txt \
-  --cookie-jar preview.cookies --cookie preview.cookies \
-  --output bootstrap.json \
+probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/brs-d1-preview.XXXXXX")"
+trap 'rm -rf "$probe_dir"' EXIT
+curl --silent --show-error --dump-header "$probe_dir/headers.txt" \
+  --cookie-jar "$probe_dir/preview.cookies" --cookie "$probe_dir/preview.cookies" \
+  --output "$probe_dir/bootstrap.json" \
   --write-out 'ttfb=%{time_starttransfer} total=%{time_total}\n' \
   https://preview.readthebible.nyc/api/bootstrap
-rg -i '^(server-timing|set-cookie):' headers.txt
+rg -i '^server-timing:' "$probe_dir/headers.txt"
+# Inspect the redacted cookie and its attributes, then let the EXIT trap clean up.
+rg -i '^set-cookie:' "$probe_dir/headers.txt" \
+  | sed -E 's/^([^:]+: [^=]+)=[^;]*/\1=<redacted>/'
 ```
 
 ### Correctness matrix
@@ -119,9 +131,12 @@ rg -i '^(server-timing|set-cookie):' headers.txt
    and one null anchor. Bootstrap with that reader cookie; verify ten non-null
    rows, ten chapters, and four D1 calls/26 statements. Delete only that unique
    test reader after recording the result.
-5. Cookie handling: verify the bookmark is absent from URLs/bodies/logs, has
+5. Cookie handling: verify locally that the bookmark is absent from
+   URLs/bodies/logs, has
    `HttpOnly; SameSite=Lax; Secure`, survives normal navigation, and is expired
-   by `/reset`. A malformed/oversized cookie must fall back safely.
+   by `/reset`. A malformed/oversized cookie must fall back safely. Record the
+   assertions only; never retain cookie values or raw request/response headers
+   in the worksheet.
 6. Failure: force a mocked response failure after a write and verify the 500
    still returns the latest bookmark. Never retry a mutation handler.
 

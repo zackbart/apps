@@ -113,6 +113,9 @@ class FakeSession {
   }
 
   execute(statement: FakeStatement): D1Result {
+    if (this.owner.rejectedOperationConstraints.has(this.constraint)) {
+      throw new Error(`D1 rejected operation for ${this.constraint}`);
+    }
     const sql = statement.sql.replace(/\s+/g, " ").trim();
     const values = statement.values;
     const isWrite = /^(INSERT|UPDATE|DELETE)/i.test(sql);
@@ -200,6 +203,7 @@ class FakeDatabase {
   readonly bookmarks = new Set<string>();
   readonly attemptedConstraints: string[] = [];
   readonly rejectedConstraints = new Set<string>();
+  readonly rejectedOperationConstraints = new Set<string>();
   version = 0;
   replica: State;
 
@@ -238,6 +242,12 @@ const callsAndStatements = (response: Response): [number, number] => {
   const match = response.headers.get("server-timing")?.match(/desc="(\d+) calls \/ (\d+) statements"/);
   if (!match) throw new Error("D1 count timing missing");
   return [Number(match[1]), Number(match[2])];
+};
+
+const timing = (response: Response, metric: string): number => {
+  const match = response.headers.get("server-timing")?.match(new RegExp(`(?:^|, )${metric};dur=([0-9.]+)`));
+  if (!match) throw new Error(`${metric} timing missing`);
+  return Number(match[1]);
 };
 
 describe("D1 Sessions request envelope", () => {
@@ -351,6 +361,130 @@ describe("D1 Sessions request envelope", () => {
     expect(response.status).toBe(200);
     expect(DB.attemptedConstraints).toEqual(["corrupt-bookmark", "first-unconstrained"]);
     expect(callsAndStatements(response)).toEqual([2, 12]);
+  });
+
+  it("expires a failed async bookmark without retrying the handler, then falls back", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const id = "66666666-6666-4666-8666-666666666666";
+    const priorBookmark = "private-prior-bookmark";
+    const DB = new FakeDatabase({
+      readers: new Map([[id, profile(id)]]),
+      progress: new Map([[id, fullProgress()]]),
+    });
+    DB.bookmarks.add(priorBookmark);
+    DB.rejectedOperationConstraints.add(priorBookmark);
+    let handlerInvocations = 0;
+
+    const failed = await withD1Session(new Request("https://preview.readthebible.nyc/api/test", {
+      headers: { cookie: `${D1_BOOKMARK_COOKIE}=${priorBookmark}` },
+    }), DB as unknown as D1Database, "replica-ok", async (session) => {
+      handlerInvocations += 1;
+      await session.prepare("SELECT * FROM readers WHERE id = ?").bind(id).first();
+      return new Response("unreachable");
+    });
+
+    expect(handlerInvocations).toBe(1);
+    expect(failed.status).toBe(500);
+    expect(failed.headers.get("cache-control")).toBe("no-store");
+    expect(failed.headers.get("set-cookie")).toContain(`${D1_BOOKMARK_COOKIE}=;`);
+    expect(failed.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(logged).toHaveBeenCalledWith("D1-backed request failed.");
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(priorBookmark);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("D1 rejected operation");
+
+    DB.rejectedOperationConstraints.delete(priorBookmark);
+    const recovered = await withD1Session(
+      new Request("https://preview.readthebible.nyc/api/test"),
+      DB as unknown as D1Database,
+      "replica-ok",
+      async (session) => Response.json(await session.prepare("SELECT * FROM readers WHERE id = ?").bind(id).first()),
+    );
+    expect(recovered.status).toBe(200);
+    expect(DB.attemptedConstraints).toEqual([priorBookmark, "first-unconstrained"]);
+    logged.mockRestore();
+  });
+
+  it("preserves a usable newer bookmark when later D1 work fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const priorBookmark = "prior-bookmark";
+    const newerBookmark = "newer-bookmark";
+    let currentBookmark = priorBookmark;
+    let operations = 0;
+    const session = {
+      prepare: () => ({
+        run: async () => {
+          operations += 1;
+          if (operations === 1) {
+            currentBookmark = newerBookmark;
+            return { success: true, results: [], meta: meta(true, 1) };
+          }
+          throw new Error("later D1 failure");
+        },
+      }),
+      batch: async () => [],
+      getBookmark: () => currentBookmark,
+    };
+    const database = { withSession: () => session };
+    let handlerInvocations = 0;
+
+    const response = await withD1Session(new Request("https://preview.readthebible.nyc/api/test", {
+      headers: { cookie: `${D1_BOOKMARK_COOKIE}=${priorBookmark}` },
+    }), database as unknown as D1Database, "primary", async (DB) => {
+      handlerInvocations += 1;
+      await DB.prepare("write").run();
+      await DB.prepare("fail").run();
+      return new Response("unreachable");
+    });
+
+    expect(handlerInvocations).toBe(1);
+    expect(response.status).toBe(500);
+    expect(response.headers.get("set-cookie")).toContain(`${D1_BOOKMARK_COOKIE}=${newerBookmark}`);
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=3600");
+    expect(response.headers.get("set-cookie")).not.toContain("Max-Age=0");
+    logged.mockRestore();
+  });
+
+  it("counts overlapping D1 calls as one union of awaited wall intervals", async () => {
+    const clock = vi.spyOn(performance, "now");
+    const times = [0, 10, 20, 30, 40, 50];
+    clock.mockImplementation(() => times.shift() ?? 50);
+
+    const deferred = () => {
+      let resolve!: (result: D1Result) => void;
+      const promise = new Promise<D1Result>((done) => { resolve = done; });
+      return { promise, resolve };
+    };
+    const first = deferred();
+    const second = deferred();
+    const statements = [first, second];
+    let prepared = 0;
+    const session = {
+      prepare: () => ({ all: () => statements[prepared++].promise }),
+      batch: async () => [],
+      getBookmark: () => null,
+    };
+    const database = { withSession: () => session };
+
+    const response = await withD1Session(
+      new Request("https://preview.readthebible.nyc/api/test"),
+      database as unknown as D1Database,
+      "replica-ok",
+      async (DB) => {
+        const firstCall = DB.prepare("first").all();
+        const secondCall = DB.prepare("second").all();
+        first.resolve({ success: true, results: [], meta: meta(false) });
+        await firstCall;
+        second.resolve({ success: true, results: [], meta: meta(false) });
+        await secondCall;
+        return new Response(null, { status: 204 });
+      },
+    );
+
+    expect(timing(response, "app")).toBe(40);
+    expect(timing(response, "d1")).toBe(20);
+    expect(timing(response, "worker")).toBe(20);
+    expect(callsAndStatements(response)).toEqual([2, 2]);
+    clock.mockRestore();
   });
 
   it("returns a bookmark even when response work fails after a write", async () => {
