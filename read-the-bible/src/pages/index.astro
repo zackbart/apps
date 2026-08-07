@@ -75,9 +75,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       </div>
       <div class="audio-now">
         <div class="audio-chapter">
-          <span class="audio-count" id="audio-count">1 of 10</span>
+          <span class="audio-count" id="audio-count">1 of 1</span>
           <h1 id="audio-reference">Chapter</h1>
-          <p id="audio-context">List 01</p>
+          <p id="audio-context">Today’s reading</p>
         </div>
         <!-- The scrubber is the one control a thumb has to land on precisely,
              so it runs the full width of the column with a 44px grab band
@@ -151,7 +151,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
           <strong id="offline-audio-summary" role="status" aria-live="polite">Checking availability…</strong>
         </div>
       </div>
-      <p id="offline-audio-detail">All ten chapters stay on this device until you remove them.</p>
+      <p id="offline-audio-detail">Today’s chapters stay on this device until you remove them.</p>
       <progress id="offline-audio-progress" max="1" value="0" aria-label="Audio download progress" hidden></progress>
       <div class="offline-audio-actions">
         <button class="action" id="offline-audio-primary" type="button" disabled>Download unavailable</button>
@@ -325,7 +325,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         return;
       }
       offlineOfferEdition = edition;
-      offlineOfferCopy.textContent = `Download the ${data.translation.name} so every day’s ten chapters are ready offline. ${formatMegabytes(edition.compressedBytes)}.`;
+      offlineOfferCopy.textContent = `Download the ${data.translation.name} so your daily readings are ready offline. ${formatMegabytes(edition.compressedBytes)}.`;
       const open = () => setTimeout(() => {
         if (
           request === offlineOfferRequest

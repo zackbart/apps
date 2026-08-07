@@ -57,6 +57,9 @@ const formatBytes = (bytes: number): string => {
   return `${mib < 10 ? mib.toFixed(1) : Math.round(mib)} MB`;
 };
 
+export const chapterCountLabel = (count: number): string =>
+  `${count} ${count === 1 ? "chapter" : "chapters"}`;
+
 const manifestRequest = (): Request => new Request(new URL(OFFLINE_AUDIO_MANIFEST_URL, location.origin));
 const canonicalRequest = (url: string): Request => new Request(new URL(url, location.origin), { method: "GET" });
 
@@ -135,7 +138,7 @@ const descriptorFor = (
   translation: Translation,
   readings: Reading[],
 ): DownloadDescriptor | null => {
-  if (!date || readings.length !== 10) return null;
+  if (!date || readings.length === 0) return null;
   const items = readings.map((reading) => {
     const audio = reading.audio;
     if (!audio?.assetUrl || audio.translation !== translation.id) return null;
@@ -206,6 +209,7 @@ export function createOfflineAudioDownloads(elements: OfflineAudioElements) {
   };
 
   const completedCount = (): number => manifest?.items.filter((item) => item.complete).length ?? 0;
+  const activeCount = (): number => descriptor?.items.length ?? 0;
 
   const render = (): void => {
     elements.root.dataset.state = state;
@@ -218,18 +222,18 @@ export function createOfflineAudioDownloads(elements: OfflineAudioElements) {
 
     if (state === "unavailable") {
       elements.summary.textContent = "Today’s audio cannot be downloaded";
-      elements.detail.textContent = detail || "All ten chapters need an available recording.";
+      elements.detail.textContent = detail || "Every chapter needs an available recording.";
       elements.primary.textContent = "Download unavailable";
     } else if (state === "idle") {
       elements.summary.textContent = "Listen without a connection";
-      elements.detail.textContent = "Check the size, then download today’s ten chapters.";
+      elements.detail.textContent = `Check the size, then download today’s ${chapterCountLabel(activeCount())}.`;
       elements.primary.textContent = "Download today’s audio";
     } else if (state === "estimating") {
       elements.summary.textContent = "Checking download size…";
       elements.detail.textContent = "Nothing downloads until you confirm.";
       elements.primary.textContent = "Checking…";
     } else if (state === "confirm" && manifest) {
-      elements.summary.textContent = `${formatBytes(manifest.expectedBytes)} for ten chapters`;
+      elements.summary.textContent = `${formatBytes(manifest.expectedBytes)} for ${chapterCountLabel(manifest.items.length)}`;
       elements.detail.textContent = "This replaces any previously downloaded day on this device.";
       elements.primary.textContent = `Download ${formatBytes(manifest.expectedBytes)}`;
       elements.secondary.hidden = false;
@@ -241,7 +245,7 @@ export function createOfflineAudioDownloads(elements: OfflineAudioElements) {
       elements.secondary.hidden = false;
       elements.secondary.textContent = "Cancel download";
     } else if (state === "partial" && manifest) {
-      elements.summary.textContent = `${completedCount()} of ${manifest.items.length} chapters downloaded`;
+      elements.summary.textContent = `${completedCount()} of ${chapterCountLabel(manifest.items.length)} downloaded`;
       elements.detail.textContent = detail || "Retry the remaining chapters when you have a connection.";
       elements.primary.textContent = "Retry remaining";
       elements.secondary.hidden = false;
@@ -255,7 +259,7 @@ export function createOfflineAudioDownloads(elements: OfflineAudioElements) {
     } else if (state === "stale" && manifest) {
       elements.summary.textContent = manifest.complete
         ? `${manifest.dateLabel} is downloaded`
-        : `${completedCount()} of ${manifest.items.length} chapters saved from ${manifest.dateLabel}`;
+        : `${completedCount()} of ${chapterCountLabel(manifest.items.length)} saved from ${manifest.dateLabel}`;
       elements.detail.textContent = `${manifest.translationName} · ${formatBytes(manifest.storedBytes)}. Downloading today will replace ${manifest.complete ? "it" : "this incomplete download"}.`;
       elements.primary.textContent = "Download today’s audio";
       elements.secondary.hidden = false;
@@ -457,7 +461,7 @@ export function createOfflineAudioDownloads(elements: OfflineAudioElements) {
     await operationFinished;
     if (version !== syncVersion || epoch !== lifecycleEpoch) return;
     descriptor = descriptorFor(date, dateLabel, translation, readings);
-    detail = descriptor ? "" : "All ten chapters need an available recording in the selected translation.";
+    detail = descriptor ? "" : "Every chapter needs an available recording in the selected translation.";
     const supported = descriptor ? await workerSupportsOfflineAudio() : true;
     if (version !== syncVersion || epoch !== lifecycleEpoch) return;
     workerReady = supported;

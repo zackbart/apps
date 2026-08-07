@@ -61,6 +61,9 @@ const installMediaHarness = async (page: Page): Promise<void> => {
     let ended = false;
     let currentTime = 0;
     let src = "";
+    let holdPlay = false;
+    const pendingPlayResolvers: Array<() => void> = [];
+    const nativeRemoveAttribute = audio.removeAttribute.bind(audio);
     Object.defineProperties(audio, {
       paused: { configurable: true, get: () => paused },
       ended: { configurable: true, get: () => ended },
@@ -75,6 +78,13 @@ const installMediaHarness = async (page: Page): Promise<void> => {
         get: () => src,
         set: (value: string) => { src = new URL(value, location.href).href; },
       },
+      removeAttribute: {
+        configurable: true,
+        value: (name: string) => {
+          if (name === "src") src = "";
+          nativeRemoveAttribute(name);
+        },
+      },
       load: { configurable: true, value: () => { currentTime = 0; } },
       play: {
         configurable: true,
@@ -82,6 +92,7 @@ const installMediaHarness = async (page: Page): Promise<void> => {
           paused = false;
           ended = false;
           audio.dispatchEvent(new Event("play"));
+          if (holdPlay) await new Promise<void>((resolve) => pendingPlayResolvers.push(resolve));
         },
       },
       pause: {
@@ -92,9 +103,27 @@ const installMediaHarness = async (page: Page): Promise<void> => {
         },
       },
     });
-    (window as Window & { __audioTestTime?: (seconds: number) => void }).__audioTestTime = (seconds) => {
+    const testWindow = window as Window & {
+      __audioTestTime?: (seconds: number) => void;
+      __audioTestEnd?: () => void;
+      __audioTestPaused?: () => boolean;
+      __audioTestHoldPlay?: (hold: boolean) => void;
+      __audioTestReleasePlay?: () => void;
+    };
+    testWindow.__audioTestTime = (seconds) => {
       currentTime = seconds;
       audio.dispatchEvent(new Event("timeupdate"));
+    };
+    testWindow.__audioTestEnd = () => {
+      paused = true;
+      ended = true;
+      audio.dispatchEvent(new Event("ended"));
+    };
+    testWindow.__audioTestPaused = () => paused;
+    testWindow.__audioTestHoldPlay = (hold) => { holdPlay = hold; };
+    testWindow.__audioTestReleasePlay = () => {
+      holdPlay = false;
+      pendingPlayResolvers.splice(0).forEach((resolve) => resolve());
     };
   });
 };
@@ -116,6 +145,35 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator("#chapter-reference")).toHaveText("Genesis 1");
   await installMediaHarness(page);
 });
+
+for (const count of [1, 2, 4, 10]) {
+  test(`${count}-chapter active day plays from first to last`, async ({ page }) => {
+    const all = [
+      reading("GEN", "Genesis 1", 1), reading("EXO", "Exodus 1", 2),
+      reading("LEV", "Leviticus 1", 3), reading("NUM", "Numbers 1", 4),
+      reading("DEU", "Deuteronomy 1", 5), reading("JOS", "Joshua 1", 6),
+      reading("JDG", "Judges 1", 7), reading("RUT", "Ruth 1", 8),
+      reading("1SA", "1 Samuel 1", 9), reading("2SA", "2 Samuel 1", 10),
+    ];
+    await page.unroute("**/api/bootstrap");
+    await page.unroute("**/api/readings**");
+    await installBootstrap(page, all.slice(0, count));
+    await page.reload();
+    await expect(page.locator("#chapter-reference")).toHaveText("Genesis 1");
+    await installMediaHarness(page);
+    await openPlayer(page);
+    await expect(page.locator("#audio-count")).toHaveText(`1 of ${count}`);
+    await expect(page.locator("#audio-queue > li")).toHaveCount(count);
+
+    for (let index = 1; index < count; index += 1) {
+      await page.evaluate(() => (window as Window & { __audioTestEnd: () => void }).__audioTestEnd());
+      await expect(page.locator("#audio-count")).toHaveText(`${index + 1} of ${count}`);
+    }
+    await expect(page.locator("#audio-next")).toBeDisabled();
+    await page.evaluate(() => (window as Window & { __audioTestEnd: () => void }).__audioTestEnd());
+    await expect(page.locator("#audio-status")).toHaveText("Today’s listening is complete.");
+  });
+}
 
 test("waits for active near-end playback and fetches the versioned next chapter exactly once", async ({ page }) => {
   const requests: Array<{ url: string; range?: string }> = [];
@@ -234,6 +292,9 @@ test("cancels before an async edition change returns", async ({ page }) => {
     detail: { translation: "esv" },
   })));
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.audioPrefetch)).toBe("chapter-changed");
+  await expect(page.locator("#audio-player")).toBeHidden();
+  expect(await page.evaluate(() => (window as Window & { __audioTestPaused: () => boolean }).__audioTestPaused())).toBe(true);
+  expect(await page.evaluate(() => (document.querySelector("#chapter-audio") as HTMLAudioElement).src)).toBe("");
 
   // The old audio keeps producing events while the replacement reading is in
   // flight. Crossing the threshold must stay blocked for the entire gap.
@@ -243,6 +304,107 @@ test("cancels before an async edition change returns", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.dataset.audioPrefetch)).toBe("chapter-changed");
   releasePrefetch();
   releaseReadings();
+});
+
+test("keeps stale Media Session and play callbacks inert through A → B → A replacement", async ({ page }) => {
+  await page.addInitScript(() => {
+    const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {};
+    const mediaSession = {
+      metadata: null,
+      playbackState: "none",
+      setPositionState: () => {},
+      setActionHandler: (action: MediaSessionAction, handler: MediaSessionActionHandler) => {
+        handlers[action] = handler;
+      },
+    };
+    Object.defineProperty(Navigator.prototype, "mediaSession", {
+      configurable: true,
+      get: () => mediaSession,
+    });
+    Object.defineProperty(window, "__audioMediaActions", {
+      configurable: true,
+      value: handlers,
+    });
+  });
+  await page.reload();
+  await expect(page.locator("#chapter-reference")).toHaveText("Genesis 1");
+  await installMediaHarness(page);
+  await openPlayer(page);
+  await page.locator("#audio-next").click();
+  await expect(page.locator("#chapter-reference")).toHaveText("Exodus 1");
+
+  // Leave one play() promise outstanding from generation A.
+  await page.locator("#audio-toggle").click();
+  await page.evaluate(() => (window as Window & {
+    __audioTestHoldPlay: (hold: boolean) => void;
+  }).__audioTestHoldPlay(true));
+  await page.locator("#audio-toggle").click();
+
+  let releaseB!: () => void;
+  const bGate = new Promise<void>((resolve) => { releaseB = resolve; });
+  let bRequests = 0;
+  await page.route("**/api/readings?translation=esv", async (route) => {
+    bRequests += 1;
+    await bGate;
+    await route.fulfill({ json: bootstrap() }).catch(() => {});
+  });
+  let releaseA!: () => void;
+  const aGate = new Promise<void>((resolve) => { releaseA = resolve; });
+  let aRequests = 0;
+  await page.route("**/api/readings?translation=bsb", async (route) => {
+    aRequests += 1;
+    await aGate;
+    await route.fulfill({ json: bootstrap() });
+  });
+
+  await page.evaluate(() => dispatchEvent(new CustomEvent("read-the-bible:translation-changed", {
+    detail: { translation: "esv" },
+  })));
+  await expect.poll(() => bRequests).toBe(1);
+  await page.evaluate(() => dispatchEvent(new CustomEvent("read-the-bible:translation-changed", {
+    detail: { translation: "bsb" },
+  })));
+  await expect.poll(() => aRequests).toBe(1);
+
+  const invoke = (action: "play" | "nexttrack" | "previoustrack") => page.evaluate((name) => {
+    const actions = (window as Window & {
+      __audioMediaActions?: Partial<Record<MediaSessionAction, MediaSessionActionHandler>>;
+    }).__audioMediaActions;
+    const handler = actions?.[name];
+    if (!handler) throw new Error(`Media Session ${name} handler was not installed`);
+    handler({ action: name });
+  }, action);
+
+  await invoke("play");
+  await invoke("nexttrack");
+  await invoke("previoustrack");
+  await page.locator("#chapter-listen").dispatchEvent("click");
+  await expect(page.locator("#chapter-listen")).toBeDisabled();
+  await expect(page.locator("#audio-player")).toBeHidden();
+  await expect(page.locator("#chapter-reference")).toHaveText("Exodus 1");
+  expect(await page.evaluate(() => (document.querySelector("#chapter-audio") as HTMLAudioElement).src)).toBe("");
+  expect(await page.evaluate(() => (window as Window & { __audioTestPaused: () => boolean }).__audioTestPaused())).toBe(true);
+
+  // Completing the aborted B response must not install a queue or release the
+  // replacement guard while the current A request is still pending.
+  releaseB();
+  await page.waitForTimeout(50);
+  await invoke("play");
+  expect(await page.evaluate(() => (document.querySelector("#chapter-audio") as HTMLAudioElement).src)).toBe("");
+  await expect(page.locator("#chapter-listen")).toBeDisabled();
+
+  releaseA();
+  await expect(page.locator("#chapter-listen")).toBeEnabled();
+  await page.evaluate(() => (window as Window & { __audioTestReleasePlay: () => void }).__audioTestReleasePlay());
+  await page.waitForTimeout(0);
+  // The late generation-A play completion remains inert after A is installed
+  // again. A newly invoked action, however, uses the current generation.
+  expect(await page.evaluate(() => (document.querySelector("#chapter-audio") as HTMLAudioElement).src)).toBe("");
+  await invoke("play");
+  await expect(page.locator("#audio-player")).toBeVisible();
+  await expect(page.locator("#audio-reference")).toHaveText("Exodus 1");
+  expect(await page.evaluate(() => new URL((document.querySelector("#chapter-audio") as HTMLAudioElement).src).pathname))
+    .toBe(audioUrl("EXO"));
 });
 
 test("cancels synchronously when the listener pauses", async ({ page }) => {
