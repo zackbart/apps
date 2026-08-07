@@ -49,6 +49,16 @@ export type ActivePlanMetadata = {
   day: number;
   totalDays: number | null;
   tracks: PlanTrackMetadata[];
+  isFinalDay?: boolean;
+};
+export type PlanStats = { days: number; chapters: number; uniqueBooks: number };
+export type FinishedPlan = CatalogPlan & { completedOn: string; stats: PlanStats };
+export type DeliveryState = {
+  email: boolean;
+  kindle: boolean;
+  push: boolean;
+  hour: number;
+  timeZone: string;
 };
 export type CatalogPlan = Omit<ActivePlanMetadata, "status" | "startedOn" | "dayPosition" | "day"> & {
   state: "active" | "paused" | "finished" | "new";
@@ -76,6 +86,8 @@ export type Profile = {
   plan: ActivePlanMetadata | null;
   planRevision: number;
   planStates: CatalogPlan[];
+  history: CatalogPlan[];
+  finale: FinishedPlan | null;
   rewindAvailable: number;
   lists: ProfileList[];
   onboarding: "seen" | "completed" | "skipped" | null;
@@ -96,6 +108,10 @@ export type ReadingsPayload = {
   readings: Reading[];
   plan: ActivePlanMetadata | null;
   planRevision: number;
+  planStates?: CatalogPlan[];
+  history?: CatalogPlan[];
+  finale?: FinishedPlan | null;
+  delivery?: DeliveryState;
 };
 export type Bootstrap = ReadingsPayload & { profile: BootstrapProfile };
 

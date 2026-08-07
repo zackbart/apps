@@ -1292,6 +1292,65 @@ describe("plan-aware Worker APIs", () => {
     expect(await stale.json()).toMatchObject({ code: "stale_plan_state" });
   });
 
+  it("finishes only the authoritative final day and makes retries and competing IDs converge", async () => {
+    insertReader(DB, "gospels");
+    let body = await bootstrap(DB);
+    let response = await mutation("/api/profile/plan/finish", DB, {
+      planId: "gospels", revision: body.planRevision,
+      requestId: "10101010-1010-4010-8010-101010101010",
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "not_final_day" });
+    body = await (await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: 88,
+    })).json() as Record<string, any>;
+    expect(body.plan).toMatchObject({ day: 89, isFinalDay: true });
+    const revision = body.planRevision;
+    const requestId = "20202020-2020-4020-8020-202020202020";
+    response = await mutation("/api/profile/plan/finish", DB, { planId: "gospels", revision, requestId });
+    expect(response.status).toBe(200);
+    const finished = await response.json() as Record<string, any>;
+    expect(finished).toMatchObject({ plan: null, planRevision: revision + 1,
+      finale: { id: "gospels", stats: { days: 89, chapters: 89, uniqueBooks: 4 } } });
+    const retry = await mutation("/api/profile/plan/finish", DB, { planId: "gospels", revision, requestId });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ idempotent: true, planRevision: revision + 1 });
+    const competing = await mutation("/api/profile/plan/finish", DB, { planId: "gospels", revision,
+      requestId: "30303030-3030-4030-8030-303030303030" });
+    expect(competing.status).toBe(409);
+    expect(all(DB.db, "SELECT request_id FROM plan_finish_receipts WHERE reader_id = ?", READER_ID))
+      .toEqual([{ request_id: requestId }]);
+    expect(await bootstrap(DB)).toMatchObject({ plan: null, readings: [], finale: { id: "gospels" } });
+  });
+
+  it("rejects unknown dormant tracks without writes and repairs a missing catalog track on finished restart", async () => {
+    insertReader(DB, "gospels");
+    let body = await bootstrap(DB);
+    body = await (await mutation("/api/profile/progress", DB, {
+      planId: "gospels", revision: body.planRevision, days: 88,
+    })).json() as Record<string, any>;
+    const finish = await mutation("/api/profile/plan/finish", DB, { planId: "gospels", revision: body.planRevision,
+      requestId: "40404040-4040-4040-8040-404040404040" });
+    expect(finish.status).toBe(200);
+    body = await finish.json() as Record<string, any>;
+    DB.db.prepare(`INSERT INTO reader_plan_progress
+      (reader_id, plan_id, track_id, position, anchor_date, completed_count)
+      VALUES (?, 'gospels', 'unknown-stale-track', 0, ?, 0)`).run(READER_ID, body.date);
+    const before = get(DB.db, "SELECT active_plan_id, plan_revision, plan_write_token FROM readers WHERE id = ?", READER_ID);
+    let response = await mutation("/api/profile/plan/restart", DB, { planId: "gospels", revision: body.planRevision,
+      requestId: "50505050-5050-4050-8050-505050505050" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "malformed_progress", details: { trackId: "unknown-stale-track" } });
+    expect(get(DB.db, "SELECT active_plan_id, plan_revision, plan_write_token FROM readers WHERE id = ?", READER_ID)).toEqual(before);
+    expect(all(DB.db, "SELECT * FROM plan_restart_receipts WHERE reader_id = ?", READER_ID)).toEqual([]);
+    DB.db.prepare("DELETE FROM reader_plan_progress WHERE reader_id = ? AND plan_id = 'gospels'").run(READER_ID);
+    response = await mutation("/api/profile/plan/restart", DB, { planId: "gospels", revision: body.planRevision,
+      requestId: "60606060-6060-4060-8060-606060606060" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ plan: { id: "gospels", day: 1 } });
+    expect(await bootstrap(DB)).toMatchObject({ plan: { id: "gospels", day: 1 }, readings: [{ reference: "Matthew 1" }] });
+  });
+
   it("does not alias an intervening day-one position write to a restart retry", async () => {
     insertReader(DB, "gospels");
     const body = await bootstrap(DB);

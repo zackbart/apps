@@ -256,6 +256,19 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 .welcome:not([hidden]) + .colophon { margin-top:32px; }
 .colophon p { margin:0 0 8px; }
 .colophon p:last-child { margin-bottom:0; }
+.finish-callout { margin:0 0 26px; }
+.finish-callout p:first-child { color:var(--ink); font-size:15px; line-height:23px; }
+.finale { max-width:520px; margin:52px auto 0; text-align:center; }
+.finale-mark { display:grid; place-items:center; width:84px; height:84px; margin:0 auto 24px; border:1px solid var(--rule); border-radius:50%; font-family:var(--font-reading); font-size:28px; }
+.finale h1,.no-plan h1 { margin:0 0 10px; font-family:var(--font-reading); font-size:38px; font-weight:500; letter-spacing:-.025em; }
+.finale > p,.no-plan > p { color:var(--muted); font-size:14px; line-height:22px; }
+.finale-stats { display:grid; grid-template-columns:repeat(3,1fr); margin:30px 0; padding:18px 0; border-block:1px solid var(--rule); }
+.finale-stats div + div { border-left:1px solid var(--rule); }
+.finale-stats dt { font-family:var(--font-reading); font-size:25px; }
+.finale-stats dd { margin:4px 0 0; color:var(--faint); font-size:11px; text-transform:uppercase; letter-spacing:.12em; }
+.finale > .action { width:100%; margin:10px 0 6px; }
+.no-plan { padding-top:42px; }
+.no-plan .group-label { margin-top:38px; }
 
 /* ---------------------------------------------------------------------------
    Controls

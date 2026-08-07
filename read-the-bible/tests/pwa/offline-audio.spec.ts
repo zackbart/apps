@@ -54,6 +54,8 @@ const installAudioFetchHarness = async (page: Page, failedBook?: string, delayMs
       enabled: boolean;
       failed: boolean;
       requests: Array<{ method: string; book: string }>;
+      finishResponse?: unknown;
+      nextReadings?: unknown;
     };
     const testWindow = window as Window & { __offlineAudioTest?: Harness };
     const harness: Harness = { enabled: true, failed: false, requests: [] };
@@ -63,6 +65,12 @@ const installAudioFetchHarness = async (page: Page, failedBook?: string, delayMs
       const request = new Request(input, init);
       const url = new URL(request.url);
       const requestedTranslation = url.searchParams.get("translation");
+      if (url.pathname === "/api/profile/plan/finish" && harness.finishResponse) {
+        return new Response(JSON.stringify(harness.finishResponse), { status:200, headers:{ "content-type":"application/json" } });
+      }
+      if (url.pathname === "/api/readings" && !requestedTranslation && harness.nextReadings) {
+        return new Response(JSON.stringify(harness.nextReadings), { status:200, headers:{ "content-type":"application/json" } });
+      }
       if (url.pathname === "/api/readings" && requestedTranslation && requestedTranslation in readingPayloads) {
         return new Response(JSON.stringify(readingPayloads[requestedTranslation as keyof typeof readingPayloads]), {
           status: 200,
@@ -360,6 +368,58 @@ test("a translation change aborts an active download without stale state winning
     return response?.json();
   }) as { translation: string; complete: boolean };
   expect(manifest).toMatchObject({ translation: "bsb", complete: false });
+});
+
+test("finishing to a planless finale aborts an active download and retires stale completion", async ({ page }) => {
+  await installAudioFetchHarness(page, undefined, 400);
+  const final = {
+    ...payload("bsb", "2026-08-06"),
+    planRevision: 7,
+    plan: {
+      id:"chronological", name:"The Bible in a Year, Chronologically", shortName:"Chronological",
+      kind:"finite", dailyLoad:"10 chapters", duration:"365 days", shape:"Start to finish, once",
+      blurb:"The whole Bible.", method:[], attribution:"Curated", source:null, status:"active",
+      startedOn:"2025-08-07", dayPosition:364, day:365, totalDays:365, isFinalDay:true,
+      tracks:books.map((book, index) => ({ id:`track-${index}`, name:book, summary:"", kind:"finite", length:365 })),
+    },
+  };
+  const finished = {
+    ...final, readings:[], plan:null, planRevision:8, history:[], planStates:[],
+    delivery:{ email:false, kindle:false, push:false, hour:6, timeZone:"America/Los_Angeles" },
+    finale:{ id:"chronological", name:"The Bible in a Year, Chronologically", shortName:"Chronological",
+      kind:"finite", dailyLoad:"10 chapters", duration:"365 days", shape:"Start to finish, once",
+      blurb:"The whole Bible.", method:[], attribution:"Curated", source:null, totalDays:365, tracks:[],
+      state:"finished", day:365, completedOn:"2026-08-06", stats:{ days:365, chapters:1189, uniqueBooks:66 } },
+  };
+  await page.route("**/api/bootstrap", (route) => route.fulfill({ json:final }));
+  await page.route("**/api/readings**", (route) => route.fulfill({ json:finished }));
+  await page.route("**/api/profile/plan/finish", (route) => route.fulfill({ json:{ ok:true, planRevision:8 } }));
+  await openDownloads(page);
+  await page.evaluate(({ finishResponse, nextReadings }) => {
+    const harness = (window as Window & { __offlineAudioTest: { finishResponse?:unknown; nextReadings?:unknown } }).__offlineAudioTest;
+    harness.finishResponse = finishResponse; harness.nextReadings = nextReadings;
+  }, { finishResponse:{ ok:true, planRevision:8 }, nextReadings:finished });
+  await page.locator("#offline-audio-primary").click();
+  await expect(page.locator("#offline-audio-summary")).toContainText("for 10 chapters");
+  await page.locator("#offline-audio-primary").click();
+  await expect(page.locator("#offline-audio-summary")).toContainText("Downloading");
+  await page.locator("#audio-sheet-done").click();
+  await page.locator("#audio-close").click();
+  for (let index = 0; index < 9; index += 1) await page.locator("#dock-next").click();
+  await page.locator("#finish-plan").click();
+  await expect(page.getByRole("heading", { name:"You finished." })).toBeVisible();
+  const requestsAtFinish = await page.evaluate(() => (window as Window & {
+    __offlineAudioTest: { requests: Array<{ method:string }> };
+  }).__offlineAudioTest.requests.filter(({ method }) => method === "GET").length);
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => (window as Window & {
+    __offlineAudioTest: { requests: Array<{ method:string }> };
+  }).__offlineAudioTest.requests.filter(({ method }) => method === "GET").length)).toBe(requestsAtFinish);
+  const manifest = await page.evaluate(async () => {
+    const response = await caches.match("/__offline-audio/manifest.json", { cacheName:"audio-offline-v1" });
+    return response ? response.json() : null;
+  }) as { complete?: boolean } | null;
+  expect(manifest?.complete).not.toBe(true);
 });
 
 test("a complete old-corpus manifest is stale and cannot satisfy the current version", async ({ page }) => {

@@ -385,6 +385,7 @@ const planPayload = (plan: ReadingPlan, dayPosition: number, status: "active" | 
   dayPosition,
   day: dayPosition + 1,
   totalDays: plan.kind === "finite" ? plan.totalDays : null,
+  isFinalDay: plan.kind === "finite" && status === "active" && dayPosition === plan.totalDays - 1,
   tracks: plan.tracks.map((track) => ({
     id: track.id,
     name: track.name,
