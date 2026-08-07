@@ -6,6 +6,7 @@ import { calendarDaysBetween, selectPlanDay, selectTrackEntry } from "./plan-eng
 import {
   HORNER_PLAN,
   PLAN_CATALOG,
+  publishedPlanById,
   planById,
   type PlanTrack,
   type ReadingPlan,
@@ -1599,6 +1600,10 @@ async function restartPlan(request: Request, env: RequestEnv): Promise<Response>
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.requestId)) {
     return planError("invalid_progress", "Provide the active plan ID, revision, and request ID.", 400);
   }
+  const targetPlan = publishedPlanById(payload.planId);
+  if (!targetPlan) {
+    return planError("unknown_plan", "That reading plan is not in the published catalog.", 404, { planId: payload.planId });
+  }
   const reader = readerId(request);
   await env.DB.prepare(
     "DELETE FROM plan_restart_receipts WHERE created_at < datetime('now', '-30 days')",
@@ -1618,12 +1623,11 @@ async function restartPlan(request: Request, env: RequestEnv): Promise<Response>
   let state: ReaderState;
   try { state = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
   const { profile, today } = state;
-  const targetPlan = planById(payload.planId);
   const targetRow = state.planRows.find(({ plan_id }) => plan_id === payload.planId);
   if (state.active && state.active.plan.id !== payload.planId) {
     return planError("stale_plan_state", "The reading plan changed before this restart was saved.", 409);
   }
-  if (!targetPlan || targetPlan.kind !== "finite") {
+  if (targetPlan.kind !== "finite") {
     return planError("invalid_progress", "Only a plan with a final day can be restarted.", 400);
   }
   const restartingFinished = !state.active && targetRow?.status === "finished";
@@ -1830,7 +1834,7 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
     return planError("invalid_plan_switch", "Provide valid plan IDs and a nonnegative revision.", 400);
   }
 
-  const targetPlan = targetId === null ? null : planById(targetId);
+  const targetPlan = targetId === null ? null : publishedPlanById(targetId);
   if (targetId !== null && !targetPlan) {
     return planError("unknown_plan", "That reading plan is not in the published catalog.", 404, { planId: targetId });
   }

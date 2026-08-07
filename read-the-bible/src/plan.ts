@@ -32,7 +32,7 @@ type PlanMetadata = {
   readonly shape: string;
   readonly blurb: string;
   readonly method: readonly string[];
-  readonly attribution: string;
+  readonly attribution?: string;
   readonly source?: string;
   readonly tracks: readonly PlanTrack[];
 };
@@ -245,6 +245,25 @@ const labeledEntriesForBooks = (bookCodes: readonly string[]): PlanDayEntry[] =>
     };
   });
 
+const canonicalChapters = (): readonly WholeChapterReference[] =>
+  BIBLE_BOOKS.flatMap((book) => Array.from(
+    { length: book.chapters },
+    (_, index) => wholeChapter(book.code, index + 1),
+  ));
+
+const canonicalYearEntries = (): readonly PlanDayEntry[] => {
+  const chapters = canonicalChapters();
+  return Array.from({ length: 365 }, (_, index) => {
+    const first = Math.floor(index * chapters.length / 365);
+    const last = Math.floor((index + 1) * chapters.length / 365);
+    const day = chapters.slice(first, last);
+    return {
+      chapters: day,
+      label: day.map(({ bookName, chapter }) => `${bookName} ${chapter}`).join(", "),
+    };
+  });
+};
+
 export const HORNER_PLAN: HornerPlan = {
   id: "horner",
   name: "Grant Horner’s Ten Lists",
@@ -279,7 +298,7 @@ export const GOSPELS_PLAN: FinitePlan = {
   blurb: "Matthew through John, one chapter a day. A first plan, or a shorter season between longer ones.",
   method: [
     "Four accounts of the same three years, read straight through at one chapter a day.",
-    "It is the smallest daily commitment of the four plans, and the one most people finish.",
+    "It is a small daily commitment for readers continuing this retired preview plan.",
   ],
   attribution: "Curated for Read the Bible",
   tracks: [{
@@ -323,9 +342,41 @@ export const PSALMS_PLAN: RepeatingPlan = {
   ],
 };
 
-export const PLAN_CATALOG: readonly ReadingPlan[] = [HORNER_PLAN, GOSPELS_PLAN, PSALMS_PLAN];
+export const BIBLE_IN_A_YEAR_PLAN: FinitePlan = {
+  id: "bible-in-a-year",
+  name: "Bible in a Year",
+  shortName: "Bible in a Year",
+  kind: "finite",
+  totalDays: 365,
+  dailyLoad: "Three or four whole chapters each day, in canonical order.",
+  duration: "365 days",
+  shape: "Genesis to Revelation, once",
+  blurb: "Read the whole Bible once in 365 days, from Genesis to Revelation.",
+  method: ["Three or four whole chapters each day, in canonical order."],
+  tracks: [{
+    id: "canonical",
+    name: "Bible",
+    summary: "Genesis through Revelation",
+    kind: "finite",
+    entries: canonicalYearEntries(),
+  }],
+};
+
+/** Plans offered to new readers and accepted as switch targets. */
+export const PLAN_CATALOG: readonly ReadingPlan[] = [HORNER_PLAN, BIBLE_IN_A_YEAR_PLAN];
+
+const publicRepeatingCount = PLAN_CATALOG.filter(({ kind }) => kind === "repeat").length;
+const publicFiniteCount = PLAN_CATALOG.length - publicRepeatingCount;
+export const PLAN_CATALOG_SUMMARY = `${PLAN_CATALOG.length === 2 ? "Two" : PLAN_CATALOG.length} curated plans. ${publicRepeatingCount === 1 ? "One cycles" : `${publicRepeatingCount} cycle`} indefinitely; ${publicFiniteCount === 1 ? "one has" : `${publicFiniteCount} have`} a last day.`;
+
+/** Hidden schedules retained only so readers who selected them on preview keep working. */
+const LEGACY_PLAN_CATALOG: readonly ReadingPlan[] = [GOSPELS_PLAN, PSALMS_PLAN];
+const READABLE_PLAN_CATALOG: readonly ReadingPlan[] = [...PLAN_CATALOG, ...LEGACY_PLAN_CATALOG];
 
 export const planById = (id: string): ReadingPlan | undefined =>
+  READABLE_PLAN_CATALOG.find((plan) => plan.id === id);
+
+export const publishedPlanById = (id: string): ReadingPlan | undefined =>
   PLAN_CATALOG.find((plan) => plan.id === id);
 
 const scheduleSignature = (plan: ReadingPlan): string => [
@@ -354,8 +405,7 @@ export const planScheduleFingerprint = (plan: ReadingPlan): string => {
 
 export const PUBLISHED_PLAN_SCHEDULES: Readonly<Record<string, string>> = Object.freeze({
   horner: "e562f140",
-  gospels: "8bef401f",
-  psalms: "b7841dcb",
+  "bible-in-a-year": "8dee9f56",
 });
 
 export class PlanCatalogValidationError extends Error {
@@ -392,9 +442,10 @@ export function validatePlanCatalog(
     const owner = `plan ${JSON.stringify(plan.id)}`;
     if (planIds.has(plan.id)) issues.push(`duplicate plan ID ${JSON.stringify(plan.id)}`);
     planIds.add(plan.id);
-    for (const field of ["id", "name", "shortName", "dailyLoad", "duration", "shape", "blurb", "attribution"] as const) {
+    for (const field of ["id", "name", "shortName", "dailyLoad", "duration", "shape", "blurb"] as const) {
       requiredText(issues, owner, field, plan[field]);
     }
+    if (plan.attribution !== undefined) requiredText(issues, owner, "attribution", plan.attribution);
     if (plan.method.length === 0) issues.push(`${owner} has no method copy`);
     plan.method.forEach((paragraph, index) => requiredText(issues, owner, `method paragraph ${index + 1}`, paragraph));
     if (plan.source !== undefined) requiredText(issues, owner, "source", plan.source);
@@ -477,3 +528,5 @@ const deepFreeze = <T>(value: T): T => {
 
 deepFreeze(BIBLE_BOOKS);
 deepFreeze(PLAN_CATALOG);
+deepFreeze(LEGACY_PLAN_CATALOG);
+deepFreeze(READABLE_PLAN_CATALOG);

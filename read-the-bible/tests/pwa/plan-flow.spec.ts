@@ -13,24 +13,18 @@ const catalogActive = {
   method: active.method, attribution: active.attribution, source: active.source, totalDays: null,
   tracks: active.tracks, state: "active", day: 7, completedOn: null,
 };
-const gospels = {
-  id: "gospels", name: "The Gospels in 89 Days", shortName: "The Gospels", kind: "finite",
-  dailyLoad: "1 chapter", duration: "89 days", shape: "Start to finish, once", blurb: "Matthew through John.",
-  method: ["Four accounts, read straight through."], attribution: "Curated for Read the Bible", source: null,
-  totalDays: 89, tracks: [{ id: "gospels", name: "Gospels", summary: "Matthew, Mark, Luke, John", kind: "finite", length: 89 }],
+const year = {
+  id: "bible-in-a-year", name: "Bible in a Year", shortName: "Bible in a Year", kind: "finite",
+  dailyLoad: "Three or four whole chapters each day, in canonical order.", duration: "365 days", shape: "Genesis to Revelation, once", blurb: "Read the whole Bible once in 365 days, from Genesis to Revelation.",
+  method: ["Three or four whole chapters each day, in canonical order."], source: null,
+  totalDays: 365, tracks: [{ id: "canonical", name: "Bible", summary: "Genesis through Revelation", kind: "finite", length: 365 }],
   state: "new", day: null, completedOn: null,
-};
-const psalms = {
-  id: "psalms", name: "Psalms & Proverbs, Daily", shortName: "Psalms & Proverbs", kind: "repeat",
-  dailyLoad: "2 chapters", duration: "Never ends", shape: "2 lists, cycling", blurb: "A psalm and Proverbs.",
-  method: ["Two lists cycle."], attribution: "Curated for Read the Bible", source: null, totalDays: null,
-  tracks: [], state: "paused", day: 31, completedOn: null,
 };
 const profile = {
   email: null, emailsEnabled: false, emailContentPreference: "link", fontPreference: "lexend",
   translationPreference: "bsb", translations: [], kindleAddresses: [], kindleEnabled: false,
   kindleSenderConfirmed: false, kindleSender: null, timeZone: "America/Los_Angeles", deliveryHour: 5,
-  plan: active, planRevision: 4, rewindAvailable: 6, lists: [], planStates: [catalogActive, gospels, psalms],
+  plan: active, planRevision: 4, rewindAvailable: 6, lists: [], planStates: [catalogActive, year],
 };
 
 const open = async (page: Page): Promise<void> => {
@@ -43,8 +37,10 @@ test("restores scroll and focus through internal and browser Back while isolatin
   await page.setViewportSize({ width: 320, height: 568 });
   await open(page);
   const dialog = page.getByRole("dialog", { name: "Reading plans" });
+  await expect(dialog.locator("[data-plan-catalog-summary]")).toHaveText("Two curated plans. One cycles indefinitely; one has a last day.");
+  await expect(dialog.locator("[data-plan-card]")).toHaveCount(2);
   const sheetBody = dialog.locator("[data-sheet-body]");
-  const card = dialog.getByRole("button", { name: /The Gospels in 89 Days/ });
+  const card = dialog.getByRole("button", { name: /Bible in a Year/ });
   expect(await card.getAttribute("aria-current")).toBeNull();
   await expect(dialog.getByRole("button", { name: /Grant Horner/ })).toHaveAttribute("aria-current", "true");
   await expect(page.locator("main")).toHaveJSProperty("inert", true);
@@ -53,34 +49,34 @@ test("restores scroll and focus through internal and browser Back while isolatin
     nodes.every((node) => (node as HTMLElement).inert))).toBe(true);
 
   const done = dialog.getByRole("button", { name: "Done" });
-  const lastCard = dialog.getByRole("button", { name: /Psalms & Proverbs/ });
+  const lastCard = card;
   await lastCard.focus(); await page.keyboard.press("Tab"); await expect(done).toBeFocused();
   await page.keyboard.press("Shift+Tab"); await expect(lastCard).toBeFocused();
 
-  await sheetBody.evaluate((node) => { node.scrollTop = 90; });
+  const catalogScroll = await sheetBody.evaluate((node) => { node.scrollTop = 90; return node.scrollTop; });
   await card.evaluate((node: HTMLButtonElement) => node.click());
-  await expect(dialog.getByRole("heading", { name: "The Gospels in 89 Days" })).toBeFocused();
+  await expect(dialog.getByRole("heading", { name: "Bible in a Year" })).toBeFocused();
   await sheetBody.evaluate((node) => { node.scrollTop = 170; });
-  await dialog.getByRole("button", { name: "Read The Gospels" }).evaluate((node: HTMLButtonElement) => node.click());
-  await expect(dialog.getByRole("heading", { name: "Read The Gospels instead?" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Read Bible in a Year" }).evaluate((node: HTMLButtonElement) => node.click());
+  await expect(dialog.getByRole("heading", { name: "Read Bible in a Year instead?" })).toBeFocused();
   await sheetBody.evaluate((node) => { node.scrollTop = node.scrollHeight; });
   await expect(dialog.getByText("The line", { exact: true })).toBeVisible();
   await expect.poll(async () => {
-    const box = await dialog.getByRole("button", { name: "Start The Gospels" }).boundingBox();
+    const box = await dialog.getByRole("button", { name: "Start Bible in a Year" }).boundingBox();
     return box ? box.y + box.height : Infinity;
   }).toBeLessThanOrEqual(568);
 
   await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog.getByRole("button", { name: "Read The Gospels" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Read Bible in a Year" })).toBeFocused();
   expect(await sheetBody.evaluate((node) => node.scrollTop)).toBe(170);
   await dialog.locator("[data-plan-back]").first().click();
   await expect(card).toBeFocused();
-  expect(await sheetBody.evaluate((node) => node.scrollTop)).toBe(90);
+  expect(await sheetBody.evaluate((node) => node.scrollTop)).toBe(catalogScroll);
 
   await card.evaluate((node: HTMLButtonElement) => node.click());
   await page.goBack();
   await expect(card).toBeFocused();
-  expect(await sheetBody.evaluate((node) => node.scrollTop)).toBe(90);
+  expect(await sheetBody.evaluate((node) => node.scrollTop)).toBe(catalogScroll);
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(await dialog.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe("0s");
   await page.keyboard.press("Escape");
@@ -92,7 +88,7 @@ test("restores scroll and focus through internal and browser Back while isolatin
 test("a stale switch refreshes the selected detail and a delayed success commits once", async ({ page }) => {
   let profileReads = 0;
   let puts = 0;
-  const refreshed = { ...profile, planRevision: 5, planStates: [catalogActive, { ...gospels, state: "paused", day: 12 }, psalms] };
+  const refreshed = { ...profile, planRevision: 5, planStates: [catalogActive, { ...year, state: "paused", day: 12 }] };
   await page.route("**/api/profile", (route) => {
     profileReads += 1;
     return route.fulfill({ json: profileReads > 2 ? refreshed : profile });
@@ -101,14 +97,14 @@ test("a stale switch refreshes the selected detail and a delayed success commits
     puts += 1;
     if (puts === 1) return route.fulfill({ status: 409, json: { code: "stale_plan_state" } });
     await new Promise((resolve) => setTimeout(resolve, 150));
-    return route.fulfill({ json: { ok: true, plan: { ...active, id: "gospels" }, planRevision: 6 } });
+    return route.fulfill({ json: { ok: true, plan: { ...active, id: "bible-in-a-year" }, planRevision: 6 } });
   });
   await page.goto("/plan");
   await page.getByRole("button", { name: /Change plan/ }).click();
   const dialog = page.getByRole("dialog", { name: "Reading plans" });
-  await dialog.getByRole("button", { name: /The Gospels in 89 Days/ }).click();
-  await dialog.getByRole("button", { name: "Read The Gospels" }).click();
-  await dialog.getByRole("button", { name: "Start The Gospels" }).click();
+  await dialog.getByRole("button", { name: /Bible in a Year/ }).click();
+  await dialog.getByRole("button", { name: "Read Bible in a Year" }).click();
+  await dialog.getByRole("button", { name: "Start Bible in a Year" }).click();
   await expect(dialog.getByText("Your plan changed elsewhere.")).toBeVisible();
   const resume = dialog.getByRole("button", { name: "Resume at day 12" });
   await expect(resume).toBeFocused();

@@ -1,8 +1,8 @@
 ---
-import { PLAN_CATALOG } from "../plan";
+import { PLAN_CATALOG, PLAN_CATALOG_SUMMARY } from "../plan";
 import PlanCard from "./PlanCard.astro";
 ---
 <div class="plan-catalog" data-plan-catalog>
-  <p>Three curated plans. Two cycle indefinitely; one has a last day.</p>
+  <p data-plan-catalog-summary>{PLAN_CATALOG_SUMMARY}</p>
   {PLAN_CATALOG.map((plan) => <PlanCard plan={plan} />)}
 </div>

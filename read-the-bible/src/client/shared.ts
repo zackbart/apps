@@ -40,7 +40,7 @@ export type ActivePlanMetadata = {
   shape: string;
   blurb: string;
   method: readonly string[];
-  attribution: string;
+  attribution?: string;
   source: string | null;
   status: "active" | "complete";
   startedOn: string;

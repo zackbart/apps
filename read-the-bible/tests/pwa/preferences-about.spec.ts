@@ -9,8 +9,7 @@ const active = {
 };
 const catalog = [
   { ...active, status: undefined, startedOn: undefined, dayPosition: undefined, state: "active", completedOn: null },
-  { ...active, id: "gospels", name: "The Gospels in 89 Days", shortName: "The Gospels", kind: "finite", dailyLoad: "1 chapter", duration: "89 days", shape: "Start to finish, once", source: null, totalDays: 89, state: "new", day: null, completedOn: null },
-  { ...active, id: "psalms", name: "Psalms & Proverbs, Daily", shortName: "Psalms & Proverbs", dailyLoad: "2 chapters", shape: "2 lists, cycling", source: null, state: "new", day: null, completedOn: null },
+  { ...active, id: "bible-in-a-year", name: "Bible in a Year", shortName: "Bible in a Year", kind: "finite", dailyLoad: "Three or four whole chapters each day, in canonical order.", duration: "365 days", shape: "Genesis to Revelation, once", attribution: undefined, source: null, totalDays: 365, state: "new", day: null, completedOn: null },
 ];
 const profile = (plan: typeof active | null) => ({
   email: "reader@example.com", emailsEnabled: true, emailContentPreference: "link", fontPreference: "lexend",
@@ -68,7 +67,8 @@ test("About uses the shipped catalog and shared detail while retaining source cr
   await mockProfile(page);
   await page.goto("/about");
   await expect(page.locator(".steps > li")).toHaveCount(4);
-  await expect(page.locator("[data-about-plan-catalog] [data-plan-card]")).toHaveCount(3);
+  await expect(page.locator("[data-about-plan-summary]")).toHaveText("Two curated plans. One cycles indefinitely; one has a last day.");
+  await expect(page.locator("[data-about-plan-catalog] [data-plan-card]")).toHaveCount(2);
   await expect(page.locator('[data-about-plan-catalog] [data-plan-card="horner"]')).toHaveAttribute("aria-current", "true");
   await expect(page.locator('[data-about-plan-catalog] [data-plan-card="horner"] [data-plan-badge]')).toHaveText("Current");
   await expect(page.getByText("JavaScripture")).toBeVisible();

@@ -4,7 +4,7 @@ import Masthead from "../components/Masthead.astro";
 import TypeSheet from "../components/TypeSheet.astro";
 import PlanCard from "../components/PlanCard.astro";
 import PlanFlow from "../components/PlanFlow.astro";
-import { PLAN_CATALOG } from "../plan";
+import { PLAN_CATALOG, PLAN_CATALOG_SUMMARY } from "../plan";
 import { AUDIO_SOURCES, AUDIO_TRANSLATIONS, type AudioSource, type AudioTranslation } from "../audio";
 import { TRANSLATIONS } from "../translations";
 
@@ -38,7 +38,7 @@ const inWords = (ids: readonly AudioTranslation[]): string => {
     <p class="lede">A small app for reading the Bible every day, on a plan that keeps your place.</p>
 
     <ol class="steps">
-      <li><p><strong>Choose a plan.</strong> Three are curated here. Two go around forever; one has a last day.</p></li>
+      <li><p><strong>Choose a plan.</strong> <span data-about-plan-summary>{PLAN_CATALOG_SUMMARY}</span></p></li>
       <li><p><strong>Read today’s chapters.</strong> They are ready when you open the app, and the same on every device.</p></li>
       <li><p><strong>Come back tomorrow.</strong> Miss a day and you can move your place back — nothing is lost.</p></li>
       <li><p><strong>Change your mind.</strong> Switch plans and the one you leave stops where it is, waiting.</p></li>

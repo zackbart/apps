@@ -3,28 +3,23 @@ import { expect, test, type Page } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 
 const translation = { id: "bsb", shortName: "BSB", name: "Berean Standard Bible", note: "Public domain.", href: "https://berean.bible/" };
-const track = { id: "gospels", name: "Gospels", summary: "Matthew through John", kind: "finite", length: 89 };
+const track = { id: "canonical", name: "Bible", summary: "Genesis through Revelation", kind: "finite", length: 365 };
 const activePlan = {
-  id: "gospels", name: "The Gospels in 89 Days", shortName: "The Gospels", kind: "finite",
-  dailyLoad: "1 chapter", duration: "89 days", shape: "Start to finish, once", blurb: "Matthew through John.",
-  method: ["Four accounts, read straight through."], attribution: "Curated for Read the Bible", source: null,
-  status: "active", startedOn: "2026-05-11", dayPosition: 88, day: 89, totalDays: 89, isFinalDay: true, tracks: [track],
+  id: "bible-in-a-year", name: "Bible in a Year", shortName: "Bible in a Year", kind: "finite",
+  dailyLoad: "Three or four whole chapters each day, in canonical order.", duration: "365 days", shape: "Genesis to Revelation, once", blurb: "Read the whole Bible once in 365 days, from Genesis to Revelation.",
+  method: ["Three or four whole chapters each day, in canonical order."], source: null,
+  status: "active", startedOn: "2025-08-08", dayPosition: 364, day: 365, totalDays: 365, isFinalDay: true, tracks: [track],
 };
 const paused = { ...activePlan, status: undefined, isFinalDay: undefined, state: "paused", day: 31, completedOn: null };
-const finished = { ...activePlan, status: undefined, isFinalDay: undefined, state: "finished", day: 89, completedOn: "2026-08-07" };
-const pausedPsalms = {
-  ...paused, id:"psalms", name:"Psalms & Proverbs, Daily", shortName:"Psalms & Proverbs", kind:"repeat",
-  dailyLoad:"2 chapters", duration:"Never ends", shape:"2 lists, cycling", totalDays:null,
-  tracks:[{ id:"psalms", name:"Psalms", summary:"Psalms", kind:"repeat", length:150 }],
-};
-const newHorner = {
+const finished = { ...activePlan, status: undefined, isFinalDay: undefined, state: "finished", day: 365, completedOn: "2026-08-07" };
+const pausedHorner = {
   ...paused, id:"horner", name:"Grant Horner’s Ten Lists", shortName:"Ten Lists", kind:"repeat",
   dailyLoad:"10 chapters", duration:"Never ends", shape:"10 lists, cycling", totalDays:null,
   tracks:[{ id:"gospels", name:"Gospels", summary:"Matthew through John", kind:"repeat", length:89 }],
-  state:"new", day:null,
+  state:"paused", day:31,
 };
 const reading = (reference: string, chapter: number) => ({
-  listId: 1, listName: "Gospels", trackName: "Gospels", reference, bookCode: "JHN", chapter,
+  listId: 1, listName: "Bible", trackName: "Bible", reference, bookCode: "REV", chapter,
   verses: [{ verse: 1, text: "Test verse." }], audio: null,
 });
 const profile = {
@@ -32,15 +27,15 @@ const profile = {
   translationPreference: "bsb", translations: [translation], kindleAddresses: [], kindleEnabled: false,
   kindleSenderConfirmed: false, kindleSender: null, timeZone: "America/Los_Angeles", deliveryHour: 6,
   plan: null, planRevision: 8, rewindAvailable: 0, lists: [], onboarding: "completed",
-  planStates: [newHorner, finished, pausedPsalms], history: [finished, pausedPsalms], finale: null,
+  planStates: [pausedHorner, finished], history: [finished, pausedHorner], finale: null,
 };
 const bootstrapProfile = { email: profile.email, fontPreference: profile.fontPreference,
   translationPreference: profile.translationPreference, timeZone: profile.timeZone,
   deliveryHour: profile.deliveryHour, onboarding: profile.onboarding, isNewReader: false };
 
 const activePayload = {
-  date: "2026-08-07", dateLabel: "August 7, 2026", rewindAvailable: 88, translation,
-  readings: [reading("John 20", 20), reading("John 21", 21)], plan: activePlan, planRevision: 7,
+  date: "2026-08-07", dateLabel: "August 7, 2026", rewindAvailable: 364, translation,
+  readings: [reading("Revelation 19", 19), reading("Revelation 20", 20), reading("Revelation 21", 21), reading("Revelation 22", 22)], plan: activePlan, planRevision: 7,
   planStates: [], history: [], finale: null,
   delivery: { email: true, kindle: false, push: false, hour: 6, timeZone: "America/Los_Angeles" },
   profile: bootstrapProfile,
@@ -48,10 +43,10 @@ const activePayload = {
 const finalePayload = (delivery = activePayload.delivery) => ({
   ...activePayload, readings: [], plan: null, planRevision: 8, delivery,
   history: [finished], planStates: [finished],
-  finale: { ...finished, stats: { days: 89, chapters: 89, uniqueBooks: 4 } },
+  finale: { ...finished, stats: { days: 365, chapters: 1_189, uniqueBooks: 66 } },
 });
 const noPlanPayload = { ...activePayload, readings: [], plan: null, planRevision: 8,
-  history: [finished, pausedPsalms], planStates: [newHorner, finished, pausedPsalms], finale: null };
+  history: [finished, pausedHorner], planStates: [pausedHorner, finished], finale: null };
 
 async function routeCommon(page: Page, bootstrap: unknown): Promise<void> {
   await page.route("**/api/bootstrap", (route) => route.fulfill({ json: bootstrap }));
@@ -62,7 +57,7 @@ async function routeCommon(page: Page, bootstrap: unknown): Promise<void> {
 test("last-chapter finish waits for the server then reconstructs the finale", async ({ page }) => {
   await routeCommon(page, activePayload);
   await page.route("**/api/profile/plan/finish", async (route) => {
-    expect(route.request().postDataJSON()).toMatchObject({ planId: "gospels", revision: 7 });
+    expect(route.request().postDataJSON()).toMatchObject({ planId: "bible-in-a-year", revision: 7 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     await route.fulfill({ json: { ok: true, plan: null, planRevision: 8 } });
   });
@@ -70,11 +65,13 @@ test("last-chapter finish waits for the server then reconstructs the finale", as
   await page.goto("/");
   await expect(page.locator("#finish-callout")).toBeHidden();
   await page.locator("#dock-next").click();
+  await page.locator("#dock-next").click();
+  await page.locator("#dock-next").click();
   await expect(page.getByRole("button", { name: "Finish the plan" })).toBeVisible();
   await page.getByRole("button", { name: "Finish the plan" }).click();
   await expect(page.locator("#reading-view")).toBeVisible();
   await expect(page.getByRole("heading", { name: "You finished." })).toBeVisible();
-  await expect(page.locator("#finale-stats")).toContainText("89");
+  await expect(page.locator("#finale-stats")).toContainText("1,189");
   await expect(page.locator("#finale-delivery")).toContainText("Email delivery pauses here");
   await expect(page.locator("#plan-ledger")).toBeHidden();
   await expect(page.locator("#dock")).toBeHidden();
@@ -107,21 +104,21 @@ test("no-plan history opens the selected paused day and selected finished restar
   });
   await page.route("**/api/readings**", (route) => route.fulfill({ json: { ...activePayload, planRevision:9, plan:{ ...activePlan, day:1, dayPosition:0, isFinalDay:false } } }));
   await page.goto("/");
-  await page.getByRole("button", { name: /Psalms & Proverbs.*Paused at day 31.*Resume/ }).click();
-  await expect(page.getByRole("dialog", { name:"Reading plans" }).getByRole("heading", { name:"Psalms & Proverbs, Daily" })).toBeVisible();
+  await page.getByRole("button", { name: /Ten Lists.*Paused at day 31.*Resume/ }).click();
+  await expect(page.getByRole("dialog", { name:"Reading plans" }).getByRole("heading", { name:"Grant Horner’s Ten Lists" })).toBeVisible();
   await expect(page.getByRole("dialog", { name:"Reading plans" }).getByRole("button", { name:"Resume at day 31" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator('#plan-history-rows [data-history-plan="horner"]')).toHaveCount(0);
-  const finishedGospels = page.getByRole("button", { name:/The Gospels.*Finished.*Read again/ });
-  await finishedGospels.click();
-  await expect(page.locator("#history-restart-question")).toContainText("The Gospels in 89 Days");
+  await expect(page.locator('#plan-history-rows [data-history-plan="horner"]')).toHaveCount(1);
+  const finishedYear = page.getByRole("button", { name:/Bible in a Year.*Finished.*Read again/ });
+  await finishedYear.click();
+  await expect(page.locator("#history-restart-question")).toContainText("Bible in a Year");
   await page.getByRole("button", { name:"Cancel" }).click();
-  await expect(finishedGospels).toBeFocused();
-  await finishedGospels.click();
-  await expect(page.locator("#history-restart-question")).toContainText("The Gospels in 89 Days");
+  await expect(finishedYear).toBeFocused();
+  await finishedYear.click();
+  await expect(page.locator("#history-restart-question")).toContainText("Bible in a Year");
   await page.getByRole("button", { name:"Restart from day one" }).click();
   await expect.poll(() => restartBody).not.toBeNull();
-  expect(restartBody).toMatchObject({ planId:"gospels", revision:8 });
+  expect(restartBody).toMatchObject({ planId:"bible-in-a-year", revision:8 });
 });
 
 test("finale remains accessible at 320px across themes and reduced motion", async ({ page }) => {

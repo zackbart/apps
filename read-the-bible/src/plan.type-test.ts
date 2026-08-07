@@ -1,4 +1,4 @@
-import { GOSPELS_PLAN, HORNER_PLAN, PSALMS_PLAN } from "./plan";
+import { BIBLE_IN_A_YEAR_PLAN, GOSPELS_PLAN, HORNER_PLAN, PSALMS_PLAN } from "./plan";
 
 // This function is never called. Keeping it in the normal tsc input makes the
 // public declaration's immutability part of `npm run check`: if a future
@@ -23,6 +23,10 @@ const assertReadonlyFiniteSurface = (): void => {
   GOSPELS_PLAN.tracks[0].entries.push({ chapters: [] });
   // @ts-expect-error a finite plan's published duration is readonly
   GOSPELS_PLAN.totalDays = 90;
+  // @ts-expect-error the canonical schedule is readonly
+  BIBLE_IN_A_YEAR_PLAN.tracks[0].entries[0].chapters.push({ bookCode: "GEN", bookName: "Genesis", chapter: 4 });
+  // @ts-expect-error the canonical plan duration is readonly
+  BIBLE_IN_A_YEAR_PLAN.totalDays = 366;
 };
 
 void assertReadonlyFiniteSurface;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   BIBLE_BOOKS,
+  BIBLE_IN_A_YEAR_PLAN,
   GOSPELS_PLAN,
   HORNER_PLAN,
   PLAN_CATALOG,
@@ -167,6 +168,44 @@ describe("published Horner catalog", () => {
   });
 });
 
+describe("published Bible in a Year catalog", () => {
+  it("locks the exact metadata and mechanical canonical schedule", () => {
+    expect(PLAN_CATALOG).toEqual([HORNER_PLAN, BIBLE_IN_A_YEAR_PLAN]);
+    expect(BIBLE_IN_A_YEAR_PLAN).toMatchObject({
+      id: "bible-in-a-year",
+      name: "Bible in a Year",
+      shortName: "Bible in a Year",
+      kind: "finite",
+      totalDays: 365,
+      dailyLoad: "Three or four whole chapters each day, in canonical order.",
+      blurb: "Read the whole Bible once in 365 days, from Genesis to Revelation.",
+      method: ["Three or four whole chapters each day, in canonical order."],
+    });
+    expect(BIBLE_IN_A_YEAR_PLAN).not.toHaveProperty("source");
+    expect(BIBLE_IN_A_YEAR_PLAN).not.toHaveProperty("attribution");
+    const entries = BIBLE_IN_A_YEAR_PLAN.tracks[0].entries;
+    const chapters = entries.flatMap((entry) => entry.chapters);
+    expect(entries).toHaveLength(365);
+    expect(chapters).toHaveLength(1_189);
+    expect(entries.filter(({ chapters }) => chapters.length === 3)).toHaveLength(271);
+    expect(entries.filter(({ chapters }) => chapters.length === 4)).toHaveLength(94);
+    expect(entries[0]).toEqual({
+      chapters: [wholeChapter("GEN", 1), wholeChapter("GEN", 2), wholeChapter("GEN", 3)],
+      label: "Genesis 1, Genesis 2, Genesis 3",
+    });
+    expect(entries[364]).toEqual({
+      chapters: [wholeChapter("REV", 19), wholeChapter("REV", 20), wholeChapter("REV", 21), wholeChapter("REV", 22)],
+      label: "Revelation 19, Revelation 20, Revelation 21, Revelation 22",
+    });
+    const canonical = BIBLE_BOOKS.flatMap((book) => Array.from(
+      { length: book.chapters }, (_, index) => wholeChapter(book.code, index + 1),
+    ));
+    expect(chapters).toEqual(canonical);
+    expect(planScheduleFingerprint(BIBLE_IN_A_YEAR_PLAN)).toBe("8dee9f56");
+    expect(Object.isFrozen(BIBLE_IN_A_YEAR_PLAN.tracks[0].entries[0].chapters)).toBe(true);
+  });
+});
+
 describe("published Gospels catalog", () => {
   const gospelBooks = [
     { bookCode: "MAT", bookName: "Matthew", chapters: 28 },
@@ -178,7 +217,7 @@ describe("published Gospels catalog", () => {
     Array.from({ length: chapters }, (_, index) => ({ bookCode, bookName, chapter: index + 1 })));
 
   it("matches the approved Ledger metadata exactly", () => {
-    expect(PLAN_CATALOG).toContain(GOSPELS_PLAN);
+    expect(PLAN_CATALOG).not.toContain(GOSPELS_PLAN);
     expect(planById("gospels")).toBe(GOSPELS_PLAN);
     expect(GOSPELS_PLAN).toMatchObject({
       id: "gospels",
@@ -192,7 +231,7 @@ describe("published Gospels catalog", () => {
       blurb: "Matthew through John, one chapter a day. A first plan, or a shorter season between longer ones.",
       method: [
         "Four accounts of the same three years, read straight through at one chapter a day.",
-        "It is the smallest daily commitment of the four plans, and the one most people finish.",
+        "It is a small daily commitment for readers continuing this retired preview plan.",
       ],
       attribution: "Curated for Read the Bible",
     });
@@ -220,7 +259,7 @@ describe("published Gospels catalog", () => {
   });
 
   it("pins its published schedule and finite boundaries", () => {
-    expect(planScheduleFingerprint(GOSPELS_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES.gospels);
+    expect(planScheduleFingerprint(GOSPELS_PLAN)).toBe("8bef401f");
     expect([
       0, 27, 28, 43, 44, 67, 68, 88,
     ].map((index) => GOSPELS_PLAN.tracks[0].entries[index].chapters)).toEqual([
@@ -271,7 +310,7 @@ describe("published Psalms and Proverbs catalog", () => {
   ] as const;
 
   it("matches the approved Ledger metadata exactly", () => {
-    expect(PLAN_CATALOG).toContain(PSALMS_PLAN);
+    expect(PLAN_CATALOG).not.toContain(PSALMS_PLAN);
     expect(planById("psalms")).toBe(PSALMS_PLAN);
     expect(PSALMS_PLAN).toMatchObject({
       id: "psalms",
@@ -321,8 +360,7 @@ describe("published Psalms and Proverbs catalog", () => {
   });
 
   it("pins its published schedule fingerprint and daily labels", () => {
-    expect(PUBLISHED_PLAN_SCHEDULES.psalms).toBe("b7841dcb");
-    expect(planScheduleFingerprint(PSALMS_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES.psalms);
+    expect(planScheduleFingerprint(PSALMS_PLAN)).toBe("b7841dcb");
     expect(PSALMS_PLAN.tracks[0].entries[0]).toMatchObject({
       label: "Psalm 1",
       chapters: [wholeChapter("PSA", 1)],

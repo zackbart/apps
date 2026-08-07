@@ -170,7 +170,7 @@ test("warm and offline launches render real Scripture from the device", async ({
 
   await page.goto("/about");
   await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
-  await expect(page.locator("[data-about-plan-catalog] [data-plan-card]")).toHaveCount(3);
+  await expect(page.locator("[data-about-plan-catalog] [data-plan-card]")).toHaveCount(2);
 });
 
 test("offline version controls stay out of an ordinary browser tab", async ({ page }) => {
@@ -346,25 +346,25 @@ test("a delayed prior-plan bootstrap cannot win a real offline reload", async ({
     const response = await fetch("/api/profile/plan", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ planId: "gospels", expectedPlanId, revision }),
+      body: JSON.stringify({ planId: "bible-in-a-year", expectedPlanId, revision }),
     });
     if (!response.ok) throw new Error(`Plan switch failed: ${response.status}`);
     return response.json() as Promise<{ planRevision: number }>;
   }, { revision: initial.planRevision, expectedPlanId: initial.plan.id });
   await current.goto("/");
-  await expect(current.locator("#dock-count")).toHaveText("1/1");
+  await expect(current.locator("#dock-count")).toHaveText("1/3");
 
   releaseStale();
   await staleReload;
   await page.unroute("**/api/bootstrap");
   await expect.poll(() => page.evaluate((revision) => Object.keys(localStorage).some((key) =>
     key.startsWith("read-the-bible-plan-state-v2/")
-    && decodeURIComponent(key).endsWith(`/${revision}:gospels`)), switched.planRevision)).toBe(true);
+    && decodeURIComponent(key).endsWith(`/${revision}:bible-in-a-year`)), switched.planRevision)).toBe(true);
 
   await current.close();
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator("#dock-count")).toHaveText("1/1");
+  await expect(page.locator("#dock-count")).toHaveText("1/3");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
   const anchor = await page.evaluate(async () => {
     const scope = localStorage.getItem("read-the-bible-cache-scope");
@@ -379,7 +379,7 @@ test("a delayed prior-plan bootstrap cannot win a real offline reload", async ({
       request.onerror = () => reject(request.error);
     });
   });
-  expect(anchor).toMatchObject({ planId: "gospels", planRevision: switched.planRevision });
+  expect(anchor).toMatchObject({ planId: "bible-in-a-year", planRevision: switched.planRevision });
 });
 
 test("reset closes another page's offline database before deleting it", async ({ page, context }) => {
