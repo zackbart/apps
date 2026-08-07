@@ -286,6 +286,14 @@ export const escapeHtml = (value: unknown): string => String(value)
 export const applyFont = (font: FontPreference): void => {
   document.documentElement.dataset.font = font;
   try { localStorage.setItem(FONT_KEY, font); } catch { /* private mode */ }
+  if ("serviceWorker" in navigator) {
+    // `ready` also covers the first visit, when font previews may have loaded
+    // before the worker controlled the page. The worker validates the logical
+    // name against its current content-hashed font manifest.
+    void navigator.serviceWorker.ready
+      .then((registration) => registration.active?.postMessage({ type: "cache-font", font }))
+      .catch(() => undefined);
+  }
 };
 
 // Error responses are not guaranteed to be JSON (e.g. a gateway error page).

@@ -1,6 +1,7 @@
-/* Latin-only font sources keep the installed shell compact. This must remain
-   an external built stylesheet: the production CSP intentionally rejects
-   inline styles. */
+/* Latin-only font sources keep the installed app compact. The service worker
+   precaches Lexend and Crimson Pro, then keeps the other faces in a persistent
+   content-hashed cache after first use. This must remain an external built
+   stylesheet: the production CSP intentionally rejects inline styles. */
 @font-face {
   font-family: "Lexend Variable";
   font-style: normal;
