@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AUDIO_SOURCES, AUDIO_TRANSLATIONS, audioForTranslation, audioObjectKey, bsbSourceUrl } from "../src/audio.ts";
+import { AUDIO_ASSET_VERSION, AUDIO_SOURCES, AUDIO_TRANSLATIONS, audioForTranslation, audioObjectKey, bsbSourceUrl } from "../src/audio.ts";
 import { audioRequestFromPath } from "../src/audio-storage.ts";
 import { TRANSLATIONS } from "../src/translations.ts";
 import { LISTS } from "../src/plan.ts";
@@ -14,9 +14,10 @@ test("every chapter in the Horner lists has one unique BSB audio URL", () => {
   assert.equal(new Set(urls).size, chapters.length);
 });
 
-test("audio URLs use stable same-origin R2 keys", () => {
+test("audio URLs use the one hardcoded corpus namespace over stable R2 keys", () => {
   assert.equal(audioForTranslation("bsb", "GEN", 1)?.url, "/api/audio/bsb/GEN/001.mp3");
-  assert.equal(audioForTranslation("bsb", "PSA", 119)?.url, "/api/audio/bsb/PSA/119.mp3");
+  assert.equal(audioForTranslation("bsb", "GEN", 1)?.assetUrl, `/api/audio/${AUDIO_ASSET_VERSION}/bsb/GEN/001.mp3`);
+  assert.equal(audioForTranslation("bsb", "PSA", 119)?.assetUrl, `/api/audio/${AUDIO_ASSET_VERSION}/bsb/PSA/119.mp3`);
   assert.equal(audioObjectKey("bsb", "JHN", 3), "bsb/JHN/003.mp3");
 });
 
@@ -37,14 +38,14 @@ test("invalid chapter requests do not produce source URLs", () => {
 
 test("the API attaches audio only to editions stored in R2", () => {
   assert.ok(audioForTranslation("bsb", "JHN", 3));
-  assert.equal(audioForTranslation("esv", "JHN", 3)?.url, "/api/audio/esv/JHN/003.mp3");
+  assert.equal(audioForTranslation("esv", "JHN", 3)?.assetUrl, `/api/audio/${AUDIO_ASSET_VERSION}/esv/JHN/003.mp3`);
   // Each edition names itself, and only the BSB names a narrator.
   assert.equal(audioForTranslation("esv", "JHN", 3)?.translationName, "English Standard Version");
   assert.equal(audioForTranslation("esv", "JHN", 3)?.reader, undefined);
   assert.equal(audioForTranslation("bsb", "JHN", 3)?.reader, "Bob Souer");
-  assert.equal(audioForTranslation("nasb", "JHN", 3)?.url, "/api/audio/nasb/JHN/003.mp3");
-  assert.equal(audioForTranslation("niv", "JHN", 3)?.url, "/api/audio/niv/JHN/003.mp3");
-  assert.equal(audioForTranslation("csb", "2CH", 6)?.url, "/api/audio/csb/2CH/006.mp3");
+  assert.equal(audioForTranslation("nasb", "JHN", 3)?.assetUrl, `/api/audio/${AUDIO_ASSET_VERSION}/nasb/JHN/003.mp3`);
+  assert.equal(audioForTranslation("niv", "JHN", 3)?.assetUrl, `/api/audio/${AUDIO_ASSET_VERSION}/niv/JHN/003.mp3`);
+  assert.equal(audioForTranslation("csb", "2CH", 6)?.assetUrl, `/api/audio/${AUDIO_ASSET_VERSION}/csb/2CH/006.mp3`);
   assert.equal(audioForTranslation("csb", "2CH", 7), null);
   assert.equal(audioForTranslation("kjv", "JHN", 3), null);
 });
@@ -59,7 +60,8 @@ test("every audio edition is named from the translation table", () => {
     assert.equal(audio.translationName, TRANSLATIONS[id].name);
     assert.equal(audio.reader, AUDIO_SOURCES[id].reader);
     // The served route and the advertised URL are built from the same list.
-    assert.deepEqual(audioRequestFromPath(audio.url), { key: `${id}/JHN/003.mp3` });
+    assert.equal(audio.url, `/api/audio/${id}/JHN/003.mp3`);
+    assert.deepEqual(audioRequestFromPath(audio.assetUrl), { key: `${id}/JHN/003.mp3` });
   }
   for (const id of Object.keys(TRANSLATIONS)) {
     if (AUDIO_TRANSLATIONS.includes(id)) continue;

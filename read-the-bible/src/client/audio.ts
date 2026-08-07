@@ -1,3 +1,4 @@
+import { audioObjectKey, audioObjectKeyFromPublicUrl, audioPublicUrl } from "../audio";
 import type { Reading } from "./shared";
 
 type AudioElements = {
@@ -35,9 +36,80 @@ type AudioPlayerOptions = {
 };
 
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
-const POSITION_KEY = "read-the-bible-audio-positions";
+export const AUDIO_POSITION_STORAGE_KEY = "read-the-bible-audio-positions";
 const RATE_KEY = "read-the-bible-audio-rate";
 const MAX_SAVED_POSITIONS = 30;
+
+const canonicalPositionKey = (value: string): string | null => {
+  const match = value.match(/^([^/]+)\/([0-9A-Z]{3})\/(\d{3})\.mp3$/);
+  if (!match) return null;
+  const [, translation, bookCode, paddedChapter] = match;
+  const key = audioObjectKey(translation, bookCode, Number(paddedChapter));
+  return key === value ? key : null;
+};
+
+export const audioPositionIdentity = (
+  reading: Pick<Reading, "bookCode" | "chapter" | "audio">,
+): string | null => reading.audio
+  ? audioObjectKey(reading.audio.translation, reading.bookCode, reading.chapter)
+  : null;
+
+export const audioPlaybackUrl = (
+  reading: Pick<Reading, "bookCode" | "chapter" | "audio">,
+): string | null => {
+  if (!reading.audio) return null;
+  const identity = audioPositionIdentity(reading);
+  // Old device snapshots predate assetUrl. A new shell can still derive the
+  // one current corpus URL, so offline/device-first state never sends it back
+  // to a stale immutable legacy browser entry.
+  return reading.audio.assetUrl ?? (identity ? audioPublicUrl(identity) : reading.audio.url);
+};
+
+export type AudioPositionStore = { positions: Map<string, number>; changed: boolean };
+
+// The first audio release keyed positions by its raw URL. Normalize both that
+// one legacy pathname and this corpus' versioned pathname to the R2 object key.
+// Stable entries win collisions, and malformed or invented versions are not
+// carried forward.
+export function parseAudioPositionStore(raw: string | null): AudioPositionStore {
+  const positions = new Map<string, number>();
+  const stable: Array<readonly [string, number]> = [];
+  let changed = false;
+  let stored: unknown;
+
+  try {
+    stored = JSON.parse(raw ?? "{}");
+  } catch {
+    return { positions, changed: raw !== null };
+  }
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+    return { positions, changed: raw !== null };
+  }
+
+  for (const [storedKey, seconds] of Object.entries(stored)) {
+    if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) {
+      changed = true;
+      continue;
+    }
+    const canonical = canonicalPositionKey(storedKey);
+    if (canonical) {
+      stable.push([canonical, seconds]);
+      continue;
+    }
+    const migrated = audioObjectKeyFromPublicUrl(storedKey);
+    if (!migrated) {
+      changed = true;
+      continue;
+    }
+    changed = true;
+    positions.set(migrated, seconds);
+  }
+  for (const [key, seconds] of stable) {
+    positions.delete(key);
+    positions.set(key, seconds);
+  }
+  return { positions, changed };
+}
 
 const timeLabel = (seconds: number): string => {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -59,19 +131,20 @@ export const findPlayableReadingIndex = (
 export function createReadingAudio({ elements: el, readings, current, showChapter, openQueue, closeQueue }: AudioPlayerOptions) {
   let loadedIndex: number | null = null;
   let loadedUrl = "";
+  let loadedPositionKey = "";
   let requestedPlay = false;
   // A thumb is on the scrubber. Held here rather than read off `:active`,
   // which a touch drag does not reliably report, and which is the difference
   // between the handle following the finger and it snapping back mid-drag.
   let scrubbing = false;
-  const positions = new Map<string, number>();
-
-  try {
-    const stored = JSON.parse(localStorage.getItem(POSITION_KEY) ?? "{}") as Record<string, unknown>;
-    for (const [url, seconds] of Object.entries(stored)) {
-      if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0) positions.set(url, seconds);
-    }
-  } catch { /* A hand-edited or unavailable store starts clean. */ }
+  const positionStore = (() => {
+    try { return parseAudioPositionStore(localStorage.getItem(AUDIO_POSITION_STORAGE_KEY)); }
+    catch { return { positions: new Map<string, number>(), changed: false }; }
+  })();
+  const positions = positionStore.positions;
+  if (positionStore.changed) {
+    try { localStorage.setItem(AUDIO_POSITION_STORAGE_KEY, JSON.stringify(Object.fromEntries(positions))); } catch { /* private mode */ }
+  }
 
   const storedRate = (() => {
     try { return Number(localStorage.getItem(RATE_KEY)); } catch { return 1; }
@@ -222,29 +295,32 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   };
 
   const savePosition = (): void => {
-    if (!loadedUrl || !Number.isFinite(el.audio.currentTime)) return;
+    if (!loadedPositionKey || !Number.isFinite(el.audio.currentTime)) return;
     // Re-insertion makes this the newest entry. A small rolling shelf is
     // enough to survive reloads without turning localStorage into a history of
     // every chapter the reader has ever heard.
-    positions.delete(loadedUrl);
-    if (el.audio.currentTime > 1) positions.set(loadedUrl, el.audio.currentTime);
+    positions.delete(loadedPositionKey);
+    if (el.audio.currentTime > 1) positions.set(loadedPositionKey, el.audio.currentTime);
     while (positions.size > MAX_SAVED_POSITIONS) positions.delete(positions.keys().next().value as string);
-    try { localStorage.setItem(POSITION_KEY, JSON.stringify(Object.fromEntries(positions))); } catch { /* private mode */ }
+    try { localStorage.setItem(AUDIO_POSITION_STORAGE_KEY, JSON.stringify(Object.fromEntries(positions))); } catch { /* private mode */ }
   };
 
-  const forgetPosition = (url: string): void => {
-    positions.delete(url);
-    try { localStorage.setItem(POSITION_KEY, JSON.stringify(Object.fromEntries(positions))); } catch { /* private mode */ }
+  const forgetPosition = (positionKey: string): void => {
+    positions.delete(positionKey);
+    try { localStorage.setItem(AUDIO_POSITION_STORAGE_KEY, JSON.stringify(Object.fromEntries(positions))); } catch { /* private mode */ }
   };
 
   const load = (index: number): Reading | null => {
     const reading = readings()[index];
     if (!reading?.audio) return null;
-    if (loadedIndex === index && loadedUrl === reading.audio.url) return reading;
+    const assetUrl = audioPlaybackUrl(reading);
+    if (!assetUrl) return null;
+    if (loadedIndex === index && loadedUrl === assetUrl) return reading;
 
     savePosition();
     loadedIndex = index;
-    loadedUrl = reading.audio.url;
+    loadedUrl = assetUrl;
+    loadedPositionKey = audioPositionIdentity(reading) ?? "";
     el.audio.dataset.loading = "true";
     el.audio.src = loadedUrl;
     el.audio.load();
@@ -290,6 +366,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.panel.hidden = true;
     loadedIndex = null;
     loadedUrl = "";
+    loadedPositionKey = "";
     clearError();
     if (announcement) announce(announcement);
     syncButtons();
@@ -409,7 +486,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   });
   el.audio.addEventListener("loadedmetadata", () => {
     el.audio.dataset.loading = "false";
-    const saved = positions.get(loadedUrl) ?? 0;
+    const saved = positions.get(loadedPositionKey) ?? 0;
     if (saved > 0 && saved < el.audio.duration - 2) el.audio.currentTime = saved;
     syncProgress();
     syncButtons();
@@ -445,16 +522,16 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     syncButtons();
   });
   el.audio.addEventListener("ended", () => {
-    const completedUrl = loadedUrl;
+    const completedPositionKey = loadedPositionKey;
     const nextIndex = loadedIndex === null ? null : findPlayableReadingIndex(readings(), loadedIndex + 1, 1);
     if (nextIndex !== null) {
       move(nextIndex, true);
       // Loading the next chapter saves the outgoing element once more. Clear
-      // the completed URL afterwards so it cannot consume a history slot.
-      if (completedUrl) forgetPosition(completedUrl);
+      // the completed identity afterwards so it cannot consume a history slot.
+      if (completedPositionKey) forgetPosition(completedPositionKey);
       return;
     }
-    if (completedUrl) forgetPosition(completedUrl);
+    if (completedPositionKey) forgetPosition(completedPositionKey);
     requestedPlay = false;
     announce("Today’s listening is complete.");
     syncButtons();

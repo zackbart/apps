@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { AUDIO_ASSET_VERSION } from "../src/audio.ts";
 import { readResponseBody, readerCookiesFromEnv } from "./verify-audio-edge-lib.mjs";
 
 const EDITIONS = ["bsb", "csb", "esv", "nasb", "niv"];
@@ -106,7 +107,7 @@ function totalSize(contentRange) {
 }
 
 for (const edition of EDITIONS) {
-  const url = `${baseUrl}/api/audio/${edition}/GEN/001.mp3`;
+  const url = `${baseUrl}/api/audio/${AUDIO_ASSET_VERSION}/${edition}/GEN/001.mp3`;
   const cold = await probe(
     `${edition}: cold bytes=0-1`,
     url,

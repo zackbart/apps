@@ -13,6 +13,12 @@ import { TRANSLATIONS, type TranslationPreference } from "./translations.ts";
 export const AUDIO_TRANSLATIONS = ["bsb", "csb", "esv", "nasb", "niv"] as const satisfies readonly TranslationPreference[];
 export type AudioTranslation = typeof AUDIO_TRANSLATIONS[number];
 
+// Public audio paths are content identities, not arbitrary cache busters. The
+// previous unversioned path remains readable for installed clients, but every
+// newly generated URL uses this single bounded corpus namespace. Change it
+// only when bytes in the canonical R2 corpus change.
+export const AUDIO_ASSET_VERSION = "2026-08-32k";
+
 // Where each recording came from, and who reads it. `reader` names a narrator,
 // and only the public-domain BSB recording has one we can credit — the licensed
 // editions name no one rather than putting the app's own name where a person
@@ -40,7 +46,11 @@ export const AUDIO_SOURCES: Record<AudioTranslation, AudioSource> = {
 };
 
 export type AudioChapter = {
+  // `url` stays on the original route for an old service-worker shell. New
+  // shells play `assetUrl`, whose hardcoded corpus identity bypasses stale
+  // immutable browser entries without breaking that coexistence window.
   url: string;
+  assetUrl?: string;
   translation: AudioTranslation;
   translationName: string;
   reader?: string;
@@ -81,6 +91,32 @@ export function audioObjectKey(translation: string, bookCode: string, chapter: n
   return `${translation}/${bookCode}/${pad(chapter, 3)}.mp3`;
 }
 
+export function audioPublicUrl(key: string): string {
+  return `/api/audio/${AUDIO_ASSET_VERSION}/${key}`;
+}
+
+// Resume positions deliberately follow the stable R2 identity, not the public
+// URL. Accept the one historical URL shape and the one current version so an
+// installed reader crosses this cache transition without losing their place.
+// Unknown versions and query/hash variants are discarded instead of quietly
+// creating another local identity namespace.
+export function audioObjectKeyFromPublicUrl(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value, "https://read-the-bible.invalid");
+  } catch {
+    return null;
+  }
+  if (url.search || url.hash) return null;
+
+  const escapedVersion = AUDIO_ASSET_VERSION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = url.pathname.match(new RegExp(`^/api/audio/(?:${escapedVersion}/)?([^/]+)/([0-9A-Z]{3})/(\\d{3})\\.mp3$`));
+  if (!match) return null;
+  const [, translation, bookCode, paddedChapter] = match;
+  const key = audioObjectKey(translation, bookCode, Number(paddedChapter));
+  return key === `${translation}/${bookCode}/${paddedChapter}.mp3` ? key : null;
+}
+
 export function bsbSourceUrl(bookCode: string, chapter: number): string | null {
   const book = BSB_BOOKS[bookCode];
   if (!book || !Number.isInteger(chapter) || chapter < 1) return null;
@@ -101,6 +137,7 @@ export function audioForTranslation(
   const { reader } = AUDIO_SOURCES[translation];
   return {
     url: `/api/audio/${key}`,
+    assetUrl: audioPublicUrl(key),
     translation,
     translationName: TRANSLATIONS[translation].name,
     ...(reader ? { reader } : {}),

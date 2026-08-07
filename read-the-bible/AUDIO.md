@@ -4,10 +4,25 @@ Chapter audio lives in the private `readthebible-audio` R2 bucket. The bucket
 has no public `r2.dev` hostname. Browsers request same-origin Worker routes:
 
 ```text
-/api/audio/<translation>/<USFM book code>/<zero-padded chapter>.mp3
+/api/audio/2026-08-32k/<translation>/<USFM book code>/<zero-padded chapter>.mp3
 bsb/GEN/001.mp3
 esv/JHN/003.mp3
 ```
+
+`2026-08-32k` is the one hardcoded public identity for the current corpus. It
+changes only when canonical audio bytes change; arbitrary versions and all
+query strings return an uncacheable 404 before R2. The original unversioned
+route remains readable for already-installed clients. API payloads keep it in
+the compatibility `url` field and put the versioned playback path in
+`assetUrl`; new shells prefer `assetUrl`, while old cached shells keep their
+raw-URL resume behavior. This bounds the transition to two cache keys per
+chapter while bypassing any year-long immutable browser entry created by the
+original release.
+
+Device resume positions use the stable R2 identity
+`<translation>/<book>/<chapter>.mp3`, not the public URL. The player migrates
+the original URL-keyed localStorage entries in place, preserving progress
+across this corpus-path change while keeping editions and chapters isolated.
 
 The Worker preserves byte ranges, content lengths, and ETags so the player can
 seek without loading whole chapters. Preview and production share this one
@@ -34,7 +49,8 @@ should not invoke the Worker or R2. Local Miniflare does not emulate this edge
 layer; when it passes `Range` through, the route streams R2's `206` directly as
 a safe, non-buffering fallback.
 
-Successful audio responses currently use this transition policy:
+Successful audio responses currently use this transition policy on both the
+current corpus path and the compatibility path:
 
 ```text
 Cache-Control: public, max-age=0, must-revalidate, s-maxage=86400
@@ -43,16 +59,20 @@ Cache-Tag: audio,audio-<edition>
 ```
 
 The shared edge may retain the complete object for one day, while a browser
-must revalidate. This is intentional while #43 replaces existing BSB bytes.
-Do **not** add a long browser TTL or `immutable` yet. The safe sequence is:
+must revalidate. The versioned path removes the stale immutable-browser-cache
+hazard while the replacement is rolled out, but deliberately does not make a
+deployment ordering mistake permanent. Do **not** add a long browser TTL or
+`immutable` yet. The safe sequence is:
 
 1. Prove this transition policy on preview.
 2. Promote the verified #43 BSB objects.
 3. Purge the `audio-bsb` cache tag across every PoP.
 4. Verify representative BSB ETags and bytes through preview again.
-5. Only then make a separate reviewed change to long immutable browser caching.
+5. Only then make a separate reviewed change to long immutable browser caching
+   for the hardcoded corpus path.
 
-Any later byte-changing encode must use versioned object keys or an explicit
+Any later byte-changing encode must use a new hardcoded versioned public path
+(and a new object key too if the storage workflow requires it) or an explicit
 global cache purge before long browser TTLs are introduced. A first request in
 each new PoP remains an accepted cache miss.
 
@@ -69,7 +89,8 @@ Run this only against the clean cache created by a newly deployed Worker
 version (the default version-isolated configuration), or after an explicitly
 approved audio-tag purge. `AUDIO_CACHE_IS_CLEAN=1` records that operator
 precondition; the script cannot clean or prove an unseen PoP by itself. Audio
-URLs reject query strings so clients cannot create unbounded cold cache keys.
+URLs reject query strings and unknown corpus versions so clients cannot create
+unbounded cold cache keys.
 
 The probe verifies a canonical-URL cold `MISS`, then checks warm `HIT` behavior
 for `bytes=0-1`, full playback, overlapping, suffix, open-ended, mid-file and

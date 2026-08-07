@@ -15,7 +15,7 @@
     "test:audio-transcode": "node --experimental-strip-types --test scripts/transcode-bsb-audio.test.mjs",
     "verify:seed": "node scripts/verify-seed.mjs",
     "verify:audio": "node --experimental-strip-types scripts/verify-audio-source.mjs",
-    "verify:audio:edge": "node scripts/verify-audio-edge.mjs",
+    "verify:audio:edge": "node --experimental-strip-types scripts/verify-audio-edge.mjs",
     "mirror:audio:bsb": "node --experimental-strip-types scripts/mirror-bsb-to-r2.mjs",
     "upload:audio": "node --experimental-strip-types scripts/upload-audio.mjs",
     "acquire:audio:bsb": "node --experimental-strip-types scripts/acquire-bsb-audio.mjs",
