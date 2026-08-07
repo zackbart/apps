@@ -1029,16 +1029,23 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
    Short
 
    Only listening cares how tall the screen is: it is the one view sized to the
-   viewport rather than to its content. After Narrow on purpose — every phone
-   in portrait is under 400px wide, so the transport sizes set there have to be
-   the ones being overridden, not the other way round.
+   viewport rather than to its content. After Narrow on purpose — the phones
+   this is written for are all under 400px wide in portrait, so the transport
+   sizes set there have to be the ones being overridden, not the other way
+   round.
    --------------------------------------------------------------------------- */
 
-/* A short phone — an SE with both of Safari's bars up — is the same screen,
-   drawn tighter. The room comes out of the air around the chapter first, then
-   off the transport, so the screen still ends where the screen ends rather
-   than spilling the last control past the bottom edge. */
-@media (max-height:700px) {
+/* A short phone is the same screen, drawn tighter: the room comes out of the
+   air around the chapter first, then off the transport, so the screen still
+   ends where the screen ends rather than spilling the last control past the
+   bottom edge.
+   740px, not the ~620 a phone like this actually leaves once Safari's bars are
+   up, because a media query answers for the layout viewport and on iOS that is
+   the large one — the screen itself is sized in 100dvh, the small one. So the
+   number here is the height of the tallest phone whose dynamic viewport gets
+   tight (an 8 Plus at 736), rounded up, rather than the room being competed
+   for. The 844s and up are left alone: they have air to spare either way. */
+@media (max-height:740px) {
   .audio-chapter h1 { font-size:clamp(32px,8.5vw,42px); }
   .audio-now { padding:18px 0 14px; }
   .audio-timeline { margin-top:24px; }
