@@ -85,10 +85,8 @@ export type ReadingsPayload = {
   rewindAvailable: number;
   translation: Translation;
   readings: Reading[];
-  // Optional only because the unchanged Horner offline snapshot builder still
-  // produces the pre-plan-aware shape in this rollout.
-  plan?: ActivePlanMetadata | null;
-  planRevision?: number;
+  plan: ActivePlanMetadata | null;
+  planRevision: number;
 };
 export type Bootstrap = ReadingsPayload & { profile: BootstrapProfile };
 

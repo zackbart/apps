@@ -283,7 +283,7 @@ test("an installed reader can download a version and generate a later day offlin
     const scope = localStorage.getItem("read-the-bible-cache-scope");
     if (!scope) throw new Error("Missing reader cache scope");
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("read-the-bible-offline", 1);
+      const opening = indexedDB.open("read-the-bible-offline");
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
     });
@@ -300,6 +300,7 @@ test("an installed reader can download a version and generate a later day offlin
     }
     const [year, month, day] = today.split("-").map(Number);
     anchor.date = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+    for (const progress of anchor.progress as Array<Record<string, unknown>>) progress.anchorDate = anchor.date;
     store.put(anchor);
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
@@ -316,6 +317,70 @@ test("an installed reader can download a version and generate a later day offlin
   await expect(page.locator("#chapter-listen")).toBeHidden();
 });
 
+test("a delayed prior-plan bootstrap cannot win a real offline reload", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#dock-count")).toHaveText("1/10");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const initial = await page.evaluate(async () => fetch("/api/bootstrap").then((response) => response.json())) as {
+    planRevision: number;
+    plan: { id: string };
+  };
+
+  let staleReady!: () => void;
+  let releaseStale!: () => void;
+  const captured = new Promise<void>((resolve) => { staleReady = resolve; });
+  const gate = new Promise<void>((resolve) => { releaseStale = resolve; });
+  await page.route("**/api/bootstrap", async (route) => {
+    const staleResponse = await route.fetch();
+    staleReady();
+    await gate;
+    await route.fulfill({ response: staleResponse });
+  });
+
+  const staleReload = page.reload();
+  await captured;
+  const current = await context.newPage();
+  await current.goto("/about");
+  const switched = await current.evaluate(async ({ revision, expectedPlanId }) => {
+    const response = await fetch("/api/profile/plan", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ planId: "gospels", expectedPlanId, revision }),
+    });
+    if (!response.ok) throw new Error(`Plan switch failed: ${response.status}`);
+    return response.json() as Promise<{ planRevision: number }>;
+  }, { revision: initial.planRevision, expectedPlanId: initial.plan.id });
+  await current.goto("/");
+  await expect(current.locator("#dock-count")).toHaveText("1/1");
+
+  releaseStale();
+  await staleReload;
+  await page.unroute("**/api/bootstrap");
+  await expect.poll(() => page.evaluate((revision) => Object.keys(localStorage).some((key) =>
+    key.startsWith("read-the-bible-plan-state-v2/")
+    && decodeURIComponent(key).endsWith(`/${revision}:gospels`)), switched.planRevision)).toBe(true);
+
+  await current.close();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#dock-count")).toHaveText("1/1");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  const anchor = await page.evaluate(async () => {
+    const scope = localStorage.getItem("read-the-bible-cache-scope");
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open("read-the-bible-offline");
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const request = database.transaction("anchors").objectStore("anchors").get(scope!);
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result as Record<string, unknown>);
+      request.onerror = () => reject(request.error);
+    });
+  });
+  expect(anchor).toMatchObject({ planId: "gospels", planRevision: switched.planRevision });
+});
+
 test("reset closes another page's offline database before deleting it", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
@@ -324,7 +389,7 @@ test("reset closes another page's offline database before deleting it", async ({
   await expect(other.locator("#chapter-text .verse").first()).toBeVisible();
   await other.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("read-the-bible-offline", 1);
+      const opening = indexedDB.open("read-the-bible-offline");
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
     });
@@ -343,7 +408,7 @@ test("reset closes another page's offline database before deleting it", async ({
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await expect.poll(() => page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("read-the-bible-offline", 1);
+      const opening = indexedDB.open("read-the-bible-offline");
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
     });
