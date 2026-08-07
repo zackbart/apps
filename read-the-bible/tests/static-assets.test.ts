@@ -1,0 +1,83 @@
+import { describe, expect, test } from "vitest";
+import { serveHashedAsset } from "../src/index";
+
+const request = new Request("https://readthebible.test/_astro/app.hash.js");
+
+describe("hashed asset cache gateway", () => {
+  test("keeps successful content immutable at the browser and CDN", async () => {
+    const assets = {
+      fetch: async () => new Response("export const ready = true", {
+        headers: {
+          "cache-control": "public, max-age=0, must-revalidate",
+          "content-type": "text/javascript",
+          etag: '"asset"',
+        },
+      }),
+    } as Fetcher;
+
+    const response = await serveHashedAsset(request, assets);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(response.headers.get("cdn-cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(response.headers.get("content-type")).toBe("text/javascript");
+    expect(response.headers.get("etag")).toBe('"asset"');
+    expect(await response.text()).toBe("export const ready = true");
+  });
+
+  test("turns a missing release asset into an uncacheable retryable failure", async () => {
+    const assets = {
+      // Reproduce the live regression: `_headers` had attached an immutable
+      // one-year policy to the missing asset's 404 response.
+      fetch: async () => new Response(null, {
+        status: 404,
+        headers: {
+          "cache-control": "public, max-age=31536000, immutable",
+          expires: "Fri, 07 Aug 2027 00:00:00 GMT",
+        },
+      }),
+    } as Fetcher;
+
+    const response = await serveHashedAsset(request, assets);
+
+    expect(response.status).toBe(503);
+    expect(response.statusText).toBe("Service Unavailable");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cdn-cache-control")).toBe("no-store");
+    expect(response.headers.get("retry-after")).toBe("1");
+    expect(response.headers.has("expires")).toBe(false);
+  });
+
+  test("keeps a conditional 304 immutable", async () => {
+    const assets = {
+      fetch: async () => new Response(null, {
+        status: 304,
+        headers: { etag: '"asset"' },
+      }),
+    } as Fetcher;
+
+    const response = await serveHashedAsset(request, assets);
+
+    expect(response.status).toBe(304);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(response.headers.get("cdn-cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(response.headers.get("etag")).toBe('"asset"');
+  });
+
+  test("preserves a non-404 failure while preventing negative caching", async () => {
+    const assets = {
+      fetch: async () => new Response("upstream failure", {
+        status: 502,
+        headers: { "cache-control": "public, max-age=31536000, immutable" },
+      }),
+    } as Fetcher;
+
+    const response = await serveHashedAsset(request, assets);
+
+    expect(response.status).toBe(502);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cdn-cache-control")).toBe("no-store");
+    expect(response.headers.has("retry-after")).toBe(false);
+    expect(await response.text()).toBe("upstream failure");
+  });
+});
