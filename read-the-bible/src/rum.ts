@@ -22,7 +22,7 @@ const MAX_BODY_SIZE = 1_024;
 
 const empty = (): Response => new Response(null, {
   status: 204,
-  headers: { "cache-control": "no-store" },
+  headers: { "cache-control": "private, no-store" },
 });
 
 const validPayload = (value: unknown): value is ReadingReadyPayload => {

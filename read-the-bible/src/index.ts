@@ -130,7 +130,7 @@ const MAX_KINDLE_ADDRESSES = 3;
 
 const json = (body: unknown, init: ResponseInit = {}): Response => {
   const headers = new Headers(init.headers);
-  headers.set("cache-control", "no-store");
+  headers.set("cache-control", "private, no-store");
   return Response.json(body, { ...init, headers });
 };
 
@@ -790,7 +790,12 @@ async function emailPreview(request: Request, env: Env): Promise<Response> {
     translation: TRANSLATIONS[translation],
     contentPreference: profile?.email_content_preference ?? "link",
   });
-  return new Response(content.html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  return new Response(content.html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "private, no-store",
+    },
+  });
 }
 
 async function kindleContent(request: Request, env: Env): Promise<ReturnType<typeof kindleDocument>> {
@@ -812,6 +817,7 @@ async function kindlePreview(request: Request, env: Env): Promise<Response> {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "content-disposition": `inline; filename="${content.filename}"`,
+      "cache-control": "private, no-store",
     },
   });
 }
@@ -1155,11 +1161,21 @@ async function sendDailyPushes(env: Env, scheduledTime: number): Promise<void> {
 }
 
 async function restoreProfile(request: Request, env: Env, id: string): Promise<Response> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Profile link not found.", { status: 404 });
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return new Response("Profile link not found.", {
+      status: 404,
+      headers: { "cache-control": "private, no-store" },
+    });
+  }
   const profile = await env.DB.prepare(
     "SELECT id FROM readers WHERE id = ? AND email IS NOT NULL",
   ).bind(id).first<{ id: string }>();
-  if (!profile) return new Response("Profile link not found.", { status: 404 });
+  if (!profile) {
+    return new Response("Profile link not found.", {
+      status: 404,
+      headers: { "cache-control": "private, no-store" },
+    });
+  }
   // The daily email links here to restore the cookie, and sometimes it means
   // a particular page — "change this in Preferences". Only the app's own
   // routes are honoured, so the link can't be turned into an open redirect.
@@ -1189,7 +1205,7 @@ async function restoreProfile(request: Request, env: Env, id: string): Promise<R
   return new Response(page, {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
+      "cache-control": "private, no-store",
       "set-cookie": cookieHeader(id, request),
     },
   });
@@ -1221,7 +1237,7 @@ function resetDevice(request: Request): Response {
   return new Response(page, {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
+      "cache-control": "private, no-store",
       "clear-site-data": '"cache", "cookies", "storage"',
       "set-cookie": `${READER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`,
     },
