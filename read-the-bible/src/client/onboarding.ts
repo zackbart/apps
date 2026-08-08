@@ -314,6 +314,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     const address = emailInput.value.trim();
     if (!address) {
       emailMessage.textContent = "Enter your email, or choose Not now.";
+      revealMessage(emailMessage);
       return;
     }
     emailMessage.textContent = "";
