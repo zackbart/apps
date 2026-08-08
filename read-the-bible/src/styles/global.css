@@ -1108,6 +1108,21 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    gone inside 130ms, the one arriving starts just after. Overlapping the fades
    for longer is what made this read as mush. */
 .sheet-steps { position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
+/* A step taller than its well needs to say so. The catalog outgrew the well
+   when it went from two plans to five, and a list sliced clean by the foot
+   reads as a list that ends there — the two plans under the cut were on the
+   sheet and unfindable. The last of the page dissolves into the paper instead,
+   which is the phone's own way of saying there is more under your thumb. The
+   fade belongs to the well rather than the step so it holds still while the
+   step scrolls beneath it, and it lifts at the end of the list (onboarding.ts)
+   so the last plan is not left looking cut off too. */
+.sheet-steps::after {
+  content:""; position:absolute; left:0; right:0; bottom:0; height:44px;
+  background:linear-gradient(to top,var(--paper),transparent);
+  opacity:0; pointer-events:none; transition:opacity .2s ease;
+}
+.sheet-steps[data-more]::after { opacity:1; }
+@media (prefers-reduced-motion:reduce) { .sheet-steps::after { transition:none; } }
 .sheet-step {
   position:absolute; inset:0; padding:4px 8px 14px;
   overflow-y:auto; overscroll-behavior:contain;

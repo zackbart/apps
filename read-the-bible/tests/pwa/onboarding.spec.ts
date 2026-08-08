@@ -185,6 +185,38 @@ test("the sheet is one height on a short phone, on every surface", async ({ page
   }
 });
 
+test("the catalog says it runs on past the foot, and opens on the plan being read", async ({ page }) => {
+  await arrange(page);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  const well = page.locator("#onboarding .sheet-steps");
+  const step = page.locator("#onboarding .sheet-step[data-active]");
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
+
+  // Five plans do not fit a well sized for the longest step, and a list sliced
+  // by the foot with nothing said about it reads as a list that ends there.
+  expect(await step.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  await expect(well).toHaveAttribute("data-more", "");
+  // The fade lifts at the end, or the last plan is left looking cut off too.
+  await step.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await expect(well).not.toHaveAttribute("data-more", "");
+
+  // A plan under the fold is still a plan being read. Coming back to the step
+  // puts it on screen rather than opening on a list with nothing ticked.
+  await dialog.locator(".plan-pick", { hasText: "Life Journal" }).click();
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog.getByRole("heading", { name: "A few chapters, every morning." })).toBeVisible();
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
+  expect(await step.evaluate((node) => {
+    const tile = node.querySelector("input:checked")?.closest(".plan-pick");
+    if (!tile) return null;
+    const well = node.getBoundingClientRect();
+    const box = tile.getBoundingClientRect();
+    return box.top >= well.top - 1 && box.bottom <= well.bottom + 1;
+  })).toBe(true);
+});
+
 test("the sheet takes focus without wearing a ring of its own", async ({ page }) => {
   await arrange(page);
   const dialog = page.getByRole("dialog", { name: "Getting started" });

@@ -194,6 +194,15 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     sheet.setSteps(Math.max(0, order.indexOf(current)), order.length);
   };
 
+  // Whether the step being read has anything under its own bottom edge. Only
+  // the plan step ever does — five plans do not fit a well sized for the
+  // longest step — but nothing here is about plans, so any step that outgrows
+  // the well gets the same fade (global.css).
+  const syncOverflow = (): void => {
+    const more = current.scrollHeight - current.scrollTop - current.clientHeight > 2;
+    stepsEl.toggleAttribute("data-more", more);
+  };
+
   const go = (next: HTMLElement | undefined, direction: 1 | -1 = 1): void => {
     if (!next || next === current) return;
     // The step that leaves goes the way the reader came from, and the one that
@@ -239,8 +248,23 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     scrollTo({ top, behavior: reduced() ? "auto" : "smooth" });
   };
 
+  // The step opens on the plan being read rather than on the top of the list.
+  // Two plans both fit the well and neither needed finding; five do not, so a
+  // reader already on one of the lower ones would arrive at a list with its
+  // answer somewhere below the fold and nothing on screen ticked. Set outright
+  // rather than scrolled smoothly: the step is still sliding in behind this,
+  // and two motions at once reads as a slip.
+  const revealChosenPlan = (): void => {
+    const step = byStep("plan");
+    const tile = planPicker?.querySelector<HTMLInputElement>("input:checked")?.closest<HTMLElement>(".plan-pick");
+    if (!step || !tile) return;
+    step.scrollTop = Math.max(0, tile.offsetTop - (step.clientHeight - tile.offsetHeight) / 2);
+  };
+
   const enter = (step: HTMLElement): void => {
     const key = step.dataset.step;
+    if (key === "plan") revealChosenPlan();
+    syncOverflow();
     // On the Scripture step the scrim lifts and the page moves the first
     // chapter into the strip above the sheet, because the point of that step
     // is watching the reading change.
@@ -525,6 +549,13 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
 
   setFoot(FOOT.intro);
   syncProgress();
+
+  // Scroll does not bubble, so the well listens for it on the way down. A
+  // rotated phone and a late webfont both change what fits, and neither is a
+  // scroll.
+  stepsEl.addEventListener("scroll", syncOverflow, true);
+  addEventListener("resize", syncOverflow);
+  document.fonts?.ready.then(syncOverflow, () => { /* the fallback face is what fits */ });
 
   // The reading is already behind the sheet by the time it rises; the pause is
   // long enough for the page to have settled and read as a place.
