@@ -791,20 +791,25 @@ describe("plan-aware Worker APIs", () => {
     expect(body.readings[0]).toMatchObject({ trackId: "canonical", position: 0, reference: "Genesis 1" });
     let response = await mutation("/api/profile/positions", DB, {
       planId: "bible-in-a-year", revision: body.planRevision, positions: { canonical: 5 },
+      controls: { startingPositions: true },
     });
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: "plan_control_unavailable",
+      details: { planId: "bible-in-a-year", control: "startingPositions" },
+    });
     body = await bootstrap(DB);
     expect(body).toMatchObject({
-      plan: { id: "bible-in-a-year", dayPosition: 5, day: 6 }, rewindAvailable: 5,
+      plan: {
+        id: "bible-in-a-year", dayPosition: 0, day: 1,
+        controls: { shiftDays: true, startingPositions: false, restart: true },
+      },
+      rewindAvailable: 0,
     });
-    expect(body.readings[0]).toMatchObject({ trackId: "canonical", position: 5, reference: "Genesis 17" });
-    expect(get(DB.db, `
-      SELECT position, anchor_date FROM reader_plan_progress
-      WHERE reader_id = ? AND plan_id = 'bible-in-a-year' AND track_id = 'canonical'
-    `, READER_ID)).toEqual({ position: 0, anchor_date: "2026-01-10" });
+    expect(body.readings[0]).toMatchObject({ trackId: "canonical", position: 0, reference: "Genesis 1" });
 
     response = await mutation("/api/profile/progress", DB, {
-      planId: "bible-in-a-year", revision: body.planRevision, days: 359,
+      planId: "bible-in-a-year", revision: body.planRevision, days: 364,
     });
     expect(response.status).toBe(200);
     body = await response.json() as Record<string, any>;
@@ -834,7 +839,10 @@ describe("plan-aware Worker APIs", () => {
 
     response = await mutation("/api/profile/positions", DB, { positions: [0] });
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ code: "invalid_progress" });
+    expect(await response.json()).toMatchObject({
+      code: "plan_control_unavailable",
+      details: { planId: "bible-in-a-year", control: "startingPositions" },
+    });
 
     vi.setSystemTime(new Date("2027-01-15T20:00:00Z"));
     body = await bootstrap(DB);
@@ -1398,6 +1406,50 @@ describe("plan-aware Worker APIs", () => {
     expect(all(DB.db, "SELECT * FROM plan_restart_receipts WHERE reader_id = ?", READER_ID)).toEqual([]);
   });
 
+  it("does not let request capabilities enable restart for Horner", async () => {
+    insertReader(DB, "horner");
+    const body = await bootstrap(DB);
+    const before = planStateSnapshot(DB);
+    const response = await mutation("/api/profile/plan/restart", DB, {
+      planId: "horner",
+      revision: body.planRevision,
+      requestId: "81818181-8181-4818-8818-818181818181",
+      controls: { restart: true },
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: "plan_control_unavailable",
+      details: { planId: "horner", control: "restart" },
+    });
+    expect(planStateSnapshot(DB)).toEqual(before);
+    expect(all(DB.db, "SELECT * FROM plan_restart_receipts WHERE reader_id = ?", READER_ID)).toEqual([]);
+  });
+
+  it("returns a committed restart receipt before enforcing the current plan capability", async () => {
+    insertReader(DB, "horner");
+    const body = await bootstrap(DB);
+    const requestId = "91919191-9191-4919-8919-919191919191";
+    DB.db.prepare(`
+      INSERT INTO plan_restart_receipts (
+        reader_id, request_id, plan_id, expected_revision, resulting_revision, committed_on
+      ) VALUES (?, ?, 'horner', ?, ?, ?)
+    `).run(READER_ID, requestId, body.planRevision, body.planRevision + 1, body.date);
+    const before = planStateSnapshot(DB);
+
+    const response = await mutation("/api/profile/plan/restart", DB, {
+      planId: "horner", revision: body.planRevision, requestId,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      ok: true,
+      idempotent: true,
+      date: body.date,
+      planRevision: body.planRevision + 1,
+    });
+    expect(planStateSnapshot(DB)).toEqual(before);
+  });
+
   it("finishes only the authoritative final day and makes retries and competing IDs converge", async () => {
     insertReader(DB, "bible-in-a-year");
     let body = await bootstrap(DB);
@@ -1459,11 +1511,11 @@ describe("plan-aware Worker APIs", () => {
     expect(restarted.readings[0]).toMatchObject({ reference: "Genesis 1" });
   });
 
-  it("does not alias an intervening day-one position write to a restart retry", async () => {
+  it("does not alias an intervening day shift to a restart retry", async () => {
     insertReader(DB, "bible-in-a-year");
     const body = await bootstrap(DB);
-    const response = await mutation("/api/profile/positions", DB, {
-      planId: "bible-in-a-year", revision: body.planRevision, positions: { canonical: 0 },
+    const response = await mutation("/api/profile/progress", DB, {
+      planId: "bible-in-a-year", revision: body.planRevision, days: 1,
     });
     expect(response.status).toBe(200);
     const stale = await mutation("/api/profile/plan/restart", DB, {

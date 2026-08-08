@@ -817,6 +817,7 @@ const activePlanPayload = (active: ActivePlanState, today: string): Record<strin
     dayPosition,
     day: dayPosition + 1,
     totalDays: active.plan.kind === "finite" ? active.plan.totalDays : null,
+    controls: active.plan.controls,
     isFinalDay: active.plan.kind === "finite"
       && selection.status === "active"
       && dayPosition === active.plan.totalDays - 1,
@@ -851,6 +852,7 @@ const catalogPayloads = (planRows: readonly ReaderPlanRow[], active: ActivePlanS
       dailyLoad: plan.dailyLoad, duration: plan.duration, shape: plan.shape,
       blurb: plan.blurb, method: plan.method, attribution: plan.attribution,
       source: plan.source ?? null, totalDays: plan.kind === "finite" ? plan.totalDays : null,
+      controls: plan.controls,
       tracks: plan.tracks.map((track) => ({ id: track.id, name: track.name,
         summary: track.summary, kind: track.kind, length: track.entries.length })),
       state, day, completedOn: row?.completed_on ?? null,
@@ -1120,6 +1122,7 @@ function profilePayload(
         attribution: plan.attribution,
         source: plan.source ?? null,
         totalDays: plan.kind === "finite" ? plan.totalDays : null,
+        controls: plan.controls,
         tracks: plan.tracks.map((track) => ({
           id: track.id, name: track.name, summary: track.summary,
           kind: track.kind, length: track.entries.length,
@@ -1343,6 +1346,14 @@ async function savePositions(request: Request, env: RequestEnv): Promise<Respons
   if (!state.active) return planError("no_active_plan", "Choose a reading plan before setting progress.", 409);
 
   const { active, profile, today } = state;
+  if (!active.plan.controls.startingPositions) {
+    return planError(
+      "plan_control_unavailable",
+      "This reading plan does not support choosing starting positions.",
+      400,
+      { planId: active.plan.id, control: "startingPositions" },
+    );
+  }
   const positionsValue = payload.positions;
   const legacyArray = Array.isArray(positionsValue);
   let positions: number[];
@@ -1472,6 +1483,14 @@ async function adjustProgress(request: Request, env: RequestEnv): Promise<Respon
   }
   if (!state.active) return planError("no_active_plan", "Choose a reading plan before adjusting progress.", 409);
   const { profile, active, today } = state;
+  if (!active.plan.controls.shiftDays) {
+    return planError(
+      "plan_control_unavailable",
+      "This reading plan does not support moving its reading day.",
+      400,
+      { planId: active.plan.id, control: "shiftDays" },
+    );
+  }
   const legacyAdjustment = payload.planId === undefined && payload.revision === undefined;
   if (legacyAdjustment && active.plan.id !== HORNER_PLAN.id) {
     return planError("invalid_progress", "Plan-aware adjustments require the active plan ID and revision.", 400);
@@ -1620,15 +1639,20 @@ async function restartPlan(request: Request, env: RequestEnv): Promise<Response>
     }
     return json({ ok: true, idempotent: true, date: receipt.committed_on, planRevision: receipt.resulting_revision });
   }
+  if (!targetPlan.controls.restart) {
+    return planError(
+      "plan_control_unavailable",
+      "This reading plan does not support restarting.",
+      400,
+      { planId: targetPlan.id, control: "restart" },
+    );
+  }
   let state: ReaderState;
   try { state = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
   const { profile, today } = state;
   const targetRow = state.planRows.find(({ plan_id }) => plan_id === payload.planId);
   if (state.active && state.active.plan.id !== payload.planId) {
     return planError("stale_plan_state", "The reading plan changed before this restart was saved.", 409);
-  }
-  if (targetPlan.kind !== "finite") {
-    return planError("invalid_progress", "Only a plan with a final day can be restarted.", 400);
   }
   const restartingFinished = !state.active && targetRow?.status === "finished";
   if (!state.active && !restartingFinished) {

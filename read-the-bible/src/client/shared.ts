@@ -4,6 +4,7 @@
 // nothing while still failing to compile if the payload shape drifts.
 import type { AudioChapter } from "../audio.ts";
 import type { TranslationDetails, TranslationPreference } from "../translations.ts";
+import type { PlanControls } from "../plan.ts";
 
 export type Verse = { verse: number; text: string };
 export type { AudioChapter };
@@ -48,8 +49,19 @@ export type ActivePlanMetadata = {
   dayPosition: number;
   day: number;
   totalDays: number | null;
+  /** Optional while an older offline bootstrap is still cached. */
+  controls?: PlanControls;
   tracks: PlanTrackMetadata[];
   isFinalDay?: boolean;
+};
+
+/** Backward-compatible capabilities for bootstrap snapshots cached before plan controls shipped. */
+export const controlsForPlan = (
+  plan: Pick<ActivePlanMetadata, "kind" | "controls">,
+): PlanControls => plan.controls ?? {
+  shiftDays: true,
+  startingPositions: plan.kind === "repeat",
+  restart: plan.kind === "finite",
 };
 export type PlanStats = { days: number; chapters: number; uniqueBooks: number };
 export type FinishedPlan = CatalogPlan & { completedOn: string; stats: PlanStats };

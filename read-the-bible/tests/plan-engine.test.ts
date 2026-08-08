@@ -20,6 +20,7 @@ import {
   selectPlanDay,
   selectTrackEntry,
 } from "../src/plan-engine";
+import { controlsForPlan } from "../src/client/shared";
 
 type LegacyBook = [code: string, name: string, chapters: number];
 
@@ -69,6 +70,7 @@ const finiteFixture = (): FinitePlan => ({
   blurb: "A fixture with a clear ending.",
   method: ["Read the entries in order."],
   attribution: "Tests",
+  controls: { shiftDays: true, startingPositions: false, restart: true },
   tracks: [{
     id: "story",
     name: "Story",
@@ -103,6 +105,26 @@ describe("published Horner catalog", () => {
     ]);
     expect(HORNER_PLAN.tracks.map(({ legacyListId }) => legacyListId)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(HORNER_PLAN.tracks.map(({ entries }) => entries.length)).toEqual([89, 187, 78, 65, 62, 150, 31, 249, 250, 28]);
+  });
+
+  it("publishes explicit, deeply frozen controls without changing schedule fingerprints", () => {
+    expect(HORNER_PLAN.controls).toEqual({ shiftDays: true, startingPositions: true, restart: false });
+    expect(BIBLE_IN_A_YEAR_PLAN.controls).toEqual({ shiftDays: true, startingPositions: false, restart: true });
+    expect(Object.isFrozen(HORNER_PLAN.controls)).toBe(true);
+    expect(Object.isFrozen(BIBLE_IN_A_YEAR_PLAN.controls)).toBe(true);
+    expect(planScheduleFingerprint(HORNER_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES.horner);
+    expect(planScheduleFingerprint(BIBLE_IN_A_YEAR_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES["bible-in-a-year"]);
+  });
+
+  it("derives safe controls for bootstrap payloads cached before the contract", () => {
+    expect(controlsForPlan({ kind: "repeat" })).toEqual({
+      shiftDays: true, startingPositions: true, restart: false,
+    });
+    expect(controlsForPlan({ kind: "finite" })).toEqual({
+      shiftDays: true, startingPositions: false, restart: true,
+    });
+    const explicit = { shiftDays: false, startingPositions: true, restart: true };
+    expect(controlsForPlan({ kind: "repeat", controls: explicit })).toBe(explicit);
   });
 
   it("matches the approved Ledger metadata exactly", () => {
@@ -370,6 +392,16 @@ describe("catalog validation", () => {
     plan.totalDays = 3;
     plan.tracks[0].kind = "repeat" as never;
     expectCatalogError([plan], "track \"story\" is repeat but its plan is finite", "has 2 entries; expected 3");
+  });
+
+  it("requires every plan control to be a boolean", () => {
+    const missing = clone(finiteFixture()) as FinitePlan & { controls: unknown };
+    missing.controls = null;
+    expectCatalogError([missing as FinitePlan], "plan \"finite-fixture\" has invalid controls");
+
+    const malformed = clone(finiteFixture()) as FinitePlan & { controls: { shiftDays: unknown } };
+    malformed.controls.shiftDays = "yes";
+    expectCatalogError([malformed as FinitePlan], "plan \"finite-fixture\" has invalid shiftDays control");
   });
 
   it("rejects an in-place mutation to a published schedule", () => {

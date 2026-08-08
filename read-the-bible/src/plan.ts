@@ -22,6 +22,15 @@ export type PlanTrack = {
   readonly legacyListId?: number;
 };
 
+export type PlanControls = {
+  /** Whether the reader may move the whole plan clock backward or forward. */
+  readonly shiftDays: boolean;
+  /** Whether the reader may choose an independent starting entry for each track. */
+  readonly startingPositions: boolean;
+  /** Whether the reader may reset the plan to its first day. */
+  readonly restart: boolean;
+};
+
 type PlanMetadata = {
   /** Published IDs are immutable. A changed schedule is a new plan. */
   readonly id: string;
@@ -35,6 +44,8 @@ type PlanMetadata = {
   readonly attribution?: string;
   readonly source?: string;
   readonly tracks: readonly PlanTrack[];
+  /** Server-owned capabilities for mutations and their corresponding controls. */
+  readonly controls: PlanControls;
 };
 
 export type RepeatingPlan = PlanMetadata & {
@@ -270,6 +281,11 @@ export const HORNER_PLAN: HornerPlan = {
   ],
   attribution: "Professor Grant Horner",
   source: "https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf",
+  controls: {
+    shiftDays: true,
+    startingPositions: true,
+    restart: false,
+  },
   tracks: HORNER_TRACK_DEFINITIONS.map(({ books, ...track }) => ({
     ...track,
     kind: "repeat" as const,
@@ -288,6 +304,11 @@ export const BIBLE_IN_A_YEAR_PLAN: FinitePlan = {
   shape: "Genesis to Revelation, once",
   blurb: "Read the whole Bible once in 365 days, from Genesis to Revelation.",
   method: ["Three or four whole chapters each day, in canonical order."],
+  controls: {
+    shiftDays: true,
+    startingPositions: false,
+    restart: true,
+  },
   tracks: [{
     id: "canonical",
     name: "Bible",
@@ -380,6 +401,15 @@ export function validatePlanCatalog(
     if (plan.method.length === 0) issues.push(`${owner} has no method copy`);
     plan.method.forEach((paragraph, index) => requiredText(issues, owner, `method paragraph ${index + 1}`, paragraph));
     if (plan.source !== undefined) requiredText(issues, owner, "source", plan.source);
+    if (typeof plan.controls !== "object" || plan.controls === null) {
+      issues.push(`${owner} has invalid controls`);
+    } else {
+      for (const control of ["shiftDays", "startingPositions", "restart"] as const) {
+        if (typeof plan.controls[control] !== "boolean") {
+          issues.push(`${owner} has invalid ${control} control`);
+        }
+      }
+    }
     if (plan.tracks.length === 0) issues.push(`${owner} has no tracks`);
     if (plan.kind === "finite" && (!Number.isInteger(plan.totalDays) || plan.totalDays < 1)) {
       issues.push(`${owner} has invalid totalDays ${plan.totalDays}`);
