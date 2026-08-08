@@ -27,7 +27,9 @@ interface Bindings extends RumEnv {
   EMAIL?: {
     send(message: {
       to: string;
-      from: string;
+      // The Email Service accepts a bare address or an addressed pair. Reader
+      // mail goes out as the pair so the inbox shows a name and not an address.
+      from: string | { email: string; name?: string };
       subject: string;
       text: string;
       html: string;
@@ -1098,6 +1100,11 @@ const normalizeKindleEmails = (value: unknown): string[] | null => {
 };
 
 const kindleSender = (env: RequestEnv): string | null => env.KINDLE_EMAIL_FROM ?? env.EMAIL_FROM ?? null;
+
+// Reader-facing mail is from the app, not from an address. Kindle mail keeps
+// the bare address: its recipient is Amazon's ingestion service, which matches
+// the approved sender on the address alone and shows a reader nothing.
+const readerSender = (from: string): { email: string; name: string } => ({ email: from, name: "Read the Bible" });
 
 function deliveryStatePayload(profile: ReaderProfile): Record<string, unknown> {
   return {
@@ -2856,7 +2863,7 @@ async function sendDailyReadings(env: RequestEnv, scheduledTime: number): Promis
       });
       if (!await beginDailyDeliveryAttempt(env.DB, "email", reader.id, today, reader.id, delivery)) return;
       try {
-        await env.EMAIL!.send({ to: reader.email, from: env.EMAIL_FROM!, ...content });
+        await env.EMAIL!.send({ to: reader.email, from: readerSender(env.EMAIL_FROM!), ...content });
         await finishDeliveryClaim(env.DB, "email", reader.id, today, "sent");
       } catch (error) {
         await finishDeliveryClaim(env.DB, "email", reader.id, today, "failed");
@@ -2886,7 +2893,7 @@ async function sendDailyReadings(env: RequestEnv, scheduledTime: number): Promis
       const content = completionEmail(plan.name, `${appUrl}/r/${reader.reader_id}`);
       if (!await beginCompletionAttempt(env.DB, reader, today)) return;
       try {
-        await env.EMAIL!.send({ to: reader.email, from: env.EMAIL_FROM!, ...content });
+        await env.EMAIL!.send({ to: reader.email, from: readerSender(env.EMAIL_FROM!), ...content });
         await finishDeliveryClaim(env.DB, "completion", destinationId, today, "sent");
       } catch (error) {
         await finishDeliveryClaim(env.DB, "completion", destinationId, today, "failed");
