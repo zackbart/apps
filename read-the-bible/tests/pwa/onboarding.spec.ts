@@ -186,6 +186,8 @@ test("the sheet is one height on a short phone, on every surface", async ({ page
 });
 
 test("the catalog says it runs on past the foot, and opens on the plan being read", async ({ page }) => {
+  // A phone, where the well holds two plans and a slice of a third.
+  await page.setViewportSize({ width: 390, height: 844 });
   await arrange(page);
   const dialog = page.getByRole("dialog", { name: "Getting started" });
   const well = page.locator("#onboarding .sheet-steps");
@@ -218,8 +220,23 @@ test("the catalog says it runs on past the foot, and opens on the plan being rea
     return box.top >= well.top - 1 && box.bottom <= well.bottom + 1;
   })).toBe(true);
   // Put there by the app rather than by their own thumb, so the top edge has
-  // to say the list carries on above it as well.
+  // to say the list carries on above it as well — and say it in pixels. The
+  // fade is generated content over positioned steps, so it is only a fade if
+  // it is painted above them; the attribute alone proves nothing.
   await expect(well).toHaveAttribute("data-less", "");
+  const faded = await well.screenshot({ animations: "disabled" });
+  await well.evaluate((node) => node.removeAttribute("data-less"));
+  await expect(well).not.toHaveAttribute("data-less", "");
+  await expect.poll(async () => (await well.screenshot({ animations: "disabled" })).equals(faded)).toBe(false);
+
+  // A plan inside the first well-full needs no finding, and scrolling the
+  // heading away to centre it would be an answer to a question nobody asked.
+  await dialog.locator(".plan-pick", { hasText: "Bible in a Year" }).click();
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog.getByRole("heading", { name: "A few chapters, every morning." })).toBeVisible();
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
+  expect(await step.evaluate((node) => node.scrollTop)).toBe(0);
 });
 
 test("each fade tells the truth about the step under it", async ({ page }) => {

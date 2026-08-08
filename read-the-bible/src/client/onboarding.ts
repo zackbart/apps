@@ -258,6 +258,10 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     const step = byStep("plan");
     const tile = planPicker?.querySelector<HTMLInputElement>("input:checked")?.closest<HTMLElement>(".plan-pick");
     if (!step || !tile) return;
+    // The step always arrives at its top, so a plan inside the first well-full
+    // is already on screen and moving the list would only scroll the heading
+    // away to answer a question nobody asked.
+    if (tile.offsetTop + tile.offsetHeight <= step.clientHeight) return;
     step.scrollTop = Math.max(0, tile.offsetTop - (step.clientHeight - tile.offsetHeight) / 2);
   };
 
