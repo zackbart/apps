@@ -793,6 +793,38 @@ const originPosition = (track: PlanTrack, materializedPosition: number, elapsedD
     ? ((materializedPosition - elapsedDays) % track.entries.length + track.entries.length) % track.entries.length
     : materializedPosition - elapsedDays;
 
+// Switching away and restarting a different finished plan share one rule for
+// freezing the outgoing clock. A finite plan that has elapsed past its final
+// reading is finished and bounded at its last day; every other plan is paused
+// exactly where it is. Keeping this materialization in one place prevents the
+// two replacement mutations from disagreeing about dormant state.
+const outgoingPlanState = (active: ActivePlanState, today: string) => {
+  const selection = selectPlanDay(active.plan, active.progress.map((row) => ({
+    trackId: row.track_id,
+    position: row.position,
+    anchorDate: row.anchor_date ?? today,
+  })), today);
+  const progressByTrack = new Map(active.progress.map((row) => [row.track_id, row]));
+  const tracks = active.plan.tracks.map((track) => {
+    const row = progressByTrack.get(track.id)!;
+    const selected = selectTrackEntry(track, row.position, calendarDaysBetween(row.anchor_date ?? today, today));
+    return {
+      track,
+      position: selected.status === "active" ? selected.position : track.entries.length - 1,
+      completedCount: row.completed_count,
+    };
+  });
+  const complete = selection.status === "complete";
+  return {
+    tracks,
+    status: complete ? "finished" as const : "paused" as const,
+    dayPosition: active.plan.kind === "finite" && complete
+      ? active.plan.totalDays - 1
+      : planDayPosition(active, today),
+    completedOn: complete ? today : null,
+  };
+};
+
 const activePlanPayload = (active: ActivePlanState, today: string): Record<string, unknown> => {
   const selection = selectPlanDay(active.plan, active.progress.map((row) => ({
     trackId: row.track_id,
@@ -1649,13 +1681,14 @@ async function restartPlan(request: Request, env: RequestEnv): Promise<Response>
   }
   let state: ReaderState;
   try { state = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
-  const { profile, today } = state;
+  const { active, profile, today } = state;
   const targetRow = state.planRows.find(({ plan_id }) => plan_id === payload.planId);
-  if (state.active && state.active.plan.id !== payload.planId) {
+  const replacingActive = Boolean(active && active.plan.id !== payload.planId && targetRow?.status === "finished");
+  if (active && active.plan.id !== payload.planId && !replacingActive) {
     return planError("stale_plan_state", "The reading plan changed before this restart was saved.", 409);
   }
-  const restartingFinished = !state.active && targetRow?.status === "finished";
-  if (!state.active && !restartingFinished) {
+  const restartingFinished = targetRow?.status === "finished" && (!active || replacingActive);
+  if (!active && !restartingFinished) {
     return planError("invalid_plan_restart", "Only a finished finite plan can be read again.", 409);
   }
   if (profile.plan_revision !== revision) {
@@ -1677,15 +1710,45 @@ async function restartPlan(request: Request, env: RequestEnv): Promise<Response>
     }
   }
   const token = crypto.randomUUID();
-  const guard = `EXISTS (SELECT 1 FROM readers r WHERE r.id = ? AND r.active_plan_id ${restartingFinished ? "IS NULL" : "= ?"}
+  const expectedActiveId = active?.plan.id ?? null;
+  const switchingPlan = expectedActiveId !== targetPlan.id;
+  const guard = `EXISTS (SELECT 1 FROM readers r WHERE r.id = ? AND r.active_plan_id IS ?
     AND r.plan_revision = ? AND r.time_zone = ? AND r.plan_write_token = ?)`;
   const statements: D1PreparedStatement[] = [env.DB.prepare(
-    `UPDATE readers SET plan_write_token = ? WHERE id = ? AND active_plan_id ${restartingFinished ? "IS NULL" : "= ?"}
+    `UPDATE readers SET plan_write_token = ? WHERE id = ? AND active_plan_id IS ?
      AND plan_revision = ? AND time_zone = ? AND plan_write_token IS NULL
        AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
          AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
-  ).bind(token, reader.id, ...(!restartingFinished ? [targetPlan.id] : []), revision, profile.time_zone)];
-  const guardArgs = [reader.id, ...(!restartingFinished ? [targetPlan.id] : []), revision, profile.time_zone, token];
+  ).bind(token, reader.id, expectedActiveId, revision, profile.time_zone)];
+  const guardArgs = [reader.id, expectedActiveId, revision, profile.time_zone, token];
+  const outgoing = replacingActive && active ? outgoingPlanState(active, today) : null;
+  if (active && outgoing) {
+    const outgoingGuard = `${guard} AND EXISTS (
+      SELECT 1 FROM reader_plans current_plan
+      WHERE current_plan.reader_id = ? AND current_plan.plan_id = ? AND current_plan.status = 'active'
+    )`;
+    const outgoingGuardArgs = [...guardArgs, reader.id, active.plan.id];
+    for (const item of outgoing.tracks) {
+      statements.push(env.DB.prepare(
+        `UPDATE reader_plan_progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND ${outgoingGuard}`,
+      ).bind(item.position, today, reader.id, active.plan.id, item.track.id, ...outgoingGuardArgs));
+    }
+    if (active.plan.id === HORNER_PLAN.id) {
+      for (const item of outgoing.tracks) {
+        statements.push(env.DB.prepare(
+          `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE reader_id = ? AND list_id = ? AND ${outgoingGuard}`,
+        ).bind(item.position, today, reader.id, legacyListId(item.track), ...outgoingGuardArgs));
+      }
+    }
+    statements.push(env.DB.prepare(
+      `UPDATE reader_plans SET status = ?, day_position = ?, anchor_date = ?, completed_on = ?,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND plan_id = ? AND status = 'active' AND ${outgoingGuard}`,
+    ).bind(outgoing.status, outgoing.dayPosition, today, outgoing.completedOn,
+      reader.id, active.plan.id, ...outgoingGuardArgs));
+  }
   statements.push(env.DB.prepare(
     `UPDATE reader_plans SET status = 'active', started_on = ?, day_position = 0,
        anchor_date = ?, completed_on = NULL, completion_notified_on = NULL, updated_at = CURRENT_TIMESTAMP
@@ -1705,15 +1768,20 @@ async function restartPlan(request: Request, env: RequestEnv): Promise<Response>
     reader.id, payload.requestId, targetPlan.id, revision, revision + 1, today, ...guardArgs,
   ));
   statements.push(env.DB.prepare(
-    `UPDATE readers SET active_plan_id = ?, plan_revision = plan_revision + 1, plan_write_token = NULL
-     WHERE id = ? AND active_plan_id ${restartingFinished ? "IS NULL" : "= ?"} AND plan_revision = ? AND time_zone = ? AND plan_write_token = ?
+    `UPDATE readers SET active_plan_id = ?, plan_revision = plan_revision + 1,
+       plan_switch_epoch = plan_switch_epoch + ?, plan_write_token = NULL
+     WHERE id = ? AND active_plan_id IS ? AND plan_revision = ? AND time_zone = ? AND plan_write_token = ?
        AND EXISTS (SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
          AND rp.plan_id = ? AND rp.status = 'active' AND rp.day_position = 0 AND rp.started_on = ?)
+       ${active && outgoing ? `AND EXISTS (SELECT 1 FROM reader_plans outgoing
+         WHERE outgoing.reader_id = readers.id AND outgoing.plan_id = ?
+           AND outgoing.status = ?)` : ""}
        AND EXISTS (SELECT 1 FROM plan_restart_receipts prr WHERE prr.reader_id = readers.id
          AND prr.request_id = ? AND prr.plan_id = ?
          AND prr.expected_revision = ? AND prr.resulting_revision = ?)`,
-  ).bind(targetPlan.id, reader.id, ...(!restartingFinished ? [targetPlan.id] : []), revision, profile.time_zone, token,
-    targetPlan.id, today, payload.requestId, targetPlan.id, revision, revision + 1));
+  ).bind(targetPlan.id, switchingPlan ? 1 : 0, reader.id, expectedActiveId, revision, profile.time_zone, token,
+    targetPlan.id, today, ...(active && outgoing ? [active.plan.id, outgoing.status] : []),
+    payload.requestId, targetPlan.id, revision, revision + 1));
   const results = await env.DB.batch(statements);
   if (results.at(-1)?.meta.changes !== 1) {
     return planError("stale_plan_state", "The reading plan changed before this restart was saved.", 409);
@@ -1948,15 +2016,8 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
     });
   }
 
-  let outgoingComplete = false;
-  if (active) {
-    const currentSelection = selectPlanDay(active.plan, active.progress.map((row) => ({
-      trackId: row.track_id,
-      position: row.position,
-      anchorDate: row.anchor_date ?? today,
-    })), today);
-    outgoingComplete = currentSelection.status === "complete";
-  }
+  const outgoing = active ? outgoingPlanState(active, today) : null;
+  const outgoingComplete = outgoing?.status === "finished";
   if (targetId === null && (!active || active.plan.kind !== "finite" || !outgoingComplete)) {
     return planError(
       "plan_not_complete",
@@ -1985,22 +2046,8 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
        AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
          AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
   ).bind(writeToken, reader.id, currentId, revision, profile.time_zone)];
-  if (active) {
-    const progressByTrack = new Map(active.progress.map((row) => [row.track_id, row]));
-    const materialized = active.plan.tracks.map((track) => {
-      const row = progressByTrack.get(track.id)!;
-      const selected = selectTrackEntry(
-        track,
-        row.position,
-        calendarDaysBetween(row.anchor_date ?? today, today),
-      );
-      return {
-        track,
-        position: selected.status === "active" ? selected.position : track.entries.length - 1,
-        completedCount: row.completed_count,
-      };
-    });
-    for (const item of materialized) {
+  if (active && outgoing) {
+    for (const item of outgoing.tracks) {
       statements.push(env.DB.prepare(
         `UPDATE reader_plan_progress
          SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
@@ -2011,25 +2058,22 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
       ));
     }
     if (active.plan.id === HORNER_PLAN.id) {
-      for (const item of materialized) {
+      for (const item of outgoing.tracks) {
         statements.push(env.DB.prepare(
           `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
            WHERE reader_id = ? AND list_id = ? AND ${outgoingGuard}`,
         ).bind(item.position, today, reader.id, legacyListId(item.track), ...outgoingGuardValues));
       }
     }
-    const dayPosition = active.plan.kind === "finite" && outgoingComplete
-      ? active.plan.totalDays - 1
-      : planDayPosition(active, today);
     statements.push(env.DB.prepare(
       `UPDATE reader_plans SET status = ?, day_position = ?, anchor_date = ?, completed_on = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE reader_id = ? AND plan_id = ? AND status = 'active' AND ${outgoingGuard}`,
     ).bind(
-      outgoingComplete ? "finished" : "paused",
-      dayPosition,
+      outgoing.status,
+      outgoing.dayPosition,
       today,
-      outgoingComplete ? today : null,
+      outgoing.completedOn,
       reader.id,
       active.plan.id,
       ...outgoingGuardValues,

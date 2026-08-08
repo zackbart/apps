@@ -1,6 +1,6 @@
 import { createSheet } from "./sheet";
-import { escapeHtml, jsonBody, type CatalogPlan, type Profile } from "./shared";
-import { invalidateReadingSnapshots } from "./reading-cache";
+import { escapeHtml, type CatalogPlan, type Profile } from "./shared";
+import { readPlanProfile, requestPlanSwitch } from "./plan-mutations";
 
 type Source = "plan" | "about";
 type View = ({ name: "catalog" } | { name: "detail" | "confirm"; planId: string }) & {
@@ -16,8 +16,25 @@ let controller: ReturnType<typeof createSheet>;
 let historyDepth = 0;
 let unwinding = false;
 let reconcilingStaleHistory = false;
+let aboutDetailOpener: HTMLElement | null = null;
+let aboutDetailGeneration = 0;
 
 const root = (): HTMLElement | null => document.getElementById("plan-flow");
+const controllerForFlow = (): ReturnType<typeof createSheet> => {
+  controller ??= createSheet("plan-flow", { onClose: () => {
+    aboutDetailGeneration++;
+    const restore = aboutDetailOpener;
+    aboutDetailOpener = null;
+    stack = [{ name: "catalog" }];
+    if (historyDepth > 0) { unwinding = true; history.go(-historyDepth); historyDepth = 0; }
+    // Browser Back may apply its own focus restoration after popstate. The
+    // second frame keeps About's explicit More info opener authoritative.
+    if (restore?.isConnected) requestAnimationFrame(() => requestAnimationFrame(() => {
+      restore.focus({ preventScroll: true });
+    }));
+  } });
+  return controller;
+};
 const selected = (id: string): CatalogPlan | undefined => profile?.planStates.find((plan) => plan.id === id);
 const badge = (plan: CatalogPlan): string => plan.state === "active" ? "Current" : plan.state === "paused" ? `Paused · day ${plan.day}` : plan.state === "finished" ? "Finished" : "";
 
@@ -40,9 +57,7 @@ export async function hydratePlanCards(scope: PlanCardScope): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
-  const response = await fetch("/api/profile", { cache: "no-store" });
-  if (!response.ok) throw new Error("profile");
-  profile = await response.json() as Profile;
+  profile = await readPlanProfile();
 }
 
 function show(view: View): void {
@@ -55,10 +70,17 @@ function show(view: View): void {
   const plan = selected(view.planId); if (!plan) return;
   const target = host.querySelector<HTMLElement>(`[data-plan-view="${view.name}"]`)!;
   if (view.name === "detail") {
+    const informational = host.dataset.planSource === "about";
     const tracks = plan.kind === "repeat" ? `<div class="plan-detail-block"><span class="sheet-block-label">The lists</span>${plan.tracks.map((track) => `<details class="plan-track"><summary><span><strong>${escapeHtml(track.name)}</strong><small>${escapeHtml(track.summary)}</small></span><span>${track.length} days</span></summary><p>${track.length} chapters, then this list begins again.</p></details>`).join("")}</div>` : `<div class="plan-detail-block"><span class="sheet-block-label">When it ends</span><p>Day ${plan.totalDays} is the last reading. After the completion note, daily delivery pauses until you choose another plan.</p></div>`;
     const action = plan.state === "active" ? "You’re reading this" : plan.state === "paused" ? `Resume at day ${plan.day}` : plan.state === "finished" ? "Finished" : `Read ${escapeHtml(plan.shortName)}`;
     const source = plan.attribution ? `<p class="plan-source">${plan.source ? `<a href="${escapeHtml(plan.source)}" target="_blank" rel="noopener noreferrer">${escapeHtml(plan.attribution)}’s original guide ↗</a>` : escapeHtml(plan.attribution)}</p>` : "";
-    target.innerHTML = `<button class="plan-flow-back text-button" type="button" data-plan-back>← Back</button><p class="sheet-eyebrow">Reading plan</p><h2 tabindex="-1" data-plan-heading>${escapeHtml(plan.name)}</h2><dl class="plan-detail-facts"><div><dt>Reading</dt><dd>${escapeHtml(plan.dailyLoad)}</dd></div><div><dt>Duration</dt><dd>${escapeHtml(plan.duration)}</dd></div><div><dt>Shape</dt><dd>${escapeHtml(plan.shape)}</dd></div></dl><div class="plan-method">${plan.method.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}</div>${tracks}${source}<div class="plan-flow-actions"><button class="action" type="button" data-plan-choose ${plan.state === "active" || plan.state === "finished" ? "disabled" : ""}>${action}</button><button class="text-button" type="button" data-plan-back>Back</button></div>`;
+    const topAction = informational
+      ? `<button class="plan-flow-back text-button" type="button" data-plan-close>Done</button>`
+      : `<button class="plan-flow-back text-button" type="button" data-plan-back>← Back</button>`;
+    const actions = informational
+      ? `<div class="plan-flow-actions"><button class="action" type="button" data-plan-close>Done</button></div>`
+      : `<div class="plan-flow-actions"><button class="action" type="button" data-plan-choose ${plan.state === "active" || plan.state === "finished" ? "disabled" : ""}>${action}</button><button class="text-button" type="button" data-plan-back>Back</button></div>`;
+    target.innerHTML = `${topAction}<p class="sheet-eyebrow">Reading plan</p><h2 tabindex="-1" data-plan-heading>${escapeHtml(plan.name)}</h2><dl class="plan-detail-facts"><div><dt>Reading</dt><dd>${escapeHtml(plan.dailyLoad)}</dd></div><div><dt>Duration</dt><dd>${escapeHtml(plan.duration)}</dd></div><div><dt>Shape</dt><dd>${escapeHtml(plan.shape)}</dd></div></dl><div class="plan-method">${plan.method.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}</div>${tracks}${source}${actions}`;
   } else {
     const outgoing = profile.plan;
     const resume = plan.state === "paused";
@@ -81,7 +103,7 @@ function activate(view: View, direction: "forward" | "back" | "initial"): void {
   }
   const focusTarget = direction === "back" && view.restoreFocus
     ? root()?.querySelector<HTMLElement>(view.restoreFocus)
-    : direction === "initial"
+    : view.name === "catalog"
       ? root()?.querySelector<HTMLElement>("[data-plan-view=\"catalog\"] h2")
       : root()?.querySelector<HTMLElement>(`[data-plan-view="${view.name}"] [data-plan-heading]`);
   focusTarget?.focus({ preventScroll: true });
@@ -111,10 +133,9 @@ async function switchTo(plan: CatalogPlan): Promise<void> {
     button.disabled = true;
   });
   try {
-    const response = await fetch("/api/profile/plan", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ planId: plan.id, expectedPlanId: profile.plan?.id ?? null, revision: profile.planRevision }) });
-    const data = await jsonBody<{ error?: string }>(response);
-    if (!response.ok) {
-      if (response.status === 409) {
+    const result = await requestPlanSwitch(profile, plan.id);
+    if (!result.ok) {
+      if (result.status === 409) {
         await refresh();
         if (stack.at(-1)?.name === "confirm") stack.pop();
         if (historyDepth > 1) {
@@ -125,11 +146,10 @@ async function switchTo(plan: CatalogPlan): Promise<void> {
         activate(stack.at(-1)!, "back");
         root()!.querySelector<HTMLElement>("[data-plan-message]")!.textContent = "Your plan changed elsewhere. The catalog has been refreshed.";
       }
-      else root()!.querySelector<HTMLElement>("[data-plan-message]")!.textContent = data.error ?? "The plan could not be changed.";
+      else root()!.querySelector<HTMLElement>("[data-plan-message]")!.textContent = result.error;
       return;
     }
     committed = true;
-    await invalidateReadingSnapshots(true).catch(() => undefined);
     controller?.close();
     location.reload();
     return;
@@ -149,16 +169,37 @@ export async function openPlanCatalog(nextSource: Source = "plan"): Promise<void
   stack = [{ name: "catalog" }];
   const message = root()?.querySelector<HTMLElement>("[data-plan-message]"); if (message) message.textContent = "";
   show(stack[0]);
-  controller ??= createSheet("plan-flow", { onClose: () => {
-    stack = [{ name: "catalog" }];
-    if (historyDepth > 0) { unwinding = true; history.go(-historyDepth); historyDepth = 0; }
-  } });
+  controllerForFlow();
   if (!controller?.isOpen()) {
     history.pushState({ planFlow: true }, ""); historyDepth = 1; controller?.open();
     activate(stack[0], "initial");
   }
 }
-export async function openPlanDetail(planId: string, nextSource: Source = "plan"): Promise<void> { await openPlanCatalog(nextSource); navigate({ name: "detail", planId }); }
+export async function openPlanDetail(planId: string, nextSource: Source = "plan"): Promise<void> {
+  if (nextSource !== "about") { await openPlanCatalog(nextSource); navigate({ name: "detail", planId }); return; }
+  const generation = ++aboutDetailGeneration;
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  root()?.setAttribute("data-plan-source", nextSource);
+  let nextProfile: Profile;
+  try { nextProfile = await readPlanProfile(); } catch (error) {
+    if (generation !== aboutDetailGeneration) return;
+    aboutDetailOpener = null;
+    throw error;
+  }
+  if (generation !== aboutDetailGeneration) return;
+  profile = nextProfile;
+  if (!selected(planId)) { aboutDetailOpener = null; throw new Error("plan"); }
+  aboutDetailOpener = opener;
+  stack = [{ name: "detail", planId }];
+  const message = root()?.querySelector<HTMLElement>("[data-plan-message]"); if (message) message.textContent = "";
+  controllerForFlow();
+  if (!controller?.isOpen()) {
+    history.pushState({ planFlow: true }, "");
+    historyDepth = 1;
+    controller?.open();
+  }
+  activate(stack[0], "initial");
+}
 
 root()?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>("button"); if (!button) return;

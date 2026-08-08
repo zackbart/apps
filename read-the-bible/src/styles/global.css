@@ -1194,7 +1194,20 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .plan-flow-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:14px; }
 .plan-flow-heading h2,.plan-flow-view > h2 { margin:0; font-size:22px; line-height:1.2; letter-spacing:-.025em; }
 .plan-catalog > p { color:var(--muted); font-size:14px; line-height:21px; }
-.about-plan-catalog { margin-bottom:30px; }
+.about-plans { margin-bottom:30px; scroll-margin-top:24px; }
+.about-plan-list { margin:0; padding:0; border:0; border-block:1px solid var(--rule); }
+.about-plan-row { display:grid; grid-template-columns:26px minmax(0,1fr) auto; align-items:center; min-height:44px; border-bottom:1px solid var(--hair); }
+.about-plan-row:last-child { border-bottom:0; }
+.about-plan-row:has(input:checked) { background:var(--hair); }
+.about-plan-row input { width:18px; height:18px; margin:0; accent-color:var(--ink); }
+.about-plan-row label { display:flex; min-width:0; min-height:44px; flex-direction:column; justify-content:center; padding:4px 10px 4px 0; cursor:pointer; }
+.about-plan-row label strong,.about-plan-row label span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.about-plan-row label strong { font-size:13px; line-height:17px; }
+.about-plan-row label span { color:var(--faint); font-size:10px; line-height:14px; }
+.about-plan-info { min-height:44px; padding:0 4px 0 12px; color:var(--muted); font-size:12px; white-space:nowrap; }
+.about-plan-save { display:block; width:100%; margin-top:14px; }
+.about-plan-message { min-height:18px; margin:8px 0 0 !important; }
+.about-plan-list:disabled + .about-plan-save { cursor:wait; }
 .plan-card { display:block; width:100%; margin:0 0 10px; padding:16px; border:1px solid var(--rule); border-radius:15px; background:var(--paper); color:var(--ink); text-align:left; cursor:pointer; transition:transform .16s ease,border-color .16s ease,background .16s ease; }
 .plan-card:hover { transform:translateY(-1px); border-color:var(--faint); background:var(--hair); }
 .plan-card:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }

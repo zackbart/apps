@@ -1389,6 +1389,71 @@ describe("plan-aware Worker APIs", () => {
     expect(await stale.json()).toMatchObject({ code: "stale_plan_state" });
   });
 
+  it("atomically pauses a different active plan while restarting a finished plan", async () => {
+    insertReader(DB, "horner");
+    let body = await bootstrap(DB);
+    body = await (await mutation("/api/profile/progress", DB, {
+      planId: "horner", revision: body.planRevision, days: 5,
+    })).json() as Record<string, any>;
+    body = await (await mutation("/api/profile/plan", DB, {
+      planId: "bible-in-a-year", expectedPlanId: "horner", revision: body.planRevision,
+    })).json() as Record<string, any>;
+    body = await (await mutation("/api/profile/progress", DB, {
+      planId: "bible-in-a-year", revision: body.planRevision, days: 364,
+    })).json() as Record<string, any>;
+    body = await (await mutation("/api/profile/plan/finish", DB, {
+      planId: "bible-in-a-year", revision: body.planRevision,
+      requestId: "12121212-1212-4212-8212-121212121212",
+    })).json() as Record<string, any>;
+    body = await (await mutation("/api/profile/plan", DB, {
+      planId: "horner", expectedPlanId: null, revision: body.planRevision,
+    })).json() as Record<string, any>;
+    expect(body.plan).toMatchObject({ id: "horner", day: 6 });
+
+    const restartRevision = body.planRevision;
+    const requestId = "13131313-1313-4313-8313-131313131313";
+    const response = await mutation("/api/profile/plan/restart", DB, {
+      planId: "bible-in-a-year", revision: restartRevision, requestId,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      plan: { id: "bible-in-a-year", day: 1 }, planRevision: restartRevision + 1,
+    });
+    expect(all(DB.db, `SELECT plan_id, status, day_position, completed_on FROM reader_plans
+      WHERE reader_id = ? ORDER BY plan_id`, READER_ID)).toEqual([
+      { plan_id: "bible-in-a-year", status: "active", day_position: 0, completed_on: null },
+      { plan_id: "horner", status: "paused", day_position: 5, completed_on: null },
+    ]);
+    expect(get(DB.db, `SELECT active_plan_id, plan_revision, plan_switch_epoch, plan_write_token
+      FROM readers WHERE id = ?`, READER_ID)).toEqual({
+      active_plan_id: "bible-in-a-year", plan_revision: restartRevision + 1,
+      plan_switch_epoch: 3, plan_write_token: null,
+    });
+
+    const retry = await mutation("/api/profile/plan/restart", DB, {
+      planId: "bible-in-a-year", revision: restartRevision, requestId,
+    });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ idempotent: true, planRevision: restartRevision + 1 });
+  });
+
+  it("bounds shared outgoing materialization when a finite plan has completed", async () => {
+    insertReader(DB, "bible-in-a-year");
+    await bootstrap(DB);
+    vi.setSystemTime(new Date("2027-01-15T20:00:00Z"));
+    const body = await bootstrap(DB);
+    expect(body.plan).toMatchObject({ id: "bible-in-a-year", status: "complete" });
+
+    const response = await mutation("/api/profile/plan", DB, {
+      planId: null, expectedPlanId: "bible-in-a-year", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    expect(get(DB.db, `SELECT status, day_position, completed_on FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'bible-in-a-year'`, READER_ID)).toEqual({
+      status: "finished", day_position: 364, completed_on: body.date,
+    });
+  });
+
   it.each(["gospels", "psalms"])("does not resolve retired plan %s on restart", async (retiredPlanId) => {
     insertReader(DB);
     const body = await bootstrap(DB);

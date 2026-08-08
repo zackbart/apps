@@ -1,8 +1,6 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
-import TypeSheet from "../components/TypeSheet.astro";
-import PlanCard from "../components/PlanCard.astro";
 import PlanFlow from "../components/PlanFlow.astro";
 import { PLAN_CATALOG, PLAN_CATALOG_SUMMARY } from "../plan";
 import { AUDIO_SOURCES, AUDIO_TRANSLATIONS, type AudioSource, type AudioTranslation } from "../audio";
@@ -44,30 +42,39 @@ const inWords = (ids: readonly AudioTranslation[]): string => {
       <li><p><strong>Change your mind.</strong> Switch plans and the one you leave stops where it is, waiting.</p></li>
     </ol>
 
-    <p class="group-label">The plans</p>
-    <div class="plan-catalog about-plan-catalog" data-about-plan-catalog>
-      {PLAN_CATALOG.map((plan) => <PlanCard plan={plan} />)}
-    </div>
+    <section class="about-plans" id="plans" aria-labelledby="plans-label">
+      <p class="group-label" id="plans-label">The plans</p>
+      <form id="about-plan-form">
+        <fieldset class="about-plan-list" id="about-plan-fields" disabled>
+          <legend class="sr-only">Active reading plan</legend>
+          {PLAN_CATALOG.map((plan) => (
+            <div class="about-plan-row" data-about-plan={plan.id}>
+              <input id={`about-plan-${plan.id}`} type="radio" name="active-plan" value={plan.id} />
+              <label for={`about-plan-${plan.id}`}>
+                <strong>{plan.name}</strong>
+                <span data-about-plan-state>Loading…</span>
+              </label>
+              <button class="about-plan-info text-button" type="button" data-about-plan-info={plan.id} aria-label={`More info about ${plan.name}`}>More info</button>
+            </div>
+          ))}
+        </fieldset>
+        <button class="action about-plan-save" id="about-plan-save" type="submit" disabled>Save active plan</button>
+        <p class="profile-message about-plan-message" id="about-plan-message" aria-live="polite"></p>
+      </form>
+    </section>
 
     <div class="colophon">
-      <p>Scripture text comes from <a href="https://github.com/javascripture/javascripture" rel="external">JavaScripture</a> and licensed editions generated for personal use with <a href="https://github.com/jadenzaleski/bible-translations" rel="external">BibleTranslations</a>. Your translation and typeface are set in <a href="/preferences">Preferences</a>.</p>
+      <p>Scripture text comes from <a href="https://github.com/javascripture/javascripture" rel="external">JavaScripture</a> and licensed editions generated for personal use with <a href="https://github.com/jadenzaleski/bible-translations" rel="external">BibleTranslations</a>. On today’s reading, Aa sets the Bible version and type.</p>
       <p>{credits.map(({ source, ids }, index) => (
         <Fragment>{index > 0 && " "}{inWords(ids)} audio {source.publicDomain ? "is the public-domain " : "comes from the corresponding "}<a href={source.href} rel="external">{source.name}</a>{source.reader && `, read by ${source.reader}`}.</Fragment>
       ))}</p>
     </div>
   </main>
 
-  <TypeSheet />
   <PlanFlow />
 </BaseLayout>
 
 <script>
-  import { hydratePlanCards, openPlanDetail } from "../client/plan-flow";
-
-  const catalog = document.querySelector("[data-about-plan-catalog]");
-  if (catalog) void hydratePlanCards(catalog).catch(() => undefined);
-  catalog?.addEventListener("click", (event) => {
-    const card = (event.target as Element).closest<HTMLButtonElement>("[data-plan-card]");
-    if (card?.dataset.planCard) void openPlanDetail(card.dataset.planCard, "about").catch(() => undefined);
-  });
+  import { setupAboutPlans } from "../client/about-plans";
+  setupAboutPlans();
 </script>
