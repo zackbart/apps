@@ -1186,12 +1186,14 @@ function profilePayload(
         trackId: track.id,
         name: track.name,
         position: selection.status === "active" ? selection.position : track.entries.length - 1,
-        options: track.entries.map((entry, position) => ({
-          position,
-          reference: entry.label ?? entry.chapters
-            .map((chapter) => `${chapter.bookName} ${chapter.chapter}`)
-            .join(", "),
-        })),
+        options: active.plan.controls.startingPositions
+          ? track.entries.map((entry, position) => ({
+            position,
+            reference: entry.label ?? entry.chapters
+              .map((chapter) => `${chapter.bookName} ${chapter.chapter}`)
+              .join(", "),
+          }))
+          : [],
       };
     }) ?? [],
     onboarding: profile.onboarding,

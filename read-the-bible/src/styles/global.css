@@ -950,9 +950,9 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .intro-points strong { display:block; font-size:15px; font-weight:600; line-height:21px; }
 .intro-points span { display:block; margin-top:3px; color:var(--muted); font-size:13px; line-height:19px; text-wrap:pretty; }
 
-/* The plan step. Two tiles chosen the way a phone chooses between two things:
-   the whole tile is the target, the chosen one fills its mark, and the foot
-   commits. Nothing here opens anything. */
+/* The plan step. The whole tile is the target, the chosen one fills its mark,
+   and the foot commits. The step scrolls when the catalog is taller than its
+   fixed well; nothing here opens another sheet. */
 .plan-picker { display:grid; gap:10px; margin-top:20px; }
 .plan-pick { display:block; cursor:pointer; }
 .plan-pick input { position:absolute; width:1px; height:1px; opacity:0; }
@@ -1030,8 +1030,7 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
   .sheet-step[data-step="plan"] .step-title { margin-bottom:10px; }
   .plan-picker { margin-top:14px; }
   .plan-pick-face { padding:12px 14px; }
-  /* Two lines of each blurb, so both plans are on screen together and the
-     choice can be made without scrolling one of them into view. */
+  /* Two lines of each blurb keep the larger catalog quick to scan. */
   .plan-pick-copy { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:19px; }
 }
 

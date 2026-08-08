@@ -1,3 +1,9 @@
+import {
+  CHRONOLOGICAL_SCHEDULE,
+  LIFE_JOURNAL_SCHEDULE,
+  NINETY_DAY_SCHEDULE,
+} from "./plan-schedules";
+
 export type PlanKind = "repeat" | "finite";
 
 export type WholeChapterReference = {
@@ -229,6 +235,7 @@ const HORNER_TRACK_DEFINITIONS: readonly HornerTrackDefinition[] = [
 ];
 
 const BOOKS_BY_CODE = new Map(BIBLE_BOOKS.map((book) => [book.code, book]));
+const BOOKS_BY_NAME = new Map(BIBLE_BOOKS.map((book) => [book.name, book]));
 
 export const wholeChapter = (bookCode: string, chapter: number): WholeChapterReference => {
   const book = BOOKS_BY_CODE.get(bookCode);
@@ -265,6 +272,24 @@ const canonicalYearEntries = (): readonly PlanDayEntry[] => {
     };
   });
 };
+
+const entriesFromSchedule = (schedule: readonly string[]): readonly PlanDayEntry[] =>
+  schedule.map((label, dayIndex) => ({
+    label,
+    chapters: label.split("; ").flatMap((passage) => {
+      const match = /^(.*) (\d+)(?:-(\d+))?$/.exec(passage);
+      if (!match) throw new Error(`Invalid schedule passage on day ${dayIndex + 1}: ${passage}`);
+      const [, bookName, firstText, lastText = firstText] = match;
+      const book = BOOKS_BY_NAME.get(bookName);
+      if (!book) throw new Error(`Unknown schedule book on day ${dayIndex + 1}: ${bookName}`);
+      const first = Number(firstText);
+      const last = Number(lastText);
+      if (first > last || first < 1 || last > book.chapters) {
+        throw new Error(`Invalid schedule range on day ${dayIndex + 1}: ${passage}`);
+      }
+      return Array.from({ length: last - first + 1 }, (_, index) => wholeChapter(book.code, first + index));
+    }),
+  }));
 
 export const HORNER_PLAN: HornerPlan = {
   id: "horner",
@@ -318,12 +343,97 @@ export const BIBLE_IN_A_YEAR_PLAN: FinitePlan = {
   }],
 };
 
+export const CHRONOLOGICAL_PLAN: FinitePlan = {
+  id: "chronological",
+  name: "Chronological Plan",
+  shortName: "Chronological",
+  kind: "finite",
+  totalDays: 365,
+  dailyLoad: "Usually three or four chapters a day.",
+  duration: "365 days",
+  shape: "A historical arrangement, once",
+  blurb: "Follow a chronological arrangement of Scripture and watch the timeline of biblical history unfold.",
+  method: [
+    "This plan follows Blue Letter Bible’s chronological arrangement, placing Job with the patriarchs, Psalms with David’s life, and the Prophets alongside the kings they addressed.",
+    "Biblical chronology involves editorial judgment. This schedule offers one researched arrangement rather than claiming every passage can be dated exactly.",
+  ],
+  attribution: "Blue Letter Bible",
+  source: "https://www.blueletterbible.org/assets-v3/pdf/dbrp/1Yr_ChronologicalPlan.pdf",
+  controls: { shiftDays: true, startingPositions: false, restart: true },
+  tracks: [{
+    id: "chronological",
+    name: "Bible",
+    summary: "The whole Bible in a chronological arrangement",
+    kind: "finite",
+    entries: entriesFromSchedule(CHRONOLOGICAL_SCHEDULE),
+  }],
+};
+
+export const NINETY_DAY_PLAN: FinitePlan = {
+  id: "ninety-day",
+  name: "90 Day Shred",
+  shortName: "90 Day Shred",
+  kind: "finite",
+  totalDays: 88,
+  dailyLoad: "About fourteen chapters a day, with some days up to twenty-six.",
+  duration: "88 reading days",
+  shape: "Genesis to Revelation, fast",
+  blurb: "Read the whole Bible at an immersive pace, cover to cover, with two flexible grace days for catching up.",
+  method: [
+    "The published schedule contains 88 reading days followed by two grace days. In the app, take those grace days whenever you need them by adjusting your place.",
+    "The source divides some days inside a chapter. This chapter-based edition assigns every chapter once, beginning each day at the source schedule’s starting chapter.",
+  ],
+  attribution: "Christian Standard Bible",
+  source: "https://csbible.com/wp-content/uploads/2018/01/CSB90-DayReadingPlan.pdf",
+  controls: { shiftDays: true, startingPositions: false, restart: true },
+  tracks: [{
+    id: "canonical",
+    name: "Bible",
+    summary: "Genesis through Revelation",
+    kind: "finite",
+    entries: entriesFromSchedule(NINETY_DAY_SCHEDULE),
+  }],
+};
+
+export const LIFE_JOURNAL_PLAN: FinitePlan = {
+  id: "life-journal",
+  name: "Life Journal Reading Plan",
+  shortName: "Life Journal",
+  kind: "finite",
+  totalDays: 365,
+  dailyLoad: "Usually three to five chapters a day.",
+  duration: "365 days",
+  shape: "Old Testament once, New Testament twice",
+  blurb: "Read the Old Testament once and the New Testament twice, with daily passages chosen for reflection and journaling.",
+  method: [
+    "Developed for the Life Journal and SOAP practice: Scripture, Observation, Application, and Prayer.",
+    "The source divides Psalm 119 across two dates. Because this reader is chapter-based, Psalm 119 appears in full on both dates.",
+  ],
+  attribution: "Wayne Cordeiro",
+  source: "https://www.bible.com/reading-plans/3-life-journal-reading-plan",
+  controls: { shiftDays: true, startingPositions: false, restart: true },
+  tracks: [{
+    id: "life-journal",
+    name: "Life Journal",
+    summary: "A daily Old and New Testament journal rhythm",
+    kind: "finite",
+    entries: entriesFromSchedule(LIFE_JOURNAL_SCHEDULE),
+  }],
+};
+
 /** Plans offered to new readers and accepted as switch targets. */
-export const PLAN_CATALOG: readonly ReadingPlan[] = [HORNER_PLAN, BIBLE_IN_A_YEAR_PLAN];
+export const PLAN_CATALOG: readonly ReadingPlan[] = [
+  HORNER_PLAN,
+  BIBLE_IN_A_YEAR_PLAN,
+  CHRONOLOGICAL_PLAN,
+  NINETY_DAY_PLAN,
+  LIFE_JOURNAL_PLAN,
+];
 
 const publicRepeatingCount = PLAN_CATALOG.filter(({ kind }) => kind === "repeat").length;
 const publicFiniteCount = PLAN_CATALOG.length - publicRepeatingCount;
-export const PLAN_CATALOG_SUMMARY = `${PLAN_CATALOG.length === 2 ? "Two" : PLAN_CATALOG.length} curated plans. ${publicRepeatingCount === 1 ? "One cycles" : `${publicRepeatingCount} cycle`} indefinitely; ${publicFiniteCount === 1 ? "one has" : `${publicFiniteCount} have`} a last day.`;
+const countWord = (count: number): string => ["Zero", "One", "Two", "Three", "Four", "Five"][count] ?? String(count);
+export const PLAN_CATALOG_SUMMARY = `${countWord(PLAN_CATALOG.length)} curated plans. ${publicRepeatingCount === 1 ? "One cycles" : `${countWord(publicRepeatingCount)} cycle`} indefinitely; ${publicFiniteCount === 1 ? "one has" : `${countWord(publicFiniteCount).toLowerCase()} have`} a last day.`;
 
 export const planById = (id: string): ReadingPlan | undefined =>
   PLAN_CATALOG.find((plan) => plan.id === id);
@@ -358,6 +468,9 @@ export const planScheduleFingerprint = (plan: ReadingPlan): string => {
 export const PUBLISHED_PLAN_SCHEDULES: Readonly<Record<string, string>> = Object.freeze({
   horner: "e562f140",
   "bible-in-a-year": "8dee9f56",
+  chronological: "bce0142c",
+  "ninety-day": "4fd26026",
+  "life-journal": "2cf739bc",
 });
 
 export class PlanCatalogValidationError extends Error {
