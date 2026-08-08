@@ -931,6 +931,59 @@ describe("plan-aware Worker APIs", () => {
     expect(await response.json()).toMatchObject({ code: "unknown_plan", details: { planId: "gospels" } });
   });
 
+  it("switches through every added plan and serves its first chapter-based reading day", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    let currentPlanId = "horner";
+    const cases = [
+      {
+        id: "chronological",
+        totalDays: 365,
+        references: ["Genesis 1", "Genesis 2", "Genesis 3"],
+      },
+      {
+        id: "ninety-day",
+        totalDays: 88,
+        references: Array.from({ length: 16 }, (_, index) => `Genesis ${index + 1}`),
+      },
+      {
+        id: "life-journal",
+        totalDays: 365,
+        references: ["Genesis 1", "Genesis 2", "Luke 1"],
+      },
+    ];
+
+    for (const plan of cases) {
+      const response = await mutation("/api/profile/plan", DB, {
+        planId: plan.id,
+        expectedPlanId: currentPlanId,
+        revision: body.planRevision,
+      });
+      expect(response.status).toBe(200);
+      const switched = await response.json() as Record<string, any>;
+      expect(switched.plan).toMatchObject({
+        id: plan.id,
+        kind: "finite",
+        totalDays: plan.totalDays,
+        dayPosition: 0,
+        day: 1,
+        controls: { shiftDays: true, startingPositions: false, restart: true },
+      });
+      body = await bootstrap(DB);
+      expect(body.readings.map(({ reference }: { reference: string }) => reference)).toEqual(plan.references);
+      const profileResponse = await request("/api/profile", DB, {
+        headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+      });
+      expect(profileResponse.status).toBe(200);
+      const profile = await profileResponse.json() as Record<string, any>;
+      expect(profile.lists).toHaveLength(1);
+      expect(profile.lists[0].options).toEqual([]);
+      expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
+        .toEqual({ active_plan_id: plan.id });
+      currentPlanId = plan.id;
+    }
+  });
+
   it("uses revision CAS so concurrent switches, write-vs-switch, and ABA stale requests lose cleanly", async () => {
     insertReader(DB);
     let body = await bootstrap(DB);

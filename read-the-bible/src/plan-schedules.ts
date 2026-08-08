@@ -459,7 +459,10 @@ export const NINETY_DAY_SCHEDULE = [
   "Jude 1; Revelation 1-17",
   "Revelation 18-22",
 ] as const;
-// 2026 Life Journal Reading Plan, January 1 through December 31.
+// Fairview's 2026 Life Journal plan, January 1 through December 31. The church
+// publishes the year in two companion PDFs: Fairview-BRP-2026.1.pdf and
+// Fairview-BRP-2026.2.pdf. The public plan metadata links the complete 365-day
+// Life Journal plan so readers are not sent to only one half of the schedule.
 export const LIFE_JOURNAL_SCHEDULE = [
   "Genesis 1-2; Luke 1",
   "Genesis 3-5; Luke 2",

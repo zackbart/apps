@@ -170,7 +170,7 @@ test("warm and offline launches render real Scripture from the device", async ({
 
   await page.goto("/about");
   await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
-  await expect(page.locator('#plans input[name="active-plan"]')).toHaveCount(2);
+  await expect(page.locator('#plans input[name="active-plan"]')).toHaveCount(5);
 
   await page.goto("/plan");
   await expect(page).toHaveURL(/\/about$/);

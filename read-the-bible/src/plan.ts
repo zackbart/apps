@@ -375,7 +375,7 @@ export const NINETY_DAY_PLAN: FinitePlan = {
   shortName: "90 Day Shred",
   kind: "finite",
   totalDays: 88,
-  dailyLoad: "About twelve to sixteen chapters a day.",
+  dailyLoad: "About fourteen chapters a day, with some days up to twenty-six.",
   duration: "88 reading days",
   shape: "Genesis to Revelation, fast",
   blurb: "Read the whole Bible at an immersive pace, cover to cover, with two flexible grace days for catching up.",
@@ -410,7 +410,7 @@ export const LIFE_JOURNAL_PLAN: FinitePlan = {
     "The source divides Psalm 119 across two dates. Because this reader is chapter-based, Psalm 119 appears in full on both dates.",
   ],
   attribution: "Wayne Cordeiro",
-  source: "https://storage2.snappages.site/X88TZ6/assets/files/Fairview-BRP-2026.1.pdf",
+  source: "https://www.bible.com/reading-plans/3-life-journal-reading-plan",
   controls: { shiftDays: true, startingPositions: false, restart: true },
   tracks: [{
     id: "life-journal",

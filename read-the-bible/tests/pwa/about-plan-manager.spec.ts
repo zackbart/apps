@@ -45,7 +45,7 @@ test("compact controls do nothing until changed and More info returns directly t
   await page.goto("/about#plans");
 
   const rows = page.locator(".about-plan-row");
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(5);
   await expect(rows.first()).toHaveCSS("min-height", "44px");
   await expect(page.locator("#about-plan-horner")).toBeChecked();
   await expect(page.locator('[data-about-plan="horner"] [data-about-plan-state]')).toHaveText("Current · day 7");
