@@ -246,8 +246,14 @@ test("each fade tells the truth about the step under it", async ({ page }) => {
   await arrange(page);
   // The only walk in this file that goes on past the delivery step, so the
   // only one that saves a schedule. `**/api/profile` does not cover it, and a
-  // step that fails to save is a step this test never leaves.
-  await page.route("**/api/profile/schedule", (route) => route.fulfill({ json: { ok: true } }));
+  // step that fails to save is a step this test never leaves. The first save
+  // is refused, to write a message into a step that is already scrolled down.
+  let refuse = true;
+  await page.route("**/api/profile/schedule", (route) => {
+    const answer = refuse ? { status: 500, json: { error: "The schedule could not be saved." } } : { json: { ok: true } };
+    refuse = false;
+    return route.fulfill(answer);
+  });
   const dialog = page.getByRole("dialog", { name: "Getting started" });
   const step = page.locator("#onboarding .sheet-step[data-active]");
   const honest = () => step.evaluate((node) => {
@@ -256,11 +262,30 @@ test("each fade tells the truth about the step under it", async ({ page }) => {
       && well.hasAttribute("data-less") === (node.scrollTop > 2);
   });
 
-  for (const label of ["Get started", "Continue", "Continue", "Not now", "Continue"]) {
+  // Anchored on the step rather than on a heading: an inactive step is only
+  // transparent, so every heading in the sheet is "visible" the whole way
+  // through and waiting on one waits for nothing.
+  for (const [key, label] of [
+    ["intro", "Get started"], ["plan", "Continue"], ["scripture", "Continue"],
+    ["email", "Not now"], ["delivery", "Continue"],
+  ] as const) {
+    await expect(step).toHaveAttribute("data-step", key);
+    expect(await honest()).toBe(true);
+    if (key !== "delivery") {
+      await dialog.getByRole("button", { name: label, exact: true }).click();
+      continue;
+    }
+    // A refused save writes its reason into a step already scrolled to the
+    // bottom, which puts the reason itself under the foot. The fade has to
+    // come back, or the reader is told nothing twice over.
+    await step.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await expect(page.locator("#onboarding .sheet-steps")).not.toHaveAttribute("data-more", "");
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+    await expect(dialog.getByText("The schedule could not be saved.")).toBeAttached();
     expect(await honest()).toBe(true);
     await dialog.getByRole("button", { name: label, exact: true }).click();
   }
-  await expect(dialog.getByRole("heading", { name: "Keep it one tap away" })).toBeVisible();
+  await expect(step).toHaveAttribute("data-step", "install");
   expect(await honest()).toBe(true);
 
   // The install step is rewritten under the reader when a late prompt lands,

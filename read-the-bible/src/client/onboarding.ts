@@ -563,11 +563,18 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
   setFoot(FOOT.intro);
   syncProgress();
 
-  // Scroll does not bubble, so the well listens for it on the way down. A
-  // rotated phone and a late webfont both change what fits, and neither is a
-  // scroll.
+  // Everything that can change what fits, because a fade that is only right
+  // on the way in is wrong the moment a step grows under the reader — and the
+  // step that grows is usually the one that just wrote the reason a save
+  // failed, which is then the thing hidden under the foot.
+  //
+  // Scroll does not bubble, so the well hears it on the way down. Mutations
+  // cover anything written into a step; the well's own box covers a foot that
+  // grew a second button and a phone that turned. A late webfont is neither:
+  // it changes the height of text already written, so it is asked for once.
   stepsEl.addEventListener("scroll", syncOverflow, true);
-  addEventListener("resize", syncOverflow);
+  new MutationObserver(syncOverflow).observe(stepsEl, { subtree: true, childList: true, characterData: true });
+  new ResizeObserver(syncOverflow).observe(stepsEl);
   document.fonts?.ready.then(syncOverflow, () => { /* the fallback face is what fits */ });
 
   // The reading is already behind the sheet by the time it rises; the pause is
