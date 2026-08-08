@@ -1116,13 +1116,21 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    fade belongs to the well rather than the step so it holds still while the
    step scrolls beneath it, and it lifts at the end of the list (onboarding.ts)
    so the last plan is not left looking cut off too. */
+.sheet-steps::before,
 .sheet-steps::after {
-  content:""; position:absolute; left:0; right:0; bottom:0; height:44px;
-  background:linear-gradient(to top,var(--paper),transparent);
+  content:""; position:absolute; left:0; right:0; height:44px;
   opacity:0; pointer-events:none; transition:opacity .2s ease;
 }
+.sheet-steps::after { bottom:0; background:linear-gradient(to top,var(--paper),transparent); }
+/* Both edges, because the plan step can open part-way down — a reader put
+   there by the app rather than by their own thumb has no memory of scrolling
+   to explain why the list begins mid-air. */
+.sheet-steps::before { top:0; background:linear-gradient(to bottom,var(--paper),transparent); }
 .sheet-steps[data-more]::after { opacity:1; }
-@media (prefers-reduced-motion:reduce) { .sheet-steps::after { transition:none; } }
+.sheet-steps[data-less]::before { opacity:1; }
+@media (prefers-reduced-motion:reduce) {
+  .sheet-steps::before, .sheet-steps::after { transition:none; }
+}
 .sheet-step {
   position:absolute; inset:0; padding:4px 8px 14px;
   overflow-y:auto; overscroll-behavior:contain;

@@ -197,9 +197,11 @@ test("the catalog says it runs on past the foot, and opens on the plan being rea
   // by the foot with nothing said about it reads as a list that ends there.
   expect(await step.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
   await expect(well).toHaveAttribute("data-more", "");
+  await expect(well).not.toHaveAttribute("data-less", "");
   // The fade lifts at the end, or the last plan is left looking cut off too.
   await step.evaluate((node) => { node.scrollTop = node.scrollHeight; });
   await expect(well).not.toHaveAttribute("data-more", "");
+  await expect(well).toHaveAttribute("data-less", "");
 
   // A plan under the fold is still a plan being read. Coming back to the step
   // puts it on screen rather than opening on a list with nothing ticked.
@@ -215,6 +217,41 @@ test("the catalog says it runs on past the foot, and opens on the plan being rea
     const box = tile.getBoundingClientRect();
     return box.top >= well.top - 1 && box.bottom <= well.bottom + 1;
   })).toBe(true);
+  // Put there by the app rather than by their own thumb, so the top edge has
+  // to say the list carries on above it as well.
+  await expect(well).toHaveAttribute("data-less", "");
+});
+
+test("each fade tells the truth about the step under it", async ({ page }) => {
+  // The short phone, where the steps that write their own contents on the way
+  // in — the schedule, the install instruction — are the ones that overflow.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await arrange(page);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  const step = page.locator("#onboarding .sheet-step[data-active]");
+  const honest = () => step.evaluate((node) => {
+    const well = node.parentElement!;
+    return well.hasAttribute("data-more") === (node.scrollHeight - node.scrollTop - node.clientHeight > 2)
+      && well.hasAttribute("data-less") === (node.scrollTop > 2);
+  });
+
+  for (const label of ["Get started", "Continue", "Continue", "Not now", "Continue"]) {
+    expect(await honest()).toBe(true);
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+  }
+  await expect(dialog.getByRole("heading", { name: "Keep it one tap away" })).toBeVisible();
+  expect(await honest()).toBe(true);
+
+  // The install step is rewritten under the reader when a late prompt lands,
+  // which changes what fits on it.
+  await page.evaluate(() => {
+    (window as unknown as { __rtbInstall: unknown }).__rtbInstall = {
+      deferred: { prompt() { /* never taken */ }, userChoice: new Promise(() => { /* never settles */ }) },
+    };
+    dispatchEvent(new CustomEvent("read-the-bible:install-ready"));
+  });
+  await expect(dialog.getByRole("button", { name: "Add to Home Screen" })).toBeVisible();
+  expect(await honest()).toBe(true);
 });
 
 test("the sheet takes focus without wearing a ring of its own", async ({ page }) => {

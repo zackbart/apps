@@ -199,8 +199,8 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
   // longest step — but nothing here is about plans, so any step that outgrows
   // the well gets the same fade (global.css).
   const syncOverflow = (): void => {
-    const more = current.scrollHeight - current.scrollTop - current.clientHeight > 2;
-    stepsEl.toggleAttribute("data-more", more);
+    stepsEl.toggleAttribute("data-more", current.scrollHeight - current.scrollTop - current.clientHeight > 2);
+    stepsEl.toggleAttribute("data-less", current.scrollTop > 2);
   };
 
   const go = (next: HTMLElement | undefined, direction: 1 | -1 = 1): void => {
@@ -264,7 +264,6 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
   const enter = (step: HTMLElement): void => {
     const key = step.dataset.step;
     if (key === "plan") revealChosenPlan();
-    syncOverflow();
     // On the Scripture step the scrim lifts and the page moves the first
     // chapter into the strip above the sheet, because the point of that step
     // is watching the reading change.
@@ -273,10 +272,14 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     if (key === "delivery") buildSchedule();
     if (key === "install") {
       reachedInstall = true;
-      configureInstall();
-      return; // configureInstall sets its own foot
+      configureInstall(); // sets its own foot
+    } else {
+      setFoot(FOOT[key ?? "intro"]);
     }
-    setFoot(FOOT[key ?? "intro"]);
+    // Last, and after everything above: the delivery and install steps write
+    // their own contents on the way in, and a step measured before that is
+    // measured at a height it is about to stop being.
+    syncOverflow();
   };
 
   // ---------------------------------------------------------------------------
@@ -525,7 +528,10 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
 
   // The prompt can arrive after the step is already showing.
   addEventListener("read-the-bible:install-ready", () => {
-    if (current.dataset.step === "install") configureInstall();
+    if (current.dataset.step !== "install") return;
+    configureInstall();
+    // The step it just rewrote is the one being read: what fits has changed.
+    syncOverflow();
   });
 
   // ---------------------------------------------------------------------------
