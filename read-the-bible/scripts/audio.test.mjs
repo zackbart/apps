@@ -3,9 +3,9 @@ import test from "node:test";
 import { AUDIO_ASSET_VERSION, AUDIO_SOURCES, AUDIO_TRANSLATIONS, audioForTranslation, audioObjectKey, bsbSourceUrl } from "../src/audio.ts";
 import { audioRequestFromPath } from "../src/audio-storage.ts";
 import { TRANSLATIONS } from "../src/translations.ts";
-import { LISTS } from "../src/plan.ts";
+import { HORNER_PLAN } from "../src/plan.ts";
 
-const chapters = LISTS.flatMap((list) => list.chapters);
+const chapters = HORNER_PLAN.tracks.flatMap((track) => track.entries.flatMap((entry) => entry.chapters));
 
 test("every chapter in the Horner lists has one unique BSB audio URL", () => {
   const urls = chapters.map(({ bookCode, chapter }) => audioForTranslation("bsb", bookCode, chapter)?.url);

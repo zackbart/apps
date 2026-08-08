@@ -16,15 +16,21 @@ import Play from "@lucide/astro/icons/play";
 import SkipBack from "@lucide/astro/icons/skip-back";
 import SkipForward from "@lucide/astro/icons/skip-forward";
 ---
-<BaseLayout title="Read the Bible" description="Today's reading in Professor Grant Horner's ten-list Bible reading method." onboarding earlyBootstrap>
+<BaseLayout title="Read the Bible" description="Today's reading from your chosen Bible reading plan." onboarding earlyBootstrap>
   <div class="scrollbar" id="reading-progress" aria-hidden="true"></div>
   <Masthead current="today" />
 
   <main class="page col" id="today">
     <div class="page-head">
-      <span id="chapter-list">Loading…</span>
+      <span id="chapter-list">Today</span>
       <span class="spacer"></span>
       <button class="page-date" id="today-date" type="button" aria-haspopup="dialog" aria-label="Adjust your reading place" disabled></button>
+    </div>
+
+    <div class="ledger ledger--static" id="plan-ledger">
+      <span class="ledger-name" id="ledger-name">Loading plan…</span>
+      <span class="ledger-place" id="ledger-place"></span>
+      <svg class="ledger-fill" aria-hidden="true" viewBox="0 0 100 1" preserveAspectRatio="none"><line id="ledger-progress" x1="0" y1="0.5" x2="0" y2="0.5" /></svg>
     </div>
 
     <div id="reading-view">
@@ -44,6 +50,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       <!-- What is left when the chapter runs out. Turning the page is the dock's
            job and the dock is always there, so nothing here repeats it. -->
       <div class="reading-end" id="reading-end" hidden>
+        <section class="finish-callout" id="finish-callout" hidden>
+          <p><strong id="finish-copy"></strong></p>
+          <button class="action" id="finish-plan" type="button">Finish the plan</button>
+          <p class="profile-message" id="finish-message" aria-live="polite"></p>
+        </section>
         <!-- The offer a new reader gets in the flow of the page; the walkthrough
              makes the same one, so only one of them is ever up. -->
         <section class="welcome" id="welcome" hidden>
@@ -57,10 +68,25 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
         <div class="colophon">
           <p id="translation-note"></p>
-          <p>The ten lists are Professor Grant Horner’s Bible-Reading System, <a href="/about">explained here</a>.</p>
+          <p id="plan-note"></p>
         </div>
       </div>
     </div>
+
+    <section class="finale" id="finale" hidden aria-labelledby="finale-title">
+      <div class="finale-mark" id="finale-mark"></div>
+      <h1 id="finale-title">You finished.</h1>
+      <p id="finale-plan"></p>
+      <dl class="finale-stats" id="finale-stats"></dl>
+      <p id="finale-delivery"></p>
+      <button class="action" id="finale-choose" type="button">Choose what’s next</button>
+    </section>
+
+    <section class="no-plan" id="no-plan" hidden aria-labelledby="no-plan-title">
+      <h1 id="no-plan-title">No plan</h1>
+      <p>Nothing is scheduled. Choose a plan and today becomes day one.</p>
+      <button class="action" id="no-plan-choose" type="button">Choose a plan</button>
+    </section>
 
     <!-- Listening is a full reading mode: the active chapter and its transport
          stay focused here; the rest of the day waits in a chapter sheet. -->
@@ -75,9 +101,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       </div>
       <div class="audio-now">
         <div class="audio-chapter">
-          <span class="audio-count" id="audio-count">1 of 10</span>
+          <span class="audio-count" id="audio-count">1 of 1</span>
           <h1 id="audio-reference">Chapter</h1>
-          <p id="audio-context">List 01</p>
+          <p id="audio-context">Today’s reading</p>
         </div>
         <!-- The scrubber is the one control a thumb has to land on precisely,
              so it runs the full width of the column with a 44px grab band
@@ -136,7 +162,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     <button class="dock-type" id="dock-type" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Type and surface">Aa</button>
   </nav>
 
-  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s ten" metaId="day-sheet-meta">
+  {/* The one sheet that pushes the page back: it is the same day seen from the
+      other end, so the reading receding says "still here, underneath". */}
+  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s reading" metaId="day-sheet-meta" recede>
     <div id="day-list"></div>
   </Sheet>
 
@@ -151,7 +179,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
           <strong id="offline-audio-summary" role="status" aria-live="polite">Checking availability…</strong>
         </div>
       </div>
-      <p id="offline-audio-detail">All ten chapters stay on this device until you remove them.</p>
+      <p id="offline-audio-detail">Today’s chapters stay on this device until you remove them.</p>
       <progress id="offline-audio-progress" max="1" value="0" aria-label="Audio download progress" hidden></progress>
       <div class="offline-audio-actions">
         <button class="action" id="offline-audio-primary" type="button" disabled>Download unavailable</button>
@@ -161,18 +189,18 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   </Sheet>
 
   <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
-    <p class="place-copy">Missed a day? Move today’s reading back. Tomorrow will continue from the new place.</p>
-    <div class="place-turner" aria-label="Progress adjustment">
+    <p class="place-plan" id="place-plan"></p>
+    <p class="place-copy">Missed a day, or read ahead? Stage the change here. Tomorrow continues from the place you save.</p>
+    <div class="place-turner" aria-label="Reading day adjustment">
       <button class="place-arrow" id="place-back" type="button" aria-label="Move one day back">←</button>
       <div class="place-folio">
         <strong id="place-shift">Today</strong>
-        <span>across all ten lists</span>
+        <span id="place-context">in your reading plan</span>
       </div>
       <button class="place-arrow" id="place-forward" type="button" aria-label="Move one day forward">→</button>
     </div>
     <p class="place-boundary" id="place-boundary"></p>
     <p class="profile-message" id="place-message" aria-live="polite"></p>
-
     <div slot="foot" class="sheet-foot sheet-foot--stack">
       <button class="action" id="place-save" type="button" disabled>No change</button>
       <button class="text-button" id="place-cancel" type="button">Cancel</button>
@@ -199,9 +227,10 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   import {
     FONT_SAVED_EVENT, ONBOARDING_CLOSED_EVENT, PREFERENCES_EVENT, READER_IDENTITY_CHANGED_EVENT,
     TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
-    detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending,
+    controlsForPlan,
+    detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending, PLAN_CHANGED_EVENT,
     type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload,
-    type Translation, type TranslationPreference,
+    type TranslationPreference,
   } from "../client/shared";
   import {
     invalidateReadingSnapshots, markReadingReady, prefetchTomorrow, readCachedToday,
@@ -231,6 +260,17 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const welcomeMessage = byId<HTMLElement>("welcome-message");
   const translationNote = byId<HTMLElement>("translation-note");
   const chapterListen = byId<HTMLButtonElement>("chapter-listen");
+  const planLedger = byId<HTMLElement>("plan-ledger");
+  const ledgerName = byId<HTMLElement>("ledger-name");
+  const ledgerPlace = byId<HTMLElement>("ledger-place");
+  const ledgerProgress = document.querySelector<SVGLineElement>("#ledger-progress")!;
+  const planNote = byId<HTMLElement>("plan-note");
+  const readingView = byId<HTMLElement>("reading-view"), audioPlayer = byId<HTMLElement>("audio-player");
+  const finishCallout = byId<HTMLElement>("finish-callout"), finishCopy = byId<HTMLElement>("finish-copy");
+  const finishButton = byId<HTMLButtonElement>("finish-plan"), finishMessage = byId<HTMLElement>("finish-message");
+  const finale = byId<HTMLElement>("finale"), noPlan = byId<HTMLElement>("no-plan");
+  const finaleMark = byId<HTMLElement>("finale-mark"), finalePlan = byId<HTMLElement>("finale-plan");
+  const finaleStats = byId<HTMLElement>("finale-stats"), finaleDelivery = byId<HTMLElement>("finale-delivery");
 
   const dock = byId<HTMLElement>("dock");
   const dockPrev = byId<HTMLButtonElement>("dock-prev");
@@ -240,13 +280,12 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const dockCount = byId<HTMLElement>("dock-count");
   const dayList = byId<HTMLElement>("day-list");
   const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
-  const placeBack = byId<HTMLButtonElement>("place-back");
-  const placeForward = byId<HTMLButtonElement>("place-forward");
-  const placeShift = byId<HTMLElement>("place-shift");
-  const placeBoundary = byId<HTMLElement>("place-boundary");
-  const placeMessage = byId<HTMLElement>("place-message");
-  const placeSave = byId<HTMLButtonElement>("place-save");
-  const placeCancel = byId<HTMLButtonElement>("place-cancel");
+  const daySheetTitle = byId<HTMLElement>("day-sheet").querySelector<HTMLElement>(".sheet-title h2")!;
+  const placePlan = byId<HTMLElement>("place-plan");
+  const placeBack = byId<HTMLButtonElement>("place-back"), placeForward = byId<HTMLButtonElement>("place-forward");
+  const placeShift = byId<HTMLElement>("place-shift"), placeContext = byId<HTMLElement>("place-context");
+  const placeBoundary = byId<HTMLElement>("place-boundary"), placeMessage = byId<HTMLElement>("place-message");
+  const placeSave = byId<HTMLButtonElement>("place-save"), placeCancel = byId<HTMLButtonElement>("place-cancel");
   const offlineOfferCopy = byId<HTMLElement>("offline-offer-copy");
   const offlineOfferMeter = byId<HTMLElement>("offline-offer-meter");
   const offlineOfferFill = byId<HTMLElement>("offline-offer-fill");
@@ -255,14 +294,16 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const offlineOfferDismiss = byId<HTMLButtonElement>("offline-offer-dismiss");
 
   let readings: Reading[] = [];
-  let translation: Translation | null = null;
   let current = 0;
-  let availableToRewind = 0;
-  let placeDraft = 0;
-  let placeSaving = false;
+  let finishRequestId: string | null = null;
+  let availableToRewind = 0, placeDraft = 0, placeSaving = false;
   let activeProfile: BootstrapProfile | null = null;
   let readingReady = false;
   let visiblePayload: ReadingsPayload | null = null;
+  // Named translation requests are previews. Retain the last server-backed or
+  // persisted payload so a failed authoritative refresh can restore Scripture
+  // without promoting preview text into the device cache.
+  let confirmedPayload: ReadingsPayload | null = null;
   let readingAudio: ReturnType<typeof createReadingAudio> | null = null;
   let offlineAudio: ReturnType<typeof createOfflineAudioDownloads> | null = null;
   let offlineOfferEdition: OfflineEditionManifest | null = null;
@@ -325,7 +366,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         return;
       }
       offlineOfferEdition = edition;
-      offlineOfferCopy.textContent = `Download the ${data.translation.name} so every day’s ten chapters are ready offline. ${formatMegabytes(edition.compressedBytes)}.`;
+      offlineOfferCopy.textContent = `Download the ${data.translation.name} so your daily readings are ready offline. ${formatMegabytes(edition.compressedBytes)}.`;
       const open = () => setTimeout(() => {
         if (
           request === offlineOfferRequest
@@ -354,21 +395,30 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   const daySheet = createSheet("day-sheet");
   const audioSheet = createSheet("audio-sheet");
-  const placeSheet = createSheet("place-sheet", { onClose: () => resetPlaceDraft() });
+  const placeSheet = createSheet("place-sheet", { onClose: () => {
+    // Escape and the scrim may dismiss a request in flight, but they do not
+    // cancel the server write. Keep its lock until that request settles.
+    if (!placeSaving) resetPlaceDraft();
+  } });
 
   byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
 
   const renderDayList = (): void => {
+    const plan = visiblePayload?.plan;
+    const hornerTen = plan?.id === "horner" && readings.length === 10;
+    daySheetTitle.textContent = hornerTen ? "Today’s ten" : "Today’s reading";
     dayList.innerHTML = readings.map((reading, index) => `
       <button class="sheet-row" type="button" data-index="${index}" aria-current="${index === current}">
-        <span class="number">${pad(reading.listId)}</span>
+        <span class="number">${pad(index + 1)}</span>
         <span>
           <span class="reference">${escapeHtml(reading.reference)}</span>
-          <span class="list-name">${escapeHtml(reading.listName)}</span>
+          <span class="list-name">${escapeHtml(plan?.kind === "finite" ? `Day ${plan.day}` : reading.trackName || reading.listName)}</span>
         </span>
         <span class="mark" aria-hidden="true">${index === current ? "●" : ""}</span>
       </button>`).join("");
-    daySheetMeta.textContent = readings.length ? `${current + 1} of ${readings.length}` : "";
+    daySheetMeta.textContent = readings.length
+      ? plan?.kind === "finite" ? `Day ${plan.day}` : `${current + 1} of ${readings.length}`
+      : "";
   };
 
   dayList.addEventListener("click", (event) => {
@@ -383,55 +433,104 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     daySheet?.open();
   });
 
-  // ---------------------------------------------------------------------------
-  // Adjusting the virtual clock. The arrows stage a change; the saved anchor
-  // moves only after the reader confirms it. Back stops at the chapters the
-  // reader chose as their starting point.
-  // ---------------------------------------------------------------------------
+  // The date opens the old staged day turner: arrows only change the draft,
+  // and one explicit save moves the active plan's virtual clock.
+  const placeLimits = (): {
+    back: number; forward: number; backIsCap: boolean; forwardIsCap: boolean; allowed: boolean;
+  } => {
+    const plan = visiblePayload?.plan;
+    if (!plan) return { back: 0, forward: 0, backIsCap: false, forwardIsCap: false, allowed: false };
+    const availableBack = Math.max(0, availableToRewind);
+    const availableForward = plan.kind === "finite" && plan.totalDays !== null
+      ? Math.max(0, plan.totalDays - plan.day)
+      : 3650;
+    return {
+      back: Math.min(availableBack, 3650),
+      forward: Math.min(availableForward, 3650),
+      backIsCap: availableBack > 3650,
+      forwardIsCap: plan.kind === "repeat" || availableForward > 3650,
+      allowed: controlsForPlan(plan).shiftDays,
+    };
+  };
 
   function renderPlaceDraft(): void {
+    const plan = visiblePayload?.plan;
+    const limits = placeLimits();
     const amount = Math.abs(placeDraft);
+    const amountLabel = amount.toLocaleString("en-US");
+    const resultingDay = plan ? plan.day + placeDraft : 0;
+    placePlan.textContent = plan?.name ?? "No active reading plan";
     placeShift.textContent = placeDraft === 0
       ? "Today"
-      : `${amount} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
-    placeBack.disabled = placeSaving || placeDraft <= -availableToRewind;
-    placeForward.disabled = placeSaving || placeDraft >= 3650;
-    placeSave.disabled = placeSaving || placeDraft === 0;
+      : `${amountLabel} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
+    placeContext.textContent = plan
+      ? plan.kind === "finite" && plan.totalDays !== null
+        ? `Day ${resultingDay.toLocaleString()} of ${plan.totalDays.toLocaleString()}`
+        : `Day ${resultingDay.toLocaleString()} · cycling`
+      : "Choose a plan in About";
+    placeBack.disabled = placeSaving || !limits.allowed || placeDraft <= -limits.back;
+    placeForward.disabled = placeSaving || !limits.allowed || placeDraft >= limits.forward;
+    placeSave.disabled = placeSaving || !limits.allowed || placeDraft === 0;
+    placeCancel.disabled = placeSaving;
+    todayDate.disabled = placeSaving || !limits.allowed;
     placeSave.textContent = placeSaving
-      ? "Moving…"
+      ? "Saving…"
       : placeDraft === 0
         ? "No change"
-        : `Move ${placeDraft < 0 ? "back" : "forward"} ${amount} ${amount === 1 ? "day" : "days"}`;
-    placeBoundary.textContent = placeDraft <= -availableToRewind
-      ? availableToRewind === 0
-        ? "You’re at your starting point."
-        : "This is your starting point."
-      : "";
+        : `Save ${amountLabel} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
+    placeBoundary.textContent = !plan
+      ? "Choose an active plan in About before changing the day."
+      : !limits.allowed
+        ? "This plan does not allow its day to be changed."
+        : placeDraft <= -limits.back
+          ? limits.backIsCap
+            ? "You can move up to 3,650 days at a time."
+            : limits.back === 0 && plan.day === 1
+              ? "Day 1 is the beginning of this plan."
+              : "This is your starting point."
+          : placeDraft >= limits.forward
+            ? !limits.forwardIsCap && plan.kind === "finite" && plan.totalDays !== null
+              ? `Day ${plan.totalDays.toLocaleString()} is the last day.`
+              : "You can move up to 3,650 days at a time."
+            : "";
   }
 
   function resetPlaceDraft(): void {
     placeDraft = 0;
-    placeSaving = false;
     placeMessage.textContent = "";
     renderPlaceDraft();
   }
 
   todayDate.addEventListener("click", () => {
+    if (placeSaving || !visiblePayload?.plan || !controlsForPlan(visiblePayload.plan).shiftDays) return;
     resetPlaceDraft();
     placeSheet?.open();
   });
-  placeBack.addEventListener("click", () => {
-    placeDraft -= 1;
-    renderPlaceDraft();
-  });
-  placeForward.addEventListener("click", () => {
-    placeDraft += 1;
-    renderPlaceDraft();
-  });
+  placeBack.addEventListener("click", () => { placeDraft -= 1; renderPlaceDraft(); });
+  placeForward.addEventListener("click", () => { placeDraft += 1; renderPlaceDraft(); });
   placeCancel.addEventListener("click", () => placeSheet?.close());
 
+  const authoritativeBootstrap = async (): Promise<Bootstrap> => {
+    const response = await fetch("/api/bootstrap", { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) throw new Error("Unable to refresh reading");
+    const data = await response.json() as Bootstrap;
+    const scope = readingCacheScope();
+    renderBootstrap(data, "network");
+    // A valid network payload is authoritative. Device storage is only an
+    // offline optimization and must never turn a completed refresh into an
+    // apparent failure.
+    try {
+      await writeReadingSnapshot(data, scope);
+      await rememberOfflineAnchor(data, scope);
+      prefetchTomorrow(data);
+    } catch { /* best effort */ }
+    return data;
+  };
+
   placeSave.addEventListener("click", async () => {
-    if (placeDraft === 0 || placeSaving) return;
+    const plan = visiblePayload?.plan;
+    if (!plan || !controlsForPlan(plan).shiftDays || placeDraft === 0 || placeSaving) return;
+    const days = placeDraft;
     placeSaving = true;
     placeMessage.textContent = "";
     renderPlaceDraft();
@@ -439,35 +538,63 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       const response = await fetch("/api/profile/progress", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ days: placeDraft }),
+        body: JSON.stringify({ planId: plan.id, revision: visiblePayload!.planRevision, days }),
       });
-      const data = await response.json() as ReadingsPayload & { error?: string };
+      const data = await jsonBody<ReadingsPayload & { error?: string }>(response);
       if (!response.ok) {
-        if (typeof data.rewindAvailable === "number") {
-          availableToRewind = data.rewindAvailable;
-          placeDraft = Math.max(placeDraft, -availableToRewind);
+        if (response.status === 409) {
+          try {
+            await authoritativeBootstrap();
+            placeDraft = 0;
+            placeMessage.textContent = "Your plan changed elsewhere. Today’s reading has been refreshed.";
+          } catch {
+            placeMessage.textContent = "Your plan changed elsewhere, but today’s reading could not be refreshed. Check your connection and try again.";
+          }
+        } else {
+          placeMessage.textContent = data.error || "Your place could not be saved.";
         }
-        placeMessage.textContent = data.error || "Your place could not be moved.";
         return;
       }
-      renderReadings(data);
       if (activeProfile) {
-        await invalidateReadingSnapshots(true);
         const snapshot = snapshotWithProfile(data, activeProfile);
-        await writeReadingSnapshot(snapshot);
-        await rememberOfflineAnchor(snapshot, readingCacheScope());
+        renderBootstrap(snapshot, "network");
+        // The server has already committed and the fresh payload is visible.
+        // Cache rotation/persistence cannot change that outcome.
+        try {
+          const scope = await invalidateReadingSnapshots(true);
+          await writeReadingSnapshot(snapshot, scope);
+          await rememberOfflineAnchor(snapshot, scope);
+          prefetchTomorrow(snapshot);
+        } catch { /* best effort */ }
+      } else {
+        renderReadings(data);
       }
       placeSheet?.close();
       scrollTo({ top: 0, behavior: "auto" });
       revealChrome();
     } catch {
-      placeMessage.textContent = "Your place could not be moved. Check your connection and try again.";
+      placeMessage.textContent = "Your place could not be saved. Check your connection and try again.";
     } finally {
       placeSaving = false;
       renderPlaceDraft();
     }
   });
 
+  const goToPlans = (): void => { location.href = "/about#plans"; };
+  byId<HTMLButtonElement>("finale-choose").addEventListener("click", goToPlans);
+  byId<HTMLButtonElement>("no-plan-choose").addEventListener("click", goToPlans);
+  finishButton.addEventListener("click", async () => {
+    const plan = visiblePayload?.plan;
+    if (!plan || !visiblePayload || !plan.isFinalDay) return;
+    finishRequestId ??= crypto.randomUUID(); finishButton.disabled = true; finishMessage.textContent = "Finishing…";
+    try {
+      const response = await fetch("/api/profile/plan/finish", { method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify({ planId:plan.id, revision:visiblePayload.planRevision, requestId:finishRequestId }) });
+      const body = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (!response.ok) { if (response.status === 409) finishRequestId = null; finishMessage.textContent = body.error || "The plan could not be finished."; return; }
+      finishRequestId = null; await invalidateReadingSnapshots(true); await loadReadings();
+    } catch { finishMessage.textContent = "The plan could not be finished. Check your connection and try again."; }
+    finally { finishButton.disabled = false; }
+  });
   // ---------------------------------------------------------------------------
   // One chapter on the page at a time, turned rather than scrolled.
   // ---------------------------------------------------------------------------
@@ -477,9 +604,10 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     current = Math.min(Math.max(index, 0), readings.length - 1);
     const reading = readings[current];
 
-    chapterList.textContent = `List ${pad(reading.listId)} · ${reading.listName}`;
+    chapterList.textContent = "Today";
     chapterReference.textContent = reading.reference;
-    chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${translation ? ` · ${translation.name}` : ""}`;
+    const context = reading.trackName || reading.listName;
+    chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${context ? ` · ${context}` : ""}${visiblePayload?.translation ? ` · ${visiblePayload.translation.name}` : ""}`;
     chapterListen.disabled = !reading.audio;
     chapterListen.hidden = !reading.audio;
     chapterText.innerHTML = reading.verses.map((verse) =>
@@ -492,6 +620,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
     renderDayList();
     readingAudio?.chapterChanged(current);
+    const finalChapter = visiblePayload?.plan?.isFinalDay === true && current === readings.length - 1;
+    finishCallout.hidden = !finalChapter;
+    if (finalChapter) finishCopy.textContent = `That was the last chapter of ${visiblePayload!.plan!.name}.`;
     // A turned page starts at its top, instantly — an animated scroll would
     // only replay the distance the dock exists to remove.
     if (scroll) {
@@ -555,10 +686,36 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   // Loading
   // ---------------------------------------------------------------------------
 
+  const renderPlanless = (data: ReadingsPayload): void => {
+    const finished = data.finale;
+    finale.hidden = !finished;
+    noPlan.hidden = Boolean(finished);
+    readingView.hidden = true;
+    audioPlayer.hidden = true;
+    planLedger.hidden = true;
+    todayDate.disabled = true;
+    dock.hidden = true;
+    readingAudio?.readingsWillChange();
+    void offlineAudio?.sync(data.date, data.dateLabel, data.translation, []);
+    if (finished) {
+      finaleMark.textContent = String(finished.stats.days);
+      finalePlan.textContent = `${finished.name} — the last line of the ledger, filled.`;
+      finaleStats.innerHTML = `<div><dt>${finished.stats.days.toLocaleString()}</dt><dd>Days</dd></div><div><dt>${finished.stats.chapters.toLocaleString()}</dt><dd>Chapters</dd></div><div><dt>${finished.stats.uniqueBooks.toLocaleString()}</dt><dd>Books</dd></div>`;
+      const delivery = data.delivery;
+      const channels = delivery ? [delivery.email ? "email" : "", delivery.kindle ? "Kindle" : "", delivery.push ? "notifications" : ""].filter(Boolean) : [];
+      finaleDelivery.hidden = channels.length === 0;
+      if (delivery && channels.length > 0) {
+        const joined = channels.length === 1 ? channels[0] : channels.length === 2 ? `${channels[0]} and ${channels[1]}` : `${channels[0]}, ${channels[1]}, and ${channels[2]}`;
+        const hour = delivery.hour % 12 || 12, period = delivery.hour < 12 ? "AM" : "PM";
+        const zone = new Intl.DateTimeFormat(undefined, { timeZone: delivery.timeZone, timeZoneName:"short" }).formatToParts(new Date()).find(({ type }) => type === "timeZoneName")?.value ?? delivery.timeZone;
+        finaleDelivery.textContent = `${joined[0].toUpperCase()}${joined.slice(1)} delivery pauses here. Choose another plan and ${channels.length === 1 ? "it resumes" : "they resume"} at ${hour}:00 ${period} ${zone}.`;
+      }
+    }
+  };
+
   function renderReadings(data: ReadingsPayload): void {
     todayDate.textContent = data.dateLabel;
-    todayDate.disabled = false;
-    availableToRewind = Number.isInteger(data.rewindAvailable) ? data.rewindAvailable : 0;
+    availableToRewind = Number.isInteger(data.rewindAvailable) ? Math.max(0, data.rewindAvailable) : 0;
     // Old offline snapshots may predate translation-aware audio metadata.
     // Enforce the same rule in the client so an unsupported recording never
     // flashes into view while the fresh network payload is loading.
@@ -567,7 +724,32 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       audio: reading.audio?.translation === data.translation.id ? reading.audio : null,
     }));
     visiblePayload = { ...data, readings };
-    translation = data.translation;
+    const plan = data.plan;
+    // Pre-plan revision snapshots may contain a real reading without plan
+    // metadata. Preserve that offline fallback; authoritative planless
+    // payloads are distinguished by their empty reading set.
+    if (!plan && readings.length === 0) { renderPlanless(data); return; }
+    finale.hidden = true; noPlan.hidden = true; readingView.hidden = false; planLedger.hidden = false;
+    if (plan) {
+      const finite = plan.kind === "finite" && plan.totalDays !== null;
+      const progress = finite ? Math.min(1, Math.max(0, plan.day / plan.totalDays!)) : 0;
+      ledgerName.textContent = plan.name;
+      ledgerPlace.textContent = finite ? `Day ${plan.day} · ${plan.totalDays}` : `Day ${plan.day.toLocaleString()} · cycling`;
+      ledgerProgress.setAttribute("x2", String(progress * 100));
+      todayDate.disabled = !controlsForPlan(plan).shiftDays;
+      planNote.innerHTML = plan.attribution
+        ? plan.id === "horner"
+          ? `The ten lists are Professor Grant Horner’s Bible-Reading System${plan.source ? `, <a href="${escapeHtml(plan.source)}" rel="external">explained here</a>` : ""}.`
+          : `${escapeHtml(plan.name)} · ${escapeHtml(plan.attribution)}.`
+        : "";
+    } else {
+      todayDate.disabled = true;
+      ledgerName.textContent = "Reading plan";
+      ledgerPlace.textContent = "";
+      ledgerProgress.setAttribute("x2", "0");
+      planNote.textContent = "";
+    }
+    renderPlaceDraft();
     readingEnd.hidden = readings.length === 0;
     dock.hidden = readings.length === 0;
     // A translation change re-renders in place; the open chapter stays open.
@@ -610,6 +792,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       // A named request is a live preview made before its preference save has
       // succeeded. Never let a failed save poison the authoritative snapshot.
       if (!translation && activeProfile) {
+        confirmedPayload = data;
         await invalidateReadingSnapshots(true);
         const snapshot = snapshotWithProfile(data, activeProfile);
         await writeReadingSnapshot(snapshot);
@@ -617,6 +800,15 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       }
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
+      // A named request is only a live preview. If it cannot load (including
+      // offline), keep the last authoritative reading visible while the
+      // preference write reconciles instead of replacing good text with an
+      // error state.
+      if (translation && visiblePayload) return;
+      if (confirmedPayload) {
+        renderReadings(confirmedPayload);
+        return;
+      }
       renderReadingsError();
     } finally {
       if (inflight === controller) inflight = null;
@@ -624,18 +816,24 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   }
 
   // The reading page only cares whether a profile exists and which face to set;
-  // everything else about the profile lives on /preferences.
-  function applyProfile(profile: BootstrapProfile): void {
+  // everything else about the profile lives on /preferences. The walkthrough is
+  // handed the whole payload, because its plan step needs the current plan and
+  // its revision.
+  function applyProfile(data: Bootstrap, authoritative = true): void {
+    const profile = data.profile;
     activeProfile = profile;
     applyFont(profile.fontPreference);
     announcePreferences({
       fontPreference: profile.fontPreference,
       translationPreference: profile.translationPreference,
+      // Device snapshots contain only successful unnamed readings, so their
+      // profile is also a valid last-known server baseline while offline.
+      confirmedTranslation: true,
     });
-    if (profile.email) {
+    if (!authoritative) return;
+    if (profile.onboarding === "completed" || profile.onboarding === "skipped"
+      || (!profile.isNewReader && profile.onboarding !== "seen")) {
       welcome.hidden = true;
-      // Someone with a profile is not a new reader, whatever this browser has
-      // or has not seen before.
       markOnboarded();
       dispatchEvent(new Event("read-the-bible:install-invite"));
       return;
@@ -643,7 +841,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     // The walkthrough makes the same offer the welcome block does, so the
     // block stays down until the sheet is finished with, and how it ended
     // decides what is left behind it. If it cannot run, the welcome does.
-    if (onboardingPending() && startOnboarding(profile)) return;
+    if (onboardingPending() && startOnboarding(data)) return;
     welcome.hidden = false;
   }
 
@@ -692,6 +890,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       dispatchEvent(new Event("read-the-bible:install-invite"));
       // An existing address changes the HttpOnly reader identity. Rotating for
       // both paths is cheap and makes any in-flight old-profile write harmless.
+      confirmedPayload = null;
       await rotateReadingCacheScope();
       await bootstrap(false);
     } catch {
@@ -702,23 +901,36 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     }
   });
 
-  // Preferences and the walkthrough own the translation; this page owns the
+  // Aa and the walkthrough own the translation; this page owns the
   // reading, so it fetches the new text itself when it hears the choice
   // changed — by name when it was told one, so it need not wait for the save.
+  let latestTranslationChoice: string | undefined;
   addEventListener(TRANSLATION_CHANGED_EVENT, (event) => {
     const detail = (event as CustomEvent<{ translation?: string } | undefined>).detail;
+    latestTranslationChoice = detail?.translation;
     void loadReadings(detail?.translation);
   });
 
   addEventListener(TRANSLATION_SAVED_EVENT, (event) => {
     const value = (event as CustomEvent<{ translation?: BootstrapProfile["translationPreference"] }>).detail?.translation;
-    if (!value || !activeProfile || !visiblePayload || visiblePayload.translation.id !== value) return;
+    if (!value || !activeProfile || (latestTranslationChoice && value !== latestTranslationChoice)) return;
     activeProfile = { ...activeProfile, translationPreference: value };
     void (async () => {
+      // The preference write may beat its named live-preview request. In that
+      // case the saved event cannot persist the old visible payload, and the
+      // named preview is deliberately non-authoritative. Replace/abort it with
+      // a server-owned reading now that the preference is committed; the
+      // unnamed load keeps the old cache until its fetch succeeds, then writes
+      // the new cache generation before it resolves.
+      if (!visiblePayload || visiblePayload.translation.id !== value) {
+        await loadReadings();
+        return;
+      }
       await invalidateReadingSnapshots(true);
       const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
       await writeReadingSnapshot(snapshot);
       await rememberOfflineAnchor(snapshot, readingCacheScope());
+      confirmedPayload = visiblePayload;
       prefetchTomorrow(snapshot);
     })();
   });
@@ -745,6 +957,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   addEventListener(READER_IDENTITY_CHANGED_EVENT, () => {
     void (async () => {
+      confirmedPayload = null;
       await rotateReadingCacheScope();
       await bootstrap(false);
     })();
@@ -774,10 +987,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   const renderBootstrap = (data: Bootstrap, source: "device" | "network"): void => {
     latestBootstrap = data;
+    confirmedPayload = data;
     const signature = bootstrapSignature(data);
     if (signature !== renderedSignature) {
       renderReadings(data);
-      applyProfile(data.profile);
+      applyProfile(data, source === "network");
       renderedSignature = signature;
     }
     if (!readingReady) {
@@ -786,6 +1000,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     }
     offerOffline(data);
   };
+
+  addEventListener(PLAN_CHANGED_EVENT, (event) => {
+    const data = (event as CustomEvent<Bootstrap>).detail;
+    if (data) renderBootstrap(data, "network");
+  });
 
   async function bootstrap(allowDevice = true): Promise<void> {
     if (allowDevice) {

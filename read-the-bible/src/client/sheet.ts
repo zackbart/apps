@@ -11,9 +11,9 @@
 
 const DRAG_CLOSE_DISTANCE = 88;
 const DRAG_CLOSE_VELOCITY = 0.55; // px per ms
-// Longer than the slowest thing leaving — the scrim's .34s fade — so nothing
+// Longer than the slowest thing leaving — the panel's .34s descent — so nothing
 // is taken away mid-transition and the last frame of the exit is a clean one.
-const CLOSE_DURATION = 380;
+const CLOSE_DURATION = 360;
 
 const reducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -30,8 +30,8 @@ export type Sheet = {
   isOpen: () => boolean;
   open: () => void;
   close: (reason?: SheetCloseReason) => void;
-  /** 0–1. Drives the hairline progress bar across the top. */
-  setProgress: (fraction: number) => void;
+  /** Which of how many, zero-based. Draws the row of dots under the handle. */
+  setSteps: (index: number, total: number) => void;
   /** "light" lifts the scrim so the reading behind can be seen changing. */
   setDim: (level: "full" | "light") => void;
 };
@@ -53,11 +53,40 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
   let open = false;
   let closeTimer = 0;
   let restoreFocus: HTMLElement | null = null;
+  const backgroundInert = new Map<HTMLElement, boolean>();
 
-  const setProgress = (fraction: number): void => {
-    root.style.setProperty("--sheet-progress", String(Math.min(1, Math.max(0, fraction))));
-    const bar = root.querySelector("[data-sheet-progress]");
-    bar?.setAttribute("aria-valuenow", String(Math.round(fraction * 100)));
+  const setBackgroundInert = (inert: boolean): void => {
+    if (inert) {
+      backgroundInert.clear();
+      for (const sibling of Array.from(root.parentElement?.children ?? [])) {
+        if (!(sibling instanceof HTMLElement) || sibling === root) continue;
+        backgroundInert.set(sibling, sibling.inert);
+        sibling.inert = true;
+      }
+      return;
+    }
+    for (const [sibling, wasInert] of backgroundInert) {
+      if (sibling.isConnected) sibling.inert = wasInert;
+    }
+    backgroundInert.clear();
+  };
+
+  // A page control, the way a phone does it: one dot per step, the one you are
+  // on stretched into a lozenge, the ones behind you filled and the ones ahead
+  // quiet. It says "this is short" without drawing a bar that implies a
+  // percentage nobody is measuring.
+  const dots = root.querySelector<HTMLElement>("[data-sheet-dots]");
+  const setSteps = (index: number, total: number): void => {
+    if (!dots) return;
+    while (dots.children.length > total) dots.lastElementChild!.remove();
+    while (dots.children.length < total) dots.appendChild(document.createElement("span"));
+    Array.from(dots.children).forEach((dot, position) => {
+      dot.toggleAttribute("data-on", position === index);
+      dot.toggleAttribute("data-done", position < index);
+    });
+    dots.setAttribute("aria-valuemax", String(total));
+    dots.setAttribute("aria-valuenow", String(index + 1));
+    dots.setAttribute("aria-valuetext", `Step ${index + 1} of ${total}`);
   };
 
   const setDim = (level: "full" | "light"): void => {
@@ -69,6 +98,7 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     open = true;
     clearTimeout(closeTimer);
     restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setBackgroundInert(true);
     root.hidden = false;
     // The sheet is laid out at its resting position before the state flips, or
     // the browser has nothing to animate from.
@@ -87,6 +117,7 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     scrim.style.opacity = "";
     document.documentElement.style.removeProperty("--sheet-pull");
     root.removeAttribute("data-dragging");
+    setBackgroundInert(false);
     const finish = (): void => {
       root.hidden = true;
       delete root.dataset.state;
@@ -133,7 +164,16 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
   // -------------------------------------------------------------------------
   // Dragging starts on the grip always, and anywhere else only when the
   // content is already scrolled to its top — the same rule iOS uses, and the
-  // reason a long step can still be read with a thumb.
+  // reason a long step can still be read with a thumb. What scrolls is not
+  // always the body: a fixed-height stepped sheet scrolls each step inside it,
+  // so the question is asked of everything between the finger and the panel.
+  const scrolled = (target: EventTarget | null): boolean => {
+    for (let node = target instanceof Element ? target : null; node && node !== panel; node = node.parentElement) {
+      if (node.scrollTop > 0) return true;
+    }
+    return false;
+  };
+
   let pointer = -1;
   let startY = 0;
   let lastY = 0;
@@ -146,7 +186,7 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
   const beginDrag = (event: PointerEvent): void => {
     if (!open || pointer !== -1 || event.button !== 0) return;
     const onGrip = Boolean(grip && event.target instanceof Node && grip.contains(event.target));
-    if (!onGrip && (body.scrollTop > 0 || isControl(event.target))) return;
+    if (!onGrip && (scrolled(event.target) || isControl(event.target))) return;
     pointer = event.pointerId;
     startY = lastY = event.clientY;
     lastTime = event.timeStamp;
@@ -204,7 +244,7 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     isOpen: () => open,
     open: doOpen,
     close: doClose,
-    setProgress,
+    setSteps,
     setDim,
   };
 };

@@ -31,9 +31,26 @@ const snapshot = (date: string): Bootstrap => ({
   readings: Array.from({ length: 10 }, (_, index) => ({
     listId: index + 1,
     listName: `List ${index + 1}`,
+    planId: "horner",
+    trackId: `track-${index + 1}`,
+    trackName: `List ${index + 1}`,
+    position: 0,
     reference: `Book ${index + 1}`,
+    bookCode: "GEN",
+    chapter: 1,
     verses: [{ verse: 1, text: "Text" }],
+    audio: null,
   })),
+  plan: {
+    id: "horner", name: "Horner", shortName: "Horner", kind: "repeat",
+    dailyLoad: "10 chapters", duration: "Never ends", shape: "10 lists",
+    blurb: "", method: [], attribution: "", source: null, status: "active",
+    dayPosition: 0, day: 1, totalDays: null,
+    tracks: Array.from({ length: 10 }, (_, index) => ({
+      id: `track-${index + 1}`, name: `List ${index + 1}`, summary: "", kind: "repeat" as const, length: 1,
+    })),
+  },
+  planRevision: 1,
   profile: {
     email: null,
     fontPreference: "crimson-pro",
@@ -55,14 +72,16 @@ const readingsPayload = (data: Bootstrap): ReadingsPayload => {
   return readings;
 };
 
-const snapshotKey = (scope: string, date: string): string =>
-  `https://readthebible.test/__read-the-bible/reading/${encodeURIComponent(scope)}/${date}`;
+const snapshotKey = (scope: string, date: string, data = snapshot(date)): string =>
+  `https://readthebible.test/__read-the-bible/reading/${encodeURIComponent(scope)}/${encodeURIComponent(`${data.planRevision}:${data.plan?.id ?? ""}`)}/${date}`;
 
 beforeEach(() => {
   storage.clear();
   cache = new MemoryCache();
   vi.stubGlobal("location", new URL("https://readthebible.test/"));
   vi.stubGlobal("localStorage", {
+    get length() { return storage.size; },
+    key: (index: number) => [...storage.keys()][index] ?? null,
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => storage.set(key, value),
     removeItem: (key: string) => storage.delete(key),
@@ -95,6 +114,18 @@ describe("reading snapshot dates", () => {
 });
 
 describe("reader-scoped snapshots", () => {
+  it.each(["gospels", "psalms"])("does not render a cached retired %s plan", async (retiredPlanId) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-05T18:00:00Z"));
+    const { readCachedToday, readingCacheScope } = await import("../src/client/reading-cache");
+    const stored = snapshot("2026-08-05");
+    stored.plan = { ...stored.plan!, id: retiredPlanId };
+    stored.readings = stored.readings.map((reading) => ({ ...reading, planId: retiredPlanId }));
+    await cache.put(snapshotKey(readingCacheScope(), stored.date, stored), new Response(JSON.stringify(stored)));
+
+    expect(await readCachedToday()).toBeNull();
+  });
+
   it("reads only an exact current-date snapshot", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-05T18:00:00Z"));
@@ -115,6 +146,56 @@ describe("reader-scoped snapshots", () => {
     expect(storage.get(CACHE_SCOPE_KEY)).not.toBe(oldScope);
     await writeReadingSnapshot(snapshot("2026-08-05"), oldScope);
     expect(cache.entries.size).toBe(0);
+  });
+
+  it("retires snapshots when the active plan revision changes in the same scope", async () => {
+    const { readCachedToday, writeReadingSnapshot } = await import("../src/client/reading-cache");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-05T18:00:00Z"));
+    await writeReadingSnapshot(snapshot("2026-08-05"));
+    const switched = snapshot("2026-08-05");
+    switched.plan = null;
+    switched.planRevision = 2;
+    switched.readings = [];
+    await writeReadingSnapshot(switched);
+    expect((await readCachedToday())?.plan).toBeNull();
+    expect(cache.entries.size).toBe(2);
+  });
+
+  it("keeps localStorage and the offline snapshot monotonic when an older write finishes last", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-05T18:00:00Z"));
+    const { readCachedToday, writeReadingSnapshot } = await import("../src/client/reading-cache");
+    const stale = snapshot("2026-08-05");
+    stale.planRevision = 7;
+    const current = snapshot("2026-08-05");
+    current.plan = null;
+    current.planRevision = 8;
+    current.readings = [];
+
+    let releaseOld!: () => void;
+    let oldReachedOpen!: () => void;
+    const oldAtOpen = new Promise<void>((resolve) => { oldReachedOpen = resolve; });
+    const oldGate = new Promise<void>((resolve) => { releaseOld = resolve; });
+    let opens = 0;
+    vi.stubGlobal("caches", {
+      open: async () => {
+        opens += 1;
+        if (opens === 1) { oldReachedOpen(); await oldGate; }
+        return cache;
+      },
+    });
+
+    const oldWrite = writeReadingSnapshot(stale);
+    await oldAtOpen;
+    await writeReadingSnapshot(current);
+    releaseOld();
+    await oldWrite;
+
+    expect([...storage.keys()].filter((key) => key.startsWith("read-the-bible-plan-state-v2/")))
+      .toEqual([expect.stringContaining(encodeURIComponent("8:"))]);
+    expect(await readCachedToday()).toMatchObject({ plan: null, planRevision: 8, readings: [] });
+    expect([...cache.entries.keys()].some((url) => url.includes(encodeURIComponent("7:horner")))).toBe(true);
   });
 
   it("fences a delayed prefetch when a reading preference is invalidated", async () => {
@@ -179,6 +260,26 @@ describe("tomorrow prefetch", () => {
 
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledWith("/api/readings?date=2026-08-06");
+  });
+
+  it("replaces a stale tomorrow snapshot from the prior plan when deletion fails", async () => {
+    vi.useFakeTimers();
+    const { prefetchTomorrow, writeReadingSnapshot } = await import("../src/client/reading-cache");
+    await writeReadingSnapshot(snapshot("2026-08-06"));
+    cache.delete = async () => false;
+    const switched = snapshot("2026-08-05");
+    switched.plan = { ...switched.plan!, id: "bible-in-a-year", shortName: "Bible in a Year" };
+    switched.planRevision = 2;
+    switched.readings = switched.readings.map((reading) => ({ ...reading, planId: "bible-in-a-year" }));
+    await writeReadingSnapshot(switched);
+    const tomorrow = { ...switched, date: "2026-08-06", dateLabel: "2026-08-06" };
+    const fetch = vi.fn(async () => new Response(JSON.stringify(readingsPayload(tomorrow)), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    prefetchTomorrow(switched);
+    await vi.runAllTimersAsync();
+
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("prefetches when the stored snapshot cannot be parsed", async () => {

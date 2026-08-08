@@ -9,6 +9,7 @@ export default defineConfig({
   // lands in the right place.
   redirects: {
     "/lists": "/about",
+    "/plan": "/about",
     "/profile": "/preferences",
   },
 });

@@ -1,46 +1,52 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
-import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 ---
-<BaseLayout title="Preferences — Read the Bible" description="Delivery time, translation, Kindle, and where each list starts.">
+<BaseLayout title="Preferences — Read the Bible" description="Delivery and offline download settings.">
   <Masthead current="preferences" />
 
   <main class="page col">
     <div class="page-head"><span>Preferences</span></div>
-    <h1 class="page-title">What you read, and when it arrives.</h1>
-    <p class="lede" id="profile-copy">Loading your profile…</p>
-
-    <section id="signed-out" hidden>
-      <div class="group">
-        <a class="row" href="/">
-          <span class="row-name">Go to today’s reading<small>Add your email there to save your place and reading choices</small></span>
-          <span class="row-value">→</span>
-        </a>
-      </div>
-    </section>
+    <h1 class="page-title">Preferences</h1>
+    <p class="lede" id="profile-copy">How the reading reaches you, and what stays on this device.</p>
+    <div class="profile-message" id="profile-load-state" role="status" aria-live="polite" hidden>
+      <span id="profile-load-message"></span>
+      <button class="text-button" id="profile-load-retry" type="button">Try again</button>
+    </div>
 
     <!-- Delivery: three ways the daily reading can arrive. Email and Kindle
          follow the saved profile; push belongs to this installed device. -->
     <section class="preference-section" id="delivery-section">
       <p class="group-label">Delivery</p>
 
-      <div id="delivery-profile" hidden>
-        <form class="preference-block" id="delivery-form">
+      <form class="preference-block" id="schedule-form" data-profile-backed inert aria-busy="true">
+        <h2 class="preference-block-title">Daily schedule</h2>
+        <div class="group">
+          <div class="row">
+            <span class="row-name"><label for="delivery-hour">Send at</label><small>Used by every enabled delivery method</small></span>
+            <span class="pick"><select id="delivery-hour"></select></span>
+          </div>
+          <div class="row">
+            <span class="row-name"><label for="time-zone">Time zone</label></span>
+            <span class="pick"><select id="time-zone"></select></span>
+          </div>
+        </div>
+        <div class="sheet-actions"><button class="action" type="submit">Save schedule</button></div>
+        <p class="profile-message" id="schedule-message" aria-live="polite"></p>
+      </form>
+
+      <div id="delivery-profile">
+        <form class="preference-block" id="delivery-form" data-profile-backed inert aria-busy="true">
           <h2 class="preference-block-title">Email</h2>
           <div class="group">
+            <div class="row" id="profile-email-row">
+              <label class="row-name" for="profile-email">Your email<small>Saves your place and delivery settings</small></label>
+              <input id="profile-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" />
+            </div>
             <button class="row" id="daily-email-row" type="button" role="switch" aria-checked="false">
-              <span class="row-name">Daily email</span>
+              <span class="row-name">Daily email<small id="email-plan-summary">Nothing scheduled</small></span>
               <span class="switch" aria-hidden="true"><i></i></span>
             </button>
-            <div class="row">
-              <span class="row-name"><label for="delivery-hour">Send at</label></span>
-              <span class="pick"><select id="delivery-hour"></select></span>
-            </div>
-            <div class="row">
-              <span class="row-name"><label for="time-zone">Time zone</label></span>
-              <span class="pick"><select id="time-zone"></select></span>
-            </div>
             <div class="row">
               <span class="row-name"><label for="email-content">Contents</label></span>
               <span class="pick"><select id="email-content">
@@ -56,7 +62,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
           <p class="profile-message" id="delivery-message" aria-live="polite"></p>
         </form>
 
-        <form class="preference-block" id="kindle-form">
+        <form class="preference-block" id="kindle-form" data-profile-backed inert aria-busy="true">
           <h2 class="preference-block-title">Kindle</h2>
           <div class="group">
             <div id="kindle-addresses"></div>
@@ -66,7 +72,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
               <button class="kindle-address-action" id="kindle-add" type="button">Add</button>
             </div>
             <button class="row" id="kindle-enabled-row" type="button" role="switch" aria-checked="false">
-              <span class="row-name">Daily Kindle delivery</span>
+              <span class="row-name">Daily Kindle delivery<small id="kindle-plan-summary">Nothing scheduled</small></span>
               <span class="switch" aria-hidden="true"><i></i></span>
             </button>
             <button class="row" id="kindle-confirmed-row" type="button" role="switch" aria-checked="false">
@@ -87,11 +93,11 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         </form>
       </div>
 
-      <section class="preference-block" id="notify-section" hidden>
+      <section class="preference-block" id="notify-section">
         <h2 class="preference-block-title">Push notifications</h2>
         <div class="group" id="notify-controls" hidden>
           <button class="row" id="notify-row" type="button" role="switch" aria-checked="false" hidden>
-            <span class="row-name">Daily notification</span>
+            <span class="row-name">Daily notification<small id="push-plan-summary">Nothing scheduled</small></span>
             <span class="switch" aria-hidden="true"><i></i></span>
           </button>
           <button class="row" id="notify-test" type="button" hidden>
@@ -104,97 +110,66 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       </section>
     </section>
 
-    <!-- A complete edition belongs to this installed device, not to an email
-         profile. Keep it outside profile-rest so an anonymous reader can use
-         and remove offline text too. -->
-    <section class="preference-section" id="offline-section" hidden>
-      <p class="group-label">Offline reading</p>
+    <!-- Downloads belong to this installed device, not to an email profile,
+         so an anonymous reader can use and remove them too. -->
+    <section class="preference-section" id="offline-section">
+      <p class="group-label">Downloads</p>
       <!-- Nine editions is a long shelf to leave open on a page nobody came
            here to scroll. Closed, the summary says what is on the device. -->
       <details class="preference-block preference-disclosure" id="offline-details">
         <summary>
-          <h2 class="disclosure-name">Downloaded versions<small id="offline-summary">Nothing downloaded yet</small></h2>
+          <h2 class="disclosure-name">Bible text<small id="offline-summary">Checking this device…</small></h2>
           <span class="list-caret" aria-hidden="true"></span>
         </summary>
         <div class="disclosure-body">
           <div class="group offline-editions" id="offline-editions"></div>
-          <p class="group-note">Downloaded text stays on this device and keeps the daily reading available without a connection.</p>
+          <p class="group-note" id="offline-note">Complete editions stay on this device and keep the daily reading available without a connection.</p>
         </div>
       </details>
       <!-- Outside the fold: a download runs for minutes and the reader may
            well close the shelf while it does. Progress and failure have to
            keep speaking from somewhere that stays in the page. -->
       <p class="profile-message" id="offline-message" aria-live="polite"></p>
-    </section>
 
-    <div id="profile-rest" hidden>
-      <!-- The same compact choices used during onboarding. -->
-      <section class="preference-section">
-        <p class="group-label">Reading</p>
-        <div class="preference-choice">
-          <div class="sheet-block-label">Version</div>
-          <div class="option-card">
-            <div class="tiles" id="translation-options" role="radiogroup" aria-label="Bible version">
-              {TRANSLATION_OPTIONS.map((option) => (
-                <label class="chip">
-                  <input type="radio" name="preference-translation" value={option.value} data-note={`${option.name} — ${option.note}.`} />
-                  <span class="chip-face">{option.short}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-          <p class="chip-note" id="translation-note"></p>
-        </div>
-
-        <div class="preference-choice">
-          <div class="sheet-block-label">Typeface</div>
-          <div class="option-card">
-            <div class="tiles tiles--faces" id="font-options" role="radiogroup" aria-label="Reading typeface">
-              {FONT_OPTIONS.map((option) => (
-                <label class="chip chip-font" data-value={option.value}>
-                  <input type="radio" name="preference-font" value={option.value} />
-                  <span class="chip-face">{option.name}</span>
-                </label>
-              ))}
-            </div>
+      <section class="preference-block offline-audio" id="preferences-offline-audio" aria-labelledby="preferences-offline-audio-title" data-state="unavailable">
+        <div class="offline-audio-head">
+          <div>
+            <h2 class="preference-block-title" id="preferences-offline-audio-title">Today’s audio</h2>
+            <strong id="preferences-offline-audio-summary" role="status" aria-live="polite">Checking availability…</strong>
           </div>
         </div>
-        <p class="profile-message" id="reading-message" aria-live="polite"></p>
+        <p id="preferences-offline-audio-detail">Today’s chapters stay on this device until you remove them.</p>
+        <progress id="preferences-offline-audio-progress" max="1" value="0" aria-label="Audio download progress" hidden></progress>
+        <div class="offline-audio-actions">
+          <button class="action" id="preferences-offline-audio-primary" type="button" disabled>Download unavailable</button>
+          <button class="text-button" id="preferences-offline-audio-secondary" type="button" hidden>Cancel</button>
+        </div>
       </section>
-
-      <form class="preference-section" id="rotation-form">
-        <p class="group-label">Progress</p>
-        <div class="group" id="rotation-fields"></div>
-        <div class="sheet-actions">
-          <button class="action" type="submit">Save progress</button>
-        </div>
-        <p class="profile-message" id="rotation-message" aria-live="polite"></p>
-      </form>
-    </div>
+    </section>
   </main>
 </BaseLayout>
 
 <script>
   import {
-    PREFERENCES_EVENT, TRANSLATION_CHANGED_EVENT, announcePreferences, applyFont, byId,
-    detectedTimeZone, escapeHtml, hourLabel, jsonBody, saveProfilePreference, selectById, syncChipNote, timeZones,
+    byId, detectedTimeZone, escapeHtml, hourLabel, jsonBody, selectById, timeZones,
     zoneCity, zoneRegion,
-    type FontPreference, type PreferenceSync, type Profile, type TranslationPreference,
+    type Profile, type ReadingsPayload, type TranslationPreference,
   } from "../client/shared";
   import {
     currentSubscription, disablePush, enablePush, markOffered, pushState, registerSubscription, standalone,
   } from "../client/push";
-  import { invalidateReadingSnapshots } from "../client/reading-cache";
+  import { invalidateReadingSnapshots, rotateReadingCacheScope } from "../client/reading-cache";
   import {
     downloadEdition, formatMegabytes, installedEditions, loadOfflineManifest, removeEdition,
     type InstalledEdition, type OfflineManifest,
   } from "../client/offline-bible";
+  import { createOfflineAudioDownloads } from "../client/offline-audio";
   import { TRANSLATIONS, TRANSLATION_IDS } from "../translations";
 
   const profileCopy = byId<HTMLElement>("profile-copy");
-  const signedOut = byId<HTMLElement>("signed-out");
-  const deliveryProfile = byId<HTMLElement>("delivery-profile");
-  const profileRest = byId<HTMLElement>("profile-rest");
+  const profileLoadState = byId<HTMLElement>("profile-load-state");
+  const profileLoadMessage = byId<HTMLElement>("profile-load-message");
+  const profileLoadRetry = byId<HTMLButtonElement>("profile-load-retry");
   const notifySection = byId<HTMLElement>("notify-section");
   const notifyControls = byId<HTMLElement>("notify-controls");
   const notifyNote = byId<HTMLElement>("notify-note");
@@ -202,15 +177,15 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const notifyTest = byId<HTMLButtonElement>("notify-test");
   const notifyMessage = byId<HTMLElement>("notify-message");
   const deliveryForm = byId<HTMLFormElement>("delivery-form");
+  const scheduleForm = byId<HTMLFormElement>("schedule-form");
+  const scheduleMessage = byId<HTMLElement>("schedule-message");
   const dailyEmailRow = byId<HTMLButtonElement>("daily-email-row");
+  const profileEmailRow = byId<HTMLElement>("profile-email-row");
+  const profileEmail = byId<HTMLInputElement>("profile-email");
   const deliveryHour = selectById("delivery-hour");
   const timeZone = selectById("time-zone");
   const emailContent = selectById("email-content");
   const deliveryMessage = byId<HTMLElement>("delivery-message");
-  const translationOptions = byId<HTMLElement>("translation-options");
-  const translationNote = byId<HTMLElement>("translation-note");
-  const fontOptions = byId<HTMLElement>("font-options");
-  const readingMessage = byId<HTMLElement>("reading-message");
   const kindleForm = byId<HTMLFormElement>("kindle-form");
   const kindleEmail = byId<HTMLInputElement>("kindle-email");
   const kindleAddressesList = byId<HTMLElement>("kindle-addresses");
@@ -221,18 +196,54 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   const kindleSenderNote = byId<HTMLElement>("kindle-sender-note");
   const kindleMessage = byId<HTMLElement>("kindle-message");
   const kindleTest = byId<HTMLButtonElement>("kindle-test");
-  const rotationForm = byId<HTMLFormElement>("rotation-form");
-  const rotationFields = byId<HTMLElement>("rotation-fields");
-  const rotationMessage = byId<HTMLElement>("rotation-message");
-  const offlineSection = byId<HTMLElement>("offline-section");
+  const emailPlanSummary = byId<HTMLElement>("email-plan-summary");
+  const kindlePlanSummary = byId<HTMLElement>("kindle-plan-summary");
+  const pushPlanSummary = byId<HTMLElement>("push-plan-summary");
   const offlineEditions = byId<HTMLElement>("offline-editions");
   const offlineMessage = byId<HTMLElement>("offline-message");
   const offlineSummary = byId<HTMLElement>("offline-summary");
+  const offlineNote = byId<HTMLElement>("offline-note");
 
   let activeTranslation: TranslationPreference | null = null;
   let offlineManifest: OfflineManifest | null = null;
   let offlineInstalled: InstalledEdition[] = [];
   let offlineBusy: TranslationPreference | null = null;
+  let currentProfile: Profile | null = null;
+  let refreshOfflineAudio: () => Promise<void> = async () => undefined;
+
+  const profileBackedForms = [scheduleForm, deliveryForm, kindleForm];
+  let profileBackedReady = false;
+  const syncProfileBackedForm = (form: HTMLFormElement): void => {
+    const saving = Boolean(form.querySelector('[data-saving="true"]'));
+    form.toggleAttribute("inert", !profileBackedReady);
+    form.setAttribute("aria-busy", String(!profileBackedReady || saving));
+    for (const control of Array.from(form.querySelectorAll<HTMLElement>("input, select, button"))) {
+      const saveInFlight = control.dataset.saving === "true";
+      const field = control as HTMLInputElement | HTMLSelectElement | HTMLButtonElement;
+      if (!profileBackedReady) {
+        // Keep each control's own availability (notably Kindle prerequisites)
+        // so lifting the profile gate does not flatten its domain state.
+        // A saving button is transiently disabled by this module; the profile
+        // gate must remember its underlying enabled state, not that busy flag.
+        control.dataset.beforeProfileGate ??= String(saveInFlight ? false : field.disabled);
+        field.disabled = true;
+      } else if (control.dataset.beforeProfileGate !== undefined) {
+        field.disabled = control.dataset.beforeProfileGate === "true" || saveInFlight;
+        delete control.dataset.beforeProfileGate;
+      } else if (saveInFlight) {
+        field.disabled = true;
+      }
+    }
+  };
+  const setProfileBackedReady = (ready: boolean): void => {
+    profileBackedReady = ready;
+    for (const form of profileBackedForms) {
+      syncProfileBackedForm(form);
+    }
+  };
+  // The HTML is inert before this module executes; explicit disabled states
+  // keep automation and assistive technology aligned while hydration waits.
+  setProfileBackedReady(false);
 
   /* What the closed row has to say for itself: which editions are on the
      device, what they cost, and whether any of them has fallen behind. */
@@ -255,8 +266,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   };
 
   const renderOfflineEditions = (): void => {
-    if (!standalone()) return;
-    offlineSection.hidden = false;
+    const installedApp = standalone();
     offlineEditions.innerHTML = TRANSLATION_IDS.map((id) => {
       const translation = TRANSLATIONS[id];
       const available = offlineManifest?.editions.find((edition) => edition.id === id);
@@ -267,19 +277,24 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         ? `${current ? "Downloaded" : "Update available"} · ${formatMegabytes(installed.expandedBytes)}`
         : available
           ? `${formatMegabytes(available.compressedBytes)} download`
-          : "Connect to download";
-      const label = busy ? "Working…" : installed && current ? "Remove" : installed ? "Update" : "Download";
+          : installedApp ? "Connect to download" : "Home Screen app required";
+      const label = !installedApp ? "Unavailable" : busy ? "Working…" : installed && current ? "Remove" : installed ? "Update" : "Download";
       return `<div class="row offline-edition-row">
         <span class="row-name">${escapeHtml(translation.name)}${id === activeTranslation ? "<small>Current reading version</small>" : ""}<small>${escapeHtml(detail)}</small></span>
-        <button class="offline-edition-action" type="button" data-offline-edition="${id}"${busy || (!installed && !available) ? " disabled" : ""}>${label}</button>
+        <button class="offline-edition-action" type="button" data-offline-edition="${id}"${!installedApp || busy || (!installed && !available) ? " disabled" : ""}>${label}</button>
       </div>`;
     }).join("");
-    offlineSummary.textContent = offlineSummaryLine();
+    offlineSummary.textContent = installedApp ? offlineSummaryLine() : "Available in the Home Screen app";
+    offlineNote.textContent = installedApp
+      ? "Complete editions stay on this device and keep the daily reading available without a connection."
+      : "Add Read the Bible to your Home Screen and open it there to download complete text editions.";
   };
 
   const refreshOfflineEditions = async (): Promise<void> => {
-    if (!standalone()) return;
-    offlineSection.hidden = false;
+    if (!standalone()) {
+      renderOfflineEditions();
+      return;
+    }
     const [manifest, installed] = await Promise.all([
       loadOfflineManifest().catch(() => null),
       installedEditions(),
@@ -415,20 +430,17 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   };
 
   function renderProfile(profile: Profile): void {
+    currentProfile = profile;
+    const deliveryPlan = profile.plan?.shortName ?? "Nothing scheduled";
+    emailPlanSummary.textContent = deliveryPlan;
+    kindlePlanSummary.textContent = deliveryPlan;
+    pushPlanSummary.textContent = deliveryPlan;
     hasKindleSender = Boolean(profile.kindleSender);
     activeTranslation = profile.translationPreference;
     renderOfflineEditions();
-    if (!profile.email) {
-      profileCopy.textContent = "You have not saved a profile yet.";
-      signedOut.hidden = false;
-      deliveryProfile.hidden = true;
-      profileRest.hidden = true;
-      return;
-    }
-    signedOut.hidden = true;
-    deliveryProfile.hidden = false;
-    profileRest.hidden = false;
-    profileCopy.textContent = profile.email;
+    profileCopy.textContent = profile.email ?? "Add an email if you want the reading delivered to your inbox.";
+    profileEmailRow.hidden = Boolean(profile.email);
+    if (profile.email) profileEmail.value = profile.email;
 
     setOn(dailyEmailRow, profile.emailsEnabled);
     emailContent.value = profile.emailContentPreference;
@@ -437,17 +449,6 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     // browser disagrees, the reader's own zone is a better starting guess.
     timeZone.value = profile.timeZone;
     if (!timeZone.value) timeZone.value = detectedTimeZone();
-
-    // These are the same two choices offered during onboarding. The face also
-    // applies immediately so the tiles answer the tap on this page.
-    applyFont(profile.fontPreference);
-    checkChoice(translationOptions, profile.translationPreference);
-    checkChoice(fontOptions, profile.fontPreference);
-    syncChipNote(translationOptions, translationNote);
-    announcePreferences({
-      fontPreference: profile.fontPreference,
-      translationPreference: profile.translationPreference,
-    });
 
     kindleAddresses = [...profile.kindleAddresses];
     kindleEmail.value = "";
@@ -465,27 +466,31 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
       kindleSenderNote.textContent = "Kindle delivery is not available yet; you can still save the address.";
     }
 
-    rotationFields.innerHTML = profile.lists.map((list) => {
-      const options = list.options.map((option) =>
-        `<option value="${option.position}"${option.position === list.position ? " selected" : ""}>${escapeHtml(option.reference)}</option>`).join("");
-      return `<div class="row">
-        <span class="row-number">${String(list.id).padStart(2, "0")}</span>
-        <span class="row-name">${escapeHtml(list.name)}</span>
-        <span class="pick"><select aria-label="Where ${escapeHtml(list.name)} starts" data-list-id="${list.id}">${options}</select></span>
-      </div>`;
-    }).join("");
     syncPicks();
   }
 
-  async function loadProfile(): Promise<void> {
+  async function loadProfile(): Promise<boolean> {
+    setProfileBackedReady(false);
+    profileLoadRetry.disabled = true;
     try {
-      const response = await fetch("/api/profile");
+      const response = await fetch("/api/profile", { cache: "no-store" });
       if (!response.ok) throw new Error("Unable to load the profile");
-      renderProfile(await response.json() as Profile);
+      const profile = await response.json() as Profile;
+      setProfileBackedReady(true);
+      renderProfile(profile);
+      profileLoadState.hidden = true;
+      return true;
     } catch {
-      profileCopy.textContent = "Your profile could not be loaded. Check your connection and refresh.";
+      currentProfile = null;
+      profileLoadMessage.textContent = "Delivery settings could not be loaded. Check your connection and try again.";
+      profileLoadState.hidden = false;
+      return false;
+    } finally {
+      profileLoadRetry.disabled = false;
     }
   }
+
+  profileLoadRetry.addEventListener("click", () => { void loadProfile(); });
 
   const saving = async (
     button: HTMLButtonElement,
@@ -494,7 +499,10 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     run: () => Promise<string>,
   ): Promise<void> => {
     const original = button.textContent;
-    button.disabled = true;
+    const form = button.form;
+    button.dataset.saving = "true";
+    if (form && profileBackedForms.includes(form)) syncProfileBackedForm(form);
+    else button.disabled = true;
     button.textContent = label;
     message.textContent = "";
     try {
@@ -502,87 +510,67 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     } catch {
       message.textContent = "That could not be saved. Check your connection and try again.";
     } finally {
-      button.disabled = false;
+      delete button.dataset.saving;
+      if (form && profileBackedForms.includes(form)) {
+        if (profileBackedReady) button.disabled = false;
+        syncProfileBackedForm(form);
+      } else button.disabled = false;
       button.textContent = original;
     }
   };
 
-  // ---------------------------------------------------------------------------
-  // Reading — the same compact version and typeface choices as onboarding
-  // ---------------------------------------------------------------------------
-
-  const checkChoice = (group: HTMLElement, value: string): void => {
-    const input = group.querySelector<HTMLInputElement>(`input[value="${value}"]`);
-    if (input) input.checked = true;
-  };
-
-  const saveReadingPreference = async (body: PreferenceSync, saved: string): Promise<boolean> => {
-    readingMessage.textContent = "Saving…";
-    try {
-      const response = await saveProfilePreference(body);
-      readingMessage.textContent = response.ok ? saved : "That could not be saved.";
-      if (response.ok && (body.translationPreference || body.fontPreference)) {
-        await invalidateReadingSnapshots(true);
-      }
-      if (response.ok && body.translationPreference) {
-        activeTranslation = body.translationPreference;
-        renderOfflineEditions();
-        dispatchEvent(new Event(TRANSLATION_CHANGED_EVENT));
-      }
-      return response.ok;
-    } catch {
-      readingMessage.textContent = "That could not be saved.";
-      return false;
-    }
-  };
-
-  translationOptions.addEventListener("change", (event) => {
-    const value = (event.target as HTMLInputElement).value as TranslationPreference;
-    syncChipNote(translationOptions, translationNote);
-    void saveReadingPreference({ translationPreference: value }, "Version saved.").then((saved) => {
-      if (saved) announcePreferences({ translationPreference: value });
-    });
-  });
-
-  fontOptions.addEventListener("change", (event) => {
-    const value = (event.target as HTMLInputElement).value as FontPreference;
-    applyFont(value);
-    announcePreferences({ fontPreference: value });
-    void saveReadingPreference({ fontPreference: value }, "Typeface saved.");
-  });
-
-  // Keep these controls in step with changes made during onboarding or in Aa.
-  addEventListener(PREFERENCES_EVENT, (event) => {
-    const detail = (event as CustomEvent<PreferenceSync>).detail;
-    if (detail?.translationPreference) {
-      activeTranslation = detail.translationPreference;
-      checkChoice(translationOptions, detail.translationPreference);
-      syncChipNote(translationOptions, translationNote);
-      renderOfflineEditions();
-    }
-    if (detail?.fontPreference) checkChoice(fontOptions, detail.fontPreference);
-  });
-
   deliveryForm.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!currentProfile) return;
     const button = deliveryForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     void saving(button, deliveryMessage, "Saving…", async () => {
+      const wantedEnabled = isOn(dailyEmailRow);
+      const wantedContent = emailContent.value;
+      if (!currentProfile?.email) {
+        const identityResponse = await fetch("/api/profile", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: profileEmail.value, timeZone: timeZone.value }),
+        });
+        const identity = await jsonBody(identityResponse);
+        if (!identityResponse.ok) return identity.error || "Enter a valid email address.";
+        await rotateReadingCacheScope();
+        if (!await loadProfile()) return "Your email was saved, but delivery settings could not be reloaded. Try again.";
+        await refreshOfflineAudio();
+        setOn(dailyEmailRow, wantedEnabled);
+        emailContent.value = wantedContent;
+      }
       const response = await fetch("/api/profile/email", {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          enabled: isOn(dailyEmailRow),
-          contentPreference: emailContent.value,
-          timeZone: timeZone.value,
-          deliveryHour: Number(deliveryHour.value),
+          enabled: wantedEnabled,
+          contentPreference: wantedContent,
         }),
       });
       const data = await jsonBody(response);
       if (!response.ok) return data.error || "Your delivery settings could not be saved.";
       await invalidateReadingSnapshots();
-      return isOn(dailyEmailRow)
-        ? `Saved. Your reading arrives at ${hourLabel(Number(deliveryHour.value))} in ${zoneCity(timeZone.value)}.`
+      return wantedEnabled
+        ? `Saved. Your reading arrives at ${hourLabel(Number(deliveryHour.value))}.`
         : "Saved. Daily email is off.";
+    });
+  });
+
+  scheduleForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!currentProfile) return;
+    const button = scheduleForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    void saving(button, scheduleMessage, "Saving…", async () => {
+      const response = await fetch("/api/profile/schedule", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ timeZone: timeZone.value, deliveryHour: Number(deliveryHour.value) }),
+      });
+      const data = await jsonBody(response);
+      if (!response.ok) return data.error || "Your schedule could not be saved.";
+      await invalidateReadingSnapshots();
+      return `Saved for ${hourLabel(Number(deliveryHour.value))} in ${zoneCity(timeZone.value)}.`;
     });
   });
 
@@ -617,6 +605,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
   kindleForm.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!currentProfile) return;
     if (!addKindleAddress()) return;
     const button = kindleForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     void saving(button, kindleMessage, "Saving…", async () => {
@@ -647,25 +636,6 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
     } finally {
       syncKindleTest();
     }
-  });
-
-  rotationForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const button = rotationForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    const positions = Array.from(rotationFields.querySelectorAll("select"))
-      .map((select) => Number((select as HTMLSelectElement).value));
-    void saving(button, rotationMessage, "Saving…", async () => {
-      const response = await fetch("/api/profile/positions", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ positions }),
-      });
-      const data = await jsonBody(response);
-      if (!response.ok) return data.error || "Your progress could not be saved.";
-      await invalidateReadingSnapshots(true);
-      await loadProfile();
-      return "Progress saved.";
-    });
   });
 
   // ---------------------------------------------------------------------------
@@ -770,5 +740,32 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   // happens on load, and the profile should not queue behind it.
   void renderNotifications();
   void refreshOfflineEditions();
+  const audioElements = {
+    root: byId<HTMLElement>("preferences-offline-audio"),
+    summary: byId<HTMLElement>("preferences-offline-audio-summary"),
+    detail: byId<HTMLElement>("preferences-offline-audio-detail"),
+    progress: byId<HTMLProgressElement>("preferences-offline-audio-progress"),
+    primary: byId<HTMLButtonElement>("preferences-offline-audio-primary"),
+    secondary: byId<HTMLButtonElement>("preferences-offline-audio-secondary"),
+  };
+  if (standalone()) {
+    const audioDownloads = createOfflineAudioDownloads(audioElements);
+    refreshOfflineAudio = async () => {
+      try {
+        const response = await fetch("/api/readings", { cache: "no-store" });
+        if (!response.ok) throw new Error("readings unavailable");
+        const data = await response.json() as ReadingsPayload;
+        await audioDownloads.sync(data.date, data.dateLabel, data.translation, data.readings);
+      } catch {
+        audioElements.summary.textContent = "Today’s audio could not be checked";
+        audioElements.detail.textContent = "Reconnect and reload Preferences to manage today’s audio.";
+      }
+    };
+    void refreshOfflineAudio();
+  } else {
+    audioElements.summary.textContent = "Available in the Home Screen app";
+    audioElements.detail.textContent = "Add Read the Bible to your Home Screen and open it there to download today’s audio.";
+    audioElements.primary.textContent = "Unavailable";
+  }
   await loadProfile();
 </script>

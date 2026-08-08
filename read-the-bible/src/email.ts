@@ -14,6 +14,9 @@ export type EmailReading = {
 
 type EmailContent = {
   dateLabel: string;
+  planName: string;
+  planDay: number;
+  totalDays: number | null;
   readings: EmailReading[];
   appUrl: string;
   fontPreference: FontPreference;
@@ -56,15 +59,16 @@ const escapeHtml = (value: string): string => value
 
 const pad = (value: number): string => String(value).padStart(2, "0");
 
-export function readingEmail({ dateLabel, readings, appUrl, fontPreference, translation, contentPreference }: EmailContent): { subject: string; text: string; html: string } {
+export function readingEmail({ dateLabel, planName, planDay, totalDays, readings, appUrl, fontPreference, translation, contentPreference }: EmailContent): { subject: string; text: string; html: string } {
   const full = contentPreference === "full";
   const readingFace = EMAIL_READING[fontPreference];
   const readingStyle = `font-family:${readingFace.family};font-size:${readingFace.size}px;line-height:31px;`;
 
-  const references = readings.map((reading) => `${pad(reading.listId)}  ${reading.reference}`).join("\n");
+  const dayContext = `Day ${planDay}${totalDays === null ? "" : ` of ${totalDays}`}`;
+  const references = readings.map((reading) => `${reading.listName}  ${reading.reference}`).join("\n");
   const fullText = readings.map((reading) => {
     const verses = reading.verses.map((verse) => `${verse.verse} ${verse.text}`).join(" ");
-    return `${pad(reading.listId)}  ${reading.listName}\n${reading.reference} · ${translation.shortName}\n\n${verses}`;
+    return `${reading.listName}\n${reading.reference} · ${translation.shortName}\n\n${verses}`;
   }).join("\n\n---\n\n");
 
   // The day's ten, as the grouped rows the app is made of. Radius needs
@@ -73,7 +77,7 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
   const rows = readings.map((reading, index) => {
     const divider = index === 0 ? "" : `border-top:1px solid ${RULE};`;
     return `<tr>
-      <td class="cell" style="${divider}width:44px;padding:14px 0 14px 16px;vertical-align:top;color:${FAINT};font-size:12px;font-variant-numeric:tabular-nums;">${pad(reading.listId)}</td>
+      <td class="cell" style="${divider}width:44px;padding:14px 0 14px 16px;vertical-align:top;color:${FAINT};font-size:12px;font-variant-numeric:tabular-nums;">${pad(index + 1)}</td>
       <td class="cell" style="${divider}padding:14px 16px 14px 0;vertical-align:top;font-size:15px;">${escapeHtml(reading.reference)}<div style="color:${FAINT};font-size:12px;line-height:17px;">${escapeHtml(reading.listName)}</div></td>
     </tr>`;
   }).join("");
@@ -83,7 +87,7 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
       `<span><span style="font-family:${UI_FONT};color:${FAINT};font-size:11px;vertical-align:.16em;margin-right:4px;">${verse.verse}</span>${escapeHtml(verse.text)}</span>`,
     ).join(" ");
     return `<div style="margin-top:${index === 0 ? 34 : 44}px;${index === 0 ? "" : `padding-top:34px;border-top:1px solid ${RULE};`}">
-      <div style="${CAPTION}">List ${pad(reading.listId)} · ${escapeHtml(reading.listName)}</div>
+      <div style="${CAPTION}">${escapeHtml(reading.listName)}</div>
       <div style="margin:8px 0 4px;font-size:22px;font-weight:600;letter-spacing:-.02em;">${escapeHtml(reading.reference)}</div>
       <div style="margin-bottom:22px;color:${FAINT};font-size:13px;">Chapter ${index + 1} of ${readings.length} · ${escapeHtml(translation.name)}</div>
       <div style="${readingStyle}">${verses}</div>
@@ -103,8 +107,8 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
   return {
     subject: `Read the Bible — ${dateLabel} · ${translation.shortName}`,
     text: full
-      ? `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\n${fullText}\n\nOpen it on the site: ${appUrl}`
-      : `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n\nToday's ten\n\n${references}\n\nOpen today's reading: ${appUrl}`,
+      ? `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n${planName} · ${dayContext}\n\n${fullText}\n\nOpen it on the site: ${appUrl}`
+      : `READ THE BIBLE\n${dateLabel.toUpperCase()} · ${translation.shortName}\n${planName} · ${dayContext}\n\nToday's reading\n\n${references}\n\nOpen today's reading: ${appUrl}`,
     html: `<!doctype html>
 <html lang="en">
 <head>
@@ -124,9 +128,9 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
       </tr>
     </table>
 
-    <div style="margin-top:30px;${CAPTION}">Today</div>
-    <div class="title" style="margin:14px 0 8px;font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.025em;">${full ? "Today’s reading, in full." : "Ten chapters, ready when you are."}</div>
-    <div style="color:${MUTED};">One chapter from each of the ten lists${full ? ", all of it below" : ""}. Tomorrow’s ten begin at midnight where you are.</div>
+    <div style="margin-top:30px;${CAPTION}">${escapeHtml(planName)} · ${dayContext}</div>
+    <div class="title" style="margin:14px 0 8px;font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.025em;">${full ? "Today’s reading, in full." : "Today’s reading is ready."}</div>
+    <div style="color:${MUTED};">${readings.length} ${readings.length === 1 ? "chapter" : "chapters"}${full ? ", all of it below" : ""}. The next reading begins at midnight where you are.</div>
 
     ${body}
 
@@ -137,5 +141,14 @@ export function readingEmail({ dateLabel, readings, appUrl, fontPreference, tran
   </div>
 </body>
 </html>`,
+  };
+}
+
+export function completionEmail(planName: string, appUrl: string): { subject: string; text: string; html: string } {
+  const subject = `You finished ${planName}`;
+  return {
+    subject,
+    text: `READ THE BIBLE\n\nYou finished ${planName}.\n\nYour daily reading is paused until you choose another plan.\n\nChoose a plan: ${appUrl}`,
+    html: `<!doctype html><html lang="en"><body style="margin:0;background:#fff;color:${INK};font-family:${UI_FONT};"><div style="max-width:600px;margin:0 auto;padding:32px 24px 56px"><div style="${CAPTION}">Plan complete</div><h1 style="font-size:28px;line-height:1.2">You finished ${escapeHtml(planName)}.</h1><p style="color:${MUTED};line-height:24px">Your daily reading is paused until you choose another plan.</p><p style="margin-top:28px"><a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:13px 22px;border-radius:22px;background:${INK};color:#fff;text-decoration:none">Choose a plan</a></p></div></body></html>`,
   };
 }

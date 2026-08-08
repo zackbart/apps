@@ -12,21 +12,23 @@ interface Props {
   title?: string;
   /** Id for the quiet line opposite the title, written by the caller. */
   metaId?: string;
-  /** The hairline that fills across the top, for sheets with steps. */
-  progress?: boolean;
+  /** A row of dots under the handle, for a sheet that walks through steps. */
+  steps?: boolean;
+  /** Push the page behind back the way an iOS presenting view does. Only the
+      day's ten asks for this: it is the one sheet that is a second view of
+      the page underneath rather than a conversation over it. */
+  recede?: boolean;
 }
 
-const { id, label, title, metaId, progress = false } = Astro.props;
+const { id, label, title, metaId, steps = false, recede = false } = Astro.props;
 ---
-<div class="sheet-root" id={id} hidden>
+<div class="sheet-root" id={id} hidden data-recede={recede ? "" : undefined}>
   <div class="sheet-scrim" data-sheet-scrim></div>
   <section class="sheet" role="dialog" aria-modal="true" aria-label={label} tabindex="-1" data-sheet-panel>
     <div class="sheet-head" data-sheet-grip>
       <span class="sheet-handle" aria-hidden="true"></span>
-      {progress && (
-        <div class="sheet-progress" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-sheet-progress>
-          <span class="sheet-progress-fill"></span>
-        </div>
+      {steps && (
+        <div class="sheet-dots" role="progressbar" aria-label="Setup progress" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1" data-sheet-dots></div>
       )}
     </div>
     {title && (

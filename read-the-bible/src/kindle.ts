@@ -6,6 +6,9 @@ type KindleDocumentInput = {
   dateLabel: string;
   readings: EmailReading[];
   translation: TranslationDetails;
+  planName: string;
+  planDay: number;
+  totalDays: number | null;
 };
 
 const escapeHtml = (value: string): string => value
@@ -16,23 +19,21 @@ const escapeHtml = (value: string): string => value
 
 const slug = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-const pad = (value: number): string => String(value).padStart(2, "0");
-
-export function kindleDocument({ date, dateLabel, readings, translation }: KindleDocumentInput): { filename: string; title: string; html: string } {
+export function kindleDocument({ date, dateLabel, readings, translation, planName, planDay, totalDays }: KindleDocumentInput): { filename: string; title: string; html: string } {
   const title = `Read the Bible — ${dateLabel} — ${translation.shortName}`;
-  const contents = readings.map((reading) =>
-    `<li><a href="#list-${reading.listId}">${pad(reading.listId)} · ${escapeHtml(reading.reference)}</a> <span class="muted">${escapeHtml(reading.listName)}</span></li>`,
+  const contents = readings.map((reading, index) =>
+    `<li><a href="#reading-${index + 1}">${escapeHtml(reading.reference)}</a> <span class="muted">${escapeHtml(reading.listName)}</span></li>`,
   ).join("\n");
   const chapters = readings.map((reading, index) => {
     const verses = reading.verses.map((verse) =>
       `<span class="verse"><sup>${verse.verse}</sup> ${escapeHtml(verse.text)}</span>`,
     ).join(" ");
-    return `<section id="list-${reading.listId}">
-      <p class="muted">List ${pad(reading.listId)} · ${escapeHtml(reading.listName)}</p>
+    return `<section id="reading-${index + 1}">
+      <p class="muted">${escapeHtml(reading.listName)}</p>
       <h2>${escapeHtml(reading.reference)}</h2>
       <p class="muted">Chapter ${index + 1} of ${readings.length} · ${escapeHtml(translation.shortName)}</p>
       <p class="chapter">${verses}</p>
-      <p class="back"><a href="#contents">Back to today’s ten</a></p>
+      <p class="back"><a href="#contents">Back to today’s reading</a></p>
     </section>`;
   }).join("\n");
 
@@ -65,8 +66,8 @@ export function kindleDocument({ date, dateLabel, readings, translation }: Kindl
   </style>
 </head>
 <body>
-  <header><h1>Read the Bible</h1><p class="date muted">${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}</p></header>
-  <nav id="contents" aria-label="Contents"><h2>Today’s ten</h2><ol>${contents}</ol></nav>
+  <header><h1>Read the Bible</h1><p class="date muted">${escapeHtml(dateLabel)} · ${escapeHtml(translation.shortName)}<br>${escapeHtml(planName)} · Day ${planDay}${totalDays === null ? "" : ` of ${totalDays}`}</p></header>
+  <nav id="contents" aria-label="Contents"><h2>Today’s reading</h2><ol>${contents}</ol></nav>
   <main>${chapters}</main>
   <p class="source">${escapeHtml(translation.name)}. ${escapeHtml(translation.note)}</p>
 </body>

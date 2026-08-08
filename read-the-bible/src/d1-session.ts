@@ -154,7 +154,10 @@ export async function withD1Session(
 ): Promise<Response> {
   const priorBookmark = cookieValue(request);
   const fallback = start === "primary" ? "first-primary" : "first-unconstrained";
-  const constraint = priorBookmark ?? fallback;
+  // Mutations must read current primary state before computing a guarded D1
+  // batch. A prior bookmark is only a lower bound and may still be served by a
+  // lagging replica, so it is useful only for replica-eligible requests.
+  const constraint = start === "primary" ? "first-primary" : priorBookmark ?? fallback;
   let session: D1DatabaseSession;
   try {
     session = database.withSession(constraint);
@@ -162,7 +165,7 @@ export async function withD1Session(
     // A hand-edited or corrupted cookie must not permanently brick the app.
     // Never retry a handler: a request may contain writes. Falling back is
     // safe only here, before the Session has executed any query.
-    if (!priorBookmark) throw error;
+    if (start === "primary" || !priorBookmark) throw error;
     session = database.withSession(fallback);
   }
   const trace: D1Trace = {

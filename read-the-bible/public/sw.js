@@ -1,3 +1,4 @@
+// Release: 2026-08-07-delivery-downloads
 // Read the Bible service worker. The installed shell is one atomic build: its
 // HTML and hashed assets switch together when a fully precached worker takes
 // over. Reader data and fonts have independent schema lifetimes: reading data
@@ -8,12 +9,13 @@
 // and cannot mix a new release into the active worker's shell.
 const SHELL_CACHE = "shell-__SHELL_VERSION__";
 const SHELL_VERSION = SHELL_CACHE.slice("shell-".length);
-const READING_CACHE = "reading-data-v1";
+const READING_CACHE = "reading-data-v2";
 const FONT_CACHE = "fonts-v1";
 const OFFLINE_AUDIO_CACHE = "audio-offline-v1";
 const OFFLINE_AUDIO_ASSET_VERSION = "__AUDIO_ASSET_VERSION__";
 const KNOWN_CACHES = new Set([SHELL_CACHE, READING_CACHE, FONT_CACHE, OFFLINE_AUDIO_CACHE]);
 const SHELL_PAGES = new Set(["/", "/about", "/preferences"]);
+const LEGACY_PAGE_REDIRECTS = new Map([["/plan", "/about"]]);
 
 // A post-build step replaces this array in dist/sw.js with the complete set of
 // emitted JS/CSS and metadata needed for first paint. Fonts are deliberately
@@ -237,6 +239,11 @@ self.addEventListener("fetch", (event) => {
   if (offlineAudioPath(url.pathname)) {
     event.respondWith((async () => await offlineAudioResponse(request) ?? fetch(request))());
   } else if (request.method === "GET" && request.mode === "navigate") {
+    const redirect = LEGACY_PAGE_REDIRECTS.get(url.pathname);
+    if (redirect) {
+      event.respondWith(Promise.resolve(Response.redirect(new URL(redirect, self.location.origin), 302)));
+      return;
+    }
     // Only static application pages are shell routes. Identity, reset, preview,
     // and unknown navigations must reach the Worker and must never fall back to
     // a cached page carrying the previous reader's local state.
@@ -271,7 +278,7 @@ self.addEventListener("push", (event) => {
     payload = {};
   }
   event.waitUntil(self.registration.showNotification(payload.title || "Today’s reading is ready", {
-    body: payload.body || "Ten chapters are waiting.",
+    body: payload.body || "Today’s reading is waiting.",
     icon: "/icons/icon-192.png",
     // Android alpha-masks the badge — it keeps the shape and throws the color
     // away — so the badge has to be the transparent-ground monochrome mark.

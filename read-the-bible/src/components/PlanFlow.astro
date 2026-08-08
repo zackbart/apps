@@ -1,0 +1,16 @@
+---
+import Sheet from "./Sheet.astro";
+import PlanCatalog from "./PlanCatalog.astro";
+---
+{/* The catalog flow About opens for plan details. The first visit used to borrow this
+    sheet mid-walkthrough; it has its own plan step now, so this is one thing
+    again. */}
+<Sheet id="plan-flow" label="Reading plans">
+  <div class="plan-flow-view" data-plan-view="catalog">
+    <div class="plan-flow-heading"><h2 tabindex="-1" data-plan-catalog-heading>Reading plans</h2><button class="text-button" type="button" data-plan-close>Done</button></div>
+    <PlanCatalog />
+  </div>
+  <div class="plan-flow-view" data-plan-view="detail" hidden></div>
+  <div class="plan-flow-view" data-plan-view="confirm" hidden></div>
+  <p class="profile-message plan-flow-message" data-plan-message aria-live="polite"></p>
+</Sheet>

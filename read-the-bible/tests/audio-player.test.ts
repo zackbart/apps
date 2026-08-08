@@ -7,6 +7,7 @@ import {
   findPlayableReadingIndex,
   parseAudioPositionStore,
 } from "../src/client/audio";
+import { chapterCountLabel } from "../src/client/offline-audio";
 import type { Reading } from "../src/client/shared";
 
 const playable = {
@@ -30,6 +31,17 @@ describe("audio queue navigation", () => {
   it("returns null when no playable chapter remains", () => {
     const readings = list([playable, null]);
     expect(findPlayableReadingIndex(readings, 1, 1)).toBeNull();
+  });
+});
+
+describe("active-day chapter copy", () => {
+  it.each([
+    [1, "1 chapter"],
+    [2, "2 chapters"],
+    [4, "4 chapters"],
+    [10, "10 chapters"],
+  ])("labels a %i-chapter day", (count, expected) => {
+    expect(chapterCountLabel(count)).toBe(expected);
   });
 });
 
@@ -301,5 +313,35 @@ describe("near-end audio prefetch", () => {
 
     harness.controller.resume();
     expect(harness.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats an A → B → A replacement as a fresh prefetch generation", async () => {
+    const harness = prefetchHarness();
+    harness.playback.active = true;
+    harness.controller.evaluate();
+    expect(harness.request).toHaveBeenCalledTimes(1);
+
+    harness.controller.suspend("chapter-changed");
+    expect(harness.requests[0].signal.aborted).toBe(true);
+    harness.setCandidate({
+      currentIdentity: "bsb/GEN/001.mp3",
+      nextIdentity: "bsb/EXO/001.mp3",
+      url: `/api/audio/${AUDIO_ASSET_VERSION}/bsb/EXO/001.mp3`,
+    });
+    harness.controller.resume();
+
+    expect(harness.request).toHaveBeenCalledTimes(2);
+    expect(harness.reports.at(-1)).toEqual({
+      reason: "fetching",
+      url: `/api/audio/${AUDIO_ASSET_VERSION}/bsb/EXO/001.mp3`,
+    });
+
+    harness.requests[0].pending.resolve();
+    await harness.requests[0].pending.promise;
+    expect(harness.reports.at(-1)?.reason).toBe("fetching");
+
+    harness.requests[1].pending.resolve();
+    await harness.requests[1].pending.promise;
+    expect(harness.reports.at(-1)?.reason).toBe("ready");
   });
 });

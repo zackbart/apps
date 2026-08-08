@@ -166,6 +166,9 @@ export function createAudioPrefetchController(options: AudioPrefetchControllerOp
   const suspend = (reason: AudioPrefetchReason): void => {
     suspended = true;
     cancel(reason);
+    // A replacement may return to the same queue (A → B → A). Attempts are
+    // scoped to the installed queue, not the lifetime of the page.
+    attempted.clear();
   };
 
   const resume = (): void => {
@@ -276,6 +279,12 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   let loadedUrl = "";
   let loadedPositionKey = "";
   let requestedPlay = false;
+  let queueGeneration = 0;
+  let queueReady = true;
+  const queueIdentity = (): string => readings().map((reading) =>
+    audioPositionIdentity(reading) ?? `unavailable:${reading.bookCode}:${reading.chapter}`
+  ).join("\n");
+  let renderedQueueIdentity = queueIdentity();
   // A thumb is on the scrubber. Held here rather than read off `:active`,
   // which a touch drag does not reliably report, and which is the difference
   // between the handle following the finger and it snapping back mid-drag.
@@ -297,7 +306,10 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   el.rate.setAttribute("aria-label", `Playback speed ${el.audio.playbackRate} times. Press to change.`);
 
   const activeReading = (): Reading | null =>
-    loadedIndex === null ? null : readings()[loadedIndex] ?? null;
+    !queueReady || loadedIndex === null ? null : readings()[loadedIndex] ?? null;
+
+  const currentQueue = (generation = queueGeneration): boolean =>
+    queueReady && generation === queueGeneration;
 
   const isPlaying = (): boolean => !el.audio.paused && !el.audio.ended;
 
@@ -388,18 +400,25 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     // button back to a play triangle.
     el.toggle.dataset.playing = String(playing);
     el.toggle.setAttribute("aria-label", playing ? "Pause audio" : "Play audio");
-    el.toggle.disabled = loading;
+    el.toggle.disabled = !queueReady || loading;
+    el.seek.disabled = !queueReady || el.seek.disabled;
+    el.back.disabled = !queueReady;
+    el.forward.disabled = !queueReady;
+    el.rate.disabled = !queueReady;
     el.panel.dataset.state = loading ? "loading" : playing ? "playing" : "paused";
 
+    el.listen.disabled = !queueReady || !list[displayIndex]?.audio;
     el.listen.setAttribute("aria-label", `Listen to today’s ${list.length} chapters, beginning with ${list[displayIndex]?.reference ?? "the current chapter"}`);
+    el.chapters.disabled = !queueReady;
     el.chapters.setAttribute("aria-label", `Choose from today’s ${list.length} chapters`);
     el.queueMeta.textContent = loadedIndex === null ? `${list.length} chapters` : `${loadedIndex + 1} of ${list.length}`;
 
-    el.previous.disabled = loadedIndex === null || findPlayableReadingIndex(list, loadedIndex - 1, -1) === null;
-    el.next.disabled = loadedIndex === null || findPlayableReadingIndex(list, loadedIndex + 1, 1) === null;
+    el.previous.disabled = !queueReady || loadedIndex === null || findPlayableReadingIndex(list, loadedIndex - 1, -1) === null;
+    el.next.disabled = !queueReady || loadedIndex === null || findPlayableReadingIndex(list, loadedIndex + 1, 1) === null;
 
     for (const button of Array.from(el.queue.querySelectorAll("button[data-index]")) as HTMLButtonElement[]) {
       const index = Number(button.dataset.index);
+      button.disabled = !queueReady || !list[index]?.audio;
       const active = index === loadedIndex;
       button.setAttribute("aria-current", active ? "true" : "false");
       button.toggleAttribute("data-playing", active && playing);
@@ -430,7 +449,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
       const reference = document.createElement("strong");
       reference.textContent = reading.reference;
       const listName = document.createElement("small");
-      listName.textContent = reading.listName;
+      listName.textContent = reading.trackName ?? reading.listName;
       title.appendChild(reference);
       title.appendChild(listName);
 
@@ -489,7 +508,8 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     try { localStorage.setItem(AUDIO_POSITION_STORAGE_KEY, JSON.stringify(Object.fromEntries(positions))); } catch { /* private mode */ }
   };
 
-  const load = (index: number): Reading | null => {
+  const load = (index: number, generation = queueGeneration): Reading | null => {
+    if (!currentQueue(generation)) return null;
     const reading = readings()[index];
     if (!reading?.audio) return null;
     const assetUrl = audioPlaybackUrl(reading);
@@ -505,7 +525,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     el.audio.src = loadedUrl;
     el.audio.load();
     el.reference.textContent = reading.reference;
-    el.context.textContent = `List ${String(reading.listId).padStart(2, "0")} · ${reading.listName}`;
+    el.context.textContent = reading.trackName ?? reading.listName;
     el.count.textContent = `${index + 1} of ${readings().length}`;
     el.credit.textContent = creditLine(reading.audio);
     el.panel.hidden = false;
@@ -515,8 +535,9 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     return reading;
   };
 
-  const play = async (index = current()): Promise<void> => {
-    const reading = load(index);
+  const play = async (index = current(), generation = queueGeneration): Promise<void> => {
+    if (!currentQueue(generation)) return;
+    const reading = load(index, generation);
     if (!reading) {
       showError("Audio is not available for this chapter.");
       return;
@@ -525,7 +546,12 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     requestedPlay = true;
     try {
       await el.audio.play();
+      // A resolved play() promise belongs to the queue that initiated it.
+      // Teardown already stopped that queue; never let late completion mutate
+      // a subsequently installed A → B → A queue.
+      if (!currentQueue(generation)) return;
     } catch {
+      if (!currentQueue(generation)) return;
       requestedPlay = false;
       el.audio.dataset.loading = "false";
       showError("Audio could not start. Check your connection and press play again.");
@@ -533,18 +559,19 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     }
   };
 
-  const pause = (): void => {
+  const pause = (cancelPrefetch = true): void => {
     requestedPlay = false;
     // Abort synchronously. Some media implementations dispatch `pause`
     // later, which is long enough for a small near-end preload to settle.
-    prefetch.cancel("not-playing");
+    if (cancelPrefetch) prefetch.cancel("not-playing");
     el.audio.pause();
   };
 
-  const dismiss = (announcement?: string): void => {
-    prefetch.cancel("chapter-changed");
+  const dismiss = (announcement?: string, cancelPrefetch = true): void => {
+    if (cancelPrefetch) prefetch.cancel("chapter-changed");
     savePosition();
-    pause();
+    pause(cancelPrefetch);
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
     el.audio.removeAttribute("src");
     el.audio.load();
     el.panel.hidden = true;
@@ -557,6 +584,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   };
 
   const toggle = (): void => {
+    if (!queueReady) return;
     if (loadedIndex !== current()) {
       const target = readings()[current()]?.audio
         ? current()
@@ -571,6 +599,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   };
 
   const enter = (): void => {
+    if (!queueReady) return;
     const target = readings()[current()]?.audio
       ? current()
       : findPlayableReadingIndex(readings(), current() + 1, 1)
@@ -582,33 +611,41 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     void play(target);
   };
 
-  const move = (index: number, autoplay = isPlaying() || requestedPlay): void => {
+  const move = (
+    index: number,
+    autoplay = isPlaying() || requestedPlay,
+    generation = queueGeneration,
+  ): void => {
+    if (!currentQueue(generation)) return;
     if (index < 0 || index >= readings().length || !readings()[index]?.audio) return;
     showChapter(index);
-    load(index);
-    if (autoplay) void play(index);
+    load(index, generation);
+    if (autoplay) void play(index, generation);
   };
 
   const moveAdjacent = (direction: 1 | -1): void => {
+    if (!queueReady) return;
     if (loadedIndex === null) return;
     const target = findPlayableReadingIndex(readings(), loadedIndex + direction, direction);
     if (target !== null) move(target, true);
   };
 
   const seekBy = (seconds: number): void => {
+    if (!queueReady) return;
     if (!Number.isFinite(el.audio.duration)) return;
     el.audio.currentTime = Math.max(0, Math.min(el.audio.duration, el.audio.currentTime + seconds));
     prefetch.evaluate();
   };
 
   el.listen.addEventListener("click", enter);
-  el.chapters.addEventListener("click", openQueue);
+  el.chapters.addEventListener("click", () => { if (queueReady) openQueue(); });
   el.toggle.addEventListener("click", toggle);
   el.back.addEventListener("click", () => seekBy(-15));
   el.forward.addEventListener("click", () => seekBy(15));
   el.previous.addEventListener("click", () => moveAdjacent(-1));
   el.next.addEventListener("click", () => moveAdjacent(1));
   el.queue.addEventListener("click", (event) => {
+    if (!queueReady) return;
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-index]");
     if (!button) return;
     const index = Number(button.dataset.index);
@@ -621,6 +658,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   // drag: a chapter is streamed, and a seek per pixel would stall it. What
   // moves during the drag is the handle and the two times.
   const commitSeek = (): void => {
+    if (!queueReady) return;
     if (!Number.isFinite(el.audio.duration)) return;
     el.audio.currentTime = Number(el.seek.value);
     prefetch.evaluate();
@@ -667,10 +705,12 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
   });
 
   el.audio.addEventListener("loadstart", () => {
+    if (!queueReady || loadedIndex === null) return;
     el.audio.dataset.loading = "true";
     syncButtons();
   });
   el.audio.addEventListener("loadedmetadata", () => {
+    if (!queueReady || loadedIndex === null) return;
     el.audio.dataset.loading = "false";
     const saved = positions.get(loadedPositionKey) ?? 0;
     if (saved > 0 && saved < el.audio.duration - 2) el.audio.currentTime = saved;
@@ -679,14 +719,17 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     prefetch.evaluate();
   });
   el.audio.addEventListener("waiting", () => {
+    if (!queueReady || loadedIndex === null) return;
     el.audio.dataset.loading = "true";
     syncButtons();
   });
   el.audio.addEventListener("canplay", () => {
+    if (!queueReady || loadedIndex === null) return;
     el.audio.dataset.loading = "false";
     syncButtons();
   });
   el.audio.addEventListener("play", () => {
+    if (!queueReady || loadedIndex === null) return;
     requestedPlay = false;
     el.audio.dataset.loading = "false";
     clearError();
@@ -696,27 +739,34 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     prefetch.evaluate();
   });
   el.audio.addEventListener("pause", () => {
+    if (!queueReady || loadedIndex === null) return;
     savePosition();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
     syncButtons();
     prefetch.evaluate();
   });
   el.audio.addEventListener("timeupdate", () => {
+    if (!queueReady || loadedIndex === null) return;
     syncProgress();
     prefetch.evaluate();
   });
   el.audio.addEventListener("durationchange", () => {
+    if (!queueReady || loadedIndex === null) return;
     syncProgress();
     prefetch.evaluate();
   });
-  el.audio.addEventListener("ratechange", syncProgress);
+  el.audio.addEventListener("ratechange", () => {
+    if (queueReady && loadedIndex !== null) syncProgress();
+  });
   el.audio.addEventListener("error", () => {
+    if (!queueReady || loadedIndex === null) return;
     requestedPlay = false;
     el.audio.dataset.loading = "false";
     showError("This chapter’s audio could not be loaded. Check your connection and try again.");
     syncButtons();
   });
   el.audio.addEventListener("ended", () => {
+    if (!queueReady || loadedIndex === null) return;
     const completedPositionKey = loadedPositionKey;
     const nextIndex = loadedIndex === null ? null : findPlayableReadingIndex(readings(), loadedIndex + 1, 1);
     if (nextIndex !== null) {
@@ -743,18 +793,18 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     const set = (action: MediaSessionAction, handler: MediaSessionActionHandler): void => {
       try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* Unsupported action. */ }
     };
-    set("play", () => void play(loadedIndex ?? current()));
-    set("pause", pause);
-    set("seekbackward", (detail) => seekBy(-(detail.seekOffset || 15)));
-    set("seekforward", (detail) => seekBy(detail.seekOffset || 15));
+    set("play", () => { if (queueReady) void play(loadedIndex ?? current()); });
+    set("pause", () => { if (queueReady) pause(); });
+    set("seekbackward", (detail) => { if (queueReady) seekBy(-(detail.seekOffset || 15)); });
+    set("seekforward", (detail) => { if (queueReady) seekBy(detail.seekOffset || 15); });
     set("seekto", (detail) => {
-      if (detail.seekTime !== undefined) {
+      if (queueReady && detail.seekTime !== undefined) {
         el.audio.currentTime = detail.seekTime;
         prefetch.evaluate();
       }
     });
-    set("previoustrack", () => moveAdjacent(-1));
-    set("nexttrack", () => moveAdjacent(1));
+    set("previoustrack", () => { if (queueReady) moveAdjacent(-1); });
+    set("nexttrack", () => { if (queueReady) moveAdjacent(1); });
   }
 
   syncButtons();
@@ -763,12 +813,18 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
 
   return {
     readingsWillChange(): void {
-      // A translation choice is authoritative before its network payload
-      // returns. Cancel the old edition in that latency window rather than
-      // waiting for readingsChanged() to install the replacement URLs.
+      // A plan or translation choice is authoritative before its network
+      // payload returns. Stop both the opportunistic request and the media
+      // element synchronously so the outgoing queue cannot advance or resume
+      // while its replacement is in flight. savePosition() uses the stable
+      // edition/book/chapter identity, so changing plans does not lose place.
+      queueReady = false;
+      queueGeneration += 1;
       prefetch.suspend("chapter-changed");
+      dismiss(undefined, false);
     },
     chapterChanged(index: number): void {
+      if (!queueReady) return;
       syncButtons();
       if (el.panel.hidden) return;
       if (!readings()[index]?.audio) {
@@ -780,6 +836,17 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
       if (autoplay) void play(index);
     },
     readingsChanged(): void {
+      const nextQueueIdentity = queueIdentity();
+      if (nextQueueIdentity !== renderedQueueIdentity && loadedIndex !== null) {
+        // Bootstrap-driven plan changes may replace the readings without the
+        // preferences event's early readingsWillChange() signal.
+        queueReady = false;
+        queueGeneration += 1;
+        prefetch.suspend("chapter-changed");
+        dismiss(undefined, false);
+      }
+      renderedQueueIdentity = nextQueueIdentity;
+      queueReady = true;
       renderQueue();
       syncButtons();
       if (el.panel.hidden) {

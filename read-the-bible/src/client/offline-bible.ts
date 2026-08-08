@@ -1,10 +1,11 @@
-import { LISTS } from "../plan";
+import { selectPlanDay, type TrackProgress } from "../plan-engine";
+import { HORNER_PLAN, planById, type ReadingPlan } from "../plan";
 import { TRANSLATIONS, type TranslationPreference } from "../translations";
 import { addDays, dateInTimeZone } from "./reading-cache";
 import type { Bootstrap, BootstrapProfile, Verse } from "./shared";
 
 const DB_NAME = "read-the-bible-offline";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const CHAPTERS = "chapters";
 const CORPORA = "corpora";
 const ANCHORS = "anchors";
@@ -49,18 +50,51 @@ type ChapterRecord = {
   verses: Verse[];
 };
 
-type AnchorReading = {
-  listId: number;
-  listName: string;
+type AnchorProgress = {
+  trackId: string;
   position: number;
-  listLength: number;
+  anchorDate: string;
 };
 type Anchor = {
+  schema: 2;
   scope: string;
   date: string;
   rewindAvailable: number;
   profile: Omit<BootstrapProfile, "email"> & { hasProfile: boolean };
-  readings: AnchorReading[];
+  planId: string | null;
+  planRevision: number;
+  dayPosition: number;
+  startedOn?: string;
+  progress: AnchorProgress[];
+};
+
+type LegacyAnchor = Omit<Anchor, "schema" | "planId" | "planRevision" | "dayPosition" | "progress"> & {
+  readings: Array<{ listId: number; position: number; listLength: number }>;
+};
+
+const migrateLegacyAnchor = (legacy: LegacyAnchor): Anchor | null => {
+  if (!legacy || typeof legacy.scope !== "string" || typeof legacy.date !== "string"
+    || !Array.isArray(legacy.readings) || legacy.readings.length !== HORNER_PLAN.tracks.length) return null;
+  const progress = HORNER_PLAN.tracks.map((track) => {
+    const reading = legacy.readings.find(({ listId }) => listId === track.legacyListId);
+    if (!reading || reading.listLength !== track.entries.length
+      || !Number.isInteger(reading.position) || reading.position < 0 || reading.position >= track.entries.length) return null;
+    return { trackId: track.id, position: reading.position, anchorDate: legacy.date };
+  });
+  if (progress.some((row) => row === null)) return null;
+  return {
+    schema: 2,
+    scope: legacy.scope,
+    date: legacy.date,
+    rewindAvailable: legacy.rewindAvailable,
+    profile: legacy.profile,
+    planId: "horner",
+    planRevision: 0,
+    // The old record did not persist a plan day clock; do not pretend its
+    // capped rewind window was that clock.
+    dayPosition: 0,
+    progress: progress as AnchorProgress[],
+  };
 };
 
 let databaseChannel: BroadcastChannel | null = null;
@@ -92,14 +126,27 @@ const openDatabase = (): Promise<IDBDatabase> => {
   if (database) return database;
   database = new Promise((resolve, reject) => {
     const opening = indexedDB.open(DB_NAME, DB_VERSION);
-    opening.addEventListener("upgradeneeded", () => {
+    opening.addEventListener("upgradeneeded", (event) => {
       const db = opening.result;
       if (!db.objectStoreNames.contains(CHAPTERS)) {
         const chapters = db.createObjectStore(CHAPTERS, { keyPath: ["translation", "bookCode", "chapter"] });
         chapters.createIndex("translation", "translation");
       }
       if (!db.objectStoreNames.contains(CORPORA)) db.createObjectStore(CORPORA, { keyPath: "id" });
-      if (!db.objectStoreNames.contains(ANCHORS)) db.createObjectStore(ANCHORS, { keyPath: "scope" });
+      if (!db.objectStoreNames.contains(ANCHORS)) {
+        db.createObjectStore(ANCHORS, { keyPath: "scope" });
+      } else if ((event as IDBVersionChangeEvent).oldVersion < 2) {
+        const store = opening.transaction!.objectStore(ANCHORS);
+        const cursor = store.openCursor();
+        cursor.addEventListener("success", () => {
+          const entry = cursor.result;
+          if (!entry) return;
+          const migrated = migrateLegacyAnchor(entry.value as LegacyAnchor);
+          if (migrated) entry.update(migrated);
+          else entry.delete();
+          entry.continue();
+        });
+      }
     });
     opening.addEventListener("success", () => {
       opening.result.addEventListener("versionchange", () => opening.result.close());
@@ -243,37 +290,63 @@ export const removeEdition = async (translation: TranslationPreference): Promise
 };
 
 export const rememberOfflineAnchor = async (data: Bootstrap, scope: string): Promise<void> => {
-  const readings = data.readings.map((reading) => ({
-    listId: reading.listId,
-    listName: reading.listName,
-    position: reading.position as number,
-    listLength: reading.listLength as number,
-  }));
-  if (readings.length !== LISTS.length || readings.some((reading) =>
-    !Number.isInteger(reading.position) || !Number.isInteger(reading.listLength))) return;
+  if (!("plan" in data) || !("planRevision" in data) || !Number.isInteger(data.planRevision)) return;
+  const plan = data.plan?.id ? planById(data.plan.id) : undefined;
+  if (data.plan && !plan) return;
+  const readingsByTrack = new Map(data.readings.map((reading) => [reading.trackId, reading]));
+  const progress = plan?.tracks.map((track) => {
+    const reading = readingsByTrack.get(track.id);
+    // A finite track disappears from the flattened readings once exhausted.
+    // Anchor its final entry one day earlier so the shared engine reproduces
+    // the completed state without inventing an out-of-range position.
+    if (!reading && track.kind === "finite") {
+      return { trackId: track.id, position: track.entries.length - 1, anchorDate: addDays(data.date, -1) };
+    }
+    if (!reading || !Number.isInteger(reading.position)) return null;
+    return { trackId: track.id, position: reading.position!, anchorDate: data.date };
+  }) ?? [];
+  if (progress.some((row) => row === null)) return;
+  const nextAnchor: Anchor = {
+    schema: 2,
+    scope,
+    date: data.date,
+    rewindAvailable: data.rewindAvailable,
+    profile: {
+      hasProfile: Boolean(data.profile.email),
+      fontPreference: data.profile.fontPreference,
+      translationPreference: data.profile.translationPreference,
+      timeZone: data.profile.timeZone,
+      deliveryHour: data.profile.deliveryHour,
+      onboarding: data.profile.onboarding,
+      isNewReader: data.profile.isNewReader,
+    },
+    planId: plan?.id ?? null,
+    planRevision: data.planRevision,
+    dayPosition: data.plan?.dayPosition ?? 0,
+    startedOn: data.plan?.startedOn,
+    progress: progress as AnchorProgress[],
+  };
   try {
     const db = await openDatabase();
     const tx = db.transaction(ANCHORS, "readwrite");
     const store = tx.objectStore(ANCHORS);
-    store.put({
-      scope,
-      date: data.date,
-      rewindAvailable: data.rewindAvailable,
-      profile: {
-        hasProfile: Boolean(data.profile.email),
-        fontPreference: data.profile.fontPreference,
-        translationPreference: data.profile.translationPreference,
-        timeZone: data.profile.timeZone,
-        deliveryHour: data.profile.deliveryHour,
-      },
-      readings,
-    } satisfies Anchor);
-    const cursor = store.openKeyCursor();
-    cursor.addEventListener("success", () => {
-      const existing = cursor.result;
-      if (!existing) return;
-      if (existing.primaryKey !== scope) store.delete(existing.primaryKey);
-      existing.continue();
+    const currentRequest = store.get(scope);
+    currentRequest.addEventListener("success", () => {
+      const current = currentRequest.result as Anchor | undefined;
+      const accepted = !current
+        || nextAnchor.planRevision > current.planRevision
+        || (nextAnchor.planRevision === current.planRevision
+          && nextAnchor.planId === current.planId
+          && nextAnchor.date >= current.date);
+      if (!accepted) return;
+      store.put(nextAnchor);
+      const cursor = store.openKeyCursor();
+      cursor.addEventListener("success", () => {
+        const existing = cursor.result;
+        if (!existing) return;
+        if (existing.primaryKey !== scope) store.delete(existing.primaryKey);
+        existing.continue();
+      });
     });
     await transaction(tx);
   } catch {
@@ -295,33 +368,80 @@ const dateLabel = (date: string): string => new Intl.DateTimeFormat("en-US", {
   month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
 }).format(new Date(`${date}T00:00:00Z`));
 
+const planPayload = (plan: ReadingPlan, dayPosition: number, status: "active" | "complete", startedOn: string) => ({
+  id: plan.id,
+  name: plan.name,
+  shortName: plan.shortName,
+  kind: plan.kind,
+  dailyLoad: plan.dailyLoad,
+  duration: plan.duration,
+  shape: plan.shape,
+  blurb: plan.blurb,
+  method: plan.method,
+  attribution: plan.attribution,
+  source: plan.source ?? null,
+  status,
+  startedOn,
+  dayPosition,
+  day: dayPosition + 1,
+  totalDays: plan.kind === "finite" ? plan.totalDays : null,
+  isFinalDay: plan.kind === "finite" && status === "active" && dayPosition === plan.totalDays - 1,
+  tracks: plan.tracks.map((track) => ({
+    id: track.id,
+    name: track.name,
+    summary: track.summary,
+    kind: track.kind,
+    length: track.entries.length,
+  })),
+});
+
 export const buildOfflineToday = async (scope: string, wantedDate?: string): Promise<Bootstrap | null> => {
   try {
     const db = await openDatabase();
     const anchor = await request(db.transaction(ANCHORS).objectStore(ANCHORS).get(scope)) as Anchor | undefined;
-    if (!anchor) return null;
+    if (!anchor || anchor.schema !== 2) return null;
     const date = wantedDate ?? dateInTimeZone(anchor.profile.timeZone);
     const elapsed = daysBetween(anchor.date, date);
     if (elapsed < 0) return null;
+    if (anchor.planId === null) {
+      return {
+        date,
+        dateLabel: dateLabel(date),
+        rewindAvailable: 0,
+        translation: TRANSLATIONS[anchor.profile.translationPreference],
+        profile: {
+          email: anchor.profile.hasProfile ? "saved-on-this-device" : null,
+          fontPreference: anchor.profile.fontPreference,
+          translationPreference: anchor.profile.translationPreference,
+          timeZone: anchor.profile.timeZone,
+          deliveryHour: anchor.profile.deliveryHour,
+          onboarding: anchor.profile.onboarding ?? null,
+          isNewReader: anchor.profile.isNewReader ?? false,
+        },
+        readings: [],
+        plan: null,
+        planRevision: anchor.planRevision,
+      };
+    }
     const installed = await request(
       db.transaction(CORPORA).objectStore(CORPORA).get(anchor.profile.translationPreference),
     ) as InstalledEdition | undefined;
     if (!installed) return null;
+    const plan = planById(anchor.planId);
+    if (!plan) return null;
+    const selection = selectPlanDay(plan, anchor.progress satisfies TrackProgress[], date);
 
-    const selections = anchor.readings.map((reading) => {
-      const list = LISTS[reading.listId - 1];
-      if (!list || reading.listLength !== list.chapters.length) return null;
-      const position = (reading.position + elapsed) % list.chapters.length;
-      return { list, position, chapter: list.chapters[position] };
+    const selections = selection.entries.flatMap(({ entry, position, trackIndex }) => {
+      const track = plan.tracks[trackIndex];
+      return entry.chapters.map((chapter) => ({ track, trackIndex, position, chapter }));
     });
-    if (selections.some((selection) => !selection)) return null;
 
     const tx = db.transaction(CHAPTERS);
     const store = tx.objectStore(CHAPTERS);
     const records = await Promise.all(selections.map((selection) => request(store.get([
       anchor.profile.translationPreference,
-      selection!.chapter.bookCode,
-      selection!.chapter.chapter,
+      selection.chapter.bookCode,
+      selection.chapter.chapter,
     ])) as Promise<ChapterRecord | undefined>));
     if (records.some((record) => !record)) return null;
 
@@ -336,18 +456,30 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
         translationPreference: anchor.profile.translationPreference,
         timeZone: anchor.profile.timeZone,
         deliveryHour: anchor.profile.deliveryHour,
+        onboarding: anchor.profile.onboarding ?? null,
+        isNewReader: anchor.profile.isNewReader ?? false,
       },
-      readings: selections.map((selection, index) => ({
-        listId: selection!.list.id,
-        listName: selection!.list.name,
-        listLength: selection!.list.chapters.length,
-        position: selection!.position,
-        reference: `${selection!.chapter.bookName} ${selection!.chapter.chapter}`,
-        bookCode: selection!.chapter.bookCode,
-        chapter: selection!.chapter.chapter,
+      readings: selections.map((selected, index) => ({
+        listId: selected.track.legacyListId ?? selected.trackIndex + 1,
+        listName: selected.track.name,
+        listLength: selected.track.entries.length,
+        planId: plan.id,
+        trackId: selected.track.id,
+        trackName: selected.track.name,
+        position: selected.position,
+        reference: `${selected.chapter.bookName} ${selected.chapter.chapter}`,
+        bookCode: selected.chapter.bookCode,
+        chapter: selected.chapter.chapter,
         verses: records[index]!.verses,
         audio: null,
       })),
+      plan: planPayload(
+        plan,
+        plan.kind === "finite" ? Math.min(anchor.dayPosition + elapsed, plan.totalDays - 1) : anchor.dayPosition + elapsed,
+        selection.status,
+        anchor.startedOn ?? anchor.date,
+      ),
+      planRevision: anchor.planRevision,
     };
   } catch {
     return null;

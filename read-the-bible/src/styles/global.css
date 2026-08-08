@@ -40,6 +40,11 @@
 
   --head:54px;
   --col:36em;
+  /* Sheets. The radius and the curve are the two things that decide whether a
+     bottom sheet reads as the one every phone already speaks — a tight top
+     corner, and a rise with no bounce in it. Everything that layers uses both. */
+  --radius-sheet:12px;
+  --sheet-ease:cubic-bezier(.32,.72,0,1);
   /* How much of the bottom of the layout viewport is hidden under a browser's
      own toolbar, beyond what env(safe-area-inset-bottom) already answers for —
      every rule that adds this adds the env() too, and the toolbar covers the
@@ -167,6 +172,8 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
   font-feature-settings:"case" 1;
 }
 .page-head .spacer { margin-left:auto; }
+.page-back { color:var(--ink); text-decoration:none; }
+.page-back::before { content:"‹"; margin-right:5px; }
 .page-date {
   display:inline-flex; align-items:center; gap:7px; min-height:32px; margin:-8px -6px -8px 0;
   padding:0 6px; border:0; border-radius:8px; background:none; cursor:pointer;
@@ -179,6 +186,31 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 }
 .page-date:hover { color:var(--ink); background:var(--hair); }
 .page-date:disabled { cursor:wait; }
+.page-date:not(button) { min-height:0; margin:0; padding:0; }
+.page-date:not(button)::after { display:none; }
+.ledger {
+  position:relative; display:flex; align-items:baseline; gap:12px;
+  width:100%; margin:14px 0 0; padding:0 2px 9px;
+  border:0; border-bottom:1px solid var(--rule); background:none;
+  color:inherit; text-align:left; cursor:pointer;
+}
+.ledger-fill { position:absolute; left:0; bottom:-1px; width:100%; height:1px; overflow:visible; }
+.ledger-fill line { stroke:var(--ink); stroke-width:1px; vector-effect:non-scaling-stroke; }
+.ledger:hover { color:var(--ink); }
+.ledger:hover .ledger-place { color:var(--muted); }
+.ledger:disabled { cursor:wait; }
+.ledger--static { cursor:default; }
+.ledger--static:hover .ledger-place { color:var(--faint); }
+.ledger-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.ledger-place {
+  flex:none; margin-left:auto; color:var(--faint); font-size:12px;
+  font-variant-numeric:tabular-nums; letter-spacing:.02em;
+}
+.ledger-caret {
+  flex:none; align-self:center; width:6px; height:6px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:rotate(-45deg);
+}
 .page-title { margin:22px 0 8px; font-size:26px; font-weight:600; line-height:1.2; letter-spacing:-.025em; }
 .lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
 .status { padding:60px 0; color:var(--muted); }
@@ -231,6 +263,19 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 .welcome:not([hidden]) + .colophon { margin-top:32px; }
 .colophon p { margin:0 0 8px; }
 .colophon p:last-child { margin-bottom:0; }
+.finish-callout { margin:0 0 26px; }
+.finish-callout p:first-child { color:var(--ink); font-size:15px; line-height:23px; }
+.finale { max-width:520px; margin:52px auto 0; text-align:center; }
+.finale-mark { display:grid; place-items:center; width:84px; height:84px; margin:0 auto 24px; border:1px solid var(--rule); border-radius:50%; font-family:var(--font-reading); font-size:28px; }
+.finale h1,.no-plan h1 { margin:0 0 10px; font-family:var(--font-reading); font-size:38px; font-weight:500; letter-spacing:-.025em; }
+.finale > p,.no-plan > p { color:var(--muted); font-size:14px; line-height:22px; }
+.finale-stats { display:grid; grid-template-columns:repeat(3,1fr); margin:30px 0; padding:18px 0; border-block:1px solid var(--rule); }
+.finale-stats div + div { border-left:1px solid var(--rule); }
+.finale-stats dt { font-family:var(--font-reading); font-size:25px; }
+.finale-stats dd { margin:4px 0 0; color:var(--faint); font-size:11px; text-transform:uppercase; letter-spacing:.12em; }
+.finale > .action { width:100%; margin:10px 0 6px; }
+.no-plan { padding-top:42px; }
+.no-plan .group-label { margin-top:38px; }
 
 /* ---------------------------------------------------------------------------
    Controls
@@ -337,9 +382,9 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 .group-note { margin:9px 0 0; padding:0 4px; color:var(--faint); font-size:12px; line-height:18px; }
 .group-note a { color:inherit; }
 
-/* Preferences has three jobs: delivery, reading choices, and progress. Each
-   section keeps the grouped-row vocabulary, while the small headings make the
-   three delivery channels legible without adding explanatory paragraphs. */
+/* Preferences owns delivery and on-device downloads. Each section keeps the
+   grouped-row vocabulary, while small headings make the three delivery
+   channels legible without adding explanatory paragraphs. */
 .preference-section { margin-top:32px; }
 #delivery-section { margin-top:0; }
 .preference-block { margin-top:18px; }
@@ -606,7 +651,8 @@ details[open] .list-caret { transform:translateY(1px) rotate(-135deg); }
 }
 @keyframes audio-enter { from { opacity:0; transform:translateY(10px); } }
 .page:has(.audio-player:not([hidden])) #reading-view { display:none; }
-.page:has(.audio-player:not([hidden])) > .page-head { display:none; }
+.page:has(.audio-player:not([hidden])) > .page-head,
+.page:has(.audio-player:not([hidden])) > .ledger { display:none; }
 body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
 /* Belt to the height's braces: no rubber-band, and no pull-to-refresh, on a
    screen the reader is only ever tapping. */
@@ -771,8 +817,8 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    eats the first tap of whatever the reader does next — the "Aa needs two
    taps" bug. A dismissing sheet lets taps through, the way a native one does. */
 .sheet-root[data-state="open"] { pointer-events:auto; }
-.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s ease; touch-action:none; }
-.sheet-root[data-state="open"] .sheet-scrim { opacity:1; }
+.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s var(--sheet-ease); touch-action:none; }
+.sheet-root[data-state="open"] .sheet-scrim { opacity:1; transition-duration:.4s; }
 /* Lifted while a step is about changing the reading, so the reading can be
    seen changing. */
 .sheet-root[data-state="open"][data-dim="light"] .sheet-scrim { opacity:.42; }
@@ -783,29 +829,33 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
      the walkthrough to scroll on a phone with room to spare. */
   width:min(100%,32em); max-height:min(88dvh,52em);
   background:var(--paper);
-  border-radius:18px 18px 0 0;
-  box-shadow:0 -14px 44px rgb(0 0 0 / .26);
+  border-radius:var(--radius-sheet) var(--radius-sheet) 0 0;
+  box-shadow:0 -10px 30px rgb(0 0 0 / .16);
   transform:translateY(101%);
-  transition:transform .3s cubic-bezier(.4,0,.9,.4);
+  transition:transform .34s var(--sheet-ease);
   will-change:transform;
 }
-/* The rise overshoots by a hair and settles back — the difference between a
-   panel appearing and something being pushed up into place. */
-.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition:transform .5s cubic-bezier(.19,1.08,.28,1); }
+/* One curve for the whole family, and it is the one a phone uses: quick off
+   the bottom edge, long and flat into place, no overshoot. A sheet that bounces
+   reads as a thing that was thrown; this one reads as a thing that was pushed. */
+.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition-duration:.5s; }
 .sheet-root[data-dragging] .sheet, .sheet-root[data-dragging] .sheet-scrim { transition:none; }
-/* Paper trailing below the sheet, so neither the overshoot nor the safe area
-   ever shows a seam at the bottom edge. */
+/* Paper trailing below the sheet, so neither a rubber-banded viewport nor the
+   safe area ever shows a seam at the bottom edge. */
 .sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:50vh; background:var(--paper); }
 
-.sheet-head { flex:none; padding:9px 0 5px; cursor:grab; touch-action:none; }
+.sheet-head { flex:none; padding:8px 0 4px; cursor:grab; touch-action:none; }
 .sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
-.sheet-handle { display:block; width:38px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
-.sheet-progress { position:relative; height:2px; margin-top:10px; background:var(--rule); overflow:hidden; }
-.sheet-progress-fill {
-  position:absolute; inset:0; background:var(--ink);
-  transform:scaleX(var(--sheet-progress,0)); transform-origin:left center;
-  transition:transform .5s cubic-bezier(.22,.9,.3,1);
+.sheet-handle { display:block; width:36px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
+/* A page control rather than a bar: one dot per step, the current one drawn
+   out into a lozenge. Written by sheet.ts. */
+.sheet-dots { display:flex; justify-content:center; gap:5px; height:6px; margin-top:11px; }
+.sheet-dots span {
+  width:6px; height:6px; border-radius:3px; background:var(--rule);
+  transition:width .4s var(--sheet-ease),background-color .4s ease;
 }
+.sheet-dots span[data-done] { background:var(--faint); }
+.sheet-dots span[data-on] { width:20px; background:var(--ink); }
 .sheet-title {
   flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
   padding:6px 20px 12px;
@@ -834,6 +884,7 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .sheet-foot--stack .text-button { align-self:center; padding:0 12px; }
 .sheet-body p { margin:0 0 20px; }
 .sheet-body p:last-child { margin-bottom:0; }
+.place-plan { color:var(--ink); font-size:18px; font-weight:600; line-height:24px; }
 .sheet-eyebrow {
   margin:0 0 20px; color:var(--faint); font-size:11px; font-weight:400;
   letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
@@ -888,6 +939,51 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .step-source a:hover { color:var(--ink); }
 .step-block { margin-top:20px; }
 .sheet-step .email-form { margin-bottom:14px; }
+/* The one step that opens rather than asks gets the larger setting: it is the
+   only line in the app that has to say what the app is. */
+.step-title--lead { margin-top:-6px; font-size:26px; line-height:32px; letter-spacing:-.03em; }
+
+/* What this is, in three. Hairline-divided rather than bulleted — a list of
+   claims, not a list of features. */
+.intro-points { margin:22px 0 0; padding:0; list-style:none; border-top:1px solid var(--rule); }
+.intro-points li { padding:13px 0; border-bottom:1px solid var(--rule); }
+.intro-points strong { display:block; font-size:15px; font-weight:600; line-height:21px; }
+.intro-points span { display:block; margin-top:3px; color:var(--muted); font-size:13px; line-height:19px; text-wrap:pretty; }
+
+/* The plan step. Two tiles chosen the way a phone chooses between two things:
+   the whole tile is the target, the chosen one fills its mark, and the foot
+   commits. Nothing here opens anything. */
+.plan-picker { display:grid; gap:10px; margin-top:20px; }
+.plan-pick { display:block; cursor:pointer; }
+.plan-pick input { position:absolute; width:1px; height:1px; opacity:0; }
+.plan-pick-face {
+  display:block; padding:14px 16px; border:1px solid var(--rule); border-radius:var(--radius-sheet);
+  background:var(--paper); transition:border-color .16s ease,background .16s ease;
+}
+.plan-pick:hover .plan-pick-face { background:var(--hair); }
+.plan-pick input:focus-visible + .plan-pick-face { outline:2px solid var(--ink); outline-offset:2px; }
+.plan-pick input:checked + .plan-pick-face { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+.plan-pick-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.plan-pick-top strong { font-size:16px; font-weight:600; line-height:21px; }
+/* An empty ring that fills with a tick. The tick is drawn rather than typed so
+   it keeps its weight against the ink fill. */
+.plan-pick-mark {
+  position:relative; flex:none; width:20px; height:20px; margin-top:1px;
+  border:1.5px solid var(--field); border-radius:10px;
+  transition:border-color .16s ease,background .16s ease;
+}
+.plan-pick-mark::after {
+  content:""; position:absolute; top:4.5px; left:5px; width:8px; height:4px;
+  border:0 solid var(--paper); border-width:0 0 1.7px 1.7px; border-radius:1px;
+  transform:rotate(-45deg) scale(.6); opacity:0;
+  transition:opacity .16s ease,transform .16s var(--sheet-ease);
+}
+.plan-pick input:checked + .plan-pick-face .plan-pick-mark { border-color:var(--ink); background:var(--ink); }
+.plan-pick input:checked + .plan-pick-face .plan-pick-mark::after { opacity:1; transform:rotate(-45deg) scale(1); }
+.plan-pick-copy { display:block; margin-top:6px; color:var(--muted); font-size:13px; line-height:20px; text-wrap:pretty; }
+.plan-pick-facts { display:flex; gap:9px; margin-top:10px; color:var(--faint); font-size:11px; }
+.plan-pick-facts span + span::before { content:"·"; margin-right:9px; }
+@media (prefers-reduced-motion:reduce) { .plan-pick-face,.plan-pick-mark,.plan-pick-mark::after { transition:none; } }
 /* Fixed, so choosing an option never changes the height of the step and the
    sheet never shifts under the finger that just tapped it. */
 .sheet-step .chip-note { min-height:34px; margin-top:9px; line-height:17px; }
@@ -898,15 +994,21 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    read as a box full of boxes. */
 .option-card { padding:8px; border:1px solid var(--rule); border-radius:16px; }
 .tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
-/* Five faces: two columns, and the odd one out takes the last row entire. */
-.tiles--faces { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.tiles--faces .chip:last-child { grid-column:1 / -1; }
+/* Five faces over three columns, the odd one out widening to close the row —
+   the same arrangement the Aa sheet uses, and two rows rather than three, which
+   is what lets the whole step sit inside a sheet of one fixed height. */
+.tiles--faces { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.tiles--faces .chip:last-child { grid-column:2 / -1; }
 .tiles .chip-face {
   min-height:40px; padding:0 6px; border-color:transparent; background:var(--hair);
   font-size:14px;
 }
 .tiles .chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
-.tiles--faces .chip-face { min-height:42px; font-size:16px; }
+.tiles--faces .chip-face { min-height:42px; font-size:15px; }
+/* The walkthrough sets its tiles inside a hairline card, so its columns are a
+   few pixels narrower than the Aa sheet's. Enough that "EB Garamond" broke over
+   two lines and made one tile taller than its row. */
+#onboarding .tiles--faces .chip-face { padding:0 4px; font-size:14px; }
 
 /* A short phone has room for the choices or for the sentence introducing
    them, not both — and the choices are the step. The tiles say what they are,
@@ -917,6 +1019,20 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
   .sheet-step[data-step="scripture"] .step-block { margin-top:18px; }
   .tiles .chip-face { min-height:36px; }
   .tiles--faces .chip-face { min-height:38px; }
+  /* Same trade on the two steps that lead: the opening claim and the tiles are
+     the step; the sentence introducing them is the part a short phone loses. */
+  .step-title--lead { font-size:22px; line-height:28px; }
+  .sheet-step[data-step="intro"] > p { font-size:14px; line-height:21px; }
+  .intro-points { margin-top:16px; }
+  .intro-points li { padding:10px 0; }
+  .intro-points span { font-size:12px; line-height:18px; }
+  .sheet-step[data-step="plan"] > p:not(.profile-message) { display:none; }
+  .sheet-step[data-step="plan"] .step-title { margin-bottom:10px; }
+  .plan-picker { margin-top:14px; }
+  .plan-pick-face { padding:12px 14px; }
+  /* Two lines of each blurb, so both plans are on screen together and the
+     choice can be made without scrolling one of them into view. */
+  .plan-pick-copy { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:19px; }
 }
 
 .sheet-block + .sheet-block { margin-top:24px; }
@@ -928,10 +1044,7 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    spacing block follows the steppers — and no sample line at all, because the
    scrim is lifted (prefs.ts) and the reading itself is the sample. */
 #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:16px; }
-#type-sheet .tiles--faces { grid-template-columns:repeat(3,minmax(0,1fr)); }
-#type-sheet .tiles--faces .chip-face { min-height:40px; font-size:15px; }
-/* Five faces over three columns: the odd one out widens to close the row. */
-#type-sheet .tiles--faces .chip:last-child { grid-column:2 / -1; }
+#type-sheet .tiles--faces .chip-face { min-height:40px; }
 @media (max-height:700px) {
   #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:12px; }
   #type-sheet .tiles--faces .chip-face { min-height:36px; }
@@ -941,24 +1054,27 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
   letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
 }
 
-/* While a sheet is up at full strength, the page recedes the way an iOS
-   presenting view does: pushed back, corners rounded, dark behind it. Phones
-   only — on a desktop the sheet is a floating card and the page simply dims —
-   and only under a full scrim: the scripture step lifts the scrim to watch the
-   reading change, and the page comes forward again to be read. --sheet-pull is
-   the drag fraction (set in sheet.ts), so a sheet pulled down brings the page
-   back up under the reader's finger. */
+/* The page recedes the way an iOS presenting view does: pushed back, corners
+   rounded, dark behind it. Only the day's ten asks for it (`recede` on the
+   Sheet), because that sheet is a second view of the page under it — pushing
+   the reading back is what says "same day, other end of it". Everywhere else
+   the sheet is a short conversation over a page that should stay put, and a
+   page that zooms for a preference or a walkthrough is motion nobody asked
+   for. Phones only, and only under a full scrim: a lifted scrim means the step
+   is about the reading behind, which then comes forward to be read.
+   --sheet-pull is the drag fraction (set in sheet.ts), so a sheet pulled down
+   brings the page back up under the reader's finger. */
 @media (max-width:36.99em) and (prefers-reduced-motion:no-preference) {
   body::before {
     content:""; position:fixed; inset:0; z-index:0; background:#000;
-    opacity:0; pointer-events:none; transition:opacity .5s cubic-bezier(.19,1.08,.28,1);
+    opacity:0; pointer-events:none; transition:opacity .5s var(--sheet-ease);
   }
   body > main.page {
     position:relative; z-index:1; background:var(--paper); transform-origin:50% 0;
-    transition:transform .5s cubic-bezier(.19,1.08,.28,1),border-radius .5s cubic-bezier(.19,1.08,.28,1);
+    transition:transform .5s var(--sheet-ease),border-radius .5s var(--sheet-ease);
   }
-  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
-  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body > main.page {
+  html:has(.sheet-root[data-recede][data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
+  html:has(.sheet-root[data-recede][data-state="open"]:not([data-dim="light"])) body > main.page {
     transform:scale(calc(.94 + .06 * var(--sheet-pull,0)));
     border-radius:16px 16px 0 0;
   }
@@ -973,23 +1089,33 @@ html:has(.sheet-root[data-state="open"]) .dock { transform:translateY(88px); opa
 html:has(.sheet-root[data-state="open"]) .audio-player { transform:translateY(180px); opacity:0; pointer-events:none; }
 html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-events:none; }
 
-/* Every step is placed in the same well and only the well has a height, so
-   what animates between steps is the sheet growing and shrinking.
+/* A stepped sheet is one height for the whole conversation. It used to measure
+   each step and animate the panel to fit, which meant the sheet grew and shrank
+   under the reader's thumb four times on the way through — the buttons moved,
+   the page behind resized, and every step arrived by shoving. Now the sheet is
+   sized once for the longest step it has, each step is laid in the same well,
+   and the only thing that moves between them is the step itself.
 
-   The two steps hand over rather than dissolve through each other: the one
-   leaving is gone inside 130ms, the one arriving starts just after, and the
-   well resizes over the whole exchange on the same curve the sheet rises on.
-   Overlapping the fades for longer is what made this read as mush. */
-.sheet-steps { position:relative; margin:0 -8px; padding:4px 8px; overflow:hidden; transition:height .38s cubic-bezier(.22,.9,.3,1); }
+   The two hand over rather than dissolve through each other: the one leaving is
+   gone inside 130ms, the one arriving starts just after. Overlapping the fades
+   for longer is what made this read as mush. */
+.sheet-steps { position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
 .sheet-step {
-  position:absolute; top:4px; left:8px; right:8px;
+  position:absolute; inset:0; padding:4px 8px 14px;
+  overflow-y:auto; overscroll-behavior:contain;
   opacity:0; pointer-events:none; transform:translateX(var(--enter,14px));
   transition:opacity .13s ease,transform .2s cubic-bezier(.4,0,1,1);
 }
 .sheet-step[data-active] {
   opacity:1; pointer-events:auto; transform:none;
-  transition:opacity .24s ease .07s,transform .4s cubic-bezier(.2,.92,.3,1) .04s;
+  transition:opacity .24s ease .07s,transform .4s var(--sheet-ease) .04s;
 }
+/* The walkthrough: one height, chosen for its longest step rather than
+   measured per step, and never taller than the phone it is on. The body stops
+   scrolling and each step scrolls inside the well instead, so the foot and the
+   dots sit still from the first question to the last. */
+#onboarding .sheet { height:min(88dvh,44em); }
+#onboarding .sheet-body { display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
 
 /* The day's ten, and the typeface list: rows inside a sheet, where a full
    hairline container would box a box. */
@@ -1047,7 +1173,81 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
   min-height:18px; margin:0 !important; color:var(--faint); font-size:12px;
   line-height:18px; text-align:center;
 }
+.plan-loading { margin-top:30px; color:var(--muted); }
+.plan-facts { display:grid; grid-template-columns:repeat(3,1fr); margin:20px 0 0; border-block:1px solid var(--rule); }
+.plan-facts div { min-width:0; padding:12px 10px; }
+.plan-facts div + div { border-left:1px solid var(--rule); }
+.plan-facts dt { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
+.plan-facts dd { margin:3px 0 0; font-size:13px; line-height:18px; }
+.plan-page .group-label { margin-top:30px; }
+.plan-page .place-turner { margin-top:0; }
+.plan-meter { height:1px; margin-top:16px; overflow:hidden; background:var(--rule); }
+.plan-meter i { display:block; width:100%; height:1px; transform-origin:left; background:var(--ink); transition:transform .2s ease; }
+.plan-meter-line { display:flex; justify-content:space-between; gap:12px; margin-top:7px; color:var(--faint); font-size:11px; }
+.plan-save { display:block; margin:16px 0 0 auto; }
+.restart-confirm { margin-top:10px; padding:14px 16px; border:1px solid var(--rule); border-radius:12px; }
+.restart-confirm p { margin:0 0 12px; font-size:14px; }
+.restart-confirm div { display:flex; justify-content:flex-end; gap:10px; }
+.action--danger { background:#8b2f2f; color:#fff; }
+@media (prefers-reduced-motion:reduce) { .plan-meter i { transition:none; } }
 #place-message { min-height:18px; margin:8px 0 0; text-align:center; }
+
+/* Reading plans — quiet catalog cards open into one continuous, native-feeling sheet. */
+.plan-flow-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:14px; }
+.plan-flow-heading h2,.plan-flow-view > h2 { margin:0; font-size:22px; line-height:1.2; letter-spacing:-.025em; }
+.plan-catalog > p { color:var(--muted); font-size:14px; line-height:21px; }
+.about-plans { margin-bottom:30px; scroll-margin-top:24px; }
+.about-plan-list { margin:0; padding:0; border:0; border-block:1px solid var(--rule); }
+.about-plan-row { display:grid; grid-template-columns:26px minmax(0,1fr) auto; align-items:center; min-height:44px; border-bottom:1px solid var(--hair); }
+.about-plan-row:last-child { border-bottom:0; }
+.about-plan-row:has(input:checked) { background:var(--hair); }
+.about-plan-row input { width:18px; height:18px; margin:0; accent-color:var(--ink); }
+.about-plan-row label { display:flex; min-width:0; min-height:44px; flex-direction:column; justify-content:center; padding:4px 10px 4px 0; cursor:pointer; }
+.about-plan-row label strong,.about-plan-row label span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.about-plan-row label strong { font-size:13px; line-height:17px; }
+.about-plan-row label span { color:var(--faint); font-size:10px; line-height:14px; }
+.about-plan-info { min-height:44px; padding:0 4px 0 12px; color:var(--muted); font-size:12px; white-space:nowrap; }
+.about-plan-save { display:block; width:100%; margin-top:14px; }
+.about-plan-message { min-height:18px; margin:8px 0 0 !important; }
+.about-plan-list:disabled + .about-plan-save { cursor:wait; }
+.plan-card { display:block; width:100%; margin:0 0 10px; padding:16px; border:1px solid var(--rule); border-radius:15px; background:var(--paper); color:var(--ink); text-align:left; cursor:pointer; transition:transform .16s ease,border-color .16s ease,background .16s ease; }
+.plan-card:hover { transform:translateY(-1px); border-color:var(--faint); background:var(--hair); }
+.plan-card:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.plan-card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.plan-card-top strong { font-size:16px; line-height:21px; }
+.plan-badge { flex:none; padding:3px 7px; border:1px solid var(--rule); border-radius:999px; color:var(--muted); font-size:10px; letter-spacing:.05em; text-transform:uppercase; }
+.plan-card[aria-current="true"] .plan-badge { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.plan-card-copy { display:block; margin-top:7px; color:var(--muted); font-size:13px; line-height:20px; }
+.plan-card-facts { display:flex; gap:9px; margin-top:12px; color:var(--faint); font-size:11px; }
+.plan-card-facts span + span::before { content:"·"; margin-right:9px; }
+.plan-flow-back { margin:0 0 14px; padding:0; color:var(--muted); }
+.plan-detail-facts { display:grid; grid-template-columns:repeat(3,1fr); margin:18px 0; border-block:1px solid var(--rule); }
+.plan-detail-facts div { min-width:0; padding:11px 8px; }
+.plan-detail-facts div + div { border-left:1px solid var(--rule); }
+.plan-detail-facts dt,.sheet-block-label { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
+.plan-detail-facts dd { margin:3px 0 0; font-size:12px; line-height:17px; }
+.plan-method p,.plan-detail-block > p { color:var(--muted); font-size:14px; line-height:22px; }
+.plan-detail-block { margin-top:24px; }
+.plan-track { border-top:1px solid var(--rule); }
+.plan-track:last-child { border-bottom:1px solid var(--rule); }
+.plan-track summary { display:flex; justify-content:space-between; gap:14px; padding:12px 2px; cursor:pointer; font-size:12px; }
+.plan-track summary strong,.plan-track summary small { display:block; }
+.plan-track summary small { margin-top:2px; color:var(--faint); font-weight:400; }
+.plan-track > p { margin:0 4px 14px !important; color:var(--muted); font-size:13px; line-height:20px; }
+.plan-source { margin-top:22px !important; color:var(--faint); font-size:12px; }
+.plan-source a { color:inherit; }
+.plan-flow-actions { position:sticky; bottom:0; display:flex; flex-direction:column; gap:3px; margin:24px -20px 0; padding:14px 20px max(10px,env(safe-area-inset-bottom)); border-top:1px solid var(--rule); background:var(--paper); text-align:center; }
+.plan-flow-actions .action { width:100%; }
+.plan-outcomes { margin:20px 0 0; padding:0; list-style:none; border-block:1px solid var(--rule); }
+.plan-outcomes li { display:grid; grid-template-columns:76px 1fr; gap:12px; padding:14px 0; }
+.plan-outcomes li + li { border-top:1px solid var(--rule); }
+.plan-outcomes li > span { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
+.plan-outcomes strong,.plan-outcomes small { display:block; }
+.plan-outcomes strong { font-size:14px; }
+.plan-outcomes small { margin-top:4px; color:var(--muted); font-size:12px; line-height:19px; }
+.plan-flow-message { min-height:18px; margin:8px 0 0 !important; }
+@media (max-width:350px) { .plan-detail-facts { grid-template-columns:1fr; } .plan-detail-facts div + div { border-left:0; border-top:1px solid var(--rule); } .plan-outcomes li { grid-template-columns:64px 1fr; gap:8px; } }
+@media (prefers-reduced-motion:reduce) { .plan-card { transition:none; } .plan-card:hover { transform:none; } }
 
 /* The iOS way onto the Home Screen, spelled out: no web API can open the right
    menu, so the steps wear the icons iOS itself shows, at a size that reads as
@@ -1105,6 +1305,10 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
   .book-list { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); padding-left:26px; }
   .audio-transport { grid-template-columns:1fr 1fr 82px 1fr 1fr; gap:0; }
   .audio-transport .audio-toggle { width:78px; height:78px; min-height:78px; }
+  .plan-facts { grid-template-columns:1fr; }
+  .plan-facts div + div { border-left:0; border-top:1px solid var(--rule); }
+  .plan-page .row { gap:8px; padding-left:10px; padding-right:10px; }
+  .plan-page .pick { min-width:0; max-width:46%; }
 }
 
 /* The dock's middle is reserved for the longest reference in the Bible, which

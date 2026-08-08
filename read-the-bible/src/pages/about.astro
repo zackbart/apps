@@ -1,8 +1,8 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Masthead from "../components/Masthead.astro";
-import TypeSheet from "../components/TypeSheet.astro";
-import { LISTS } from "../plan";
+import PlanFlow from "../components/PlanFlow.astro";
+import { PLAN_CATALOG, PLAN_CATALOG_SUMMARY } from "../plan";
 import { AUDIO_SOURCES, AUDIO_TRANSLATIONS, type AudioSource, type AudioTranslation } from "../audio";
 import { TRANSLATIONS } from "../translations";
 
@@ -26,88 +26,55 @@ const inWords = (ids: readonly AudioTranslation[]): string => {
   return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
 };
 
-// The lists are built from the same plan the rotation runs on, so this page
-// cannot drift from what a reader is actually cycling through.
-const lists = LISTS.map((list) => {
-  const books: { name: string; chapters: number }[] = [];
-  for (const chapter of list.chapters) {
-    const name = chapter.bookCode === "PSA" ? "Psalms" : chapter.bookName;
-    const last = books.at(-1);
-    if (last?.name === name) last.chapters += 1;
-    else books.push({ name, chapters: 1 });
-  }
-  return { id: list.id, name: list.name, cycle: list.chapters.length, books };
-});
 ---
-<BaseLayout title="About — Read the Bible" description="Professor Grant Horner's ten-list Bible reading method, and the ten lists themselves.">
+<BaseLayout title="About — Read the Bible" description="A small app for reading the Bible every day, on a plan that keeps your place.">
   <Masthead current="about" />
 
   <main class="page col">
     <div class="page-head"><span>The method</span></div>
-    <h1 class="page-title">Ten lists, ten chapters, every day.</h1>
-    <p class="lede">Professor Grant Horner’s system doesn’t march through the Bible front to back. It runs ten lists at once, each cycling at its own length — so the ten chapters you read together never line up the same way twice.</p>
+    <h1 class="page-title">About</h1>
+    <p class="lede">A small app for reading the Bible every day, on a plan that keeps your place.</p>
 
     <ol class="steps">
-      <li><p>Read <strong>one chapter from each list</strong> every day. Ten chapters, about thirty minutes.</p></li>
-      <li><p>Each list <strong>starts over on its own</strong> when it reaches the end. Proverbs comes round every 31 days; the Prophets take 250.</p></li>
-      <li><p>Miss a day and <strong>nothing breaks</strong>. Each list picks up where it stood — there is no backlog to clear.</p></li>
+      <li><p><strong>Choose a plan.</strong> <span data-about-plan-summary>{PLAN_CATALOG_SUMMARY}</span></p></li>
+      <li><p><strong>Read today’s chapters.</strong> They are ready when you open the app, and the same on every device.</p></li>
+      <li><p><strong>Come back tomorrow.</strong> Miss a day and you can move your place back — nothing is lost.</p></li>
+      <li><p><strong>Change your mind.</strong> Switch plans and the one you leave stops where it is, waiting.</p></li>
     </ol>
 
-    <p class="group-label">The ten lists</p>
-    {lists.map((list) => (
-      <details class="list-item">
-        <summary>
-          <span class="row-number">{String(list.id).padStart(2, "0")}</span>
-          <span class="list-name">
-            {list.name}
-            <small>{list.cycle} days · {list.books.length} {list.books.length === 1 ? "book" : "books"}</small>
-          </span>
-          <span class="list-today" data-list-today={list.id} hidden></span>
-          <span class="list-caret" aria-hidden="true"></span>
-        </summary>
-        <ul class="book-list">
-          {list.books.map((book) => <li>{book.name}<span>{book.chapters}</span></li>)}
-        </ul>
-      </details>
-    ))}
+    <section class="about-plans" id="plans" aria-labelledby="plans-label">
+      <p class="group-label" id="plans-label">The plans</p>
+      <form id="about-plan-form">
+        <fieldset class="about-plan-list" id="about-plan-fields" disabled>
+          <legend class="sr-only">Active reading plan</legend>
+          {PLAN_CATALOG.map((plan) => (
+            <div class="about-plan-row" data-about-plan={plan.id}>
+              <input id={`about-plan-${plan.id}`} type="radio" name="active-plan" value={plan.id} />
+              <label for={`about-plan-${plan.id}`}>
+                <strong>{plan.name}</strong>
+                <span data-about-plan-state>Loading…</span>
+              </label>
+              <button class="about-plan-info text-button" type="button" data-about-plan-info={plan.id} aria-label={`More info about ${plan.name}`}>More info</button>
+            </div>
+          ))}
+        </fieldset>
+        <button class="action about-plan-save" id="about-plan-save" type="submit" disabled>Save active plan</button>
+        <p class="profile-message about-plan-message" id="about-plan-message" aria-live="polite"></p>
+      </form>
+    </section>
 
     <div class="colophon">
-      <p>The lists, and the case for reading this way, are set out in <a href="https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf" rel="external">Professor Horner’s own words</a>.</p>
-      <p>Scripture text comes from <a href="https://github.com/javascripture/javascripture" rel="external">JavaScripture</a> and licensed editions generated for personal use with <a href="https://github.com/jadenzaleski/bible-translations" rel="external">BibleTranslations</a>. Your translation and typeface are set in <a href="/preferences">Preferences</a>.</p>
+      <p>Scripture text comes from <a href="https://github.com/javascripture/javascripture" rel="external">JavaScripture</a> and licensed editions generated for personal use with <a href="https://github.com/jadenzaleski/bible-translations" rel="external">BibleTranslations</a>. On today’s reading, Aa sets the Bible version and type.</p>
       <p>{credits.map(({ source, ids }, index) => (
         <Fragment>{index > 0 && " "}{inWords(ids)} audio {source.publicDomain ? "is the public-domain " : "comes from the corresponding "}<a href={source.href} rel="external">{source.name}</a>{source.reader && `, read by ${source.reader}`}.</Fragment>
       ))}</p>
     </div>
   </main>
 
-  <TypeSheet />
+  <PlanFlow />
 </BaseLayout>
 
 <script>
-  import { escapeHtml, type ReadingsPayload } from "../client/shared";
-  import { readCachedToday } from "../client/reading-cache";
-
-  const showToday = (data: ReadingsPayload): void => {
-    for (const reading of data.readings) {
-      const slot = document.querySelector<HTMLElement>(`[data-list-today="${reading.listId}"]`);
-      if (!slot) continue;
-      slot.innerHTML = `${escapeHtml(reading.reference)}<small>today</small>`;
-      slot.hidden = false;
-    }
-  };
-
-  // Where each list stands today, filled in beside the cycle length. Quiet on
-  // failure: the page is about the method, and the method is already on it.
-  const cached = await readCachedToday();
-  if (cached) showToday(cached);
-  try {
-    const response = await fetch("/api/readings", {
-      cache: "no-store",
-      credentials: "same-origin",
-    });
-    if (response.ok) {
-      const data = await response.json() as ReadingsPayload;
-      showToday(data);
-    }
-  } catch { /* the lists stand on their own */ }
+  import { setupAboutPlans } from "../client/about-plans";
+  setupAboutPlans();
 </script>

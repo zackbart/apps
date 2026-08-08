@@ -13,10 +13,33 @@ type Profile = {
   kindle_sender_confirmed: number;
   time_zone: string;
   delivery_hour: number;
+  active_plan_id: string | null;
+  plan_revision: number;
+  plan_write_token: string | null;
+  plan_switch_epoch: number;
 };
 
-type Progress = { list_id: number; position: number; anchor_date: string | null };
-type State = { readers: Map<string, Profile>; progress: Map<string, Progress[]> };
+type Progress = { list_id: number; position: number; anchor_date: string | null; completed_count: number };
+type ReaderPlan = {
+  plan_id: string;
+  status: "active" | "paused" | "finished";
+  started_on: string;
+  day_position: number;
+  anchor_date: string | null;
+  completed_on: string | null;
+};
+type PlanProgress = { track_id: string; position: number; anchor_date: string | null; completed_count: number };
+type State = {
+  readers: Map<string, Profile>;
+  progress: Map<string, Progress[]>;
+  readerPlans: Map<string, ReaderPlan[]>;
+  planProgress: Map<string, PlanProgress[]>;
+};
+
+const TRACK_IDS = [
+  "gospels", "law", "paul-hebrews", "letters", "wisdom",
+  "psalms", "proverbs", "history", "prophets", "acts",
+] as const;
 
 const profile = (id: string, translation = "esv"): Profile => ({
   id,
@@ -29,17 +52,48 @@ const profile = (id: string, translation = "esv"): Profile => ({
   kindle_sender_confirmed: 0,
   time_zone: "America/Los_Angeles",
   delivery_hour: 5,
+  active_plan_id: "horner",
+  plan_revision: 0,
+  plan_write_token: null,
+  plan_switch_epoch: 0,
 });
 
 const fullProgress = (anchorDate = "2026-08-06"): Progress[] => Array.from({ length: 10 }, (_, index) => ({
   list_id: index + 1,
   position: 0,
   anchor_date: anchorDate,
+  completed_count: 0,
 }));
 
 const cloneState = (state: State): State => ({
   readers: new Map([...state.readers].map(([id, row]) => [id, { ...row }])),
   progress: new Map([...state.progress].map(([id, rows]) => [id, rows.map((row) => ({ ...row }))])),
+  readerPlans: new Map([...state.readerPlans].map(([id, rows]) => [id, rows.map((row) => ({ ...row }))])),
+  planProgress: new Map([...state.planProgress].map(([id, rows]) => [id, rows.map((row) => ({ ...row }))])),
+});
+
+const makeState = (
+  readers: Map<string, Profile> = new Map(),
+  progress: Map<string, Progress[]> = new Map(),
+): State => ({
+  readers,
+  progress,
+  readerPlans: new Map([...readers].map(([id, reader]) => [id, reader.active_plan_id ? [{
+    plan_id: reader.active_plan_id,
+    status: "active" as const,
+    started_on: "2026-08-06",
+    day_position: 0,
+    anchor_date: progress.get(id)?.find(({ anchor_date }) => anchor_date)?.anchor_date ?? "2026-08-06",
+    completed_on: null,
+  }] : []])),
+  planProgress: new Map([...readers].flatMap(([id, reader]) => reader.active_plan_id ? [[`${id}:${reader.active_plan_id}`,
+    (progress.get(id) ?? []).map((row) => ({
+      track_id: TRACK_IDS[row.list_id - 1],
+      position: row.position,
+      anchor_date: row.anchor_date,
+      completed_count: row.completed_count,
+    })),
+  ] as const] : [])),
 });
 
 const meta = (primary: boolean, changes = 0): D1Meta => ({
@@ -124,18 +178,36 @@ class FakeSession {
     let changes = 0;
 
     if (sql.startsWith("INSERT OR IGNORE INTO readers")) {
-      const [id, font, translation] = values as [string, string, string];
+      const [id, font, translation, creationToken] = values as [string, string, string, string];
       if (!this.state.readers.has(id)) {
         const row = profile(id, translation);
         row.font_preference = font;
+        row.plan_write_token = creationToken;
         this.state.readers.set(id, row);
+        const anchor = "2026-08-07";
+        const legacy = fullProgress(anchor);
+        this.state.progress.set(id, legacy);
+        this.state.readerPlans.set(id, [{
+          plan_id: "horner",
+          status: "active",
+          started_on: anchor,
+          day_position: 0,
+          anchor_date: anchor,
+          completed_on: null,
+        }]);
+        this.state.planProgress.set(`${id}:horner`, legacy.map((progress) => ({
+          track_id: TRACK_IDS[progress.list_id - 1],
+          position: progress.position,
+          anchor_date: progress.anchor_date,
+          completed_count: progress.completed_count,
+        })));
         changes = 1;
       }
     } else if (sql.startsWith("INSERT OR IGNORE INTO progress")) {
       const [id, listId, anchorDate] = values as [string, number, string];
       const rows = this.state.progress.get(id) ?? [];
       if (!rows.some((row) => row.list_id === listId)) {
-        rows.push({ list_id: listId, position: 0, anchor_date: anchorDate });
+        rows.push({ list_id: listId, position: 0, anchor_date: anchorDate, completed_count: 0 });
         this.state.progress.set(id, rows);
         changes = 1;
       }
@@ -146,6 +218,20 @@ class FakeSession {
           row.anchor_date = anchorDate;
           changes += 1;
         }
+      }
+    } else if (sql.startsWith("UPDATE reader_plans SET started_on = ?")) {
+      const [startedOn, id, readerId, creationToken] = values as [string, string, string, string];
+      const row = this.state.readerPlans.get(id)?.find(({ plan_id }) => plan_id === "horner");
+      if (row && this.state.readers.get(readerId)?.plan_write_token === creationToken) {
+        row.started_on = startedOn;
+        changes = 1;
+      }
+    } else if (sql.startsWith("UPDATE readers SET plan_write_token = NULL")) {
+      const [id, creationToken] = values as [string, string];
+      const row = this.state.readers.get(id);
+      if (row?.plan_write_token === creationToken) {
+        row.plan_write_token = null;
+        changes = 1;
       }
     } else if (sql.startsWith("UPDATE readers SET font_preference")) {
       const [font, id] = values as [string, string];
@@ -161,6 +247,22 @@ class FakeSession {
         row.translation_preference = translation;
         changes = 1;
       }
+    } else if (sql.startsWith("SELECT plan_id, status, started_on, day_position, anchor_date, completed_on FROM reader_plans")) {
+      const id = String(values[0]);
+      const activeId = this.state.readers.get(id)?.active_plan_id;
+      results = (this.state.readerPlans.get(id) ?? [])
+        .filter((row) => row.status === "active" || row.plan_id === activeId)
+        .map((row) => ({ ...row }));
+    } else if (sql.startsWith("SELECT track_id, position, anchor_date, completed_count FROM reader_plan_progress")) {
+      const id = String(values[0]);
+      const planId = sql.includes("SELECT active_plan_id FROM readers")
+        ? this.state.readers.get(id)?.active_plan_id
+        : String(values[1]);
+      results = planId ? (this.state.planProgress.get(`${id}:${planId}`) ?? []).map((row) => ({ ...row })) : [];
+    } else if (sql.startsWith("SELECT list_id, position, anchor_date, completed_count FROM progress")) {
+      results = [...(this.state.progress.get(String(values[0])) ?? [])]
+        .sort((a, b) => a.list_id - b.list_id)
+        .map((row) => ({ ...row }));
     } else if (sql.includes("FROM readers WHERE id = ?")) {
       const row = this.state.readers.get(String(values[0]));
       results = row ? [{ ...row }] : [];
@@ -259,7 +361,7 @@ const timing = (response: Response, metric: string): number => {
 
 describe("D1 Sessions request envelope", () => {
   it("reports the staged BSB corpus through the session-scoped debug environment", async () => {
-    const DB = new FakeDatabase({ readers: new Map(), progress: new Map() });
+    const DB = new FakeDatabase(makeState());
     const response = await worker.fetch(
       new Request("https://preview.readthebible.nyc/api/debug/info"),
       {
@@ -277,16 +379,17 @@ describe("D1 Sessions request envelope", () => {
 
   it("propagates a mutation bookmark and bootstrap reads the mutation", async () => {
     const id = "11111111-1111-4111-8111-111111111111";
-    const state: State = {
-      readers: new Map([[id, profile(id)]]),
-      progress: new Map([[id, fullProgress()]]),
-    };
+    const state = makeState(
+      new Map([[id, profile(id)]]),
+      new Map([[id, fullProgress()]]),
+    );
     const DB = new FakeDatabase(state);
+    DB.bookmarks.add("stale-mutation-bookmark");
 
     const saved = await dispatch(new Request("https://preview.readthebible.nyc/api/profile/preferences", {
       method: "PUT",
       headers: {
-        cookie: readerCookie(id),
+        cookie: `${readerCookie(id)}; ${D1_BOOKMARK_COOKIE}=stale-mutation-bookmark`,
         origin: "https://preview.readthebible.nyc",
         "content-type": "application/json",
       },
@@ -294,7 +397,7 @@ describe("D1 Sessions request envelope", () => {
     }), DB);
     expect(saved.status).toBe(200);
     expect(DB.sessions[0].constraint).toBe("first-primary");
-    expect(callsAndStatements(saved)).toEqual([2, 13]);
+    expect(callsAndStatements(saved)).toEqual([2, 4]);
 
     const bookmark = bookmarkFrom(saved);
     // Leave the simulated replica stale. The bookmark, rather than accidental
@@ -307,11 +410,27 @@ describe("D1 Sessions request envelope", () => {
 
     expect(DB.sessions[1].constraint).toBe(bookmark);
     expect(body.profile.translationPreference).toBe("bsb");
-    expect(callsAndStatements(bootstrapped)).toEqual([2, 12]);
+    expect(callsAndStatements(bootstrapped)).toEqual([2, 14]);
   });
 
-  it("creates a complete new reader in two bounded batches", async () => {
-    const DB = new FakeDatabase({ readers: new Map(), progress: new Map() });
+  it("does not retry first-primary session construction for a mutation", async () => {
+    const DB = new FakeDatabase(makeState());
+    DB.rejectedConstraints.add("first-primary");
+    let handlerInvocations = 0;
+
+    await expect(withD1Session(new Request("https://preview.readthebible.nyc/api/test", {
+      headers: { cookie: `${D1_BOOKMARK_COOKIE}=prior-bookmark` },
+    }), DB as unknown as D1Database, "primary", async () => {
+      handlerInvocations += 1;
+      return new Response("unreachable");
+    })).rejects.toThrow("Invalid bookmark");
+
+    expect(DB.attemptedConstraints).toEqual(["first-primary"]);
+    expect(handlerInvocations).toBe(0);
+  });
+
+  it("creates a complete new reader in bounded session batches", async () => {
+    const DB = new FakeDatabase(makeState());
     const response = await dispatch(new Request("https://preview.readthebible.nyc/api/bootstrap"), DB);
     const body = await response.json() as { readings: unknown[]; profile: { translationPreference: string } };
     const cookies = response.headers.get("set-cookie") ?? "";
@@ -322,7 +441,7 @@ describe("D1 Sessions request envelope", () => {
     expect([...DB.primary.progress.values()][0]).toHaveLength(10);
     expect(body.readings).toHaveLength(10);
     expect(body.profile.translationPreference).toBe("esv");
-    expect(callsAndStatements(response)).toEqual([2, 22]);
+    expect(callsAndStatements(response)).toEqual([3, 17]);
     expect(cookies).toContain("read_the_bible_reader=");
     expect(cookies).toContain(`${D1_BOOKMARK_COOKIE}=`);
     expect(cookies).toContain("HttpOnly");
@@ -331,14 +450,13 @@ describe("D1 Sessions request envelope", () => {
     expect(JSON.stringify(body)).not.toContain("bookmark-");
   });
 
-  it("repairs a partial reader and remains bounded at four D1 calls", async () => {
+  it("loads an existing plan-aware reader in two bounded D1 calls", async () => {
     const id = "22222222-2222-4222-8222-222222222222";
-    const partial = fullProgress().slice(0, 9);
-    partial[0].anchor_date = null;
-    const DB = new FakeDatabase({
-      readers: new Map([[id, profile(id)]]),
-      progress: new Map([[id, partial]]),
-    });
+    const partial = fullProgress();
+    const DB = new FakeDatabase(makeState(
+      new Map([[id, profile(id)]]),
+      new Map([[id, partial]]),
+    ));
     const response = await dispatch(new Request("https://preview.readthebible.nyc/api/bootstrap", {
       headers: { cookie: readerCookie(id) },
     }), DB);
@@ -348,15 +466,15 @@ describe("D1 Sessions request envelope", () => {
     expect(body.readings).toHaveLength(10);
     expect(DB.primary.progress.get(id)).toHaveLength(10);
     expect(DB.primary.progress.get(id)?.every((row) => row.anchor_date !== null)).toBe(true);
-    expect(callsAndStatements(response)).toEqual([4, 26]);
+    expect(callsAndStatements(response)).toEqual([2, 14]);
   });
 
   it("ignores malformed or oversized bookmark cookies and never exposes them", async () => {
     const id = "33333333-3333-4333-8333-333333333333";
-    const DB = new FakeDatabase({
-      readers: new Map([[id, profile(id)]]),
-      progress: new Map([[id, fullProgress()]]),
-    });
+    const DB = new FakeDatabase(makeState(
+      new Map([[id, profile(id)]]),
+      new Map([[id, fullProgress()]]),
+    ));
     const attackerValue = "x".repeat(1_025);
     const response = await dispatch(new Request("https://preview.readthebible.nyc/api/bootstrap?probe=1", {
       headers: { cookie: `${readerCookie(id)}; ${D1_BOOKMARK_COOKIE}=${attackerValue}` },
@@ -371,10 +489,10 @@ describe("D1 Sessions request envelope", () => {
 
   it("falls back before execution when D1 synchronously rejects a corrupt bookmark", async () => {
     const id = "55555555-5555-4555-8555-555555555555";
-    const DB = new FakeDatabase({
-      readers: new Map([[id, profile(id)]]),
-      progress: new Map([[id, fullProgress()]]),
-    });
+    const DB = new FakeDatabase(makeState(
+      new Map([[id, profile(id)]]),
+      new Map([[id, fullProgress()]]),
+    ));
     DB.rejectedConstraints.add("corrupt-bookmark");
     const response = await dispatch(new Request("https://preview.readthebible.nyc/api/bootstrap", {
       headers: {
@@ -384,17 +502,17 @@ describe("D1 Sessions request envelope", () => {
 
     expect(response.status).toBe(200);
     expect(DB.attemptedConstraints).toEqual(["corrupt-bookmark", "first-unconstrained"]);
-    expect(callsAndStatements(response)).toEqual([2, 12]);
+    expect(callsAndStatements(response)).toEqual([2, 14]);
   });
 
   it("expires a failed async bookmark without retrying the handler, then falls back", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const id = "66666666-6666-4666-8666-666666666666";
     const priorBookmark = "private-prior-bookmark";
-    const DB = new FakeDatabase({
-      readers: new Map([[id, profile(id)]]),
-      progress: new Map([[id, fullProgress()]]),
-    });
+    const DB = new FakeDatabase(makeState(
+      new Map([[id, profile(id)]]),
+      new Map([[id, fullProgress()]]),
+    ));
     DB.bookmarks.add(priorBookmark);
     DB.rejectedOperationConstraints.add(priorBookmark);
     let handlerInvocations = 0;
@@ -513,7 +631,7 @@ describe("D1 Sessions request envelope", () => {
 
   it("returns a bookmark even when response work fails after a write", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const DB = new FakeDatabase({ readers: new Map(), progress: new Map() });
+    const DB = new FakeDatabase(makeState());
     const request = new Request("https://preview.readthebible.nyc/api/test", { method: "POST" });
     const response = await withD1Session(request, DB as unknown as D1Database, "primary", async (session) => {
       await session.batch([
@@ -532,7 +650,7 @@ describe("D1 Sessions request envelope", () => {
   });
 
   it("reset explicitly expires reader and bookmark cookies", async () => {
-    const DB = new FakeDatabase({ readers: new Map(), progress: new Map() });
+    const DB = new FakeDatabase(makeState());
     const response = await dispatch(new Request("https://preview.readthebible.nyc/reset"), DB);
     const cookies = response.headers.get("set-cookie") ?? "";
 

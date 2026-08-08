@@ -56,13 +56,13 @@ test("reading-ready telemetry is once-per-load across network and device paths",
     swControlled: true,
   });
 
-  await page.evaluate(() => caches.delete("reading-data-v1"));
+  await page.evaluate(() => caches.delete("reading-data-v2"));
   await page.reload();
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await expect.poll(() => events.length).toBe(3);
   expect(events[2]).toMatchObject({ source: "network", swControlled: true });
   await expect.poll(() => page.evaluate(async () =>
-    (await (await caches.open("reading-data-v1")).keys()).length)).toBeGreaterThan(0);
+    (await (await caches.open("reading-data-v2")).keys()).length)).toBeGreaterThan(0);
 
   await page.evaluate(async () => {
     const registrations = await navigator.serviceWorker.getRegistrations();
@@ -169,13 +169,49 @@ test("warm and offline launches render real Scripture from the device", async ({
   expect(await firstReference(page)).toBe(onlineReference);
 
   await page.goto("/about");
-  await expect(page.getByRole("heading", { name: "Ten lists, ten chapters, every day." })).toBeVisible();
-  await expect(page.locator("[data-list-today]:not([hidden])").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
+  await expect(page.locator('#plans input[name="active-plan"]')).toHaveCount(2);
+
+  await page.goto("/plan");
+  await expect(page).toHaveURL(/\/about$/);
+  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
+
+  await page.goto("/preferences");
+  await expect(page.getByRole("heading", { name: "Preferences", exact: true })).toBeVisible();
 });
 
-test("offline version controls stay out of an ordinary browser tab", async ({ page }) => {
+test("an old offline reading without plan controls still exposes safe day shifting", async ({ page, context }) => {
+  await page.route("**/api/bootstrap", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json() as { plan?: { controls?: unknown } | null };
+    if (data.plan) delete data.plan.controls;
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  await expect(page.locator("#today-date")).toBeEnabled();
+  await page.locator("#today-date").click();
+  await expect(page.getByRole("dialog", { name: "Adjust your reading place" })).toBeVisible();
+});
+
+test("Home does not ship the About plan catalog", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#plan-flow, [data-plan-card]")).toHaveCount(0);
+});
+
+test("offline downloads explain the Home Screen prerequisite in an ordinary browser tab", async ({ page }) => {
   await page.goto("/preferences");
-  await expect(page.locator("#offline-section")).toBeHidden();
+  await expect(page.locator("#offline-section")).toBeVisible();
+  await expect(page.getByText("Available in the Home Screen app")).toHaveCount(2);
+  await expect(page.locator("#offline-editions button")).toHaveCount(9);
+  await expect(page.locator("#offline-editions button:enabled")).toHaveCount(0);
+  await expect(page.locator("#preferences-offline-audio-primary")).toBeDisabled();
 });
 
 test("the first installed launch offers the selected version once", async ({ page }) => {
@@ -241,8 +277,11 @@ test("offline settings move the current-version badge when the version changes",
   });
   await page.goto("/preferences");
   await expect(page.locator('[data-offline-edition="esv"]').locator("xpath=../span")).toContainText("Current reading version");
-  await page.locator('#translation-options input[value="niv"]').check({ force: true });
-  await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+  await page.goto("/");
+  await page.locator("#dock-type").click();
+  await page.locator("#prefs-translation").selectOption("niv");
+  await expect(page.locator("#chapter-sub")).toContainText("New International Version");
+  await page.goto("/preferences");
   await expect(page.locator('[data-offline-edition="niv"]').locator("xpath=../span")).toContainText("Current reading version");
   await expect(page.locator('[data-offline-edition="esv"]').locator("xpath=../span")).not.toContainText("Current reading version");
 });
@@ -270,6 +309,7 @@ test("an installed reader can download a version and generate a later day offlin
 
   await page.goto("/preferences");
   await expect(page.locator("#offline-section")).toBeVisible();
+  await page.locator("#offline-details > summary").click();
   const esv = page.locator('[data-offline-edition="esv"]');
   await expect(esv).toHaveText("Download");
   await esv.click();
@@ -283,7 +323,7 @@ test("an installed reader can download a version and generate a later day offlin
     const scope = localStorage.getItem("read-the-bible-cache-scope");
     if (!scope) throw new Error("Missing reader cache scope");
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("read-the-bible-offline", 1);
+      const opening = indexedDB.open("read-the-bible-offline");
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
     });
@@ -300,12 +340,13 @@ test("an installed reader can download a version and generate a later day offlin
     }
     const [year, month, day] = today.split("-").map(Number);
     anchor.date = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+    for (const progress of anchor.progress as Array<Record<string, unknown>>) progress.anchorDate = anchor.date;
     store.put(anchor);
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    await caches.delete("reading-data-v1");
+    await caches.delete("reading-data-v2");
   }, expected);
 
   await context.setOffline(true);
@@ -316,6 +357,70 @@ test("an installed reader can download a version and generate a later day offlin
   await expect(page.locator("#chapter-listen")).toBeHidden();
 });
 
+test("a delayed prior-plan bootstrap cannot win a real offline reload", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#dock-count")).toHaveText("1/10");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const initial = await page.evaluate(async () => fetch("/api/bootstrap").then((response) => response.json())) as {
+    planRevision: number;
+    plan: { id: string };
+  };
+
+  let staleReady!: () => void;
+  let releaseStale!: () => void;
+  const captured = new Promise<void>((resolve) => { staleReady = resolve; });
+  const gate = new Promise<void>((resolve) => { releaseStale = resolve; });
+  await page.route("**/api/bootstrap", async (route) => {
+    const staleResponse = await route.fetch();
+    staleReady();
+    await gate;
+    await route.fulfill({ response: staleResponse });
+  });
+
+  const staleReload = page.reload();
+  await captured;
+  const current = await context.newPage();
+  await current.goto("/about");
+  const switched = await current.evaluate(async ({ revision, expectedPlanId }) => {
+    const response = await fetch("/api/profile/plan", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ planId: "bible-in-a-year", expectedPlanId, revision }),
+    });
+    if (!response.ok) throw new Error(`Plan switch failed: ${response.status}`);
+    return response.json() as Promise<{ planRevision: number }>;
+  }, { revision: initial.planRevision, expectedPlanId: initial.plan.id });
+  await current.goto("/");
+  await expect(current.locator("#dock-count")).toHaveText("1/3");
+
+  releaseStale();
+  await staleReload;
+  await page.unroute("**/api/bootstrap");
+  await expect.poll(() => page.evaluate((revision) => Object.keys(localStorage).some((key) =>
+    key.startsWith("read-the-bible-plan-state-v2/")
+    && decodeURIComponent(key).endsWith(`/${revision}:bible-in-a-year`)), switched.planRevision)).toBe(true);
+
+  await current.close();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#dock-count")).toHaveText("1/3");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  const anchor = await page.evaluate(async () => {
+    const scope = localStorage.getItem("read-the-bible-cache-scope");
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open("read-the-bible-offline");
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const request = database.transaction("anchors").objectStore("anchors").get(scope!);
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result as Record<string, unknown>);
+      request.onerror = () => reject(request.error);
+    });
+  });
+  expect(anchor).toMatchObject({ planId: "bible-in-a-year", planRevision: switched.planRevision });
+});
+
 test("reset closes another page's offline database before deleting it", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
@@ -324,7 +429,7 @@ test("reset closes another page's offline database before deleting it", async ({
   await expect(other.locator("#chapter-text .verse").first()).toBeVisible();
   await other.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("read-the-bible-offline", 1);
+      const opening = indexedDB.open("read-the-bible-offline");
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
     });
@@ -343,7 +448,7 @@ test("reset closes another page's offline database before deleting it", async ({
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await expect.poll(() => page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("read-the-bible-offline", 1);
+      const opening = indexedDB.open("read-the-bible-offline");
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
     });
@@ -373,16 +478,16 @@ test("optional reading fonts enter the persistent cache and render offline", asy
     if (!response.ok) throw new Error("Could not save test profile");
   });
 
-  await page.goto("/preferences");
-  await expect(page.locator("#font-options")).toBeVisible();
+  await page.goto("/");
+  await page.locator("#dock-type").click();
+  await expect(page.locator("#prefs-font-options")).toBeVisible();
   const optionalFonts = [
     { value: "lora", family: "Lora Variable", files: ["lora-latin"] },
     { value: "eb-garamond", family: "EB Garamond Variable", files: ["eb-garamond-latin"] },
     { value: "cardo", family: "Cardo", files: ["cardo-latin-400", "cardo-latin-700"] },
   ];
   for (const font of optionalFonts) {
-    await page.locator(`#font-options input[value="${font.value}"]`).check({ force: true });
-    await expect(page.locator("#reading-message")).toHaveText("Typeface saved.");
+    await page.locator(`#prefs-font-options [data-value="${font.value}"]`).click();
     await page.evaluate(async ({ family }) => {
       await document.fonts.load(`400 18px "${family}"`);
       if (family === "Cardo") await document.fonts.load(`700 18px "${family}"`);
@@ -418,6 +523,10 @@ test("optional reading fonts enter the persistent cache and render offline", asy
 });
 
 test("profile restore bypasses the prior reader snapshot", async ({ page, context }) => {
+  const restoreFailures: string[] = [];
+  page.on("requestfailed", (request) => {
+    restoreFailures.push(`${request.method()} ${request.url()} — ${request.failure()?.errorText ?? "failed"}`);
+  });
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await page.evaluate(async () => {
@@ -451,13 +560,61 @@ test("profile restore bypasses the prior reader snapshot", async ({ page, contex
   const newReference = await firstReference(page);
   expect(newReference).not.toBe(restoredReference);
 
-  await page.goto(`/r/${cookie!.value}?to=/preferences`);
-  await expect(page.getByRole("heading", { name: "What you read, and when it arrives." })).toBeVisible();
+  const restoreNavigation = await page.goto(`/r/${cookie!.value}?to=/preferences`);
+  expect(restoreNavigation?.ok(), `restore navigation failed: ${restoreFailures.join("; ")}`).toBe(true);
+  let redirectRequest = restoreNavigation!.request();
+  while (redirectRequest.redirectedFrom()) redirectRequest = redirectRequest.redirectedFrom()!;
+  const restoreResponse = await redirectRequest.response();
+  expect(new URL(redirectRequest.url()).pathname).toBe(`/r/${cookie!.value}`);
+  expect((await restoreResponse?.allHeaders())?.["set-cookie"],
+    `restore response did not commit the requested reader; failures: ${restoreFailures.join("; ")}`)
+    .toContain(`read_the_bible_reader=${cookie!.value}`);
+  await expect(page.getByRole("heading", { name: "Preferences", exact: true })).toBeVisible();
+  // The restore response commits the HttpOnly identity before redirecting.
+  // Wait until a fresh bootstrap observes it so this assertion tests snapshot
+  // isolation rather than racing cookie propagation into the next navigation.
+  await expect.poll(() => page.evaluate(async () => {
+    const data = await fetch("/api/bootstrap", { cache: "no-store" }).then((response) => response.json()) as {
+      readings: Array<{ reference: string }>;
+    };
+    return data.readings[0]?.reference;
+  })).toBe(restoredReference);
   await page.goto("/");
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
-  expect(await firstReference(page)).toBe(restoredReference);
+  await expect.poll(() => firstReference(page), {
+    message: `restored reading never replaced the reset profile snapshot; failures: ${restoreFailures.join("; ")}`,
+  }).toBe(restoredReference);
   expect(page.url()).not.toContain("profile-restored");
+});
+
+test("identity rotation cannot restore the prior reader payload after failed loads", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  let bootstrapRequests = 0;
+  let readingRequests = 0;
+  await page.route("**/api/bootstrap", async (route) => {
+    bootstrapRequests += 1;
+    await route.abort("failed");
+  });
+  await page.route("**/api/readings", async (route) => {
+    readingRequests += 1;
+    await route.abort("failed");
+  });
+
+  await page.evaluate(() => dispatchEvent(new Event("read-the-bible:reader-identity-changed")));
+  await expect.poll(() => bootstrapRequests).toBe(1);
+
+  // The established page stays visible when a background identity bootstrap
+  // fails. A later saved event exercises loadReadings' retained-payload
+  // fallback, which must stay empty after rotation instead of reviving that
+  // previous reader's Scripture as if it belonged to the new identity.
+  await page.evaluate(() => dispatchEvent(new CustomEvent("read-the-bible:translation-saved", {
+    detail: { translation: "kjv" },
+  })));
+  await expect.poll(() => readingRequests).toBe(1);
+  await expect(page.locator("#chapter-sub")).toContainText("could not be loaded");
+  await expect(page.locator("#chapter-text .verse")).toHaveCount(0);
 });
 
 test("audio availability follows the saved translation online and offline", async ({ page, context }) => {
@@ -471,15 +628,15 @@ test("audio availability follows the saved translation online and offline", asyn
     });
     if (!response.ok) throw new Error("Could not save test profile");
   });
-  await page.goto("/preferences");
-  await expect(page.locator("#translation-options")).toBeVisible();
+  await page.goto("/");
+  await page.locator("#dock-type").click();
+  await expect(page.locator("#prefs-translation")).toBeVisible();
   const bsbReady = page.evaluate(() => new Promise<void>((resolve) =>
     addEventListener("read-the-bible:translation-changed", () => resolve(), { once: true })));
-  await page.locator('#translation-options input[value="bsb"]').check({ force: true });
-  await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+  await page.locator("#prefs-translation").selectOption("bsb");
   await bsbReady;
+  await page.keyboard.press("Escape");
 
-  await page.goto("/");
   await expect(page.locator("#chapter-sub")).toContainText("Berean Standard Bible");
   await expect(page.locator("#chapter-listen")).toBeVisible();
   await expect(page.locator("#chapter-listen")).toBeEnabled();
@@ -506,18 +663,16 @@ test("audio availability follows the saved translation online and offline", asyn
   await expect(page.locator("#audio-player")).toBeHidden();
   await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
 
-  await page.goto("/preferences");
-  await expect(page.locator("#translation-options")).toBeVisible();
+  await page.locator("#dock-type").click();
+  await expect(page.locator("#prefs-translation")).toBeVisible();
   const kjvReady = page.evaluate(() => new Promise<void>((resolve) =>
     addEventListener("read-the-bible:translation-changed", () => resolve(), { once: true })));
-  await page.locator('#translation-options input[value="kjv"]').check({ force: true });
-  await expect(page.locator("#reading-message")).toHaveText("Version saved.");
+  await page.locator("#prefs-translation").selectOption("kjv");
   await kjvReady;
+  await page.keyboard.press("Escape");
 
-  await page.goto("/");
   await expect(page.locator("#chapter-sub")).toContainText("King James Version");
   await expect(page.locator("#chapter-listen")).toBeHidden();
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
 
   await context.setOffline(true);
   await page.reload();
@@ -659,10 +814,11 @@ test("rapid preference taps persist and cache the last choice", async ({ page, c
     await route.continue();
   });
 
-  await page.goto("/preferences");
-  await expect(page.locator("#translation-options")).toBeVisible();
-  await page.locator('#translation-options input[value="kjv"]').check({ force: true });
-  await page.locator('#translation-options input[value="esv"]').check({ force: true });
+  await page.goto("/");
+  await page.locator("#dock-type").click();
+  await expect(page.locator("#prefs-translation")).toBeVisible();
+  await page.locator("#prefs-translation").selectOption("kjv");
+  await page.locator("#prefs-translation").selectOption("esv");
   await expect.poll(() => translationWrites).toBe(2);
   await expect.poll(() => page.evaluate(async () => {
     const profile = await fetch("/api/profile", { cache: "no-store" }).then((response) => response.json()) as {
@@ -673,9 +829,173 @@ test("rapid preference taps persist and cache the last choice", async ({ page, c
 
   await page.goto("/");
   await expect(page.locator("#chapter-sub")).toContainText("English Standard Version");
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator("#chapter-sub")).toContainText("English Standard Version");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+});
+
+test("a failed latest Aa choice restores and caches the earlier committed choice", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `translation-failure-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+
+  let translationWrites = 0;
+  await page.route("**/api/profile/preferences", async (route) => {
+    const body = route.request().postDataJSON() as { translationPreference?: string };
+    if (!body.translationPreference) {
+      await route.continue();
+      return;
+    }
+    translationWrites += 1;
+    if (translationWrites === 1) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.continue();
+      return;
+    }
+    await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Test failure" }) });
+  });
+
+  await page.goto("/");
+  await page.locator("#dock-type").click();
+  await page.locator("#prefs-translation").selectOption("kjv");
+  await page.locator("#prefs-translation").selectOption("esv");
+  await expect.poll(() => translationWrites).toBe(2);
+  await expect(page.locator("#prefs-translation")).toHaveValue("kjv");
+  await expect.poll(() => page.evaluate(async () => {
+    const profile = await fetch("/api/profile", { cache: "no-store" }).then((response) => response.json()) as {
+      translationPreference: string;
+    };
+    return profile.translationPreference;
+  })).toBe("kjv");
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  // The device snapshot is the last-known successful server state. A new Aa
+  // write cannot reach the server offline and must return to that cached KJV,
+  // never to the hard-coded first-run BSB default.
+  await page.locator("#dock-type").click();
+  await page.locator("#prefs-translation").selectOption("esv");
+  await expect(page.locator("#prefs-translation")).toHaveValue("kjv");
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+});
+
+test("failed onboarding and Aa choices return to the authoritative offline version", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile/preferences", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ translationPreference: "bsb" }),
+    });
+    if (!response.ok) throw new Error("Could not establish the BSB baseline");
+  });
+  await page.reload();
+  await expect(page.locator("#chapter-sub")).toContainText("Berean Standard Bible");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.evaluate(() => {
+    const state = window as Window & { __failedTranslationWrites?: number };
+    state.__failedTranslationWrites = 0;
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, location.href);
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) as { translationPreference?: string } : {};
+      if (url.pathname === "/api/profile/preferences" && body.translationPreference) {
+        state.__failedTranslationWrites = (state.__failedTranslationWrites ?? 0) + 1;
+        return Promise.resolve(new Response(JSON.stringify({ error: "Test failure" }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        }));
+      }
+      return nativeFetch(input, init);
+    };
+  });
+  // Mirror onboarding's exact optimistic ordering: it announces the preview,
+  // then attempts the profile write, and deliberately leaves the preview in
+  // place if that write fails.
+  await page.evaluate(async () => {
+    dispatchEvent(new CustomEvent("read-the-bible:preferences", {
+      detail: { translationPreference: "kjv" },
+    }));
+    dispatchEvent(new CustomEvent("read-the-bible:translation-changed", {
+      detail: { translation: "kjv" },
+    }));
+    await fetch("/api/profile/preferences", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ translationPreference: "kjv" }),
+    });
+  });
+  await expect.poll(() => page.evaluate(() =>
+    (window as Window & { __failedTranslationWrites?: number }).__failedTranslationWrites)).toBe(1);
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+
+  await context.setOffline(true);
+  await page.locator("#dock-type").click();
+  await page.locator("#prefs-translation").selectOption("esv");
+  await expect.poll(() => page.evaluate(() =>
+    (window as Window & { __failedTranslationWrites?: number }).__failedTranslationWrites)).toBe(2);
+  await expect(page.locator("#prefs-translation")).toHaveValue("bsb");
+  await expect(page.locator("#chapter-sub")).toContainText("Berean Standard Bible");
+  await expect(page.locator("#chapter-sub")).not.toContainText("could not be loaded");
+
+  await page.reload();
+  await expect(page.locator("#chapter-sub")).toContainText("Berean Standard Bible");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  await page.locator("#dock-type").click();
+  await expect(page.locator("#prefs-translation")).toHaveValue("bsb");
+});
+
+test("a saved Aa choice survives offline when its named preview response is delayed", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.evaluate(async () => {
+    const response = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `translation-race-${Date.now()}@example.com`, timeZone: "America/Los_Angeles" }),
+    });
+    if (!response.ok) throw new Error("Could not save test profile");
+  });
+
+  let releaseNamed = (): void => undefined;
+  const namedGate = new Promise<void>((resolve) => { releaseNamed = resolve; });
+  await page.route("**/api/readings?translation=kjv", async (route) => {
+    await namedGate;
+    await route.continue();
+  });
+
+  await page.goto("/");
+  await page.locator("#dock-type").click();
+  await page.locator("#prefs-translation").selectOption("kjv");
+  await expect.poll(() => page.evaluate(async () => {
+    const profile = await fetch("/api/profile", { cache: "no-store" }).then((response) => response.json()) as {
+      translationPreference: string;
+    };
+    return profile.translationPreference;
+  })).toBe("kjv");
+  // The PUT has committed while the named preview is still held. The saved
+  // event must obtain and persist an authoritative unnamed reading itself.
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
+  releaseNamed();
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#chapter-sub")).toContainText("King James Version");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
 });

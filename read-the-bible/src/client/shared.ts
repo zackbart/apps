@@ -4,6 +4,7 @@
 // nothing while still failing to compile if the payload shape drifts.
 import type { AudioChapter } from "../audio.ts";
 import type { TranslationDetails, TranslationPreference } from "../translations.ts";
+import type { PlanControls } from "../plan.ts";
 
 export type Verse = { verse: number; text: string };
 export type { AudioChapter };
@@ -11,6 +12,9 @@ export type Reading = {
   listId: number;
   listName: string;
   listLength?: number;
+  planId?: string;
+  trackId?: string;
+  trackName?: string;
   position?: number;
   reference: string;
   bookCode: string;
@@ -19,7 +23,60 @@ export type Reading = {
   audio: AudioChapter | null;
 };
 export type ListOption = { position: number; reference: string };
-export type ProfileList = { id: number; name: string; position: number; options: ListOption[] };
+export type ProfileList = { id: number | string; trackId: string; name: string; position: number; options: ListOption[] };
+export type PlanTrackMetadata = {
+  id: string;
+  name: string;
+  summary: string;
+  kind: "repeat" | "finite";
+  length: number;
+};
+export type ActivePlanMetadata = {
+  id: string;
+  name: string;
+  shortName: string;
+  kind: "repeat" | "finite";
+  dailyLoad: string;
+  duration: string;
+  shape: string;
+  blurb: string;
+  method: readonly string[];
+  attribution?: string;
+  source: string | null;
+  status: "active" | "complete";
+  startedOn: string;
+  /** Zero-based persisted/virtual position; `day` is the one-based display value. */
+  dayPosition: number;
+  day: number;
+  totalDays: number | null;
+  /** Optional while an older offline bootstrap is still cached. */
+  controls?: PlanControls;
+  tracks: PlanTrackMetadata[];
+  isFinalDay?: boolean;
+};
+
+/** Backward-compatible capabilities for bootstrap snapshots cached before plan controls shipped. */
+export const controlsForPlan = (
+  plan: Pick<ActivePlanMetadata, "kind" | "controls">,
+): PlanControls => plan.controls ?? {
+  shiftDays: true,
+  startingPositions: plan.kind === "repeat",
+  restart: plan.kind === "finite",
+};
+export type PlanStats = { days: number; chapters: number; uniqueBooks: number };
+export type FinishedPlan = CatalogPlan & { completedOn: string; stats: PlanStats };
+export type DeliveryState = {
+  email: boolean;
+  kindle: boolean;
+  push: boolean;
+  hour: number;
+  timeZone: string;
+};
+export type CatalogPlan = Omit<ActivePlanMetadata, "status" | "startedOn" | "dayPosition" | "day"> & {
+  state: "active" | "paused" | "finished" | "new";
+  day: number | null;
+  completedOn: string | null;
+};
 export type FontPreference = "lexend" | "crimson-pro" | "lora" | "eb-garamond" | "cardo";
 export type { TranslationPreference };
 export type Translation = TranslationDetails;
@@ -38,15 +95,22 @@ export type Profile = {
   kindleSender: string | null;
   timeZone: string;
   deliveryHour: number;
+  plan: ActivePlanMetadata | null;
+  planRevision: number;
+  planStates: CatalogPlan[];
+  history: CatalogPlan[];
+  finale: FinishedPlan | null;
+  rewindAvailable: number;
   lists: ProfileList[];
+  onboarding: "seen" | "completed" | "skipped" | null;
 };
 
 // The reading page needs only enough profile state to render the right day,
 // face, and first-visit experience. The much larger lists/options model stays
 // on /preferences, where it is actually used.
 export type BootstrapProfile = Pick<Profile,
-  "email" | "fontPreference" | "translationPreference" | "timeZone" | "deliveryHour"
->;
+  "email" | "fontPreference" | "translationPreference" | "timeZone" | "deliveryHour" | "onboarding"
+> & { isNewReader: boolean };
 
 export type ReadingsPayload = {
   date: string;
@@ -54,6 +118,12 @@ export type ReadingsPayload = {
   rewindAvailable: number;
   translation: Translation;
   readings: Reading[];
+  plan: ActivePlanMetadata | null;
+  planRevision: number;
+  planStates?: CatalogPlan[];
+  history?: CatalogPlan[];
+  finale?: FinishedPlan | null;
+  delivery?: DeliveryState;
 };
 export type Bootstrap = ReadingsPayload & { profile: BootstrapProfile };
 
@@ -248,10 +318,13 @@ export const PREFERENCES_EVENT = "read-the-bible:preferences";
 // owns the welcome block, so it is told rather than reached into.
 export const ONBOARDING_CLOSED_EVENT = "read-the-bible:onboarding-closed";
 export const READER_IDENTITY_CHANGED_EVENT = "read-the-bible:reader-identity-changed";
+export const PLAN_CHANGED_EVENT = "read-the-bible:plan-changed";
 
 export type PreferenceSync = {
   fontPreference?: FontPreference;
   translationPreference?: TranslationPreference;
+  /** Set only when the translation came from a valid profile or saved snapshot. */
+  confirmedTranslation?: boolean;
 };
 
 // Visual choices apply immediately, but the server writes must arrive in tap

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { AUDIO_ASSET_VERSION } from "../../src/audio";
 
 const books = ["GEN", "EXO", "LEV", "NUM", "DEU", "JOS", "JDG", "RUT", "1SA", "2SA"];
-const readings = (translation = "bsb") => books.map((bookCode, index) => ({
+const readings = (translation = "bsb", count = books.length) => books.slice(0, count).map((bookCode, index) => ({
   listId: index + 1,
   listName: `List ${index + 1}`,
   reference: `${bookCode} ${index + 1}`,
@@ -17,7 +17,7 @@ const readings = (translation = "bsb") => books.map((bookCode, index) => ({
   },
 }));
 
-const payload = (translation = "bsb", date = "2026-08-06") => ({
+const payload = (translation = "bsb", date = "2026-08-06", count = books.length) => ({
   date,
   dateLabel: date === "2026-08-06" ? "August 6, 2026" : "August 7, 2026",
   rewindAvailable: 0,
@@ -28,7 +28,7 @@ const payload = (translation = "bsb", date = "2026-08-06") => ({
     note: "Test translation.",
     href: "https://example.test/translation",
   },
-  readings: readings(translation),
+  readings: readings(translation, count),
   profile: {
     email: "offline-audio@example.com",
     fontPreference: "crimson-pro",
@@ -38,22 +38,24 @@ const payload = (translation = "bsb", date = "2026-08-06") => ({
   },
 });
 
-const installPageRoutes = async (page: Page): Promise<void> => {
-  await page.route("**/api/bootstrap", (route) => route.fulfill({ json: payload() }));
+const installPageRoutes = async (page: Page, count = books.length): Promise<void> => {
+  await page.route("**/api/bootstrap", (route) => route.fulfill({ json: payload("bsb", "2026-08-06", count) }));
   await page.route("**/api/readings**", (route) => {
     const translation = new URL(route.request().url()).searchParams.get("translation") ?? "bsb";
-    return route.fulfill({ json: payload(translation) });
+    return route.fulfill({ json: payload(translation, "2026-08-06", count) });
   });
   await page.route("**/api/debug/info", (route) => route.fulfill({ status: 404, body: "Not found" }));
   await page.route("**/api/telemetry/reading-ready", (route) => route.fulfill({ status: 204 }));
 };
 
-const installAudioFetchHarness = async (page: Page, failedBook?: string, delayMs = 0): Promise<void> => {
+const installAudioFetchHarness = async (page: Page, failedBook?: string, delayMs = 0, count = books.length): Promise<void> => {
   await page.addInitScript(({ version, testBooks, failOnce, delay, readingPayloads }) => {
     type Harness = {
       enabled: boolean;
       failed: boolean;
       requests: Array<{ method: string; book: string }>;
+      finishResponse?: unknown;
+      nextReadings?: unknown;
     };
     const testWindow = window as Window & { __offlineAudioTest?: Harness };
     const harness: Harness = { enabled: true, failed: false, requests: [] };
@@ -63,6 +65,12 @@ const installAudioFetchHarness = async (page: Page, failedBook?: string, delayMs
       const request = new Request(input, init);
       const url = new URL(request.url);
       const requestedTranslation = url.searchParams.get("translation");
+      if (url.pathname === "/api/profile/plan/finish" && harness.finishResponse) {
+        return new Response(JSON.stringify(harness.finishResponse), { status:200, headers:{ "content-type":"application/json" } });
+      }
+      if (url.pathname === "/api/readings" && !requestedTranslation && harness.nextReadings) {
+        return new Response(JSON.stringify(harness.nextReadings), { status:200, headers:{ "content-type":"application/json" } });
+      }
       if (url.pathname === "/api/readings" && requestedTranslation && requestedTranslation in readingPayloads) {
         return new Response(JSON.stringify(readingPayloads[requestedTranslation as keyof typeof readingPayloads]), {
           status: 200,
@@ -103,7 +111,7 @@ const installAudioFetchHarness = async (page: Page, failedBook?: string, delayMs
     testBooks: books,
     failOnce: failedBook,
     delay: delayMs,
-    readingPayloads: { bsb: payload("bsb"), esv: payload("esv") },
+    readingPayloads: { bsb: payload("bsb", "2026-08-06", count), esv: payload("esv", "2026-08-06", count) },
   });
 };
 
@@ -117,7 +125,7 @@ const openDownloads = async (page: Page): Promise<void> => {
 
 const confirmDownload = async (page: Page): Promise<void> => {
   await page.locator("#offline-audio-primary").click();
-  await expect(page.locator("#offline-audio-summary")).toContainText("for ten chapters");
+  await expect(page.locator("#offline-audio-summary")).toContainText("for 10 chapters");
   await page.locator("#offline-audio-primary").click();
 };
 
@@ -125,12 +133,72 @@ test.beforeEach(async ({ page }) => {
   await installPageRoutes(page);
 });
 
+test("Preferences manages only today’s audio download lifecycle", async ({ page }) => {
+  await page.addInitScript(() => {
+    const nativeMatchMedia = window.matchMedia.bind(window);
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: (query: string) => query === "(display-mode: standalone)"
+        ? { matches: true, media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true }
+        : nativeMatchMedia(query),
+    });
+  });
+  await installAudioFetchHarness(page);
+  await page.route("**/api/profile", (route) => route.fulfill({ json: {
+    email: "audio@example.com", emailsEnabled: false, emailContentPreference: "link",
+    fontPreference: "crimson-pro", translationPreference: "bsb", translations: [],
+    kindleAddresses: [], kindleEnabled: false, kindleSenderConfirmed: false, kindleSender: null,
+    timeZone: "America/Los_Angeles", deliveryHour: 5, plan: null, planRevision: 0,
+    planStates: [], history: [], finale: null, rewindAvailable: 0, lists: [], onboarding: "completed",
+  } }));
+  await page.route("**/offline/manifest.json", (route) => route.fulfill({ json: { schema: 1, editions: [] } }));
+
+  await page.goto("/preferences");
+  const summary = page.locator("#preferences-offline-audio-summary");
+  const primary = page.locator("#preferences-offline-audio-primary");
+  const secondary = page.locator("#preferences-offline-audio-secondary");
+  await expect(summary).toHaveText("Listen without a connection", { timeout: 12_000 });
+  await primary.click();
+  await expect(summary).toContainText("for 10 chapters");
+  await primary.click();
+  await expect(summary).toHaveText("Today’s audio is downloaded");
+  await expect(page.locator("#preferences-offline-audio-detail")).toContainText("August 6, 2026");
+  await secondary.click();
+  await expect(summary).toHaveText("Listen without a connection");
+});
+
+for (const count of [1, 2, 4]) {
+  test(`downloads an explicit ${count}-chapter active day with correct copy`, async ({ page }) => {
+    await page.unroute("**/api/bootstrap");
+    await page.unroute("**/api/readings**");
+    await installPageRoutes(page, count);
+    await installAudioFetchHarness(page, undefined, 0, count);
+    await openDownloads(page);
+
+    await expect(page.locator("#offline-audio-detail")).toContainText(
+      `today’s ${count} ${count === 1 ? "chapter" : "chapters"}`,
+    );
+    await page.locator("#offline-audio-primary").click();
+    await expect(page.locator("#offline-audio-summary")).toContainText(
+      `for ${count} ${count === 1 ? "chapter" : "chapters"}`,
+    );
+    expect(await page.evaluate(() => (window as Window & {
+      __offlineAudioTest: { requests: Array<{ method: string }> };
+    }).__offlineAudioTest.requests.filter((request) => request.method === "HEAD").length)).toBe(count);
+    await page.locator("#offline-audio-primary").click();
+    await expect(page.locator("#offline-audio-summary")).toHaveText("Today’s audio is downloaded");
+    expect(await page.evaluate(() => (window as Window & {
+      __offlineAudioTest: { requests: Array<{ method: string }> };
+    }).__offlineAudioTest.requests.filter((request) => request.method === "GET").length)).toBe(count);
+  });
+}
+
 test("requires confirmation, downloads all ten, and serves network-independent GET, HEAD, ranges, seek, and chapter advance", async ({ page, context, browserName }) => {
   await installAudioFetchHarness(page);
   await openDownloads(page);
 
   await page.locator("#offline-audio-primary").click();
-  await expect(page.locator("#offline-audio-summary")).toContainText("for ten chapters");
+  await expect(page.locator("#offline-audio-summary")).toContainText("for 10 chapters");
   const requests = await page.evaluate(() => (window as Window & {
     __offlineAudioTest: { requests: Array<{ method: string; book: string }> };
   }).__offlineAudioTest.requests);
@@ -182,14 +250,14 @@ test("requires confirmation, downloads all ten, and serves network-independent G
   });
 
   await page.evaluate(async () => {
-    const cache = await caches.open("reading-data-v1");
+    const cache = await caches.open("reading-data-v2");
     await cache.put("/__reading-test", new Response("snapshot"));
   });
   await page.locator("#offline-audio-secondary").click();
   await expect(page.locator("#offline-audio-summary")).toHaveText("Listen without a connection");
   expect(await page.evaluate(async () => ({
     audio: await caches.has("audio-offline-v1"),
-    reading: await (await caches.open("reading-data-v1")).match("/__reading-test").then(Boolean),
+    reading: await (await caches.open("reading-data-v2")).match("/__reading-test").then(Boolean),
   }))).toEqual({ audio: false, reading: true });
 });
 
@@ -235,7 +303,7 @@ test("cancel keeps a retryable manifest and delete removes it", async ({ page })
   await installAudioFetchHarness(page, undefined, 500);
   await openDownloads(page);
   await page.locator("#offline-audio-primary").click();
-  await expect(page.locator("#offline-audio-summary")).toContainText("for ten chapters");
+  await expect(page.locator("#offline-audio-summary")).toContainText("for 10 chapters");
   await page.locator("#offline-audio-primary").click();
   await expect(page.locator("#offline-audio-summary")).toContainText("Downloading");
   await page.locator("#offline-audio-secondary").click();
@@ -251,7 +319,7 @@ test("mid-download quota exhaustion leaves a consistent removable partial state"
   await installAudioFetchHarness(page);
   await openDownloads(page);
   await page.locator("#offline-audio-primary").click();
-  await expect(page.locator("#offline-audio-summary")).toContainText("for ten chapters");
+  await expect(page.locator("#offline-audio-summary")).toContainText("for 10 chapters");
   await page.evaluate(() => {
     const original = Cache.prototype.put;
     let audioWrites = 0;
@@ -317,7 +385,7 @@ test("a translation change aborts an active download without stale state winning
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await openDownloads(page);
   await page.locator("#offline-audio-primary").click();
-  await expect(page.locator("#offline-audio-summary")).toContainText("for ten chapters");
+  await expect(page.locator("#offline-audio-summary")).toContainText("for 10 chapters");
   await page.locator("#offline-audio-primary").click();
   await expect(page.locator("#offline-audio-summary")).toContainText("Downloading");
 
@@ -334,6 +402,58 @@ test("a translation change aborts an active download without stale state winning
     return response?.json();
   }) as { translation: string; complete: boolean };
   expect(manifest).toMatchObject({ translation: "bsb", complete: false });
+});
+
+test("finishing to a planless finale aborts an active download and retires stale completion", async ({ page }) => {
+  await installAudioFetchHarness(page, undefined, 400);
+  const final = {
+    ...payload("bsb", "2026-08-06"),
+    planRevision: 7,
+    plan: {
+      id:"chronological", name:"The Bible in a Year, Chronologically", shortName:"Chronological",
+      kind:"finite", dailyLoad:"10 chapters", duration:"365 days", shape:"Start to finish, once",
+      blurb:"The whole Bible.", method:[], attribution:"Curated", source:null, status:"active",
+      startedOn:"2025-08-07", dayPosition:364, day:365, totalDays:365, isFinalDay:true,
+      tracks:books.map((book, index) => ({ id:`track-${index}`, name:book, summary:"", kind:"finite", length:365 })),
+    },
+  };
+  const finished = {
+    ...final, readings:[], plan:null, planRevision:8, history:[], planStates:[],
+    delivery:{ email:false, kindle:false, push:false, hour:6, timeZone:"America/Los_Angeles" },
+    finale:{ id:"chronological", name:"The Bible in a Year, Chronologically", shortName:"Chronological",
+      kind:"finite", dailyLoad:"10 chapters", duration:"365 days", shape:"Start to finish, once",
+      blurb:"The whole Bible.", method:[], attribution:"Curated", source:null, totalDays:365, tracks:[],
+      state:"finished", day:365, completedOn:"2026-08-06", stats:{ days:365, chapters:1189, uniqueBooks:66 } },
+  };
+  await page.route("**/api/bootstrap", (route) => route.fulfill({ json:final }));
+  await page.route("**/api/readings**", (route) => route.fulfill({ json:finished }));
+  await page.route("**/api/profile/plan/finish", (route) => route.fulfill({ json:{ ok:true, planRevision:8 } }));
+  await openDownloads(page);
+  await page.evaluate(({ finishResponse, nextReadings }) => {
+    const harness = (window as Window & { __offlineAudioTest: { finishResponse?:unknown; nextReadings?:unknown } }).__offlineAudioTest;
+    harness.finishResponse = finishResponse; harness.nextReadings = nextReadings;
+  }, { finishResponse:{ ok:true, planRevision:8 }, nextReadings:finished });
+  await page.locator("#offline-audio-primary").click();
+  await expect(page.locator("#offline-audio-summary")).toContainText("for 10 chapters");
+  await page.locator("#offline-audio-primary").click();
+  await expect(page.locator("#offline-audio-summary")).toContainText("Downloading");
+  await page.locator("#audio-sheet-done").click();
+  await page.locator("#audio-close").click();
+  for (let index = 0; index < 9; index += 1) await page.locator("#dock-next").click();
+  await page.locator("#finish-plan").click();
+  await expect(page.getByRole("heading", { name:"You finished." })).toBeVisible();
+  const requestsAtFinish = await page.evaluate(() => (window as Window & {
+    __offlineAudioTest: { requests: Array<{ method:string }> };
+  }).__offlineAudioTest.requests.filter(({ method }) => method === "GET").length);
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => (window as Window & {
+    __offlineAudioTest: { requests: Array<{ method:string }> };
+  }).__offlineAudioTest.requests.filter(({ method }) => method === "GET").length)).toBe(requestsAtFinish);
+  const manifest = await page.evaluate(async () => {
+    const response = await caches.match("/__offline-audio/manifest.json", { cacheName:"audio-offline-v1" });
+    return response ? response.json() : null;
+  }) as { complete?: boolean } | null;
+  expect(manifest?.complete).not.toBe(true);
 });
 
 test("a complete old-corpus manifest is stale and cannot satisfy the current version", async ({ page }) => {
