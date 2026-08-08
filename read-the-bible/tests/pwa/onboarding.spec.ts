@@ -185,6 +185,24 @@ test("the sheet is one height on a short phone, on every surface", async ({ page
   }
 });
 
+test("the sheet takes focus without wearing a ring of its own", async ({ page }) => {
+  await arrange(page);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  // The panel is focused on open so a keyboard and a screen reader land inside
+  // it, and it is the room rather than a control in it. The global focus ring
+  // on it read as a hairline of ink laid across the top edge of the sheet —
+  // the rest of the ring is off the bottom of the screen — on any sheet that
+  // opened without a click first, which is the walkthrough on a first visit.
+  await expect(dialog).toBeFocused();
+  expect(await dialog.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe("none");
+
+  // What a keyboard is actually steering still shows where it is.
+  await page.keyboard.press("Tab");
+  const focused = page.locator("#onboarding [data-primary]");
+  await expect(focused).toBeFocused();
+  expect(await focused.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe("solid");
+});
+
 test("installed onboarding drops the install step from the count", async ({ page }) => {
   await page.addInitScript(() => {
     const native = window.matchMedia.bind(window);

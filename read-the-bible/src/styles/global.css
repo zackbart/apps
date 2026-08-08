@@ -844,6 +844,15 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    safe area ever shows a seam at the bottom edge. */
 .sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:50vh; background:var(--paper); }
 
+/* The panel takes focus when a sheet opens (sheet.ts) so a keyboard and a
+   screen reader land inside it. It is the room, not a control in it, and the
+   global focus ring drew a 2px line of ink across the top of the sheet — the
+   ring's sides and bottom are off the bottom of the screen, so all anyone ever
+   saw was a hairline in the inverse colour lying over the top edge. It showed
+   on any sheet that opened without a click first, which is exactly the
+   walkthrough on a first visit. Everything inside keeps its ring. */
+[data-sheet-panel]:focus { outline:none; }
+
 .sheet-head { flex:none; padding:8px 0 4px; cursor:grab; touch-action:none; }
 .sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
 .sheet-handle { display:block; width:36px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
