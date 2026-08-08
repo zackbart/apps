@@ -194,6 +194,27 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     sheet.setSteps(Math.max(0, order.indexOf(current)), order.length);
   };
 
+  // Whether the step being read has anything under its own bottom edge. Only
+  // the plan step ever does — five plans do not fit a well sized for the
+  // longest step — but nothing here is about plans, so any step that outgrows
+  // the well gets the same fade (global.css).
+  const syncOverflow = (): void => {
+    stepsEl.toggleAttribute("data-more", current.scrollHeight - current.scrollTop - current.clientHeight > 2);
+    stepsEl.toggleAttribute("data-less", current.scrollTop > 2);
+  };
+
+  // Why something failed, put where it can be read. Every one of these lines
+  // is the last thing in its step, so the step goes to its end — which on the
+  // plan step is 400px from where a reader who picked the first plan is
+  // looking. Silence is what a failure looked like from up there.
+  const revealMessage = (message: HTMLElement | null): void => {
+    if (!message?.textContent) return;
+    const step = message.closest<HTMLElement>(".sheet-step");
+    if (!step) return;
+    step.scrollTop = step.scrollHeight;
+    syncOverflow();
+  };
+
   const go = (next: HTMLElement | undefined, direction: 1 | -1 = 1): void => {
     if (!next || next === current) return;
     // The step that leaves goes the way the reader came from, and the one that
@@ -239,8 +260,29 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     scrollTo({ top, behavior: reduced() ? "auto" : "smooth" });
   };
 
+  // The step opens on the plan being read rather than on the top of the list.
+  // Two plans both fit the well and neither needed finding; five do not, so a
+  // reader already on one of the lower ones would arrive at a list with its
+  // answer somewhere below the fold and nothing on screen ticked. Set outright
+  // rather than scrolled smoothly: the step is still sliding in behind this,
+  // and two motions at once reads as a slip.
+  const revealChosenPlan = (): void => {
+    const step = byStep("plan");
+    const tile = planPicker?.querySelector<HTMLInputElement>("input:checked")?.closest<HTMLElement>(".plan-pick");
+    if (!step || !tile) return;
+    // The step always arrives at its top, so a plan inside the first well-full
+    // is already on screen and moving the list would only scroll the heading
+    // away to answer a question nobody asked. The fade's own depth comes off
+    // the bottom: a plan delivered under the gradient has been washed out
+    // rather than shown, which is the opposite of the point.
+    const fade = parseFloat(getComputedStyle(stepsEl).getPropertyValue("--step-fade")) || 0;
+    if (tile.offsetTop + tile.offsetHeight <= step.clientHeight - fade) return;
+    step.scrollTop = Math.max(0, tile.offsetTop - (step.clientHeight - tile.offsetHeight) / 2);
+  };
+
   const enter = (step: HTMLElement): void => {
     const key = step.dataset.step;
+    if (key === "plan") revealChosenPlan();
     // On the Scripture step the scrim lifts and the page moves the first
     // chapter into the strip above the sheet, because the point of that step
     // is watching the reading change.
@@ -249,10 +291,14 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     if (key === "delivery") buildSchedule();
     if (key === "install") {
       reachedInstall = true;
-      configureInstall();
-      return; // configureInstall sets its own foot
+      configureInstall(); // sets its own foot
+    } else {
+      setFoot(FOOT[key ?? "intro"]);
     }
-    setFoot(FOOT[key ?? "intro"]);
+    // Last, and after everything above: the delivery and install steps write
+    // their own contents on the way in, and a step measured before that is
+    // measured at a height it is about to stop being.
+    syncOverflow();
   };
 
   // ---------------------------------------------------------------------------
@@ -268,6 +314,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     const address = emailInput.value.trim();
     if (!address) {
       emailMessage.textContent = "Enter your email, or choose Not now.";
+      revealMessage(emailMessage);
       return;
     }
     emailMessage.textContent = "";
@@ -281,6 +328,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         const data = await jsonBody(response);
         if (!response.ok) {
           emailMessage.textContent = data.error || "We couldn’t save your choices. Try again.";
+          revealMessage(emailMessage);
           return;
         }
         savedEmail = address;
@@ -288,6 +336,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         advance();
       } catch {
         emailMessage.textContent = "We couldn’t save your choices. Check your connection and try again.";
+        revealMessage(emailMessage);
       }
     });
   };
@@ -322,6 +371,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         const data = await jsonBody(response);
         if (!response.ok) {
           if (planMessage) planMessage.textContent = data.error || "The plan could not be changed.";
+          revealMessage(planMessage);
           return;
         }
         planId = chosen;
@@ -337,6 +387,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         advance();
       } catch {
         if (planMessage) planMessage.textContent = "The plan could not be changed. Check your connection and try again.";
+        revealMessage(planMessage);
       }
     });
   };
@@ -444,12 +495,14 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         const data = await jsonBody(response);
         if (!response.ok) {
           deliveryMessage.textContent = data.error || "We couldn’t save that time. Try again.";
+          revealMessage(deliveryMessage);
           return;
         }
         await invalidateReadingSnapshots();
         advance();
       } catch {
         deliveryMessage.textContent = "We couldn’t save that time. Check your connection and try again.";
+        revealMessage(deliveryMessage);
       }
     });
   };
@@ -501,7 +554,10 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
 
   // The prompt can arrive after the step is already showing.
   addEventListener("read-the-bible:install-ready", () => {
-    if (current.dataset.step === "install") configureInstall();
+    if (current.dataset.step !== "install") return;
+    configureInstall();
+    // The step it just rewrote is the one being read: what fits has changed.
+    syncOverflow();
   });
 
   // ---------------------------------------------------------------------------
@@ -525,6 +581,20 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
 
   setFoot(FOOT.intro);
   syncProgress();
+
+  // Everything that can change what fits, because a fade that is only right
+  // on the way in is wrong the moment a step grows under the reader — and the
+  // step that grows is usually the one that just wrote the reason a save
+  // failed, which is then the thing hidden under the foot.
+  //
+  // Scroll does not bubble, so the well hears it on the way down. Mutations
+  // cover anything written into a step; the well's own box covers a foot that
+  // grew a second button and a phone that turned. A late webfont is neither:
+  // it changes the height of text already written, so it is asked for once.
+  stepsEl.addEventListener("scroll", syncOverflow, true);
+  new MutationObserver(syncOverflow).observe(stepsEl, { subtree: true, childList: true, characterData: true });
+  new ResizeObserver(syncOverflow).observe(stepsEl);
+  document.fonts?.ready.then(syncOverflow, () => { /* the fallback face is what fits */ });
 
   // The reading is already behind the sheet by the time it rises; the pause is
   // long enough for the page to have settled and read as a place.

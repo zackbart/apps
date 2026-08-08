@@ -844,6 +844,15 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    safe area ever shows a seam at the bottom edge. */
 .sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:50vh; background:var(--paper); }
 
+/* The panel takes focus when a sheet opens (sheet.ts) so a keyboard and a
+   screen reader land inside it. It is the room, not a control in it, and the
+   global focus ring drew a 2px line of ink across the top of the sheet — the
+   ring's sides and bottom are off the bottom of the screen, so all anyone ever
+   saw was a hairline in the inverse colour lying over the top edge. It showed
+   on any sheet that opened without a click first, which is exactly the
+   walkthrough on a first visit. Everything inside keeps its ring. */
+[data-sheet-panel]:focus { outline:none; }
+
 .sheet-head { flex:none; padding:8px 0 4px; cursor:grab; touch-action:none; }
 .sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
 .sheet-handle { display:block; width:36px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
@@ -1098,7 +1107,32 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    The two hand over rather than dissolve through each other: the one leaving is
    gone inside 130ms, the one arriving starts just after. Overlapping the fades
    for longer is what made this read as mush. */
-.sheet-steps { position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
+/* How much of each edge the fade covers. Named because onboarding.ts has to
+   keep a tile out from under it. */
+.sheet-steps { --step-fade:44px; position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
+/* A step taller than its well needs to say so. The catalog outgrew the well
+   when it went from two plans to five, and a list sliced clean by the foot
+   reads as a list that ends there — the two plans under the cut were on the
+   sheet and unfindable. The last of the page dissolves into the paper instead,
+   which is the phone's own way of saying there is more under your thumb. The
+   fade belongs to the well rather than the step so it holds still while the
+   step scrolls beneath it, and it lifts at the end of the list (onboarding.ts)
+   so the last plan is not left looking cut off too. */
+.sheet-steps::before,
+.sheet-steps::after {
+  content:""; position:absolute; left:0; right:0; height:var(--step-fade); z-index:1;
+  opacity:0; pointer-events:none; transition:opacity .2s ease;
+}
+.sheet-steps::after { bottom:0; background:linear-gradient(to top,var(--paper),transparent); }
+/* Both edges, because the plan step can open part-way down — a reader put
+   there by the app rather than by their own thumb has no memory of scrolling
+   to explain why the list begins mid-air. */
+.sheet-steps::before { top:0; background:linear-gradient(to bottom,var(--paper),transparent); }
+.sheet-steps[data-more]::after { opacity:1; }
+.sheet-steps[data-less]::before { opacity:1; }
+@media (prefers-reduced-motion:reduce) {
+  .sheet-steps::before, .sheet-steps::after { transition:none; }
+}
 .sheet-step {
   position:absolute; inset:0; padding:4px 8px 14px;
   overflow-y:auto; overscroll-behavior:contain;

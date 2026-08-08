@@ -185,6 +185,155 @@ test("the sheet is one height on a short phone, on every surface", async ({ page
   }
 });
 
+test("the catalog says it runs on past the foot, and opens on the plan being read", async ({ page }) => {
+  // A phone, where the well holds two plans and a slice of a third.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await arrange(page);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  const well = page.locator("#onboarding .sheet-steps");
+  const step = page.locator("#onboarding .sheet-step[data-active]");
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
+
+  // Five plans do not fit a well sized for the longest step, and a list sliced
+  // by the foot with nothing said about it reads as a list that ends there.
+  expect(await step.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  await expect(well).toHaveAttribute("data-more", "");
+  await expect(well).not.toHaveAttribute("data-less", "");
+  // The fade lifts at the end, or the last plan is left looking cut off too.
+  await step.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await expect(well).not.toHaveAttribute("data-more", "");
+  await expect(well).toHaveAttribute("data-less", "");
+
+  // A plan under the fold is still a plan being read. Coming back to the step
+  // puts it on screen rather than opening on a list with nothing ticked.
+  await dialog.locator(".plan-pick", { hasText: "Life Journal" }).click();
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog.getByRole("heading", { name: "A few chapters, every morning." })).toBeVisible();
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
+  expect(await step.evaluate((node) => {
+    const tile = node.querySelector("input:checked")?.closest(".plan-pick");
+    if (!tile) return null;
+    const well = node.getBoundingClientRect();
+    const box = tile.getBoundingClientRect();
+    return box.top >= well.top - 1 && box.bottom <= well.bottom + 1;
+  })).toBe(true);
+  // Put there by the app rather than by their own thumb, so the top edge has
+  // to say the list carries on above it as well — and say it in pixels. The
+  // fade is generated content over positioned steps, so it is only a fade if
+  // it is painted above them; the attribute alone proves nothing.
+  await expect(well).toHaveAttribute("data-less", "");
+  const faded = await well.screenshot({ animations: "disabled" });
+  await well.evaluate((node) => node.removeAttribute("data-less"));
+  await expect(well).not.toHaveAttribute("data-less", "");
+  await expect.poll(async () => (await well.screenshot({ animations: "disabled" })).equals(faded)).toBe(false);
+
+  // A plan inside the first well-full needs no finding, and scrolling the
+  // heading away to centre it would be an answer to a question nobody asked.
+  await dialog.locator(".plan-pick", { hasText: "Bible in a Year" }).click();
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog.getByRole("heading", { name: "A few chapters, every morning." })).toBeVisible();
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
+  expect(await step.evaluate((node) => node.scrollTop)).toBe(0);
+
+  // And a refused change is explained at the end of a step that is now 400px
+  // longer than the well. From the top of it, a failure looked like nothing
+  // happening at all.
+  await page.route("**/api/profile/plan", (route) => route.fulfill({
+    status: 409, json: { error: "The plan could not be changed." },
+  }));
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  const message = dialog.locator("[data-plan-message]");
+  await expect(message).toHaveText("The plan could not be changed.");
+  expect(await message.evaluate((node) => {
+    const well = node.closest(".sheet-step")!.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    return box.top >= well.top - 1 && box.bottom <= well.bottom + 1;
+  })).toBe(true);
+  await expect(well).not.toHaveAttribute("data-more", "");
+});
+
+test("each fade tells the truth about the step under it", async ({ page }) => {
+  // The short phone, where the steps that write their own contents on the way
+  // in — the schedule, the install instruction — are the ones that overflow.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await arrange(page);
+  // The only walk in this file that goes on past the delivery step, so the
+  // only one that saves a schedule. `**/api/profile` does not cover it, and a
+  // step that fails to save is a step this test never leaves. The first save
+  // is refused, to write a message into a step that is already scrolled down.
+  let refuse = true;
+  await page.route("**/api/profile/schedule", (route) => {
+    const answer = refuse ? { status: 500, json: { error: "The schedule could not be saved." } } : { json: { ok: true } };
+    refuse = false;
+    return route.fulfill(answer);
+  });
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  const step = page.locator("#onboarding .sheet-step[data-active]");
+  const honest = () => step.evaluate((node) => {
+    const well = node.parentElement!;
+    return well.hasAttribute("data-more") === (node.scrollHeight - node.scrollTop - node.clientHeight > 2)
+      && well.hasAttribute("data-less") === (node.scrollTop > 2);
+  });
+
+  // Anchored on the step rather than on a heading: an inactive step is only
+  // transparent, so every heading in the sheet is "visible" the whole way
+  // through and waiting on one waits for nothing.
+  for (const [key, label] of [
+    ["intro", "Get started"], ["plan", "Continue"], ["scripture", "Continue"],
+    ["email", "Not now"], ["delivery", "Continue"],
+  ] as const) {
+    await expect(step).toHaveAttribute("data-step", key);
+    expect(await honest()).toBe(true);
+    if (key !== "delivery") {
+      await dialog.getByRole("button", { name: label, exact: true }).click();
+      continue;
+    }
+    // A refused save writes its reason into a step already scrolled to the
+    // bottom, which puts the reason itself under the foot. The fade has to
+    // come back, or the reader is told nothing twice over.
+    await step.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await expect(page.locator("#onboarding .sheet-steps")).not.toHaveAttribute("data-more", "");
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+    await expect(dialog.getByText("The schedule could not be saved.")).toBeAttached();
+    expect(await honest()).toBe(true);
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+  }
+  await expect(step).toHaveAttribute("data-step", "install");
+  expect(await honest()).toBe(true);
+
+  // The install step is rewritten under the reader when a late prompt lands,
+  // which changes what fits on it.
+  await page.evaluate(() => {
+    (window as unknown as { __rtbInstall: unknown }).__rtbInstall = {
+      deferred: { prompt() { /* never taken */ }, userChoice: new Promise(() => { /* never settles */ }) },
+    };
+    dispatchEvent(new CustomEvent("read-the-bible:install-ready"));
+  });
+  await expect(dialog.getByRole("button", { name: "Add to Home Screen" })).toBeVisible();
+  expect(await honest()).toBe(true);
+});
+
+test("the sheet takes focus without wearing a ring of its own", async ({ page }) => {
+  await arrange(page);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  // The panel is focused on open so a keyboard and a screen reader land inside
+  // it, and it is the room rather than a control in it. The global focus ring
+  // on it read as a hairline of ink laid across the top edge of the sheet —
+  // the rest of the ring is off the bottom of the screen — on any sheet that
+  // opened without a click first, which is the walkthrough on a first visit.
+  await expect(dialog).toBeFocused();
+  expect(await dialog.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe("none");
+
+  // What a keyboard is actually steering still shows where it is.
+  await page.keyboard.press("Tab");
+  const focused = page.locator("#onboarding [data-primary]");
+  await expect(focused).toBeFocused();
+  expect(await focused.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe("solid");
+});
+
 test("installed onboarding drops the install step from the count", async ({ page }) => {
   await page.addInitScript(() => {
     const native = window.matchMedia.bind(window);
