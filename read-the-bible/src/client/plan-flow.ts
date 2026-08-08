@@ -1,8 +1,8 @@
 import { createSheet } from "./sheet";
-import { escapeHtml, jsonBody, PLAN_CHANGED_EVENT, type Bootstrap, type CatalogPlan, type Profile } from "./shared";
+import { escapeHtml, jsonBody, type CatalogPlan, type Profile } from "./shared";
 import { invalidateReadingSnapshots } from "./reading-cache";
 
-type Source = "plan" | "onboarding" | "about";
+type Source = "plan" | "about";
 type View = ({ name: "catalog" } | { name: "detail" | "confirm"; planId: string }) & {
   scroll?: number;
   restoreFocus?: string;
@@ -16,25 +16,6 @@ let controller: ReturnType<typeof createSheet>;
 let historyDepth = 0;
 let unwinding = false;
 let reconcilingStaleHistory = false;
-type OnboardingCallbacks = { continue: () => void; skip: () => void; abandon: () => void };
-type OnboardingOptions = { progress: number };
-type OnboardingReturn = { scroll: number; restoreFocus: string };
-let onboarding: OnboardingCallbacks | null = null;
-let onboardingReturn: OnboardingReturn | null = null;
-let onboardingClosing = false;
-const finishOnboarding = (answer: "continue" | "skip", planId?: string): void => {
-  const callbacks = onboarding;
-  const catalog = stack.find((view) => view.name === "catalog");
-  const body = root()?.querySelector<HTMLElement>("[data-sheet-body]");
-  if (answer === "continue") onboardingReturn = {
-    scroll: catalog?.scroll ?? body?.scrollTop ?? 0,
-    restoreFocus: planId ? `[data-plan-card="${CSS.escape(planId)}"]` : "[data-plan-default]",
-  };
-  onboardingClosing = true;
-  controller?.close();
-  onboarding = null;
-  callbacks?.[answer]();
-};
 
 const root = (): HTMLElement | null => document.getElementById("plan-flow");
 const selected = (id: string): CatalogPlan | undefined => profile?.planStates.find((plan) => plan.id === id);
@@ -149,26 +130,8 @@ async function switchTo(plan: CatalogPlan): Promise<void> {
     }
     committed = true;
     await invalidateReadingSnapshots(true).catch(() => undefined);
-    if (onboarding) {
-      const bootstrapResponse = await fetch("/api/bootstrap", { cache: "no-store" }).catch(() => null);
-      if (!bootstrapResponse?.ok) {
-        controller?.close();
-        location.reload();
-        return;
-      }
-      const bootstrap = await bootstrapResponse.json() as Bootstrap;
-      dispatchEvent(new CustomEvent(PLAN_CHANGED_EVENT, { detail: bootstrap }));
-      // Catalog pages normally reload after a commit. Onboarding reuses this
-      // same DOM after Scripture Back, so return its controls to their prior
-      // enabled state before the sheet is handed off.
-      for (const [button, disabled] of disabledBefore) {
-        if (button.isConnected) button.disabled = disabled;
-      }
-      finishOnboarding("continue", plan.id);
-    } else {
-      controller?.close();
-      location.reload();
-    }
+    controller?.close();
+    location.reload();
     return;
   } catch { root()!.querySelector<HTMLElement>("[data-plan-message]")!.textContent = "The plan could not be changed. Check your connection and try again."; }
   finally {
@@ -181,41 +144,19 @@ async function switchTo(plan: CatalogPlan): Promise<void> {
   }
 }
 
-export async function openPlanCatalog(nextSource: Source = "plan", resumeOnboarding = false): Promise<void> {
-  if (nextSource !== "onboarding") onboardingReturn = null;
+export async function openPlanCatalog(nextSource: Source = "plan"): Promise<void> {
   root()?.setAttribute("data-plan-source", nextSource); await refresh();
-  stack = [{ name: "catalog", ...(resumeOnboarding && onboardingReturn ? onboardingReturn : {}) }];
-  const host = root();
-  const isOnboarding = nextSource === "onboarding";
-  const heading = host?.querySelector<HTMLElement>("[data-plan-catalog-heading]");
-  if (heading) heading.textContent = isOnboarding ? "Choose how you’ll read" : "Reading plans";
-  host?.querySelector<HTMLElement>("[data-plan-onboarding-copy]")?.toggleAttribute("hidden", !isOnboarding);
-  host?.querySelector<HTMLElement>("[data-plan-onboarding-actions]")?.toggleAttribute("hidden", !isOnboarding);
-  host?.querySelector<HTMLElement>("[data-plan-close]")?.toggleAttribute("hidden", isOnboarding);
-  if (!isOnboarding) root()?.querySelector<HTMLElement>("[data-sheet-progress]")?.setAttribute("hidden", "");
-  else root()?.querySelector<HTMLElement>("[data-sheet-progress]")?.removeAttribute("hidden");
+  stack = [{ name: "catalog" }];
   const message = root()?.querySelector<HTMLElement>("[data-plan-message]"); if (message) message.textContent = "";
   show(stack[0]);
   controller ??= createSheet("plan-flow", { onClose: () => {
     stack = [{ name: "catalog" }];
     if (historyDepth > 0) { unwinding = true; history.go(-historyDepth); historyDepth = 0; }
-    if (onboarding && !onboardingClosing) {
-      const callbacks = onboarding;
-      onboarding = null;
-      onboardingReturn = null;
-      callbacks.abandon();
-    }
-    onboardingClosing = false;
   } });
   if (!controller?.isOpen()) {
     history.pushState({ planFlow: true }, ""); historyDepth = 1; controller?.open();
-    activate(stack[0], resumeOnboarding && onboardingReturn ? "back" : "initial");
+    activate(stack[0], "initial");
   }
-}
-export async function openOnboardingPlanFlow(callbacks: OnboardingCallbacks, options: OnboardingOptions): Promise<void> {
-  onboarding = callbacks;
-  await openPlanCatalog("onboarding", Boolean(onboardingReturn));
-  controller?.setProgress(options.progress);
 }
 export async function openPlanDetail(planId: string, nextSource: Source = "plan"): Promise<void> { await openPlanCatalog(nextSource); navigate({ name: "detail", planId }); }
 
@@ -226,13 +167,6 @@ root()?.addEventListener("click", (event) => {
   else if (button.matches("[data-plan-back]")) history.back();
   else if (button.matches("[data-plan-choose]")) { const view = stack.at(-1); if (view && "planId" in view) navigate({ name: "confirm", planId: view.planId }); }
   else if (button.matches("[data-plan-confirm]")) { const view = stack.at(-1); if (view && "planId" in view) { const plan = selected(view.planId); if (plan) void switchTo(plan); } }
-  else if (button.matches("[data-plan-default]")) {
-    const plan = selected("horner");
-    if (!plan) return;
-    if (plan.state === "active") finishOnboarding("continue");
-    else void switchTo(plan);
-  }
-  else if (button.matches("[data-plan-skip]")) finishOnboarding("skip");
 });
 addEventListener("popstate", () => {
   if (unwinding) { unwinding = false; return; }

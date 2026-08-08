@@ -41,9 +41,12 @@ const bootstrap = (switched = false) => {
   };
 };
 
-async function arrange(page: Page): Promise<{ puts: () => number }> {
+type Arrangement = { puts: () => number; switchedTo: () => string | null };
+
+async function arrange(page: Page): Promise<Arrangement> {
   let switched = false;
   let putCount = 0;
+  let switchedTo: string | null = null;
   let firstBootstrap = true;
   let onboarding: "seen" | "completed" | "skipped" | null = null;
   await page.route("**/api/bootstrap", (route) => {
@@ -59,8 +62,9 @@ async function arrange(page: Page): Promise<{ puts: () => number }> {
       { ...catalogActive, state: "paused", day: 1 }, { ...year, state: "active", day: 1 },
     ] } : {}),
   } }));
-  await page.route("**/api/profile/plan", (route) => {
+  await page.route("**/api/profile/plan", async (route) => {
     putCount += 1; switched = true;
+    switchedTo = (await route.request().postDataJSON()).planId;
     return route.fulfill({ json: { ok: true, plan: bootstrap(true).plan, planRevision: 2 } });
   });
   await page.route("**/api/onboarding", async (route) => {
@@ -68,20 +72,24 @@ async function arrange(page: Page): Promise<{ puts: () => number }> {
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto("/");
-  await expect(page.getByRole("dialog", { name: "Reading plans" })).toBeVisible();
-  return { puts: () => putCount };
+  await expect(page.getByRole("dialog", { name: "Getting started" })).toBeVisible();
+  return { puts: () => putCount, switchedTo: () => switchedTo };
 }
 
-test("skip keeps Ten Lists, while abandon stays reopenable", async ({ page }) => {
+test("opens on what the app is, and skipping from there keeps the current plan", async ({ page }) => {
   const state = await arrange(page);
-  const dialog = page.getByRole("dialog", { name: "Reading plans" });
-  await expect(dialog.locator("[data-plan-catalog-summary]")).toHaveText("Two curated plans. One cycles indefinitely; one has a last day.");
-  await expect(dialog.locator("[data-plan-card]")).toHaveCount(2);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  await expect(dialog.getByRole("heading", { name: "A few chapters, every morning." })).toBeVisible();
+  await expect(dialog.getByRole("progressbar", { name: "Setup progress" })).toHaveAttribute("aria-valuetext", "Step 1 of 6");
+
+  // Swiped away rather than answered: nothing is recorded, and it offers itself
+  // again on the next visit.
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem("read-the-bible-onboarded"))).toBeNull();
   await page.reload();
   await expect(dialog).toBeVisible();
+
   await dialog.getByRole("button", { name: "Skip — just read" }).click();
   await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem("read-the-bible-onboarded"))).toBe("skipped");
@@ -89,90 +97,95 @@ test("skip keeps Ten Lists, while abandon stays reopenable", async ({ page }) =>
   await expect(page.locator("#ledger-name")).toContainText("Ten Lists");
 });
 
-test("default advances directly; another plan switches, refreshes, and never stacks sheets", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 });
+test("a plan is selected in place, and the plan already being read costs no request", async ({ page }) => {
   const state = await arrange(page);
-  const dialog = page.getByRole("dialog", { name: "Reading plans" });
-  const planProgress = dialog.getByRole("progressbar", { name: "Setup progress" });
-  await expect(planProgress).toHaveAttribute("aria-valuenow", "20");
-  const planBody = dialog.locator("[data-sheet-body]");
-  const catalogScroll = await planBody.evaluate((node) => {
-    const spacer = document.createElement("div");
-    spacer.dataset.testScroll = "";
-    spacer.style.height = "240px";
-    node.append(spacer);
-    node.scrollTop = 55;
-    return node.scrollTop;
-  });
-  expect(catalogScroll).toBeGreaterThan(0);
-  const defaultAction = dialog.getByRole("button", { name: "Read the Ten Lists" });
-  await defaultAction.focus();
-  await defaultAction.evaluate((node: HTMLButtonElement) => node.click());
-  const onboardingDialog = page.getByRole("dialog", { name: "Getting started" });
-  await expect(onboardingDialog.getByRole("heading", { name: "Make it yours" })).toBeVisible();
-  await expect(onboardingDialog.getByRole("progressbar", { name: "Setup progress" })).toHaveAttribute("aria-valuenow", "40");
-  expect(state.puts()).toBe(0);
-  expect(await page.locator('.sheet-root[data-state="open"]').count()).toBe(1);
-
-  await onboardingDialog.getByRole("button", { name: "Back" }).click();
-  await expect(dialog).toBeVisible();
-  await expect(defaultAction).toBeFocused();
-  await expect.poll(() => planBody.evaluate((node) => node.scrollTop)).toBe(catalogScroll);
-  await expect(planProgress).toHaveAttribute("aria-valuenow", "20");
-  const yearScroll = await planBody.evaluate((node) => {
-    node.scrollTop = 35;
-    return node.scrollTop;
-  });
-  const yearCard = dialog.getByRole("button", { name: /Bible in a Year/ });
-  await yearCard.focus();
-  await yearCard.evaluate((node: HTMLButtonElement) => node.click());
-  await dialog.getByRole("button", { name: "Read Bible in a Year" }).click();
-  await dialog.getByRole("button", { name: "Start Bible in a Year" }).click();
-  await expect(page.getByRole("dialog", { name: "Getting started" }).getByRole("heading", { name: "Make it yours" })).toBeVisible();
-  expect(state.puts()).toBe(1);
-  expect(await page.locator('.sheet-root[data-state="open"]').count()).toBe(1);
-  await expect(page.locator("#chapter-reference")).toHaveText("Genesis 1");
-  await onboardingDialog.getByRole("button", { name: "Back" }).click();
-  await expect(dialog).toBeVisible();
-  await expect(yearCard).toBeFocused();
-  await expect.poll(() => planBody.evaluate((node) => node.scrollTop)).toBe(yearScroll);
-});
-
-test("later steps use the five-step progress and approved Back actions", async ({ page }) => {
-  await arrange(page);
-  await page.getByRole("dialog", { name: "Reading plans" }).getByRole("button", { name: "Read the Ten Lists" }).click();
   const dialog = page.getByRole("dialog", { name: "Getting started" });
   const progress = dialog.getByRole("progressbar", { name: "Setup progress" });
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 2 of 6");
+
+  // Both plans are pickable in place — nothing here opens a page about a plan.
+  await expect(dialog.locator("[data-plan-picker] input")).toHaveCount(2);
+  await expect(dialog.locator('[data-plan-picker] input[value="horner"]')).toBeChecked();
+  await expect(dialog.getByRole("button", { name: /^Read/ })).toHaveCount(0);
+
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("heading", { name: "Make it yours" })).toBeVisible();
+  expect(state.puts()).toBe(0);
+  // One sheet for the whole walkthrough: the plan step never handed off.
+  expect(await page.locator('.sheet-root[data-state="open"]').count()).toBe(1);
+
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 2 of 6");
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog.getByRole("heading", { name: "A few chapters, every morning." })).toBeVisible();
+});
+
+test("choosing the other plan switches it and replaces the reading behind the sheet", async ({ page }) => {
+  const state = await arrange(page);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await dialog.getByText("Bible in a Year").click();
+  await expect(dialog.locator('[data-plan-picker] input[value="bible-in-a-year"]')).toBeChecked();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("heading", { name: "Make it yours" })).toBeVisible();
+  expect(state.puts()).toBe(1);
+  expect(state.switchedTo()).toBe("bible-in-a-year");
+  await expect(page.locator("#chapter-reference")).toHaveText("Genesis 1");
+  expect(await page.locator('.sheet-root[data-state="open"]').count()).toBe(1);
+});
+
+test("later steps keep the six-step count and the approved Back actions", async ({ page }) => {
+  await arrange(page);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  const progress = dialog.getByRole("progressbar", { name: "Setup progress" });
+  await dialog.getByRole("button", { name: "Get started" }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 3 of 6");
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(dialog.getByRole("heading", { name: "Save your choices" })).toBeVisible();
-  await expect(progress).toHaveAttribute("aria-valuenow", "60");
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 4 of 6");
   await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Not now" }).click();
   await expect(dialog.getByRole("heading", { name: "Choose a time" })).toBeVisible();
-  await expect(progress).toHaveAttribute("aria-valuenow", "80");
-  await expect(dialog.getByRole("button", { name: "Continue" })).toBeVisible();
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 5 of 6");
   await dialog.getByRole("button", { name: "Back" }).click();
   await expect(dialog.getByRole("heading", { name: "Save your choices" })).toBeVisible();
-  await expect(progress).toHaveAttribute("aria-valuenow", "60");
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 4 of 6");
 });
 
-test("plan choice fits a short phone on every surface", async ({ page }, testInfo) => {
+test("the sheet is one height on a short phone, on every surface", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await arrange(page);
-  const dialog = page.getByRole("dialog", { name: "Reading plans" });
-  const action = dialog.getByRole("button", { name: "Read the Ten Lists" });
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  const panel = page.locator("#onboarding .sheet");
+  const primary = dialog.locator("[data-primary]");
+  const opening = (await panel.boundingBox())!.height;
+
   const colors = new Set<string>();
   for (const theme of ["paper", "sepia", "night"] as const) {
     await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
     colors.add(await dialog.evaluate((node) => getComputedStyle(node).backgroundColor));
-    const box = await action.boundingBox();
+    const box = await primary.boundingBox();
     expect(box && box.y + box.height).toBeLessThanOrEqual(568);
-    await testInfo.attach(`plan-${theme}-320x568`, { body: await page.screenshot(), contentType: "image/png" });
+    await testInfo.attach(`onboarding-${theme}-320x568`, { body: await page.screenshot(), contentType: "image/png" });
   }
   expect(colors.size).toBe(3);
+
+  // The whole point of the fixed height: the panel and the foot under the
+  // reader's thumb are in the same place on every step.
+  const footTop = (await primary.boundingBox())!.y;
+  for (const step of ["Choose how you’ll read", "Make it yours", "Save your choices"]) {
+    await dialog.locator("[data-primary]").click();
+    await expect(dialog.getByRole("heading", { name: step })).toBeVisible();
+    expect((await panel.boundingBox())!.height).toBeCloseTo(opening, 1);
+    expect((await primary.boundingBox())!.y).toBeCloseTo(footTop, 1);
+  }
 });
 
-test("installed onboarding removes install from the shared progress denominator", async ({ page }) => {
+test("installed onboarding drops the install step from the count", async ({ page }) => {
   await page.addInitScript(() => {
     const native = window.matchMedia.bind(window);
     window.matchMedia = (query: string) => query === "(display-mode: standalone)"
@@ -180,14 +193,29 @@ test("installed onboarding removes install from the shared progress denominator"
       : native(query);
   });
   await arrange(page);
-  const plans = page.getByRole("dialog", { name: "Reading plans" });
-  await expect(plans.getByRole("progressbar", { name: "Setup progress" })).toHaveAttribute("aria-valuenow", "25");
-  await plans.getByRole("button", { name: "Read the Ten Lists" }).click();
   const dialog = page.getByRole("dialog", { name: "Getting started" });
   const progress = dialog.getByRole("progressbar", { name: "Setup progress" });
-  await expect(progress).toHaveAttribute("aria-valuenow", "50");
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 1 of 5");
+  await dialog.getByRole("button", { name: "Get started" }).click();
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(progress).toHaveAttribute("aria-valuenow", "75");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 4 of 5");
   await dialog.getByRole("button", { name: "Not now" }).click();
-  await expect(progress).toHaveAttribute("aria-valuenow", "100");
+  await expect(progress).toHaveAttribute("aria-valuetext", "Step 5 of 5");
+});
+
+test("only the day's ten pushes the reading back behind it", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await arrange(page);
+  const dialog = page.getByRole("dialog", { name: "Getting started" });
+  const scale = () => page.locator("main.page").evaluate((node) => getComputedStyle(node).transform);
+  // The walkthrough is a conversation over a page that stays put.
+  expect(await scale()).toBe("none");
+  await dialog.getByRole("button", { name: "Skip — just read" }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.locator("#dock-where").click();
+  const daySheet = page.getByRole("dialog", { name: "Today’s chapters" });
+  await expect(daySheet).toBeVisible();
+  await expect.poll(scale).not.toBe("none");
 });

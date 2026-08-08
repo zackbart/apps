@@ -63,7 +63,7 @@ rounded:
   none: 0px
   control: 10px
   group: 16px
-  sheet: 18px
+  sheet: 12px
   pill: 22px
 heights:
   header: 54px
@@ -225,11 +225,13 @@ caption labels, the groups, and the space between them.
   by hairlines that stop at the corners. A row is a label, an optional
   `--faint` note under it, and one control on the right — a value, a bare
   select, a switch, or a tick. Anything that is a list of settings is this.
-- **Sheets** — the one place that layers, floats, and rounds. Four use it: the
-  day's ten, Aa, the first-visit walkthrough, and the reminder invitation. It
-  rises from the bottom edge, is dismissed by pushing it back down, and takes
-  the page with it. Mechanics live in `src/client/sheet.ts`; contents are the
-  caller's business.
+- **Sheets** — the one place that layers, floats, and rounds. The day's ten,
+  Aa, the first-visit walkthrough, the reading-plan catalog, the reminder
+  invitation, the offline offer. It rises from the bottom edge, is dismissed by
+  pushing it back down, and takes the page with it. Mechanics live in
+  `src/client/sheet.ts`; contents are the caller's business. The whole
+  walkthrough is one sheet — a step that hands off to a second sheet makes a
+  reader watch one panel leave and another arrive mid-sentence.
 - **Dock** — a 52px pill with a hairline border and a soft lift: previous,
   the current reference with `n/10`, next, a divider, and Aa. The middle is a
   button because *where am I in today?* deserves an answer, and that answer is
@@ -254,19 +256,32 @@ caption labels, the groups, and the space between them.
   the bottom edge while it is up.
 
 Radius is no longer zero. It is on the things that float or group — sheets
-(18), groups (16), pills (22), controls inside a track (10) — and nowhere
+(12), groups (16), pills (22), controls inside a track (10) — and nowhere
 else. A rounded rectangle drawn around a set of rows is doing work; a rounded
-paragraph is not.
+paragraph is not. The sheet's 12 is deliberately tighter than the group's 16:
+it is the corner every phone draws on a bottom sheet, and the point of a sheet
+is being recognised before it is read.
 
 ## Motion
 
-State mostly snaps. Four things move, and each because a reader asked:
+State mostly snaps. A few things move, and each because a reader asked:
 
 - **The chrome** leaves and returns on scroll, 300ms, together.
-- **Sheets** rise with a slight overshoot and settle, and follow a finger when
-  dragged down. Under 37em the page behind them recedes the way an iOS
-  presenting view does, tracking `--sheet-pull` so a sheet pulled down brings
-  the page back up under the same finger.
+- **Sheets** rise on `--sheet-ease`, `cubic-bezier(.32,.72,0,1)` — quick off
+  the bottom edge, long and flat into place, with no overshoot — and follow a
+  finger when dragged down. One curve for the whole family, at .5s up and .34s
+  down. A sheet that bounces reads as a thing that was thrown.
+- **The page behind a sheet** recedes the way an iOS presenting view does, but
+  only under the day's ten (`recede` on the Sheet): that sheet is a second view
+  of the page beneath it, so pushing the reading back says *still here,
+  underneath*. Everywhere else the sheet is a short conversation over a page
+  that should stay put. Under 37em only, tracking `--sheet-pull` so a sheet
+  pulled down brings the page back up under the same finger.
+- **A stepped sheet** is one height for the whole conversation, sized for its
+  longest step. It used to measure each step and animate to fit, which meant
+  the panel grew and shrank under the reader's thumb on every answer. Progress
+  through the steps is a row of dots under the handle — a page control, not a
+  bar implying a percentage nobody is measuring.
 - **The surface swap** cross-fades the whole page as one snapshot via a view
   transition — transitioning each element's colours separately left controls
   flashing out of step.

@@ -1,24 +1,80 @@
 ---
-// After the shared plan chooser, four short questions. Driven by src/client/onboarding.ts,
-// which is started by the reading page once today's chapters are behind it.
+// The first visit, end to end: what this is, which plan, then four short
+// questions. Driven by src/client/onboarding.ts, which is started by the
+// reading page once today's chapters are behind it.
+//
+// The whole walkthrough is one sheet. It used to hand the plan choice off to
+// the shared catalog sheet, which meant the reader watched a sheet go down and
+// another come up in the middle of a single conversation; the plan is a step
+// here like any other now, and the catalog sheet goes back to being the thing
+// /plan and /about open.
 //
 // The steps are written out here rather than built in script so the copy is
 // readable as copy, and so the option lists come from the same build-time
-// vocabulary Preferences and the Type sheet use.
+// vocabulary Preferences, the plan catalog, and the Type sheet use.
 //
 // Only the question is in the well; every step's buttons live in the sheet's
-// own foot, which never moves. A reader tapping through four steps is tapping
+// own foot, which never moves. A reader tapping through six steps is tapping
 // the same two places each time, and the thing that animates is the answer
 // above them rather than the button under their thumb.
 import Sheet from "./Sheet.astro";
 import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
+import { PLAN_CATALOG } from "../plan";
 ---
-<Sheet id="onboarding" label="Getting started" progress>
+<Sheet id="onboarding" label="Getting started" steps>
   <div class="sheet-steps" data-steps>
+    {/* What the app is, before it asks for anything. Three lines, because a
+        reader who has just landed will read three and not ten. */}
+    <section class="sheet-step" data-step="intro" data-active>
+      <p class="sheet-eyebrow">Read the Bible</p>
+      <h2 class="step-title step-title--lead">A few chapters, every morning.</h2>
+      <p>Pick a reading plan and it does the choosing from then on. Open it tomorrow and today’s chapters are waiting.</p>
+      <ul class="intro-points">
+        <li>
+          <strong>The plan keeps your place</strong>
+          <span>It moves a day at a time on its own, on whatever you open it on.</span>
+        </li>
+        <li>
+          <strong>Read it or listen to it</strong>
+          <span>Nine translations, five faces, and audio where there is any.</span>
+        </li>
+        <li>
+          <strong>However it reaches you</strong>
+          <span>Home Screen, email, Kindle, or offline with no signal at all.</span>
+        </li>
+      </ul>
+    </section>
+
+    {/* Two plans, chosen the way a phone chooses between two things: tap one,
+        it is selected, the foot commits it. Tapping a plan used to open a page
+        about the plan, which put a reader who only wanted to start reading two
+        taps and a Back away from where they were going. What each plan is, is
+        on the tile. */}
+    <section class="sheet-step" data-step="plan" inert>
+      <h2 class="step-title">Choose how you’ll read</h2>
+      <p>Today becomes day one. You can change plans whenever you like, and the one you leave waits where you left it.</p>
+      <div class="plan-picker" role="radiogroup" aria-label="Reading plan" data-plan-picker>
+        {PLAN_CATALOG.map((plan) => (
+          <label class="plan-pick">
+            <input type="radio" name="onboard-plan" value={plan.id} />
+            <span class="plan-pick-face">
+              <span class="plan-pick-top">
+                <strong>{plan.name}</strong>
+                <span class="plan-pick-mark" aria-hidden="true"></span>
+              </span>
+              <span class="plan-pick-copy">{plan.blurb}</span>
+              <span class="plan-pick-facts"><span>{plan.duration}</span><span>{plan.shape}</span></span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p class="profile-message" aria-live="polite" data-plan-message></p>
+    </section>
+
     {/* Both questions are tiles in a hairline card rather than rows running to
         the sheet's edge: it gives the options a margin to sit inside, and it
         keeps the whole step short enough that nothing here has to scroll. */}
-    <section class="sheet-step" data-step="scripture" data-active>
+    <section class="sheet-step" data-step="scripture" inert>
       <h2 class="step-title">Make it yours</h2>
       <p>The reading behind this changes as you tap.</p>
 
@@ -66,8 +122,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 
     <section class="sheet-step" data-step="delivery" inert>
       <h2 class="step-title">Choose a time</h2>
-      <p>You can receive each day’s reading by email, on your Kindle, or as a push notification.</p>
-      <p>Choose a time now. Nothing turns on yet.</p>
+      <p>You can receive each day’s reading by email, on your Kindle, or as a push notification. Choose a time now — nothing turns on yet.</p>
       <div class="schedule">
         <div class="schedule-field">
           <label class="field-label" for="onboard-hour">Time</label>
@@ -79,8 +134,7 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
         </div>
       </div>
       <p class="step-note" data-schedule-note></p>
-      <p class="step-note"><strong>Your plan rides along.</strong> Change it later and your delivery changes with it.</p>
-      <p class="step-note">Nothing turns on until you choose a delivery method in <a href="/preferences">Preferences</a>.</p>
+      <p class="step-note"><strong>Your plan rides along.</strong> Change it later and your delivery changes with it. Nothing is sent until you choose a method in <a href="/preferences">Preferences</a>.</p>
       <p class="profile-message" aria-live="polite" data-delivery-message></p>
     </section>
 
@@ -93,9 +147,9 @@ import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
   </div>
 
   {/* The one place any of this is answered from. Its two buttons keep their
-      places across all four steps; only their labels change. */}
+      places across all six steps; only their labels change. */}
   <div class="sheet-foot sheet-foot--stack" slot="foot">
-    <button class="action" type="button" data-primary>Begin</button>
+    <button class="action" type="button" data-primary>Get started</button>
     <button class="text-button" type="button" data-secondary>Skip — just read</button>
   </div>
 </Sheet>

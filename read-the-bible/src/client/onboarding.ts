@@ -1,9 +1,9 @@
 // The first visit.
 //
-// Someone who has never been here does not need a tour; they need to know what
-// they will read, that today is day one, and then to be left alone with the
-// reading. The shared catalog leads into four short questions over a page that
-// has already loaded the selected plan's chapters behind it.
+// Someone who has never been here needs three things in this order: to be told
+// what this is, to choose what they will read, and then to be left alone with
+// the reading. Six short steps in one sheet, over a page that has already
+// loaded today's chapters behind it.
 //
 // It is offered until it is answered. Reaching the end and pressing skip are
 // answers, and both are remembered here and on the reader's row; a sheet
@@ -11,17 +11,17 @@
 // simply offers itself again on the next visit.
 //
 // Every step is answered from the same two buttons in the sheet's foot. The
-// question above them changes; the buttons stay where the thumb left them.
+// question above them changes; the buttons stay where the thumb left them, and
+// the sheet is one height from the first question to the last.
 import { createSheet } from "./sheet";
-import { openOnboardingPlanFlow } from "./plan-flow";
 import { isIos, standalone } from "./push";
 import { invalidateReadingSnapshots } from "./reading-cache";
 import {
-  ONBOARDING_CLOSED_EVENT, READER_IDENTITY_CHANGED_EVENT,
+  ONBOARDING_CLOSED_EVENT, PLAN_CHANGED_EVENT, READER_IDENTITY_CHANGED_EVENT,
   announceFontSaved, announcePreferences, announceTranslation, announceTranslationSaved, applyFont,
   detectedTimeZone, escapeHtml, hourLabel, jsonBody, markOnboarded, saveProfilePreference, syncChipNote,
   timeInZone, timeZones, zoneCity, zoneRegion,
-  type BootstrapProfile, type FontPreference, type TranslationPreference,
+  type Bootstrap, type FontPreference, type TranslationPreference,
 } from "./shared";
 
 const INSTALL_DISMISSED_KEY = "read-the-bible-install-dismissed";
@@ -69,7 +69,7 @@ const reportOnboarding = (answer: "seen" | "completed" | "skipped"): void => {
 };
 
 /** What the foot offers on a given step. The primary is always the way on. */
-type Plan = {
+type Foot = {
   primary: string;
   onPrimary: () => void;
   /** null hides the quiet button entirely, for a step with only one way out. */
@@ -78,8 +78,11 @@ type Plan = {
 };
 
 /** Answers whether the walkthrough was actually started, so a page that hides
-    its own welcome for it can put the welcome back if it was not. */
-export const startOnboarding = (profile: BootstrapProfile): boolean => {
+    its own welcome for it can put the welcome back if it was not. Takes the
+    whole bootstrap because the plan step needs the current plan and its
+    revision to make the switch safely. */
+export const startOnboarding = (bootstrap: Bootstrap): boolean => {
+  const profile = bootstrap.profile;
   if (onboardingActive) return true;
   const root = document.getElementById("onboarding");
   const stepsEl = root?.querySelector<HTMLElement>("[data-steps]");
@@ -103,23 +106,23 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
   const skipped = new Set<string>();
   if (standalone()) skipped.add("install");
 
-  let current = byStep("scripture") ?? steps[0];
+  let current = steps[0];
   let savedEmail: string | null = null;
   let reachedInstall = false;
   let scheduleBuilt = false;
+  let planId = bootstrap.plan?.id ?? null;
+  let planRevision = bootstrap.planRevision;
   // How this walkthrough ended. Only the skip button and reaching the last
   // step are answers; a sheet swiped away mid-flow, or a tab closed on step
   // two, leaves this null — and an unanswered walkthrough offers itself again
   // on the next visit.
   let answered: "completed" | "skipped" | null = null;
-  let handoff = false;
 
   const sequence = (): HTMLElement[] =>
     steps.filter((step) => !skipped.has(step.dataset.step ?? ""));
 
   const sheet = createSheet("onboarding", {
     onClose: () => {
-      if (handoff) { handoff = false; return; }
       // Closing on the final step — however it is closed — is completion:
       // there was nothing left to see.
       const order = sequence();
@@ -150,7 +153,7 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
   // moving to the next step cannot put the previous step's label back.
   let footVersion = 0;
 
-  const setFoot = (plan: Plan): void => {
+  const setFoot = (plan: Foot): void => {
     footVersion += 1;
     primary.textContent = plan.primary;
     primary.disabled = false;
@@ -184,33 +187,11 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
   // Moving between steps
   // ---------------------------------------------------------------------------
 
-  // Every step is absolutely placed in the same well, so the well's height is
-  // what animates; the incoming step is measured before it is shown.
-  const layout = (step: HTMLElement): void => {
-    stepsEl.style.height = `${step.offsetHeight + 8}px`;
-  };
-
-  // The well's height is in pixels, so anything that reflows the step behind
-  // it — a rotation, a keyboard opening over the email field, a phone's URL
-  // bar collapsing — leaves that number describing the wrong step. Measured
-  // again without a transition, because a resize is not a change of step and
-  // should not look like one.
-  let remeasure = 0;
-  addEventListener("resize", () => {
-    if (!sheet.isOpen()) return;
-    clearTimeout(remeasure);
-    remeasure = window.setTimeout(() => {
-      stepsEl.style.transition = "none";
-      layout(current);
-      void stepsEl.offsetHeight;
-      stepsEl.style.transition = "";
-    }, 120);
-  });
-
+  // The sheet is one height for the whole walkthrough (global.css), so there is
+  // nothing to measure and nothing to animate but the step itself.
   const syncProgress = (): void => {
     const order = sequence();
-    const index = order.indexOf(current);
-    sheet.setProgress(order.length ? (index + 2) / (order.length + 1) : 1);
+    sheet.setSteps(Math.max(0, order.indexOf(current)), order.length);
   };
 
   const go = (next: HTMLElement | undefined, direction: 1 | -1 = 1): void => {
@@ -223,16 +204,13 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
     current.setAttribute("inert", "");
     next.removeAttribute("inert");
     next.setAttribute("data-active", "");
+    // Each step scrolls inside itself, so a step left part-way down is put
+    // back to its top before it is shown again.
+    next.scrollTop = 0;
     current = next;
-    // A step that scrolled starts the next one part-way down otherwise.
     if (body) body.scrollTop = 0;
     syncProgress();
-    // Arriving is what fills a step in — the delivery step builds its four
-    // hundred zones here, the install step picks its instructions — so the
-    // well is measured after that, not before. Measuring first animated the
-    // sheet to the height of an empty step and then corrected itself.
     enter(next);
-    layout(next);
   };
 
   const advance = (): void => {
@@ -240,10 +218,6 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
     const next = order[order.indexOf(current) + 1];
     if (next) go(next);
     else sheet.close();
-  };
-
-  const afterSheetCloses = (work: () => void): void => {
-    window.setTimeout(work, reduced() ? 0 : 400);
   };
 
   // ---------------------------------------------------------------------------
@@ -256,8 +230,8 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
   const revealReading = (): void => {
     const title = document.querySelector<HTMLElement>(".chapter-title");
     if (!title) return;
-    // Summed offsetTops rather than a client rect: the page is scaled while
-    // it recedes behind the sheet, and a rect would measure the scaled page.
+    // Summed offsetTops rather than a client rect: a page that is transformed
+    // behind the sheet would be measured at its transformed size by a rect.
     let top = -12;
     for (let node: HTMLElement | null = title; node; node = node.offsetParent as HTMLElement | null) {
       top += node.offsetTop;
@@ -278,7 +252,7 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
       configureInstall();
       return; // configureInstall sets its own foot
     }
-    setFoot(PLANS[key ?? "intro"]);
+    setFoot(FOOT[key ?? "intro"]);
   };
 
   // ---------------------------------------------------------------------------
@@ -294,7 +268,6 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
     const address = emailInput.value.trim();
     if (!address) {
       emailMessage.textContent = "Enter your email, or choose Not now.";
-      layout(current);
       return;
     }
     emailMessage.textContent = "";
@@ -308,7 +281,6 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
         const data = await jsonBody(response);
         if (!response.ok) {
           emailMessage.textContent = data.error || "We couldn’t save your choices. Try again.";
-          layout(current);
           return;
         }
         savedEmail = address;
@@ -316,7 +288,6 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
         advance();
       } catch {
         emailMessage.textContent = "We couldn’t save your choices. Check your connection and try again.";
-        layout(current);
       }
     });
   };
@@ -329,7 +300,49 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
   });
 
   // ---------------------------------------------------------------------------
-  // Step 2 — translation and type, applied live to the reading behind
+  // Step 2 — the plan. Two tiles, one selected; the foot commits it.
+  // ---------------------------------------------------------------------------
+
+  const planPicker = find<HTMLElement>("plan", "[data-plan-picker]");
+  const planMessage = find<HTMLElement>("plan", "[data-plan-message]");
+
+  const choosePlan = async (): Promise<void> => {
+    const chosen = planPicker?.querySelector<HTMLInputElement>("input:checked")?.value;
+    // Reading what they are already reading is not a change: no request, and
+    // Continue means continue.
+    if (!chosen || chosen === planId) { advance(); return; }
+    if (planMessage) planMessage.textContent = "";
+    await busy("Starting…", async () => {
+      try {
+        const response = await fetch("/api/profile/plan", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ planId: chosen, expectedPlanId: planId, revision: planRevision }),
+        });
+        const data = await jsonBody(response);
+        if (!response.ok) {
+          if (planMessage) planMessage.textContent = data.error || "The plan could not be changed.";
+          return;
+        }
+        planId = chosen;
+        await invalidateReadingSnapshots(true).catch(() => undefined);
+        // The next step asks them to look at the reading behind the sheet, so
+        // the reading is the new plan's before they are carried to it.
+        const fresh = await fetch("/api/bootstrap", { cache: "no-store" }).catch(() => null);
+        if (fresh?.ok) {
+          const next = await fresh.json() as Bootstrap;
+          planRevision = next.planRevision;
+          dispatchEvent(new CustomEvent(PLAN_CHANGED_EVENT, { detail: next }));
+        }
+        advance();
+      } catch {
+        if (planMessage) planMessage.textContent = "The plan could not be changed. Check your connection and try again.";
+      }
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Step 3 — translation and type, applied live to the reading behind
   // ---------------------------------------------------------------------------
 
   const translationGroup = find<HTMLElement>("scripture", "[data-translation]");
@@ -346,10 +359,15 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
   check(fontGroup, profile.fontPreference);
   syncChipNote(translationGroup, translationNote);
   syncChipNote(fontGroup, fontNote);
+  // Whatever they are on already, or the first plan in the catalog for a reader
+  // whose plan is not one the catalog offers.
+  if (planId) check(planPicker, planId);
+  const firstPlan = planPicker?.querySelector<HTMLInputElement>("input");
+  if (planPicker && !planPicker.querySelector("input:checked") && firstPlan) firstPlan.checked = true;
 
-  // Neither of these re-measures the well: the notes under the two groups keep
-  // a fixed height, so nothing here changes the step's size and the sheet does
-  // not shift under the finger that just tapped it.
+  // The notes under the two groups keep a fixed height, so nothing here changes
+  // the step's size and the sheet does not shift under the finger that just
+  // tapped it.
   translationGroup?.addEventListener("change", (event) => {
     const value = (event.target as HTMLInputElement).value as TranslationPreference;
     syncChipNote(translationGroup, translationNote);
@@ -384,7 +402,6 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
     scheduleNote.textContent = now
       ? `Set for ${when} in ${zoneCity(zoneSelect.value)}, where it is currently ${now}.`
       : `Set for ${when} in ${zoneCity(zoneSelect.value)}.`;
-    layout(current);
   };
 
   // Four hundred zones are not built until the step is reached.
@@ -427,14 +444,12 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
         const data = await jsonBody(response);
         if (!response.ok) {
           deliveryMessage.textContent = data.error || "We couldn’t save that time. Try again.";
-          layout(current);
           return;
         }
         await invalidateReadingSnapshots();
         advance();
       } catch {
         deliveryMessage.textContent = "We couldn’t save that time. Check your connection and try again.";
-        layout(current);
       }
     });
   };
@@ -472,7 +487,6 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
       // only thing left to do is go and read.
       setFoot({ primary: "Start reading", onPrimary: () => sheet.close(), secondary: null });
     }
-    layout(current);
   };
 
   const addToHomeScreen = async (): Promise<void> => {
@@ -494,54 +508,30 @@ export const startOnboarding = (profile: BootstrapProfile): boolean => {
   // What the foot says on each step
   // ---------------------------------------------------------------------------
 
-  const PLANS: Record<string, Plan> = {
-    scripture: { primary: "Continue", onPrimary: advance, secondary: "Back", onSecondary: () => {
-      handoff = true;
-      sheet.close();
-      afterSheetCloses(openPlanStep);
-    } },
+  // Skipping is only offered where it is honest — on the first step, before
+  // anything has been asked. Past that the quiet button goes back.
+  const skip = (): void => {
+    answered = "skipped";
+    sheet.close();
+  };
+
+  const FOOT: Record<string, Foot> = {
+    intro: { primary: "Get started", onPrimary: advance, secondary: "Skip — just read", onSecondary: skip },
+    plan: { primary: "Continue", onPrimary: () => void choosePlan(), secondary: "Back", onSecondary: () => go(byStep("intro"), -1) },
+    scripture: { primary: "Continue", onPrimary: advance, secondary: "Back", onSecondary: () => go(byStep("plan"), -1) },
     email: { primary: "Save", onPrimary: () => void saveEmail(), secondary: "Not now", onSecondary: advance },
     delivery: { primary: "Continue", onPrimary: () => void saveSchedule(), secondary: "Back", onSecondary: () => go(byStep("email"), -1) },
   };
 
-  setFoot(PLANS.scripture);
-
-  const openRemainder = (): void => {
-    afterSheetCloses(() => {
-      sheet.open();
-      enter(current);
-      stepsEl.style.transition = "none";
-      layout(current);
-      void stepsEl.offsetHeight;
-      stepsEl.style.transition = "";
-      syncProgress();
-    });
-  };
-
-  const skipFromPlans = (): void => {
-    answered = "skipped";
-    markOnboarded(answered);
-    reportOnboarding(answered);
-    onboardingActive = false;
-    afterSheetCloses(() => dispatchEvent(new CustomEvent(ONBOARDING_CLOSED_EVENT, { detail: { email: null } })));
-  };
-
-  function openPlanStep(): void {
-    void openOnboardingPlanFlow(
-      { continue: openRemainder, skip: skipFromPlans, abandon: () => { onboardingActive = false; } },
-      { progress: 1 / (sequence().length + 1) },
-    )
-      .catch(() => {
-        onboardingActive = false;
-        dispatchEvent(new CustomEvent(ONBOARDING_CLOSED_EVENT, { detail: { email: null } }));
-      });
-  }
+  setFoot(FOOT.intro);
+  syncProgress();
 
   // The reading is already behind the sheet by the time it rises; the pause is
   // long enough for the page to have settled and read as a place.
   setTimeout(() => {
     reportOnboarding("seen");
-    openPlanStep();
+    sheet.open();
+    enter(current);
   }, reduced() ? 0 : 340);
   return true;
 };

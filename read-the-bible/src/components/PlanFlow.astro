@@ -2,18 +2,13 @@
 import Sheet from "./Sheet.astro";
 import PlanCatalog from "./PlanCatalog.astro";
 ---
-<Sheet id="plan-flow" label="Reading plans" progress>
+{/* The catalog /plan and /about open. The first visit used to borrow this
+    sheet mid-walkthrough; it has its own plan step now, so this is one thing
+    again. */}
+<Sheet id="plan-flow" label="Reading plans">
   <div class="plan-flow-view" data-plan-view="catalog">
     <div class="plan-flow-heading"><h2 tabindex="-1" data-plan-catalog-heading>Reading plans</h2><button class="text-button" type="button" data-plan-close>Done</button></div>
-    <div class="plan-onboarding-copy" data-plan-onboarding-copy hidden>
-      <p>A few chapters every morning, on a plan that keeps your place. Today becomes day one of whichever you pick.</p>
-      <p class="step-note"><strong>Not sure?</strong> The Ten Lists is where most people start, and you can change it whenever you like.</p>
-    </div>
     <PlanCatalog />
-    <div class="plan-flow-actions plan-onboarding-actions" data-plan-onboarding-actions hidden>
-      <button class="action" type="button" data-plan-default>Read the Ten Lists</button>
-      <button class="text-button" type="button" data-plan-skip>Skip — just read</button>
-    </div>
   </div>
   <div class="plan-flow-view" data-plan-view="detail" hidden></div>
   <div class="plan-flow-view" data-plan-view="confirm" hidden></div>

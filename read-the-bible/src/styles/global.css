@@ -40,6 +40,11 @@
 
   --head:54px;
   --col:36em;
+  /* Sheets. The radius and the curve are the two things that decide whether a
+     bottom sheet reads as the one every phone already speaks — a tight top
+     corner, and a rise with no bounce in it. Everything that layers uses both. */
+  --radius-sheet:12px;
+  --sheet-ease:cubic-bezier(.32,.72,0,1);
   /* How much of the bottom of the layout viewport is hidden under a browser's
      own toolbar, beyond what env(safe-area-inset-bottom) already answers for —
      every rule that adds this adds the env() too, and the toolbar covers the
@@ -810,8 +815,8 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    eats the first tap of whatever the reader does next — the "Aa needs two
    taps" bug. A dismissing sheet lets taps through, the way a native one does. */
 .sheet-root[data-state="open"] { pointer-events:auto; }
-.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s ease; touch-action:none; }
-.sheet-root[data-state="open"] .sheet-scrim { opacity:1; }
+.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s var(--sheet-ease); touch-action:none; }
+.sheet-root[data-state="open"] .sheet-scrim { opacity:1; transition-duration:.4s; }
 /* Lifted while a step is about changing the reading, so the reading can be
    seen changing. */
 .sheet-root[data-state="open"][data-dim="light"] .sheet-scrim { opacity:.42; }
@@ -822,29 +827,33 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
      the walkthrough to scroll on a phone with room to spare. */
   width:min(100%,32em); max-height:min(88dvh,52em);
   background:var(--paper);
-  border-radius:18px 18px 0 0;
-  box-shadow:0 -14px 44px rgb(0 0 0 / .26);
+  border-radius:var(--radius-sheet) var(--radius-sheet) 0 0;
+  box-shadow:0 -10px 30px rgb(0 0 0 / .16);
   transform:translateY(101%);
-  transition:transform .3s cubic-bezier(.4,0,.9,.4);
+  transition:transform .34s var(--sheet-ease);
   will-change:transform;
 }
-/* The rise overshoots by a hair and settles back — the difference between a
-   panel appearing and something being pushed up into place. */
-.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition:transform .5s cubic-bezier(.19,1.08,.28,1); }
+/* One curve for the whole family, and it is the one a phone uses: quick off
+   the bottom edge, long and flat into place, no overshoot. A sheet that bounces
+   reads as a thing that was thrown; this one reads as a thing that was pushed. */
+.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition-duration:.5s; }
 .sheet-root[data-dragging] .sheet, .sheet-root[data-dragging] .sheet-scrim { transition:none; }
-/* Paper trailing below the sheet, so neither the overshoot nor the safe area
-   ever shows a seam at the bottom edge. */
+/* Paper trailing below the sheet, so neither a rubber-banded viewport nor the
+   safe area ever shows a seam at the bottom edge. */
 .sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:50vh; background:var(--paper); }
 
-.sheet-head { flex:none; padding:9px 0 5px; cursor:grab; touch-action:none; }
+.sheet-head { flex:none; padding:8px 0 4px; cursor:grab; touch-action:none; }
 .sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
-.sheet-handle { display:block; width:38px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
-.sheet-progress { position:relative; height:2px; margin-top:10px; background:var(--rule); overflow:hidden; }
-.sheet-progress-fill {
-  position:absolute; inset:0; background:var(--ink);
-  transform:scaleX(var(--sheet-progress,0)); transform-origin:left center;
-  transition:transform .5s cubic-bezier(.22,.9,.3,1);
+.sheet-handle { display:block; width:36px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
+/* A page control rather than a bar: one dot per step, the current one drawn
+   out into a lozenge. Written by sheet.ts. */
+.sheet-dots { display:flex; justify-content:center; gap:5px; height:6px; margin-top:11px; }
+.sheet-dots span {
+  width:6px; height:6px; border-radius:3px; background:var(--rule);
+  transition:width .4s var(--sheet-ease),background-color .4s ease;
 }
+.sheet-dots span[data-done] { background:var(--faint); }
+.sheet-dots span[data-on] { width:20px; background:var(--ink); }
 .sheet-title {
   flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
   padding:6px 20px 12px;
@@ -928,6 +937,51 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .step-source a:hover { color:var(--ink); }
 .step-block { margin-top:20px; }
 .sheet-step .email-form { margin-bottom:14px; }
+/* The one step that opens rather than asks gets the larger setting: it is the
+   only line in the app that has to say what the app is. */
+.step-title--lead { margin-top:-6px; font-size:26px; line-height:32px; letter-spacing:-.03em; }
+
+/* What this is, in three. Hairline-divided rather than bulleted — a list of
+   claims, not a list of features. */
+.intro-points { margin:22px 0 0; padding:0; list-style:none; border-top:1px solid var(--rule); }
+.intro-points li { padding:13px 0; border-bottom:1px solid var(--rule); }
+.intro-points strong { display:block; font-size:15px; font-weight:600; line-height:21px; }
+.intro-points span { display:block; margin-top:3px; color:var(--muted); font-size:13px; line-height:19px; text-wrap:pretty; }
+
+/* The plan step. Two tiles chosen the way a phone chooses between two things:
+   the whole tile is the target, the chosen one fills its mark, and the foot
+   commits. Nothing here opens anything. */
+.plan-picker { display:grid; gap:10px; margin-top:20px; }
+.plan-pick { display:block; cursor:pointer; }
+.plan-pick input { position:absolute; width:1px; height:1px; opacity:0; }
+.plan-pick-face {
+  display:block; padding:14px 16px; border:1px solid var(--rule); border-radius:var(--radius-sheet);
+  background:var(--paper); transition:border-color .16s ease,background .16s ease;
+}
+.plan-pick:hover .plan-pick-face { background:var(--hair); }
+.plan-pick input:focus-visible + .plan-pick-face { outline:2px solid var(--ink); outline-offset:2px; }
+.plan-pick input:checked + .plan-pick-face { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+.plan-pick-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.plan-pick-top strong { font-size:16px; font-weight:600; line-height:21px; }
+/* An empty ring that fills with a tick. The tick is drawn rather than typed so
+   it keeps its weight against the ink fill. */
+.plan-pick-mark {
+  position:relative; flex:none; width:20px; height:20px; margin-top:1px;
+  border:1.5px solid var(--field); border-radius:10px;
+  transition:border-color .16s ease,background .16s ease;
+}
+.plan-pick-mark::after {
+  content:""; position:absolute; top:4.5px; left:5px; width:8px; height:4px;
+  border:0 solid var(--paper); border-width:0 0 1.7px 1.7px; border-radius:1px;
+  transform:rotate(-45deg) scale(.6); opacity:0;
+  transition:opacity .16s ease,transform .16s var(--sheet-ease);
+}
+.plan-pick input:checked + .plan-pick-face .plan-pick-mark { border-color:var(--ink); background:var(--ink); }
+.plan-pick input:checked + .plan-pick-face .plan-pick-mark::after { opacity:1; transform:rotate(-45deg) scale(1); }
+.plan-pick-copy { display:block; margin-top:6px; color:var(--muted); font-size:13px; line-height:20px; text-wrap:pretty; }
+.plan-pick-facts { display:flex; gap:9px; margin-top:10px; color:var(--faint); font-size:11px; }
+.plan-pick-facts span + span::before { content:"·"; margin-right:9px; }
+@media (prefers-reduced-motion:reduce) { .plan-pick-face,.plan-pick-mark,.plan-pick-mark::after { transition:none; } }
 /* Fixed, so choosing an option never changes the height of the step and the
    sheet never shifts under the finger that just tapped it. */
 .sheet-step .chip-note { min-height:34px; margin-top:9px; line-height:17px; }
@@ -938,15 +992,21 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    read as a box full of boxes. */
 .option-card { padding:8px; border:1px solid var(--rule); border-radius:16px; }
 .tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
-/* Five faces: two columns, and the odd one out takes the last row entire. */
-.tiles--faces { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.tiles--faces .chip:last-child { grid-column:1 / -1; }
+/* Five faces over three columns, the odd one out widening to close the row —
+   the same arrangement the Aa sheet uses, and two rows rather than three, which
+   is what lets the whole step sit inside a sheet of one fixed height. */
+.tiles--faces { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.tiles--faces .chip:last-child { grid-column:2 / -1; }
 .tiles .chip-face {
   min-height:40px; padding:0 6px; border-color:transparent; background:var(--hair);
   font-size:14px;
 }
 .tiles .chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
-.tiles--faces .chip-face { min-height:42px; font-size:16px; }
+.tiles--faces .chip-face { min-height:42px; font-size:15px; }
+/* The walkthrough sets its tiles inside a hairline card, so its columns are a
+   few pixels narrower than the Aa sheet's. Enough that "EB Garamond" broke over
+   two lines and made one tile taller than its row. */
+#onboarding .tiles--faces .chip-face { padding:0 4px; font-size:14px; }
 
 /* A short phone has room for the choices or for the sentence introducing
    them, not both — and the choices are the step. The tiles say what they are,
@@ -957,6 +1017,20 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
   .sheet-step[data-step="scripture"] .step-block { margin-top:18px; }
   .tiles .chip-face { min-height:36px; }
   .tiles--faces .chip-face { min-height:38px; }
+  /* Same trade on the two steps that lead: the opening claim and the tiles are
+     the step; the sentence introducing them is the part a short phone loses. */
+  .step-title--lead { font-size:22px; line-height:28px; }
+  .sheet-step[data-step="intro"] > p { font-size:14px; line-height:21px; }
+  .intro-points { margin-top:16px; }
+  .intro-points li { padding:10px 0; }
+  .intro-points span { font-size:12px; line-height:18px; }
+  .sheet-step[data-step="plan"] > p:not(.profile-message) { display:none; }
+  .sheet-step[data-step="plan"] .step-title { margin-bottom:10px; }
+  .plan-picker { margin-top:14px; }
+  .plan-pick-face { padding:12px 14px; }
+  /* Two lines of each blurb, so both plans are on screen together and the
+     choice can be made without scrolling one of them into view. */
+  .plan-pick-copy { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:19px; }
 }
 
 .sheet-block + .sheet-block { margin-top:24px; }
@@ -968,10 +1042,7 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    spacing block follows the steppers — and no sample line at all, because the
    scrim is lifted (prefs.ts) and the reading itself is the sample. */
 #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:16px; }
-#type-sheet .tiles--faces { grid-template-columns:repeat(3,minmax(0,1fr)); }
-#type-sheet .tiles--faces .chip-face { min-height:40px; font-size:15px; }
-/* Five faces over three columns: the odd one out widens to close the row. */
-#type-sheet .tiles--faces .chip:last-child { grid-column:2 / -1; }
+#type-sheet .tiles--faces .chip-face { min-height:40px; }
 @media (max-height:700px) {
   #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:12px; }
   #type-sheet .tiles--faces .chip-face { min-height:36px; }
@@ -981,24 +1052,27 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
   letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
 }
 
-/* While a sheet is up at full strength, the page recedes the way an iOS
-   presenting view does: pushed back, corners rounded, dark behind it. Phones
-   only — on a desktop the sheet is a floating card and the page simply dims —
-   and only under a full scrim: the scripture step lifts the scrim to watch the
-   reading change, and the page comes forward again to be read. --sheet-pull is
-   the drag fraction (set in sheet.ts), so a sheet pulled down brings the page
-   back up under the reader's finger. */
+/* The page recedes the way an iOS presenting view does: pushed back, corners
+   rounded, dark behind it. Only the day's ten asks for it (`recede` on the
+   Sheet), because that sheet is a second view of the page under it — pushing
+   the reading back is what says "same day, other end of it". Everywhere else
+   the sheet is a short conversation over a page that should stay put, and a
+   page that zooms for a preference or a walkthrough is motion nobody asked
+   for. Phones only, and only under a full scrim: a lifted scrim means the step
+   is about the reading behind, which then comes forward to be read.
+   --sheet-pull is the drag fraction (set in sheet.ts), so a sheet pulled down
+   brings the page back up under the reader's finger. */
 @media (max-width:36.99em) and (prefers-reduced-motion:no-preference) {
   body::before {
     content:""; position:fixed; inset:0; z-index:0; background:#000;
-    opacity:0; pointer-events:none; transition:opacity .5s cubic-bezier(.19,1.08,.28,1);
+    opacity:0; pointer-events:none; transition:opacity .5s var(--sheet-ease);
   }
   body > main.page {
     position:relative; z-index:1; background:var(--paper); transform-origin:50% 0;
-    transition:transform .5s cubic-bezier(.19,1.08,.28,1),border-radius .5s cubic-bezier(.19,1.08,.28,1);
+    transition:transform .5s var(--sheet-ease),border-radius .5s var(--sheet-ease);
   }
-  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
-  html:has(.sheet-root[data-state="open"]:not([data-dim="light"])) body > main.page {
+  html:has(.sheet-root[data-recede][data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
+  html:has(.sheet-root[data-recede][data-state="open"]:not([data-dim="light"])) body > main.page {
     transform:scale(calc(.94 + .06 * var(--sheet-pull,0)));
     border-radius:16px 16px 0 0;
   }
@@ -1013,23 +1087,33 @@ html:has(.sheet-root[data-state="open"]) .dock { transform:translateY(88px); opa
 html:has(.sheet-root[data-state="open"]) .audio-player { transform:translateY(180px); opacity:0; pointer-events:none; }
 html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-events:none; }
 
-/* Every step is placed in the same well and only the well has a height, so
-   what animates between steps is the sheet growing and shrinking.
+/* A stepped sheet is one height for the whole conversation. It used to measure
+   each step and animate the panel to fit, which meant the sheet grew and shrank
+   under the reader's thumb four times on the way through — the buttons moved,
+   the page behind resized, and every step arrived by shoving. Now the sheet is
+   sized once for the longest step it has, each step is laid in the same well,
+   and the only thing that moves between them is the step itself.
 
-   The two steps hand over rather than dissolve through each other: the one
-   leaving is gone inside 130ms, the one arriving starts just after, and the
-   well resizes over the whole exchange on the same curve the sheet rises on.
-   Overlapping the fades for longer is what made this read as mush. */
-.sheet-steps { position:relative; margin:0 -8px; padding:4px 8px; overflow:hidden; transition:height .38s cubic-bezier(.22,.9,.3,1); }
+   The two hand over rather than dissolve through each other: the one leaving is
+   gone inside 130ms, the one arriving starts just after. Overlapping the fades
+   for longer is what made this read as mush. */
+.sheet-steps { position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
 .sheet-step {
-  position:absolute; top:4px; left:8px; right:8px;
+  position:absolute; inset:0; padding:4px 8px 14px;
+  overflow-y:auto; overscroll-behavior:contain;
   opacity:0; pointer-events:none; transform:translateX(var(--enter,14px));
   transition:opacity .13s ease,transform .2s cubic-bezier(.4,0,1,1);
 }
 .sheet-step[data-active] {
   opacity:1; pointer-events:auto; transform:none;
-  transition:opacity .24s ease .07s,transform .4s cubic-bezier(.2,.92,.3,1) .04s;
+  transition:opacity .24s ease .07s,transform .4s var(--sheet-ease) .04s;
 }
+/* The walkthrough: one height, chosen for its longest step rather than
+   measured per step, and never taller than the phone it is on. The body stops
+   scrolling and each step scrolls inside the well instead, so the foot and the
+   dots sit still from the first question to the last. */
+#onboarding .sheet { height:min(88dvh,44em); }
+#onboarding .sheet-body { display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
 
 /* The day's ten, and the typeface list: rows inside a sheet, where a full
    hairline container would box a box. */
@@ -1147,16 +1231,6 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .plan-outcomes strong { font-size:14px; }
 .plan-outcomes small { margin-top:4px; color:var(--muted); font-size:12px; line-height:19px; }
 .plan-flow-message { min-height:18px; margin:8px 0 0 !important; }
-.plan-onboarding-copy > p { color:var(--muted); font-size:15px; line-height:24px; text-wrap:pretty; }
-.plan-onboarding-actions { margin-bottom:-22px; }
-#plan-flow[data-plan-source="onboarding"] .plan-catalog > p { display:none; }
-#plan-flow[data-plan-source="onboarding"] .plan-card[aria-current="true"] { border-color:var(--ink); }
-@media (max-height:720px) {
-  #plan-flow[data-plan-source="onboarding"] .plan-onboarding-copy > p:first-child { display:none; }
-  #plan-flow[data-plan-source="onboarding"] .plan-card { padding:12px 14px; }
-  #plan-flow[data-plan-source="onboarding"] .plan-card-copy { display:none; }
-  #plan-flow[data-plan-source="onboarding"] .plan-card-facts { margin-top:6px; }
-}
 @media (max-width:350px) { .plan-detail-facts { grid-template-columns:1fr; } .plan-detail-facts div + div { border-left:0; border-top:1px solid var(--rule); } .plan-outcomes li { grid-template-columns:64px 1fr; gap:8px; } }
 @media (prefers-reduced-motion:reduce) { .plan-card { transition:none; } .plan-card:hover { transform:none; } }
 

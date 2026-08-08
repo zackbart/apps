@@ -175,7 +175,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     <button class="dock-type" id="dock-type" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Type and surface">Aa</button>
   </nav>
 
-  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s reading" metaId="day-sheet-meta">
+  {/* The one sheet that pushes the page back: it is the same day seen from the
+      other end, so the reading receding says "still here, underneath". */}
+  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s reading" metaId="day-sheet-meta" recede>
     <div id="day-list"></div>
   </Sheet>
 
@@ -690,8 +692,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   }
 
   // The reading page only cares whether a profile exists and which face to set;
-  // everything else about the profile lives on /preferences.
-  function applyProfile(profile: BootstrapProfile, authoritative = true): void {
+  // everything else about the profile lives on /preferences. The walkthrough is
+  // handed the whole payload, because its plan step needs the current plan and
+  // its revision.
+  function applyProfile(data: Bootstrap, authoritative = true): void {
+    const profile = data.profile;
     activeProfile = profile;
     applyFont(profile.fontPreference);
     announcePreferences({
@@ -709,7 +714,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     // The walkthrough makes the same offer the welcome block does, so the
     // block stays down until the sheet is finished with, and how it ended
     // decides what is left behind it. If it cannot run, the welcome does.
-    if (onboardingPending() && startOnboarding(profile)) return;
+    if (onboardingPending() && startOnboarding(data)) return;
     welcome.hidden = false;
   }
 
@@ -843,7 +848,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     const signature = bootstrapSignature(data);
     if (signature !== renderedSignature) {
       renderReadings(data);
-      applyProfile(data.profile, source === "network");
+      applyProfile(data, source === "network");
       renderedSignature = signature;
     }
     if (!readingReady) {
