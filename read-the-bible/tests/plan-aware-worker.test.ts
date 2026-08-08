@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { selectTrackEntry } from "../src/plan-engine";
-import { HORNER_PLAN, PLAN_CATALOG } from "../src/plan";
+import { BIBLE_BOOKS, HORNER_PLAN } from "../src/plan";
 import { sendPush } from "../src/push";
 
 vi.mock("../src/push", async () => ({
@@ -190,13 +190,9 @@ const seedVerses = (db: DatabaseSync): void => {
   const insert = db.prepare(
     "INSERT OR IGNORE INTO verses (translation, book_code, chapter, verse, text) VALUES ('esv', ?, ?, 1, ?)",
   );
-  for (const plan of PLAN_CATALOG) {
-    for (const track of plan.tracks) {
-      for (const entry of track.entries) {
-        for (const chapter of entry.chapters) {
-          insert.run(chapter.bookCode, chapter.chapter, `${chapter.bookName} ${chapter.chapter}`);
-        }
-      }
+  for (const book of BIBLE_BOOKS) {
+    for (let chapter = 1; chapter <= book.chapters; chapter += 1) {
+      insert.run(book.code, chapter, `${book.name} ${chapter}`);
     }
   }
 };
@@ -327,6 +323,9 @@ describe("plan-aware Worker APIs", () => {
     expect(profileBody.planStates).toMatchObject([
       { id: "horner", state: "active", day: 1 },
       { id: "bible-in-a-year", state: "new", day: null },
+      { id: "chronological", state: "new", day: null },
+      { id: "ninety-day", state: "new", day: null },
+      { id: "life-journal", state: "new", day: null },
     ]);
     expect(profileBody.lists).toHaveLength(10);
     expect(profileBody.lists[0]).toMatchObject({
@@ -904,6 +903,9 @@ describe("plan-aware Worker APIs", () => {
       planStates: [
         { id: "horner", state: "new", day: null, completedOn: null },
         { id: "bible-in-a-year", state: "finished", day: 365, completedOn: body.date },
+        { id: "chronological", state: "new", day: null, completedOn: null },
+        { id: "ninety-day", state: "new", day: null, completedOn: null },
+        { id: "life-journal", state: "new", day: null, completedOn: null },
       ],
     });
     expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
@@ -1253,7 +1255,7 @@ describe("plan-aware Worker APIs", () => {
       headers: { cookie: `read_the_bible_reader=${READER_ID}` },
     });
     expect(response.status).toBe(200);
-    expect((await response.json() as Record<string, any>).planStates).toHaveLength(2);
+    expect((await response.json() as Record<string, any>).planStates).toHaveLength(5);
 
     DB.db.prepare(`
       INSERT INTO reader_plans (

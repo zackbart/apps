@@ -105,8 +105,8 @@ test("a plan is selected in place, and the plan already being read costs no requ
   await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
   await expect(progress).toHaveAttribute("aria-valuetext", "Step 2 of 6");
 
-  // Both plans are pickable in place — nothing here opens a page about a plan.
-  await expect(dialog.locator("[data-plan-picker] input")).toHaveCount(2);
+  // Every plan is pickable in place — nothing here opens a page about a plan.
+  await expect(dialog.locator("[data-plan-picker] input")).toHaveCount(5);
   await expect(dialog.locator('[data-plan-picker] input[value="horner"]')).toBeChecked();
   await expect(dialog.getByRole("button", { name: /^Read/ })).toHaveCount(0);
 

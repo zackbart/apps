@@ -303,8 +303,8 @@ test("About uses the shipped catalog and shared detail while retaining source cr
   await mockProfile(page);
   await page.goto("/about");
   await expect(page.locator(".steps > li")).toHaveCount(4);
-  await expect(page.locator("[data-about-plan-summary]")).toHaveText("Two curated plans. One cycles indefinitely; one has a last day.");
-  await expect(page.locator('#plans input[name="active-plan"]')).toHaveCount(2);
+  await expect(page.locator("[data-about-plan-summary]")).toHaveText("Five curated plans. One cycles indefinitely; four have a last day.");
+  await expect(page.locator('#plans input[name="active-plan"]')).toHaveCount(5);
   await expect(page.locator('#about-plan-horner')).toBeChecked();
   await expect(page.locator('[data-about-plan="horner"] [data-about-plan-state]')).toContainText("Current");
   await expect(page.locator("#about-plan-save")).toBeDisabled();
