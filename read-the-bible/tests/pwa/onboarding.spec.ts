@@ -244,6 +244,10 @@ test("each fade tells the truth about the step under it", async ({ page }) => {
   // in — the schedule, the install instruction — are the ones that overflow.
   await page.setViewportSize({ width: 320, height: 568 });
   await arrange(page);
+  // The only walk in this file that goes on past the delivery step, so the
+  // only one that saves a schedule. `**/api/profile` does not cover it, and a
+  // step that fails to save is a step this test never leaves.
+  await page.route("**/api/profile/schedule", (route) => route.fulfill({ json: { ok: true } }));
   const dialog = page.getByRole("dialog", { name: "Getting started" });
   const step = page.locator("#onboarding .sheet-step[data-active]");
   const honest = () => step.evaluate((node) => {

@@ -1107,7 +1107,9 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    The two hand over rather than dissolve through each other: the one leaving is
    gone inside 130ms, the one arriving starts just after. Overlapping the fades
    for longer is what made this read as mush. */
-.sheet-steps { position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
+/* How much of each edge the fade covers. Named because onboarding.ts has to
+   keep a tile out from under it. */
+.sheet-steps { --step-fade:44px; position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
 /* A step taller than its well needs to say so. The catalog outgrew the well
    when it went from two plans to five, and a list sliced clean by the foot
    reads as a list that ends there — the two plans under the cut were on the
@@ -1118,7 +1120,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    so the last plan is not left looking cut off too. */
 .sheet-steps::before,
 .sheet-steps::after {
-  content:""; position:absolute; left:0; right:0; height:44px; z-index:1;
+  content:""; position:absolute; left:0; right:0; height:var(--step-fade); z-index:1;
   opacity:0; pointer-events:none; transition:opacity .2s ease;
 }
 .sheet-steps::after { bottom:0; background:linear-gradient(to top,var(--paper),transparent); }
