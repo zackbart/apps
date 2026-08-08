@@ -203,6 +203,18 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     stepsEl.toggleAttribute("data-less", current.scrollTop > 2);
   };
 
+  // Why something failed, put where it can be read. Every one of these lines
+  // is the last thing in its step, so the step goes to its end — which on the
+  // plan step is 400px from where a reader who picked the first plan is
+  // looking. Silence is what a failure looked like from up there.
+  const revealMessage = (message: HTMLElement | null): void => {
+    if (!message?.textContent) return;
+    const step = message.closest<HTMLElement>(".sheet-step");
+    if (!step) return;
+    step.scrollTop = step.scrollHeight;
+    syncOverflow();
+  };
+
   const go = (next: HTMLElement | undefined, direction: 1 | -1 = 1): void => {
     if (!next || next === current) return;
     // The step that leaves goes the way the reader came from, and the one that
@@ -315,6 +327,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         const data = await jsonBody(response);
         if (!response.ok) {
           emailMessage.textContent = data.error || "We couldn’t save your choices. Try again.";
+          revealMessage(emailMessage);
           return;
         }
         savedEmail = address;
@@ -322,6 +335,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         advance();
       } catch {
         emailMessage.textContent = "We couldn’t save your choices. Check your connection and try again.";
+        revealMessage(emailMessage);
       }
     });
   };
@@ -356,6 +370,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         const data = await jsonBody(response);
         if (!response.ok) {
           if (planMessage) planMessage.textContent = data.error || "The plan could not be changed.";
+          revealMessage(planMessage);
           return;
         }
         planId = chosen;
@@ -371,6 +386,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         advance();
       } catch {
         if (planMessage) planMessage.textContent = "The plan could not be changed. Check your connection and try again.";
+        revealMessage(planMessage);
       }
     });
   };
@@ -478,12 +494,14 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
         const data = await jsonBody(response);
         if (!response.ok) {
           deliveryMessage.textContent = data.error || "We couldn’t save that time. Try again.";
+          revealMessage(deliveryMessage);
           return;
         }
         await invalidateReadingSnapshots();
         advance();
       } catch {
         deliveryMessage.textContent = "We couldn’t save that time. Check your connection and try again.";
+        revealMessage(deliveryMessage);
       }
     });
   };

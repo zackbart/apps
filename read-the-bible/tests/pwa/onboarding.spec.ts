@@ -237,6 +237,22 @@ test("the catalog says it runs on past the foot, and opens on the plan being rea
   await dialog.getByRole("button", { name: "Get started" }).click();
   await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
   expect(await step.evaluate((node) => node.scrollTop)).toBe(0);
+
+  // And a refused change is explained at the end of a step that is now 400px
+  // longer than the well. From the top of it, a failure looked like nothing
+  // happening at all.
+  await page.route("**/api/profile/plan", (route) => route.fulfill({
+    status: 409, json: { error: "The plan could not be changed." },
+  }));
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  const message = dialog.locator("[data-plan-message]");
+  await expect(message).toHaveText("The plan could not be changed.");
+  expect(await message.evaluate((node) => {
+    const well = node.closest(".sheet-step")!.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    return box.top >= well.top - 1 && box.bottom <= well.bottom + 1;
+  })).toBe(true);
+  await expect(well).not.toHaveAttribute("data-more", "");
 });
 
 test("each fade tells the truth about the step under it", async ({ page }) => {
