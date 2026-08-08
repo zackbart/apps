@@ -24,15 +24,14 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     <div class="page-head">
       <span id="chapter-list">Today</span>
       <span class="spacer"></span>
-      <span class="page-date" id="today-date"></span>
+      <button class="page-date" id="today-date" type="button" aria-haspopup="dialog" aria-label="Adjust your reading place" disabled></button>
     </div>
 
-    <button class="ledger" id="plan-ledger" type="button" disabled>
+    <div class="ledger ledger--static" id="plan-ledger">
       <span class="ledger-name" id="ledger-name">Loading plan…</span>
       <span class="ledger-place" id="ledger-place"></span>
-      <span class="ledger-caret" aria-hidden="true"></span>
       <svg class="ledger-fill" aria-hidden="true" viewBox="0 0 100 1" preserveAspectRatio="none"><line id="ledger-progress" x1="0" y1="0.5" x2="0" y2="0.5" /></svg>
-    </button>
+    </div>
 
     <div id="reading-view">
       <!-- Reading and listening are two views of the same day, so the switch
@@ -81,24 +80,12 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       <dl class="finale-stats" id="finale-stats"></dl>
       <p id="finale-delivery"></p>
       <button class="action" id="finale-choose" type="button">Choose what’s next</button>
-      <button class="text-button" id="finale-restart-open" type="button">Read it again from day one</button>
-      <div class="restart-confirm" id="finale-restart-confirm" hidden role="group" aria-labelledby="finale-restart-question">
-        <p id="finale-restart-question">Replace the finished reading and begin again at day one?</p>
-        <div><button class="text-button" id="finale-restart-cancel" type="button">Cancel</button><button class="action action--danger" id="finale-restart" type="button">Restart from day one</button></div>
-      </div>
-      <p class="profile-message" id="finale-message" aria-live="polite"></p>
     </section>
 
     <section class="no-plan" id="no-plan" hidden aria-labelledby="no-plan-title">
       <h1 id="no-plan-title">No plan</h1>
       <p>Nothing is scheduled. Choose a plan and today becomes day one.</p>
       <button class="action" id="no-plan-choose" type="button">Choose a plan</button>
-      <div id="plan-history" hidden><p class="group-label">Where you left off</p><div class="group" id="plan-history-rows"></div></div>
-      <div class="restart-confirm" id="history-restart-confirm" hidden role="group" aria-labelledby="history-restart-question">
-        <p id="history-restart-question"></p>
-        <div><button class="text-button" id="history-restart-cancel" type="button">Cancel</button><button class="action action--danger" id="history-restart" type="button">Restart from day one</button></div>
-      </div>
-      <p class="profile-message" id="history-message" aria-live="polite"></p>
     </section>
 
     <!-- Listening is a full reading mode: the active chapter and its transport
@@ -201,6 +188,25 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     </section>
   </Sheet>
 
+  <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
+    <p class="place-plan" id="place-plan"></p>
+    <p class="place-copy">Missed a day, or read ahead? Stage the change here. Tomorrow continues from the place you save.</p>
+    <div class="place-turner" aria-label="Reading day adjustment">
+      <button class="place-arrow" id="place-back" type="button" aria-label="Move one day back">←</button>
+      <div class="place-folio">
+        <strong id="place-shift">Today</strong>
+        <span id="place-context">in your reading plan</span>
+      </div>
+      <button class="place-arrow" id="place-forward" type="button" aria-label="Move one day forward">→</button>
+    </div>
+    <p class="place-boundary" id="place-boundary"></p>
+    <p class="profile-message" id="place-message" aria-live="polite"></p>
+    <div slot="foot" class="sheet-foot sheet-foot--stack">
+      <button class="action" id="place-save" type="button" disabled>No change</button>
+      <button class="text-button" id="place-cancel" type="button">Cancel</button>
+    </div>
+  </Sheet>
+
   <Sheet id="offline-sheet" label="Download this Bible version">
     <h2 class="step-title">Read without a connection</h2>
     <p class="offline-offer-copy" id="offline-offer-copy"></p>
@@ -221,6 +227,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   import {
     FONT_SAVED_EVENT, ONBOARDING_CLOSED_EVENT, PREFERENCES_EVENT, READER_IDENTITY_CHANGED_EVENT,
     TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
+    controlsForPlan,
     detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending, PLAN_CHANGED_EVENT,
     type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload,
     type TranslationPreference,
@@ -240,21 +247,20 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     type OfflineEditionManifest,
   } from "../client/offline-bible";
   import { standalone } from "../client/push";
-  import { openPlanCatalog, openPlanDetail } from "../client/plan-flow";
 
   const chapterList = byId<HTMLElement>("chapter-list");
   const chapterReference = byId<HTMLElement>("chapter-reference");
   const chapterSub = byId<HTMLElement>("chapter-sub");
   const chapterText = byId<HTMLElement>("chapter-text");
   const readingEnd = byId<HTMLElement>("reading-end");
-  const todayDate = byId<HTMLElement>("today-date");
+  const todayDate = byId<HTMLButtonElement>("today-date");
   const welcome = byId<HTMLElement>("welcome");
   const emailForm = byId<HTMLFormElement>("email-form");
   const profileEmail = byId<HTMLInputElement>("profile-email");
   const welcomeMessage = byId<HTMLElement>("welcome-message");
   const translationNote = byId<HTMLElement>("translation-note");
   const chapterListen = byId<HTMLButtonElement>("chapter-listen");
-  const planLedger = byId<HTMLButtonElement>("plan-ledger");
+  const planLedger = byId<HTMLElement>("plan-ledger");
   const ledgerName = byId<HTMLElement>("ledger-name");
   const ledgerPlace = byId<HTMLElement>("ledger-place");
   const ledgerProgress = document.querySelector<SVGLineElement>("#ledger-progress")!;
@@ -265,10 +271,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const finale = byId<HTMLElement>("finale"), noPlan = byId<HTMLElement>("no-plan");
   const finaleMark = byId<HTMLElement>("finale-mark"), finalePlan = byId<HTMLElement>("finale-plan");
   const finaleStats = byId<HTMLElement>("finale-stats"), finaleDelivery = byId<HTMLElement>("finale-delivery");
-  const finaleRestartConfirm = byId<HTMLElement>("finale-restart-confirm"), finaleMessage = byId<HTMLElement>("finale-message");
-  const historyHost = byId<HTMLElement>("plan-history"), historyRows = byId<HTMLElement>("plan-history-rows");
-  const historyRestartConfirm = byId<HTMLElement>("history-restart-confirm"), historyRestartQuestion = byId<HTMLElement>("history-restart-question");
-  const historyMessage = byId<HTMLElement>("history-message");
 
   const dock = byId<HTMLElement>("dock");
   const dockPrev = byId<HTMLButtonElement>("dock-prev");
@@ -279,6 +281,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const dayList = byId<HTMLElement>("day-list");
   const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
   const daySheetTitle = byId<HTMLElement>("day-sheet").querySelector<HTMLElement>(".sheet-title h2")!;
+  const placePlan = byId<HTMLElement>("place-plan");
+  const placeBack = byId<HTMLButtonElement>("place-back"), placeForward = byId<HTMLButtonElement>("place-forward");
+  const placeShift = byId<HTMLElement>("place-shift"), placeContext = byId<HTMLElement>("place-context");
+  const placeBoundary = byId<HTMLElement>("place-boundary"), placeMessage = byId<HTMLElement>("place-message");
+  const placeSave = byId<HTMLButtonElement>("place-save"), placeCancel = byId<HTMLButtonElement>("place-cancel");
   const offlineOfferCopy = byId<HTMLElement>("offline-offer-copy");
   const offlineOfferMeter = byId<HTMLElement>("offline-offer-meter");
   const offlineOfferFill = byId<HTMLElement>("offline-offer-fill");
@@ -288,8 +295,8 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   let readings: Reading[] = [];
   let current = 0;
-  let finishRequestId: string | null = null, restartRequestId: string | null = null, restartPlanId: string | null = null;
-  let historyRestartTrigger: HTMLButtonElement | null = null;
+  let finishRequestId: string | null = null;
+  let availableToRewind = 0, placeDraft = 0, placeSaving = false;
   let activeProfile: BootstrapProfile | null = null;
   let readingReady = false;
   let visiblePayload: ReadingsPayload | null = null;
@@ -384,6 +391,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   const daySheet = createSheet("day-sheet");
   const audioSheet = createSheet("audio-sheet");
+  const placeSheet = createSheet("place-sheet", { onClose: () => {
+    // Escape and the scrim may dismiss a request in flight, but they do not
+    // cancel the server write. Keep its lock until that request settles.
+    if (!placeSaving) resetPlaceDraft();
+  } });
 
   byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
 
@@ -417,28 +429,156 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     daySheet?.open();
   });
 
-  planLedger.addEventListener("click", () => { location.href = "/plan"; });
-  byId<HTMLButtonElement>("finale-choose").addEventListener("click", () => { void openPlanCatalog(); });
-  byId<HTMLButtonElement>("no-plan-choose").addEventListener("click", () => { void openPlanCatalog(); });
-  byId<HTMLButtonElement>("finale-restart-open").addEventListener("click", () => {
-    restartPlanId = visiblePayload?.finale?.id ?? null; restartRequestId = crypto.randomUUID(); finaleRestartConfirm.hidden = false;
-    byId<HTMLButtonElement>("finale-restart-cancel").focus();
+  // The date opens the old staged day turner: arrows only change the draft,
+  // and one explicit save moves the active plan's virtual clock.
+  const placeLimits = (): {
+    back: number; forward: number; backIsCap: boolean; forwardIsCap: boolean; allowed: boolean;
+  } => {
+    const plan = visiblePayload?.plan;
+    if (!plan) return { back: 0, forward: 0, backIsCap: false, forwardIsCap: false, allowed: false };
+    const availableBack = Math.max(0, availableToRewind);
+    const availableForward = plan.kind === "finite" && plan.totalDays !== null
+      ? Math.max(0, plan.totalDays - plan.day)
+      : 3650;
+    return {
+      back: Math.min(availableBack, 3650),
+      forward: Math.min(availableForward, 3650),
+      backIsCap: availableBack > 3650,
+      forwardIsCap: plan.kind === "repeat" || availableForward > 3650,
+      allowed: controlsForPlan(plan).shiftDays,
+    };
+  };
+
+  function renderPlaceDraft(): void {
+    const plan = visiblePayload?.plan;
+    const limits = placeLimits();
+    const amount = Math.abs(placeDraft);
+    const amountLabel = amount.toLocaleString("en-US");
+    const resultingDay = plan ? plan.day + placeDraft : 0;
+    placePlan.textContent = plan?.name ?? "No active reading plan";
+    placeShift.textContent = placeDraft === 0
+      ? "Today"
+      : `${amountLabel} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
+    placeContext.textContent = plan
+      ? plan.kind === "finite" && plan.totalDays !== null
+        ? `Day ${resultingDay.toLocaleString()} of ${plan.totalDays.toLocaleString()}`
+        : `Day ${resultingDay.toLocaleString()} · cycling`
+      : "Choose a plan in About";
+    placeBack.disabled = placeSaving || !limits.allowed || placeDraft <= -limits.back;
+    placeForward.disabled = placeSaving || !limits.allowed || placeDraft >= limits.forward;
+    placeSave.disabled = placeSaving || !limits.allowed || placeDraft === 0;
+    placeCancel.disabled = placeSaving;
+    todayDate.disabled = placeSaving || !limits.allowed;
+    placeSave.textContent = placeSaving
+      ? "Saving…"
+      : placeDraft === 0
+        ? "No change"
+        : `Save ${amountLabel} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
+    placeBoundary.textContent = !plan
+      ? "Choose an active plan in About before changing the day."
+      : !limits.allowed
+        ? "This plan does not allow its day to be changed."
+        : placeDraft <= -limits.back
+          ? limits.backIsCap
+            ? "You can move up to 3,650 days at a time."
+            : limits.back === 0 && plan.day === 1
+              ? "Day 1 is the beginning of this plan."
+              : "This is your starting point."
+          : placeDraft >= limits.forward
+            ? !limits.forwardIsCap && plan.kind === "finite" && plan.totalDays !== null
+              ? `Day ${plan.totalDays.toLocaleString()} is the last day.`
+              : "You can move up to 3,650 days at a time."
+            : "";
+  }
+
+  function resetPlaceDraft(): void {
+    placeDraft = 0;
+    placeMessage.textContent = "";
+    renderPlaceDraft();
+  }
+
+  todayDate.addEventListener("click", () => {
+    if (placeSaving || !visiblePayload?.plan || !controlsForPlan(visiblePayload.plan).shiftDays) return;
+    resetPlaceDraft();
+    placeSheet?.open();
   });
-  byId<HTMLButtonElement>("finale-restart-cancel").addEventListener("click", () => {
-    restartRequestId = null; restartPlanId = null; finaleRestartConfirm.hidden = true;
-    byId<HTMLButtonElement>("finale-restart-open").focus();
-  });
-  byId<HTMLButtonElement>("finale-restart").addEventListener("click", async () => {
-    if (!restartPlanId || !visiblePayload || !restartRequestId) return;
-    const button = byId<HTMLButtonElement>("finale-restart"); button.disabled = true;
+  placeBack.addEventListener("click", () => { placeDraft -= 1; renderPlaceDraft(); });
+  placeForward.addEventListener("click", () => { placeDraft += 1; renderPlaceDraft(); });
+  placeCancel.addEventListener("click", () => placeSheet?.close());
+
+  const authoritativeBootstrap = async (): Promise<Bootstrap> => {
+    const response = await fetch("/api/bootstrap", { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) throw new Error("Unable to refresh reading");
+    const data = await response.json() as Bootstrap;
+    const scope = readingCacheScope();
+    renderBootstrap(data, "network");
+    // A valid network payload is authoritative. Device storage is only an
+    // offline optimization and must never turn a completed refresh into an
+    // apparent failure.
     try {
-      const response = await fetch("/api/profile/plan/restart", { method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify({ planId:restartPlanId, revision:visiblePayload.planRevision, requestId:restartRequestId }) });
-      const body = await jsonBody(response);
-      if (!response.ok) { finaleMessage.textContent = body.error || "The plan could not be restarted."; return; }
-      restartRequestId = null; restartPlanId = null; await invalidateReadingSnapshots(true); await loadReadings();
-    } catch { finaleMessage.textContent = "The plan could not be restarted. Check your connection and try again."; }
-    finally { button.disabled = false; }
+      await writeReadingSnapshot(data, scope);
+      await rememberOfflineAnchor(data, scope);
+      prefetchTomorrow(data);
+    } catch { /* best effort */ }
+    return data;
+  };
+
+  placeSave.addEventListener("click", async () => {
+    const plan = visiblePayload?.plan;
+    if (!plan || !controlsForPlan(plan).shiftDays || placeDraft === 0 || placeSaving) return;
+    const days = placeDraft;
+    placeSaving = true;
+    placeMessage.textContent = "";
+    renderPlaceDraft();
+    try {
+      const response = await fetch("/api/profile/progress", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId: plan.id, revision: visiblePayload!.planRevision, days }),
+      });
+      const data = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (!response.ok) {
+        if (response.status === 409) {
+          try {
+            await authoritativeBootstrap();
+            placeDraft = 0;
+            placeMessage.textContent = "Your plan changed elsewhere. Today’s reading has been refreshed.";
+          } catch {
+            placeMessage.textContent = "Your plan changed elsewhere, but today’s reading could not be refreshed. Check your connection and try again.";
+          }
+        } else {
+          placeMessage.textContent = data.error || "Your place could not be saved.";
+        }
+        return;
+      }
+      if (activeProfile) {
+        const snapshot = snapshotWithProfile(data, activeProfile);
+        renderBootstrap(snapshot, "network");
+        // The server has already committed and the fresh payload is visible.
+        // Cache rotation/persistence cannot change that outcome.
+        try {
+          const scope = await invalidateReadingSnapshots(true);
+          await writeReadingSnapshot(snapshot, scope);
+          await rememberOfflineAnchor(snapshot, scope);
+          prefetchTomorrow(snapshot);
+        } catch { /* best effort */ }
+      } else {
+        renderReadings(data);
+      }
+      placeSheet?.close();
+      scrollTo({ top: 0, behavior: "auto" });
+      revealChrome();
+    } catch {
+      placeMessage.textContent = "Your place could not be saved. Check your connection and try again.";
+    } finally {
+      placeSaving = false;
+      renderPlaceDraft();
+    }
   });
+
+  const goToPlans = (): void => { location.href = "/about#plans"; };
+  byId<HTMLButtonElement>("finale-choose").addEventListener("click", goToPlans);
+  byId<HTMLButtonElement>("no-plan-choose").addEventListener("click", goToPlans);
   finishButton.addEventListener("click", async () => {
     const plan = visiblePayload?.plan;
     if (!plan || !visiblePayload || !plan.isFinalDay) return;
@@ -451,34 +591,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     } catch { finishMessage.textContent = "The plan could not be finished. Check your connection and try again."; }
     finally { finishButton.disabled = false; }
   });
-  historyRows.addEventListener("click", (event) => {
-    const row = (event.target as HTMLElement).closest<HTMLElement>("[data-history-plan]");
-    if (!row) return;
-    const planId = row.dataset.historyPlan;
-    if (!planId) return;
-    if (row.dataset.historyState === "paused") { void openPlanDetail(planId); return; }
-    const plan = visiblePayload?.history?.find(({ id }) => id === planId);
-    if (!plan) return;
-    restartPlanId = planId; restartRequestId = crypto.randomUUID(); historyRestartTrigger = row as HTMLButtonElement;
-    historyRestartQuestion.textContent = `Replace your finished ${plan.name} reading and begin again at day one?`;
-    historyRestartConfirm.hidden = false; byId<HTMLButtonElement>("history-restart-cancel").focus();
-  });
-  byId<HTMLButtonElement>("history-restart-cancel").addEventListener("click", () => {
-    restartPlanId = null; restartRequestId = null; historyRestartConfirm.hidden = true;
-    const trigger = historyRestartTrigger; historyRestartTrigger = null; trigger?.focus();
-  });
-  byId<HTMLButtonElement>("history-restart").addEventListener("click", async () => {
-    if (!restartPlanId || !restartRequestId || !visiblePayload) return;
-    const button = byId<HTMLButtonElement>("history-restart"); button.disabled = true;
-    try {
-      const response = await fetch("/api/profile/plan/restart", { method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify({ planId:restartPlanId, revision:visiblePayload.planRevision, requestId:restartRequestId }) });
-      const body = await jsonBody(response);
-      if (!response.ok) { historyMessage.textContent = body.error || "The plan could not be restarted."; return; }
-      restartPlanId = null; restartRequestId = null; historyRestartTrigger = null; await invalidateReadingSnapshots(true); await loadReadings();
-    } catch { historyMessage.textContent = "The plan could not be restarted. Check your connection and try again."; }
-    finally { button.disabled = false; }
-  });
-
   // ---------------------------------------------------------------------------
   // One chapter on the page at a time, turned rather than scrolled.
   // ---------------------------------------------------------------------------
@@ -577,6 +689,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     readingView.hidden = true;
     audioPlayer.hidden = true;
     planLedger.hidden = true;
+    todayDate.disabled = true;
     dock.hidden = true;
     readingAudio?.readingsWillChange();
     void offlineAudio?.sync(data.date, data.dateLabel, data.translation, []);
@@ -593,15 +706,12 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         const zone = new Intl.DateTimeFormat(undefined, { timeZone: delivery.timeZone, timeZoneName:"short" }).formatToParts(new Date()).find(({ type }) => type === "timeZoneName")?.value ?? delivery.timeZone;
         finaleDelivery.textContent = `${joined[0].toUpperCase()}${joined.slice(1)} delivery pauses here. Choose another plan and ${channels.length === 1 ? "it resumes" : "they resume"} at ${hour}:00 ${period} ${zone}.`;
       }
-    } else {
-      const history = data.history ?? [];
-      historyHost.hidden = history.length === 0;
-      historyRows.innerHTML = history.map((plan) => `<button class="row" type="button" data-history-plan="${escapeHtml(plan.id)}" data-history-state="${plan.state}"><span class="row-name">${escapeHtml(plan.shortName)}<small>${plan.state === "finished" ? `Finished ${escapeHtml(plan.completedOn ?? "")}` : `Paused at day ${plan.day}`}</small></span><span class="row-value">${plan.state === "finished" ? "Read again" : "Resume"}</span><span class="row-chevron"></span></button>`).join("");
     }
   };
 
   function renderReadings(data: ReadingsPayload): void {
     todayDate.textContent = data.dateLabel;
+    availableToRewind = Number.isInteger(data.rewindAvailable) ? Math.max(0, data.rewindAvailable) : 0;
     // Old offline snapshots may predate translation-aware audio metadata.
     // Enforce the same rule in the client so an unsupported recording never
     // flashes into view while the fresh network payload is loading.
@@ -622,20 +732,20 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       ledgerName.textContent = plan.name;
       ledgerPlace.textContent = finite ? `Day ${plan.day} · ${plan.totalDays}` : `Day ${plan.day.toLocaleString()} · cycling`;
       ledgerProgress.setAttribute("x2", String(progress * 100));
-      planLedger.disabled = false;
-      planLedger.setAttribute("aria-label", `${plan.name}, ${finite ? `day ${plan.day} of ${plan.totalDays}` : `day ${plan.day}, cycling`}. Open your plan and reading place.`);
+      todayDate.disabled = !controlsForPlan(plan).shiftDays;
       planNote.innerHTML = plan.attribution
         ? plan.id === "horner"
           ? `The ten lists are Professor Grant Horner’s Bible-Reading System${plan.source ? `, <a href="${escapeHtml(plan.source)}" rel="external">explained here</a>` : ""}.`
           : `${escapeHtml(plan.name)} · ${escapeHtml(plan.attribution)}.`
         : "";
     } else {
-      planLedger.disabled = true;
+      todayDate.disabled = true;
       ledgerName.textContent = "Reading plan";
       ledgerPlace.textContent = "";
       ledgerProgress.setAttribute("x2", "0");
       planNote.textContent = "";
     }
+    renderPlaceDraft();
     readingEnd.hidden = readings.length === 0;
     dock.hidden = readings.length === 0;
     // A translation change re-renders in place; the open chapter stays open.

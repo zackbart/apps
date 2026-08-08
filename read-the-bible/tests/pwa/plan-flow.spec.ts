@@ -29,8 +29,19 @@ const profile = {
 
 const open = async (page: Page): Promise<void> => {
   await page.route("**/api/profile", (route) => route.fulfill({ json: profile }));
-  await page.goto("/plan");
-  await page.getByRole("button", { name: /Change plan/ }).click();
+  await page.route("**/api/bootstrap", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/about");
+  await page.evaluate(() => {
+    const trigger = document.createElement("button");
+    trigger.id = "plan-test-trigger";
+    trigger.textContent = "Open plan flow";
+    document.querySelector("main")?.appendChild(trigger);
+    trigger.focus();
+  });
+  await expect.poll(() => page.evaluate(() => {
+    dispatchEvent(new CustomEvent("read-the-bible:open-plan-flow"));
+    return document.getElementById("plan-flow")?.dataset.state ?? null;
+  })).toBe("open");
 };
 
 test("restores scroll and focus through internal and browser Back while isolating the modal", async ({ page }) => {
@@ -81,17 +92,15 @@ test("restores scroll and focus through internal and browser Back while isolatin
   expect(await dialog.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe("0s");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("button", { name: /Change plan/ })).toBeFocused();
+  await expect(page.locator("#plan-test-trigger")).toBeFocused();
   await expect(page.locator("main")).toHaveJSProperty("inert", false);
 });
 
 test("a stale switch refreshes the selected detail and a delayed success commits once", async ({ page }) => {
-  let profileReads = 0;
   let puts = 0;
   const refreshed = { ...profile, planRevision: 5, planStates: [catalogActive, { ...year, state: "paused", day: 12 }] };
   await page.route("**/api/profile", (route) => {
-    profileReads += 1;
-    return route.fulfill({ json: profileReads > 2 ? refreshed : profile });
+    return route.fulfill({ json: puts > 0 ? refreshed : profile });
   });
   await page.route("**/api/profile/plan", async (route) => {
     puts += 1;
@@ -99,8 +108,12 @@ test("a stale switch refreshes the selected detail and a delayed success commits
     await new Promise((resolve) => setTimeout(resolve, 150));
     return route.fulfill({ json: { ok: true, plan: { ...active, id: "bible-in-a-year" }, planRevision: 6 } });
   });
-  await page.goto("/plan");
-  await page.getByRole("button", { name: /Change plan/ }).click();
+  await page.route("**/api/bootstrap", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/about");
+  await expect.poll(() => page.evaluate(() => {
+    dispatchEvent(new CustomEvent("read-the-bible:open-plan-flow"));
+    return document.getElementById("plan-flow")?.dataset.state ?? null;
+  })).toBe("open");
   const dialog = page.getByRole("dialog", { name: "Reading plans" });
   await dialog.getByRole("button", { name: /Bible in a Year/ }).click();
   await dialog.getByRole("button", { name: "Read Bible in a Year" }).click();

@@ -8,7 +8,7 @@ describe("reading-plan release configuration", () => {
   test("keeps every static application page in the content-derived offline shell", () => {
     const worker = rootFile("public/sw.js");
     const injector = rootFile("scripts/inject-sw-manifest.mjs");
-    const expected = ["/", "/about", "/plan", "/preferences"];
+    const expected = ["/", "/about", "/preferences"];
 
     expect(worker).toContain('const SHELL_CACHE = "shell-__SHELL_VERSION__"');
     expect(worker).not.toMatch(/const\s+VERSION\s*=/);
@@ -16,6 +16,8 @@ describe("reading-plan release configuration", () => {
       expect(worker).toContain(`"${route}"`);
       expect(injector).toContain(`"${route}"`);
     }
+    expect(worker).toContain('new Map([["/plan", "/about"]])');
+    expect(injector).not.toContain('"/plan"');
   });
 
   test("isolates preview while leaving production declarations intact", () => {

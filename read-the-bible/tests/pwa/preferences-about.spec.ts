@@ -31,7 +31,8 @@ test("Preferences has one plan entry and preserves delivery and reading request 
   await page.route("**/api/profile/preferences", (route) => { requests.push({ reading: route.request().postDataJSON() }); return route.fulfill({ json: { ok: true } }); });
   await page.goto("/preferences");
 
-  await expect(page.locator('a[href="/plan"]')).toHaveCount(1);
+  await expect(page.locator('a[href="/about#plans"]')).toHaveCount(1);
+  await expect(page.locator('a[href="/plan"]')).toHaveCount(0);
   await expect(page.locator("#plan-name")).toContainText("Grant Horner’s Ten ListsDay 412 · cycling");
   await expect(page.locator("#email-plan-summary")).toHaveText("Ten Lists");
   await expect(page.locator("#kindle-plan-summary")).toHaveText("Ten Lists");
@@ -52,7 +53,8 @@ test("Preferences has one plan entry and preserves delivery and reading request 
 test("Preferences keeps the same single row when nothing is scheduled and fails quietly", async ({ page }) => {
   await mockProfile(page, null);
   await page.goto("/preferences");
-  await expect(page.locator('a[href="/plan"]')).toHaveCount(1);
+  await expect(page.locator('a[href="/about#plans"]')).toHaveCount(1);
+  await expect(page.locator('a[href="/plan"]')).toHaveCount(0);
   await expect(page.locator("#plan-name")).toContainText("No planNothing scheduled");
   await expect(page.locator("#email-plan-summary, #kindle-plan-summary, #push-plan-summary")).toHaveText(["Nothing scheduled", "Nothing scheduled", "Nothing scheduled"]);
 

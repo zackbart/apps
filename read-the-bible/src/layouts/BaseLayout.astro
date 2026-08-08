@@ -5,7 +5,6 @@ import lexendWoff2 from "@fontsource-variable/lexend/files/lexend-latin-wght-nor
 import crimsonWoff2 from "@fontsource-variable/crimson-pro/files/crimson-pro-latin-wght-normal.woff2?url";
 import NotifySheet from "../components/NotifySheet.astro";
 import OnboardingSheet from "../components/OnboardingSheet.astro";
-import PlanFlow from "../components/PlanFlow.astro";
 // Read at build time and handed to the pre-paint script below, which cannot
 // import: the surfaces stay defined once, in the module the rest of the app
 // reads them from.
@@ -153,7 +152,6 @@ const { title, description, onboarding = false, earlyBootstrap = false } = Astro
       </div>
     </aside>
     {onboarding && <OnboardingSheet />}
-    {onboarding && <PlanFlow />}
     <NotifySheet />
     <script>
       // The debug menu is preview-and-local-only. The hostname test keeps the

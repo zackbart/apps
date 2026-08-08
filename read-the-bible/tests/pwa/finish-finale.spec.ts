@@ -94,31 +94,19 @@ for (const [name, delivery, expected] of [
   });
 }
 
-test("no-plan history opens the selected paused day and selected finished restart", async ({ page }) => {
-  await routeCommon(page, noPlanPayload);
-  await page.route("**/api/profile", (route) => route.fulfill({ json: profile }));
-  let restartBody: Record<string, unknown> | null = null;
-  await page.route("**/api/profile/plan/restart", (route) => {
-    restartBody = route.request().postDataJSON();
-    return route.fulfill({ json: { ok:true, planRevision:9 } });
-  });
-  await page.route("**/api/readings**", (route) => route.fulfill({ json: { ...activePayload, planRevision:9, plan:{ ...activePlan, day:1, dayPosition:0, isFinalDay:false } } }));
+test("finale and no-plan Home states send plan management to About", async ({ page }) => {
+  await routeCommon(page, finalePayload());
   await page.goto("/");
-  await page.getByRole("button", { name: /Ten Lists.*Paused at day 31.*Resume/ }).click();
-  await expect(page.getByRole("dialog", { name:"Reading plans" }).getByRole("heading", { name:"Grant Horner’s Ten Lists" })).toBeVisible();
-  await expect(page.getByRole("dialog", { name:"Reading plans" }).getByRole("button", { name:"Resume at day 31" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.locator('#plan-history-rows [data-history-plan="horner"]')).toHaveCount(1);
-  const finishedYear = page.getByRole("button", { name:/Bible in a Year.*Finished.*Read again/ });
-  await finishedYear.click();
-  await expect(page.locator("#history-restart-question")).toContainText("Bible in a Year");
-  await page.getByRole("button", { name:"Cancel" }).click();
-  await expect(finishedYear).toBeFocused();
-  await finishedYear.click();
-  await expect(page.locator("#history-restart-question")).toContainText("Bible in a Year");
-  await page.getByRole("button", { name:"Restart from day one" }).click();
-  await expect.poll(() => restartBody).not.toBeNull();
-  expect(restartBody).toMatchObject({ planId:"bible-in-a-year", revision:8 });
+  await expect(page.locator("#finale-restart-open, #plan-history, #history-restart-confirm")).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose what’s next" }).click();
+  await expect(page).toHaveURL(/\/about#plans$/);
+
+  await page.unroute("**/api/bootstrap");
+  await routeCommon(page, noPlanPayload);
+  await page.goto("/");
+  await expect(page.locator("#finale-restart-open, #plan-history, #history-restart-confirm")).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose a plan" }).click();
+  await expect(page).toHaveURL(/\/about#plans$/);
 });
 
 test("finale remains accessible at 320px across themes and reduced motion", async ({ page }) => {

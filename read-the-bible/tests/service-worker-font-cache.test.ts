@@ -3,7 +3,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, test } from "vitest";
 
 const origin = "https://readthebible.test";
-const shellPages = ["/", "/about", "/plan", "/preferences"];
+const shellPages = ["/", "/about", "/preferences"];
 const template = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
 const inject = (source: string, marker: string, urls: string[]): string => {
@@ -123,6 +123,14 @@ const loadWorker = (source: string, caches: MemoryCacheStorage, fetcher: typeof 
     } as never);
     return pending;
   };
+  const navigate = async (path: string): Promise<Response | undefined> => {
+    let pending: Promise<Response> | undefined;
+    listeners.get("fetch")?.({
+      request: { method: "GET", mode: "navigate", url: new URL(path, origin).href },
+      respondWith: (response: Promise<Response>) => { pending = response; },
+    } as never);
+    return pending;
+  };
   const cacheFont = async (font: string): Promise<void> => {
     let pending: Promise<unknown> | undefined;
     listeners.get("message")?.({
@@ -139,8 +147,23 @@ const loadWorker = (source: string, caches: MemoryCacheStorage, fetcher: typeof 
     } as never);
     await pending;
   };
-  return { waitFor, request, cacheFont, push, notifications, claims: () => claims };
+  return { waitFor, request, navigate, cacheFont, push, notifications, claims: () => claims };
 };
+
+describe("service-worker legacy page redirects", () => {
+  test("redirects an offline /plan bookmark to cached About", async () => {
+    const fetcher = async (request: RequestInfo | URL) => assetResponse(request, "one");
+    const caches = new MemoryCacheStorage(fetcher);
+    const worker = loadWorker(builtWorker("one", [], [], []), caches, fetcher);
+    await worker.waitFor("install");
+
+    const response = await worker.navigate("/plan");
+
+    expect(response?.status).toBe(302);
+    expect(response?.headers.get("location")).toBe(`${origin}/about`);
+    expect(await (await caches.open("shell-one")).match("/about")).toBeDefined();
+  });
+});
 
 describe("service-worker push fallback", () => {
   test.each([

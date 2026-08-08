@@ -30,7 +30,7 @@ const coreFonts = coreFontPrefixes.map((prefix) => {
   return matches[0];
 }).sort();
 
-const shellPageUrls = ["/", "/about", "/plan", "/preferences"];
+const shellPageUrls = ["/", "/about", "/preferences"];
 const shellUrls = [...new Set([
   ...shellPageUrls, "/manifest.webmanifest", "/favicon.svg",
   "/icons/icon-192.png", "/icons/icon-monochrome-512.png",

@@ -199,6 +199,8 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 .ledger:hover { color:var(--ink); }
 .ledger:hover .ledger-place { color:var(--muted); }
 .ledger:disabled { cursor:wait; }
+.ledger--static { cursor:default; }
+.ledger--static:hover .ledger-place { color:var(--faint); }
 .ledger-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
 .ledger-place {
   flex:none; margin-left:auto; color:var(--faint); font-size:12px;

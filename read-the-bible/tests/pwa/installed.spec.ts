@@ -170,14 +170,39 @@ test("warm and offline launches render real Scripture from the device", async ({
 
   await page.goto("/about");
   await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
-  await expect(page.locator("[data-about-plan-catalog] [data-plan-card]")).toHaveCount(2);
+  await expect(page.locator('#plans input[name="active-plan"]')).toHaveCount(2);
 
   await page.goto("/plan");
-  await expect(page.locator(".page-head").getByText("Your plan", { exact: true })).toBeVisible();
-  await expect(page.locator("#plan-loading")).toBeVisible();
+  await expect(page).toHaveURL(/\/about$/);
+  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
 
   await page.goto("/preferences");
   await expect(page.getByRole("heading", { name: "Preferences", exact: true })).toBeVisible();
+});
+
+test("an old offline reading without plan controls still exposes safe day shifting", async ({ page, context }) => {
+  await page.route("**/api/bootstrap", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json() as { plan?: { controls?: unknown } | null };
+    if (data.plan) delete data.plan.controls;
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/");
+  await expect(page.locator("#chapter-text .verse").first()).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("network");
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readingSource)).toBe("device");
+  await expect(page.locator("#today-date")).toBeEnabled();
+  await page.locator("#today-date").click();
+  await expect(page.getByRole("dialog", { name: "Adjust your reading place" })).toBeVisible();
+});
+
+test("Home does not ship the About plan catalog", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#plan-flow, [data-plan-card]")).toHaveCount(0);
 });
 
 test("offline version controls stay out of an ordinary browser tab", async ({ page }) => {
