@@ -323,6 +323,8 @@ export const PLAN_CHANGED_EVENT = "read-the-bible:plan-changed";
 export type PreferenceSync = {
   fontPreference?: FontPreference;
   translationPreference?: TranslationPreference;
+  /** Set only when the translation came from a valid profile or saved snapshot. */
+  confirmedTranslation?: boolean;
 };
 
 // Visual choices apply immediately, but the server writes must arrive in tap

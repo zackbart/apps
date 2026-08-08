@@ -133,6 +133,40 @@ test.beforeEach(async ({ page }) => {
   await installPageRoutes(page);
 });
 
+test("Preferences manages only today’s audio download lifecycle", async ({ page }) => {
+  await page.addInitScript(() => {
+    const nativeMatchMedia = window.matchMedia.bind(window);
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: (query: string) => query === "(display-mode: standalone)"
+        ? { matches: true, media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true }
+        : nativeMatchMedia(query),
+    });
+  });
+  await installAudioFetchHarness(page);
+  await page.route("**/api/profile", (route) => route.fulfill({ json: {
+    email: "audio@example.com", emailsEnabled: false, emailContentPreference: "link",
+    fontPreference: "crimson-pro", translationPreference: "bsb", translations: [],
+    kindleAddresses: [], kindleEnabled: false, kindleSenderConfirmed: false, kindleSender: null,
+    timeZone: "America/Los_Angeles", deliveryHour: 5, plan: null, planRevision: 0,
+    planStates: [], history: [], finale: null, rewindAvailable: 0, lists: [], onboarding: "completed",
+  } }));
+  await page.route("**/offline/manifest.json", (route) => route.fulfill({ json: { schema: 1, editions: [] } }));
+
+  await page.goto("/preferences");
+  const summary = page.locator("#preferences-offline-audio-summary");
+  const primary = page.locator("#preferences-offline-audio-primary");
+  const secondary = page.locator("#preferences-offline-audio-secondary");
+  await expect(summary).toHaveText("Listen without a connection", { timeout: 12_000 });
+  await primary.click();
+  await expect(summary).toContainText("for 10 chapters");
+  await primary.click();
+  await expect(summary).toHaveText("Today’s audio is downloaded");
+  await expect(page.locator("#preferences-offline-audio-detail")).toContainText("August 6, 2026");
+  await secondary.click();
+  await expect(summary).toHaveText("Listen without a connection");
+});
+
 for (const count of [1, 2, 4]) {
   test(`downloads an explicit ${count}-chapter active day with correct copy`, async ({ page }) => {
     await page.unroute("**/api/bootstrap");

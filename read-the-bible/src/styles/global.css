@@ -382,9 +382,9 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 .group-note { margin:9px 0 0; padding:0 4px; color:var(--faint); font-size:12px; line-height:18px; }
 .group-note a { color:inherit; }
 
-/* Preferences has three jobs: delivery, reading choices, and progress. Each
-   section keeps the grouped-row vocabulary, while the small headings make the
-   three delivery channels legible without adding explanatory paragraphs. */
+/* Preferences owns delivery and on-device downloads. Each section keeps the
+   grouped-row vocabulary, while small headings make the three delivery
+   channels legible without adding explanatory paragraphs. */
 .preference-section { margin-top:32px; }
 #delivery-section { margin-top:0; }
 .preference-block { margin-top:18px; }

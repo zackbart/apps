@@ -1,3 +1,4 @@
+// Release: 2026-08-07-delivery-downloads
 // Read the Bible service worker. The installed shell is one atomic build: its
 // HTML and hashed assets switch together when a fully precached worker takes
 // over. Reader data and fonts have independent schema lifetimes: reading data

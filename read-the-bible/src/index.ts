@@ -2290,6 +2290,7 @@ async function saveOnboarding(request: Request, env: RequestEnv): Promise<Respon
 type DeliveryPayload = {
   enabled?: unknown;
   contentPreference?: unknown;
+  /** Legacy installed shells saved the shared schedule with email settings. */
   timeZone?: unknown;
   deliveryHour?: unknown;
 };
@@ -2307,32 +2308,36 @@ async function saveEmailSettings(request: Request, env: RequestEnv): Promise<Res
   if (typeof payload.contentPreference !== "string" || !EMAIL_CONTENT_PREFERENCES.has(payload.contentPreference as EmailContentPreference)) {
     return json({ error: "Choose what the email should contain." }, { status: 400 });
   }
-  const timeZone = normalizeTimeZone(payload.timeZone);
-  if (!timeZone) return json({ error: "Choose your time zone." }, { status: 400 });
-  const deliveryHour = Number(payload.deliveryHour);
-  if (!Number.isInteger(deliveryHour) || deliveryHour < 0 || deliveryHour > 23) {
-    return json({ error: "Choose a delivery time." }, { status: 400 });
-  }
-
   const reader = readerId(request);
   await ensureReader(env.DB, reader.id);
   const profile = await env.DB.prepare("SELECT email FROM readers WHERE id = ?").bind(reader.id).first<{ email: string | null }>();
   if (!profile?.email) return json({ error: "Add your email before turning on delivery." }, { status: 400 });
-  try {
-    await rebaseReaderTimeZone(env.DB, reader.id, timeZone);
-  } catch (error) {
-    return planErrorResponse(error);
+  const hasLegacySchedule = payload.timeZone !== undefined || payload.deliveryHour !== undefined;
+  let timeZone: string | null = null;
+  let deliveryHour: number | null = null;
+  if (hasLegacySchedule) {
+    timeZone = normalizeTimeZone(payload.timeZone);
+    if (!timeZone) return json({ error: "Choose your time zone." }, { status: 400 });
+    deliveryHour = Number(payload.deliveryHour);
+    if (!Number.isInteger(deliveryHour) || deliveryHour < 0 || deliveryHour > 23) {
+      return json({ error: "Choose a delivery time." }, { status: 400 });
+    }
+    try {
+      await rebaseReaderTimeZone(env.DB, reader.id, timeZone);
+    } catch (error) {
+      return planErrorResponse(error);
+    }
   }
   await env.DB.prepare(
-    `UPDATE readers SET emails_enabled = ?, email_content_preference = ?, delivery_hour = ?
+    `UPDATE readers SET emails_enabled = ?, email_content_preference = ?,
+       delivery_hour = COALESCE(?, delivery_hour)
      WHERE id = ?`,
   ).bind(Number(payload.enabled), payload.contentPreference, deliveryHour, reader.id).run();
   return json({
     ok: true,
     emailsEnabled: payload.enabled,
     emailContentPreference: payload.contentPreference,
-    timeZone,
-    deliveryHour,
+    ...(hasLegacySchedule ? { timeZone, deliveryHour } : {}),
   });
 }
 

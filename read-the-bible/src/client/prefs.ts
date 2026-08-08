@@ -6,15 +6,18 @@
 // reading face is the one exception — it also sets the daily email, so it goes
 // to the profile as well and follows you to another device.
 //
-// What you read and when it arrives — translation, delivery, Kindle — is a
-// different question, and lives on /preferences.
+// Bible version is most legible when the reading itself is the preview, so it
+// lives here with the visual controls. Delivery and downloads live in
+// /preferences.
 import { createSheet } from "./sheet";
 import {
-  FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES,
-  announceFontSaved, applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText,
+  FONT_BASE_SIZE, PREFERENCES_EVENT, TEXT_RANGES, TRANSLATION_SAVED_EVENT,
+  announceFontSaved, announcePreferences, announceTranslation, announceTranslationSaved,
+  applyFont, applyText, applyTheme, isFont, isSurfaceChoice, readText,
   saveProfilePreference, surfaceChoice, syncThemeColor,
-  type FontPreference, type PreferenceSync, type TextPreference,
+  type FontPreference, type PreferenceSync, type TextPreference, type TranslationPreference,
 } from "./shared";
+import { TRANSLATIONS, TRANSLATION_IDS } from "../translations";
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -41,6 +44,84 @@ toggle?.addEventListener("click", () => {
   syncAll();
   sheet.open();
   toggle.setAttribute("aria-expanded", "true");
+});
+
+// ---------------------------------------------------------------------------
+// Bible version
+// ---------------------------------------------------------------------------
+
+const translationSelect = document.getElementById("prefs-translation") as HTMLSelectElement | null;
+const translationNote = document.getElementById("prefs-translation-note");
+const translationPick = translationSelect?.closest<HTMLElement>(".pick");
+const translationValue = (() => {
+  if (!translationPick) return null;
+  const value = document.createElement("span");
+  value.className = "pick-value";
+  value.setAttribute("aria-hidden", "true");
+  translationPick.appendChild(value);
+  return value;
+})();
+let currentTranslation: TranslationPreference = "bsb";
+let committedTranslation: TranslationPreference = "bsb";
+let translationChoiceVersion = 0;
+
+const syncTranslation = (translation: TranslationPreference = currentTranslation): void => {
+  currentTranslation = translation;
+  if (translationSelect) translationSelect.value = translation;
+  if (translationValue && translationSelect) {
+    translationValue.textContent = translationSelect.options[translationSelect.selectedIndex]?.textContent ?? "";
+  }
+  if (translationNote) translationNote.textContent = TRANSLATIONS[translation].note;
+};
+
+const announceCommittedTranslation = (translation: TranslationPreference): void => {
+  committedTranslation = translation;
+  syncTranslation(translation);
+  announcePreferences({ translationPreference: translation });
+  announceTranslationSaved(translation);
+};
+
+const reconcileCommittedTranslation = async (choiceVersion: number): Promise<void> => {
+  let translation = committedTranslation;
+  try {
+    const response = await fetch("/api/profile", { cache: "no-store" });
+    if (response.ok) {
+      const profile = await response.json() as { translationPreference?: unknown };
+      if (TRANSLATION_IDS.includes(profile.translationPreference as TranslationPreference)) {
+        translation = profile.translationPreference as TranslationPreference;
+      }
+    }
+  } catch {
+    // Offline, the confirmed translation from the persisted profile snapshot
+    // is the best available server truth.
+  }
+  if (choiceVersion !== translationChoiceVersion) return;
+  announceTranslation(translation);
+  announceCommittedTranslation(translation);
+};
+
+translationSelect?.addEventListener("change", () => {
+  const value = translationSelect.value;
+  if (!TRANSLATION_IDS.includes(value as TranslationPreference)) return;
+  const translation = value as TranslationPreference;
+  const choiceVersion = ++translationChoiceVersion;
+  syncTranslation(translation);
+  announceTranslation(translation);
+  void saveProfilePreference({ translationPreference: translation }).then(async (response) => {
+    if (response.ok) committedTranslation = translation;
+    if (!response.ok && choiceVersion === translationChoiceVersion) {
+      // Preference writes are serialized, so this is the last translation the
+      // server confirmed even when an older success was hidden by a newer tap.
+      // Return both the preview and the offline snapshot to that truth.
+      await reconcileCommittedTranslation(choiceVersion);
+      return;
+    }
+    if (!response.ok || choiceVersion !== translationChoiceVersion) return;
+    announceCommittedTranslation(translation);
+  }).catch(async () => {
+    if (choiceVersion !== translationChoiceVersion) return;
+    await reconcileCommittedTranslation(choiceVersion);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -170,6 +251,7 @@ const syncAll = (): void => {
   const theme = surfaceOptions?.querySelector<HTMLInputElement>(`input[value="${surfaceChoice()}"]`);
   if (theme) theme.checked = true;
   syncFont();
+  syncTranslation();
   syncTextControls();
 };
 
@@ -181,6 +263,18 @@ addEventListener(PREFERENCES_EVENT, (event) => {
     syncFont();
     syncTextControls();
   }
+  if (detail?.translationPreference) {
+    if (detail.confirmedTranslation) committedTranslation = detail.translationPreference;
+    syncTranslation(detail.translationPreference);
+  }
+});
+
+// The walkthrough previews through the generic Preferences event before its
+// queued write resolves. Only its saved event may move the confirmed baseline;
+// otherwise a later Aa failure could mistake a failed preview for server truth.
+addEventListener(TRANSLATION_SAVED_EVENT, (event) => {
+  const value = (event as CustomEvent<{ translation?: TranslationPreference }>).detail?.translation;
+  if (value) committedTranslation = value;
 });
 
 syncAll();

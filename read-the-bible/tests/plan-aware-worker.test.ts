@@ -455,6 +455,43 @@ describe("plan-aware Worker APIs", () => {
     expect(restored.headers.get("set-cookie")).toContain(`read_the_bible_reader=${READER_ID}`);
   });
 
+  it("saves the shared delivery schedule independently from email settings", async () => {
+    insertReader(DB, "bible-in-a-year");
+    DB.db.prepare("UPDATE readers SET email = ?, time_zone = ?, delivery_hour = ? WHERE id = ?")
+      .run("reader@example.com", "America/Los_Angeles", 5, READER_ID);
+
+    const email = await mutation("/api/profile/email", DB, {
+      enabled: true,
+      contentPreference: "full",
+    });
+    expect(email.status).toBe(200);
+    expect(get(DB.db, `SELECT emails_enabled, email_content_preference, time_zone, delivery_hour
+      FROM readers WHERE id = ?`, READER_ID)).toEqual({
+      emails_enabled: 1,
+      email_content_preference: "full",
+      time_zone: "America/Los_Angeles",
+      delivery_hour: 5,
+    });
+
+    const legacyEmail = await mutation("/api/profile/email", DB, {
+      enabled: true,
+      contentPreference: "full",
+      timeZone: "Pacific/Kiritimati",
+      deliveryHour: 22,
+    });
+    expect(legacyEmail.status).toBe(200);
+    expect(get(DB.db, "SELECT time_zone, delivery_hour FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ time_zone: "Pacific/Kiritimati", delivery_hour: 22 });
+
+    const schedule = await mutation("/api/profile/schedule", DB, {
+      timeZone: "America/New_York",
+      deliveryHour: 7,
+    });
+    expect(schedule.status).toBe(200);
+    expect(get(DB.db, "SELECT time_zone, delivery_hour FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ time_zone: "America/New_York", delivery_hour: 7 });
+  });
+
   it("creates the reader and Pacific started_on correction in one retry-safe batch", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     DB.failBatchAt = 1;
