@@ -49,8 +49,10 @@ npm run deploy             # build + remote migrations + deploy
   The UUID is the auth token — profile links `/r/<id>` restore it.
 - Rotation state is virtual: `position + days since anchor_date`, computed at
   read time. Never write daily position updates.
-- When changing cached behavior (pages, API, assets), bump `VERSION` in
-  `public/sw.js` or clients keep the old service worker caches.
+- The service-worker shell version is a content digest injected by
+  `scripts/inject-sw-manifest.mjs`; do not add or manually bump a `VERSION` in
+  `public/sw.js`. Bump a named data-cache version only when its stored schema
+  changes.
 - Local dev needs a seeded local D1 (`db:migrate:local` + `db:seed:local`)
   or every reading endpoint 500s.
 - The project owner has cleared audio licensing for BSB, CSB, ESV, NASB, and
