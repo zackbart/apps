@@ -33,6 +33,15 @@ const reducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce
 // betting the scroll position on.
 let lockDepth = 0;
 let lockedAt = 0;
+const unpinned = new Set<() => void>();
+
+/** Runs once the last sheet has gone and the reading has been put back.
+    Nothing can wait on a scroll event for this: the restore is a no-op
+    whenever the page is already where it is going — a chapter turned from the
+    day's ten sets the pin to the top and then closes the sheet — and a no-op
+    scroll fires nothing. Anything painted from the scroll position has to be
+    told instead. */
+export const onPageUnpinned = (run: () => void): void => { unpinned.add(run); };
 
 const lockPage = (): void => {
   if (lockDepth++ > 0) return;
@@ -94,6 +103,7 @@ const unlockPage = (): void => {
   // back where it was by the time it is visible again, or the descent uncovers
   // the top of the reading instead of the line someone left off on.
   window.scrollTo({ top: lockedAt, left: 0, behavior: "instant" });
+  for (const run of unpinned) run();
 };
 
 export type SheetOptions = {

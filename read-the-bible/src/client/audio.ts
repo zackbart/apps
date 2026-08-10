@@ -607,9 +607,11 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
         ?? findPlayableReadingIndex(readings(), current() - 1, -1);
     if (target === null) return;
     el.panel.hidden = false;
-    // Chosen from the chapter sheet, which is still up: the page has to be put
-    // at its top through the pin, or the listener lands back on the line they
-    // were reading when the sheet goes.
+    // Through the pin rather than the document, on the same principle as
+    // everywhere else — though Listen lives on the page and not in a sheet, so
+    // in practice nothing is pinned when this runs. showChapter scrolls too;
+    // this is here because the panel is revealed first and the page under it
+    // should already be at its top by then.
     scrollPage(0);
     showChapter(target);
     void play(target);

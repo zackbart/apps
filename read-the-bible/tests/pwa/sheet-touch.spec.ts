@@ -85,6 +85,13 @@ test("a chapter turned from the day's ten opens at its top, with the chrome back
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page.locator(".topbar")).not.toHaveAttribute("data-hidden", "");
   await expect(page.locator(".dock")).not.toHaveAttribute("data-hidden", "");
+  // Everything else painted from the scroll position, too. The unpin restores
+  // a page that is often already where it is going, and a scroll that does not
+  // move fires no event — so the reading-progress bar and the header hairline
+  // have to be told the reading moved rather than left to notice.
+  await expect.poll(() => page.evaluate(() =>
+    document.getElementById("reading-progress")!.style.width)).toBe("0%");
+  await expect(page.locator(".topbar")).not.toHaveAttribute("data-scrolled", "");
 });
 
 // Two sheets have never been open at once by design, but the reading page has

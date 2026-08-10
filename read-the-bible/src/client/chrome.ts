@@ -11,7 +11,7 @@
 // collapse.
 
 import { syncThemeColor } from "./shared";
-import { pageScrollY } from "./sheet";
+import { onPageUnpinned, pageScrollY } from "./sheet";
 
 const HIDE_AFTER = 140; // don't take the chrome away at the top of a page
 const ALWAYS_SHOW_ABOVE = 80;
@@ -182,6 +182,15 @@ const paint = (): void => {
 addEventListener("scroll", () => {
   if (!frame) frame = requestAnimationFrame(paint);
 }, { passive: true });
+
+// A sheet was up, so paint() has been standing down for as long as it was —
+// and the page may have moved underneath it, without a scroll event to say so.
+// The reading-progress bar and the header's hairline are painted from the
+// scroll position and from nowhere else, so a chapter turned from the day's
+// ten opened at its top with the bar still two thirds across.
+onPageUnpinned(() => {
+  if (!frame) frame = requestAnimationFrame(paint);
+});
 
 // Whatever put the reader here — a turned page, a sheet closing — the chrome
 // comes back rather than staying hidden from the last gesture.
