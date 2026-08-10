@@ -11,6 +11,7 @@
 // collapse.
 
 import { syncThemeColor } from "./shared";
+import { onPageUnpinned, pageScrollY } from "./sheet";
 
 const HIDE_AFTER = 140; // don't take the chrome away at the top of a page
 const ALWAYS_SHOW_ABOVE = 80;
@@ -145,19 +146,20 @@ const paint = (): void => {
   frame = 0;
   const y = scrollY;
 
+  // A sheet is up: the page behind it is pinned (sheet.ts) and not being read.
+  // Nothing here is measurable while it is — a pinned body takes the document
+  // out of flow, so scrollY reads 0 and the page has no scroll height — and
+  // chrome that slides while a modal is open reads as a glitch either way. The
+  // unpin restores the scroll position, which fires this again with real
+  // numbers.
+  if (document.querySelector('.sheet-root[data-state="open"]')) return;
+
   if (progress) {
     const max = document.documentElement.scrollHeight - innerHeight;
     progress.style.width = `${max > 0 ? Math.min(100, (y / max) * 100) : 0}%`;
   }
 
   topbar?.toggleAttribute("data-scrolled", y > 2);
-
-  // A sheet is up: the page behind it is not being read, and chrome that
-  // slides while a modal is open reads as a glitch.
-  if (document.querySelector('.sheet-root[data-state="open"]')) {
-    last = y;
-    return;
-  }
 
   if (y > last + THRESHOLD && y > HIDE_AFTER) {
     topbar?.setAttribute("data-hidden", "");
@@ -181,12 +183,24 @@ addEventListener("scroll", () => {
   if (!frame) frame = requestAnimationFrame(paint);
 }, { passive: true });
 
+// A sheet was up, so paint() has been standing down for as long as it was —
+// and the page may have moved underneath it, without a scroll event to say so.
+// The reading-progress bar and the header's hairline are painted from the
+// scroll position and from nowhere else, so a chapter turned from the day's
+// ten opened at its top with the bar still two thirds across.
+onPageUnpinned(() => {
+  if (!frame) frame = requestAnimationFrame(paint);
+});
+
 // Whatever put the reader here — a turned page, a sheet closing — the chrome
 // comes back rather than staying hidden from the last gesture.
 export const revealChrome = (): void => {
   topbar?.removeAttribute("data-hidden");
   dock?.removeAttribute("data-hidden");
-  last = scrollY;
+  // Not `scrollY`: while a sheet holds the page still the document is out of
+  // flow and reads 0, so recording that would make the restore on the way out
+  // look like a long scroll down and hide the chrome this just revealed.
+  last = pageScrollY();
 };
 
 // Coming back to a page that was restored from the back/forward cache, or left

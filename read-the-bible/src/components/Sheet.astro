@@ -1,15 +1,22 @@
 ---
-// The shell of a bottom sheet. Four things use it — the day's ten chapters,
-// type & surface, the first-visit walkthrough, and the reminder invitation.
-// All get the same handle, the same rise, and the same ways out; only the
-// contents differ.
+// The shell of a bottom sheet. Every sheet in the app is this one: the day's
+// ten, audio, the place adjuster, the offline offer, type & surface, the
+// walkthrough, the reminder invitation, and the plan catalog.
+//
+// One anatomy, in this order and never any other: a grip, a title, a well that
+// scrolls, and a foot that carries the way out. A sheet that puts its heading
+// in the well, or its buttons under the reader's thumb inside the scroll, is a
+// different component as far as anyone using it is concerned — which is what
+// eight sheets had drifted into.
 //
 // Driven from src/client/sheet.ts; hidden until that module opens it.
 interface Props {
   id: string;
   label: string;
-  /** A fixed heading above the scrolling body, for sheets that are lists. */
-  title?: string;
+  /** The heading, in the fixed bar above the well. Every sheet has one; a
+      sheet whose heading changes as it goes (the walkthrough, the plan
+      catalog) passes its first one and calls setTitle for the rest. */
+  title: string;
   /** Id for the quiet line opposite the title, written by the caller. */
   metaId?: string;
   /** A row of dots under the handle, for a sheet that walks through steps. */
@@ -31,14 +38,18 @@ const { id, label, title, metaId, steps = false, recede = false } = Astro.props;
         <div class="sheet-dots" role="progressbar" aria-label="Setup progress" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1" data-sheet-dots></div>
       )}
     </div>
-    {title && (
-      <div class="sheet-title">
-        <h2>{title}</h2>
-        {metaId && <span class="sheet-meta" id={metaId}></span>}
-        <slot name="title-action" />
-      </div>
-    )}
-    <div class="sheet-body" data-sheet-body><slot /></div>
+    <div class="sheet-title">
+      {/* Focusable so a view that swaps under the reader can put them at the
+          top of the new one without stealing a keyboard. */}
+      <h2 tabindex="-1" data-sheet-heading>{title}</h2>
+      {metaId && <span class="sheet-meta" id={metaId}></span>}
+    </div>
+    {/* The well holds the scroll and draws the fade at whichever edge has more
+        under it. The scrolling element is usually the body; a stepped sheet
+        hands sheet.ts the step instead. */}
+    <div class="sheet-well" data-sheet-well>
+      <div class="sheet-body" data-sheet-body><slot /></div>
+    </div>
     <slot name="foot" />
   </section>
 </div>

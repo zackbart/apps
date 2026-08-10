@@ -190,7 +190,10 @@ test("the catalog says it runs on past the foot, and opens on the plan being rea
   await page.setViewportSize({ width: 390, height: 844 });
   await arrange(page);
   const dialog = page.getByRole("dialog", { name: "Getting started" });
-  const well = page.locator("#onboarding .sheet-steps");
+  // The fade belongs to the sheet's well now, not to the walkthrough's own
+  // step container: every sheet in the app says "there is more under your
+  // thumb" the same way.
+  const well = page.locator("#onboarding [data-sheet-well]");
   const step = page.locator("#onboarding .sheet-step[data-active]");
   await dialog.getByRole("button", { name: "Get started" }).click();
   await expect(dialog.getByRole("heading", { name: "Choose how you’ll read" })).toBeVisible();
@@ -273,7 +276,7 @@ test("each fade tells the truth about the step under it", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Getting started" });
   const step = page.locator("#onboarding .sheet-step[data-active]");
   const honest = () => step.evaluate((node) => {
-    const well = node.parentElement!;
+    const well = node.closest("[data-sheet-well]")!;
     return well.hasAttribute("data-more") === (node.scrollHeight - node.scrollTop - node.clientHeight > 2)
       && well.hasAttribute("data-less") === (node.scrollTop > 2);
   });
@@ -295,7 +298,7 @@ test("each fade tells the truth about the step under it", async ({ page }) => {
     // bottom, which puts the reason itself under the foot. The fade has to
     // come back, or the reader is told nothing twice over.
     await step.evaluate((node) => { node.scrollTop = node.scrollHeight; });
-    await expect(page.locator("#onboarding .sheet-steps")).not.toHaveAttribute("data-more", "");
+    await expect(page.locator("#onboarding [data-sheet-well]")).not.toHaveAttribute("data-more", "");
     await dialog.getByRole("button", { name: label, exact: true }).click();
     await expect(dialog.getByText("The schedule could not be saved.")).toBeAttached();
     expect(await honest()).toBe(true);

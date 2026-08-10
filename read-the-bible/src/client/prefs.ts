@@ -35,6 +35,8 @@ const sheet = createSheet("type-sheet", {
 // reader's own place, which no canned verse in the sheet could be.
 sheet?.setDim("light");
 
+document.getElementById("prefs-done")?.addEventListener("click", () => sheet?.close());
+
 toggle?.addEventListener("click", () => {
   if (!sheet) return;
   if (sheet.isOpen()) {
@@ -233,13 +235,6 @@ textControls?.addEventListener("click", (event) => {
 
 leadingOptions?.addEventListener("change", (event) => {
   applyText("leading", Number((event.target as HTMLInputElement).value));
-  syncTextControls();
-});
-
-document.getElementById("prefs-reset")?.addEventListener("click", () => {
-  for (const key of Object.keys(TEXT_RANGES) as TextPreference[]) {
-    applyText(key, TEXT_RANGES[key].fallback);
-  }
   syncTextControls();
 });
 

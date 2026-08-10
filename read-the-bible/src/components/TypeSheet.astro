@@ -95,8 +95,13 @@ const SPACING = [
     </div>
   </div>
 
+  {/* One way out and nothing else. "Reset text" was a second line under the
+      button for an errand nobody runs — every control here is one tap from
+      whatever it was, so there is nothing to undo that undoing it does not
+      already do — and the line it took was the line that made this sheet
+      scroll. */}
   <div class="sheet-foot" slot="foot">
-    <button class="text-button" id="prefs-reset" type="button">Reset text</button>
+    <button class="action" id="prefs-done" type="button">Done</button>
   </div>
 </Sheet>
 
