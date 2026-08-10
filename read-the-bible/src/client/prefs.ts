@@ -238,13 +238,6 @@ leadingOptions?.addEventListener("change", (event) => {
   syncTextControls();
 });
 
-document.getElementById("prefs-reset")?.addEventListener("click", () => {
-  for (const key of Object.keys(TEXT_RANGES) as TextPreference[]) {
-    applyText(key, TEXT_RANGES[key].fallback);
-  }
-  syncTextControls();
-});
-
 // ---------------------------------------------------------------------------
 // Keeping the sheet in step with the rest of the page
 // ---------------------------------------------------------------------------
