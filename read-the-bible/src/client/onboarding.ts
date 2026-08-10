@@ -13,7 +13,7 @@
 // Every step is answered from the same two buttons in the sheet's foot. The
 // question above them changes; the buttons stay where the thumb left them, and
 // the sheet is one height from the first question to the last.
-import { createSheet } from "./sheet";
+import { createSheet, scrollPage } from "./sheet";
 import { isIos, standalone } from "./push";
 import { invalidateReadingSnapshots } from "./reading-cache";
 import {
@@ -256,7 +256,8 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     for (let node: HTMLElement | null = title; node; node = node.offsetParent as HTMLElement | null) {
       top += node.offsetTop;
     }
-    scrollTo({ top, behavior: reduced() ? "auto" : "smooth" });
+    // Through the pin: the sheet is open, so the document itself cannot move.
+    scrollPage(top, true);
   };
 
   // The step opens on the plan being read rather than on the top of the list.

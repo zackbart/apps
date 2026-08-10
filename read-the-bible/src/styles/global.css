@@ -937,8 +937,9 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .place-plan { color:var(--ink); font-size:18px; font-weight:600; line-height:24px; }
 .sheet-subhead { margin:24px 0 10px; font-size:inherit; font-weight:600; }
 /* A row of ways out: the quiet one first, the committing one hard right. Used
-   by the reminder sheet and by each saveable block on Preferences — where the
-   pair can be wide enough to need the second line, hence the wrap. */
+   by each saveable block on Preferences — where the pair can be wide enough to
+   need the second line, hence the wrap. Not by any sheet: a sheet's ways out
+   are its foot. */
 .sheet-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin-top:20px; }
 .sheet-actions .action { margin-left:auto; }
 .sheet-step strong { font-weight:600; }

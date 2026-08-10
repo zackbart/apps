@@ -203,6 +203,16 @@ async function switchTo(plan: CatalogPlan): Promise<void> {
       for (const [button, disabled] of disabledBefore) {
         if (button.isConnected) button.disabled = disabled;
       }
+      // The foot outlives the view it was labelled for now — it used to be
+      // rewritten wholesale, and a detached button was skipped by the guard
+      // above. So the snapshot taken before the request can put back a state
+      // that stopped being true while the request was in flight: a 409 sends
+      // the reader back to a plan that is now the one they are reading, and
+      // restoring "enabled" offers to switch them to it again. Whatever view
+      // they are actually on gets the last word.
+      const view = stack.at(-1);
+      const host = root();
+      if (view && host && profile) show(view);
     }
   }
 }

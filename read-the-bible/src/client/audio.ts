@@ -1,4 +1,5 @@
 import { audioObjectKey, audioObjectKeyFromPublicUrl, audioPublicUrl } from "../audio";
+import { scrollPage } from "./sheet";
 import type { Reading } from "./shared";
 
 type AudioElements = {
@@ -606,7 +607,10 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
         ?? findPlayableReadingIndex(readings(), current() - 1, -1);
     if (target === null) return;
     el.panel.hidden = false;
-    scrollTo({ top: 0, behavior: "auto" });
+    // Chosen from the chapter sheet, which is still up: the page has to be put
+    // at its top through the pin, or the listener lands back on the line they
+    // were reading when the sheet goes.
+    scrollPage(0);
     showChapter(target);
     void play(target);
   };

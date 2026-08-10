@@ -100,6 +100,46 @@ test("restores scroll and focus through internal and browser Back while isolatin
   await expect(page.locator("main")).toHaveJSProperty("inert", false);
 });
 
+// The foot outlives the view it was labelled for, so the disabled state
+// captured before a request can no longer be trusted afterwards. The sharpest
+// case: somebody switched to this very plan on another device, so the 409
+// sends the reader back to a detail page for the plan they are now reading —
+// where the button has to say "You're reading this" and refuse to be pressed.
+// Restoring the pre-request snapshot over the top of that offered to switch
+// them to the plan they were already on, over and over.
+test("a stale switch that lands on the plan now being read leaves nothing to press", async ({ page }) => {
+  let puts = 0;
+  const refreshed = {
+    ...profile,
+    plan: { ...active, id: "bible-in-a-year", name: year.name, shortName: year.shortName },
+    planRevision: 5,
+    planStates: [{ ...catalogActive, state: "paused", day: 7 }, { ...year, state: "active", day: 1 }],
+  };
+  await page.route("**/api/profile", (route) => route.fulfill({ json: puts > 0 ? refreshed : profile }));
+  await page.route("**/api/profile/plan", (route) => {
+    puts += 1;
+    return route.fulfill({ status: 409, json: { code: "plan_already_active" } });
+  });
+  await page.route("**/api/bootstrap", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/about");
+  await expect.poll(() => page.evaluate(() => {
+    dispatchEvent(new CustomEvent("read-the-bible:open-plan-flow"));
+    return document.getElementById("plan-flow")?.dataset.state ?? null;
+  })).toBe("open");
+  const dialog = page.getByRole("dialog", { name: "Reading plans" });
+  await dialog.getByRole("button", { name: /Bible in a Year/ }).click();
+  await dialog.getByRole("button", { name: "Read Bible in a Year" }).click();
+  await dialog.getByRole("button", { name: "Start Bible in a Year" }).click();
+  await expect(dialog.getByText("Your plan changed elsewhere.")).toBeVisible();
+
+  const primary = dialog.locator("[data-plan-primary]");
+  await expect(primary).toHaveText("You’re reading this");
+  await expect(primary).toBeDisabled();
+  // And it is no longer wired to the errand it was on when it was pressed.
+  await expect(primary).not.toHaveAttribute("data-plan-confirm", "");
+  expect(puts).toBe(1);
+});
+
 test("a stale switch refreshes the selected detail and a delayed success commits once", async ({ page }) => {
   let puts = 0;
   const refreshed = { ...profile, planRevision: 5, planStates: [catalogActive, { ...year, state: "paused", day: 12 }] };

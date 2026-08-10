@@ -37,12 +37,47 @@ let lockedAt = 0;
 const lockPage = (): void => {
   if (lockDepth++ > 0) return;
   lockedAt = window.scrollY;
+  // Taking the document out of flow takes its scrollbar with it. On a platform
+  // that draws a classic one — anything that is not macOS — the page behind
+  // would widen by its width and snap back on the way out, which is a whole
+  // reading column reflowing to answer a question about a sheet.
+  const gutter = window.innerWidth - document.documentElement.clientWidth;
   const style = document.body.style;
   style.position = "fixed";
   style.top = `${-lockedAt}px`;
   style.left = "0";
   style.right = "0";
   style.width = "100%";
+  if (gutter > 0) style.paddingRight = `${gutter}px`;
+};
+
+// Where the reading is, whether or not a sheet is holding it still.
+//
+// A pinned body has no scroll range, so `window.scrollTo` against it does
+// nothing at all — silently. Three places in the app move the page while a
+// sheet is up or on its way out: turning to a chapter chosen from the day's
+// ten, the same from the audio queue, and the walkthrough putting the
+// Scripture into the strip above itself. All three went quiet the moment the
+// pin was added, and all three are the point of the thing they belong to. The
+// pin's own offset is what moves instead, which is also what the page is put
+// back to when the last sheet goes.
+/** Where the reading will be once the last sheet has gone — `scrollY` while
+    nothing is pinned, and the pin's own offset while something is. Anything
+    that remembers a scroll position across a sheet has to ask this rather than
+    the document, which reads 0 for as long as it is out of flow. */
+export const pageScrollY = (): number => (lockDepth > 0 ? lockedAt : window.scrollY);
+
+export const scrollPage = (top: number, smooth = false): void => {
+  const y = Math.max(0, Math.round(top));
+  const eased = smooth && !reducedMotion();
+  if (lockDepth === 0) {
+    window.scrollTo({ top: y, left: 0, behavior: eased ? "smooth" : "auto" });
+    return;
+  }
+  lockedAt = y;
+  const style = document.body.style;
+  style.transition = eased ? "top .5s var(--sheet-ease)" : "";
+  style.top = `${-y}px`;
 };
 
 const unlockPage = (): void => {
@@ -53,6 +88,8 @@ const unlockPage = (): void => {
   style.left = "";
   style.right = "";
   style.width = "";
+  style.transition = "";
+  style.paddingRight = "";
   // Instant, and before the sheet has finished going down: the page has to be
   // back where it was by the time it is visible again, or the descent uncovers
   // the top of the reading instead of the line someone left off on.
@@ -183,7 +220,14 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     // that turned. A late webfont is neither: it changes the height of text
     // already written, so it is asked for once.
     well.addEventListener("scroll", syncEdges, true);
-    new MutationObserver(syncEdges).observe(well, { subtree: true, childList: true, characterData: true });
+    // `hidden` is watched as well as content, because a sheet that reveals a
+    // block already in its markup — the offline-audio panel, a plan-flow view
+    // — changes what fits without adding a node or a character. Only `hidden`,
+    // so the well's own data-more/data-less can never feed this back to
+    // itself.
+    new MutationObserver(syncEdges).observe(well, {
+      subtree: true, childList: true, characterData: true, attributeFilter: ["hidden"],
+    });
     new ResizeObserver(syncEdges).observe(well);
     document.fonts?.ready.then(syncEdges, () => { /* the fallback face is what fits */ });
   }

@@ -11,6 +11,7 @@
 // collapse.
 
 import { syncThemeColor } from "./shared";
+import { pageScrollY } from "./sheet";
 
 const HIDE_AFTER = 140; // don't take the chrome away at the top of a page
 const ALWAYS_SHOW_ABOVE = 80;
@@ -187,7 +188,10 @@ addEventListener("scroll", () => {
 export const revealChrome = (): void => {
   topbar?.removeAttribute("data-hidden");
   dock?.removeAttribute("data-hidden");
-  last = scrollY;
+  // Not `scrollY`: while a sheet holds the page still the document is out of
+  // flow and reads 0, so recording that would make the restore on the way out
+  // look like a long scroll down and hide the chrome this just revealed.
+  last = pageScrollY();
 };
 
 // Coming back to a page that was restored from the back/forward cache, or left

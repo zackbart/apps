@@ -61,6 +61,32 @@ test("the page behind a sheet holds still, and the well still scrolls", async ({
   expect(await page.evaluate(() => window.scrollY)).toBe(200);
 });
 
+// The pin's sharpest edge: a pinned document has no scroll range, so every
+// `window.scrollTo` in the app goes quiet without saying so. Turning to a
+// chapter chosen from the day's ten is the one a reader meets every morning —
+// it scrolls to the top of the new chapter and reveals the chrome, both while
+// the sheet is still up.
+test("a chapter turned from the day's ten opens at its top, with the chrome back", async ({ page }) => {
+  await page.goto("/");
+  const onboarding = page.locator("#onboarding");
+  await expect(onboarding).toBeVisible();
+  await onboarding.locator("[data-secondary]").click();
+  await expect(onboarding).toBeHidden();
+
+  // Well down the chapter, and the chrome hidden by having gone there.
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
+
+  await page.locator("#dock-reference").evaluate((node: HTMLButtonElement) => node.click());
+  await expect(page.locator("#day-sheet")).toBeVisible();
+  await page.locator("#day-list .sheet-row").nth(1).click();
+  await expect(page.locator("#day-sheet")).toBeHidden();
+
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.locator(".topbar")).not.toHaveAttribute("data-hidden", "");
+  await expect(page.locator(".dock")).not.toHaveAttribute("data-hidden", "");
+});
+
 // Two sheets have never been open at once by design, but the reading page has
 // enough of them that "never" is not worth betting the reader's place on: the
 // pin is counted, so the first one to open takes the position and the last one

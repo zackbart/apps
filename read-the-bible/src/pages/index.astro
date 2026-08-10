@@ -240,7 +240,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     invalidateReadingSnapshots, markReadingReady, prefetchTomorrow, readCachedToday,
     readingCacheScope, rotateReadingCacheScope, snapshotWithProfile, writeReadingSnapshot,
   } from "../client/reading-cache";
-  import { createSheet } from "../client/sheet";
+  import { createSheet, scrollPage } from "../client/sheet";
   import { createReadingAudio } from "../client/audio";
   import { createOfflineAudioDownloads } from "../client/offline-audio";
   import { revealChrome } from "../client/chrome";
@@ -575,7 +575,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         renderReadings(data);
       }
       placeSheet?.close();
-      scrollTo({ top: 0, behavior: "auto" });
+      scrollPage(0);
       revealChrome();
     } catch {
       placeMessage.textContent = "Your place could not be saved. Check your connection and try again.";
@@ -631,7 +631,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     // A turned page starts at its top, instantly — an animated scroll would
     // only replay the distance the dock exists to remove.
     if (scroll) {
-      scrollTo({ top: 0, behavior: "auto" });
+      scrollPage(0);
       revealChrome();
     }
   };
