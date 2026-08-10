@@ -45,6 +45,11 @@
      corner, and a rise with no bounce in it. Everything that layers uses both. */
   --radius-sheet:12px;
   --sheet-ease:cubic-bezier(.32,.72,0,1);
+  /* How tall a sheet is allowed to get. One value for the whole family: the
+     sheets that hug their contents stop here, and the stepped one — which
+     needs a fixed height to lay its steps in — is exactly this. On a phone
+     every sheet is 88dvh and they all rise the same distance. */
+  --sheet-height:min(88dvh,46em);
   /* How much of the bottom of the layout viewport is hidden under a browser's
      own toolbar, beyond what env(safe-area-inset-bottom) already answers for —
      every rule that adds this adds the env() too, and the toolbar covers the
@@ -662,7 +667,7 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
   border-bottom:1px solid var(--rule); font-size:14px;
 }
 .audio-head strong { font-weight:600; }
-.audio-transport button,.audio-options button,.audio-chapters,.audio-queue button,.sheet-done {
+.audio-transport button,.audio-options button,.audio-chapters,.audio-queue button {
   border:0; background:none; cursor:pointer; touch-action:pan-y;
 }
 .audio-rate:hover { background:var(--hair); }
@@ -759,10 +764,6 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 }
 .audio-chapters:hover { background:var(--hair) !important; }
 .audio-chapters svg { flex:none; }
-.sheet-done { margin-left:auto; padding:7px 0 7px 10px; font-size:13px; font-weight:600; }
-#audio-sheet .sheet-title { justify-content:flex-start; }
-#audio-sheet .sheet-meta { margin-left:auto; }
-#audio-sheet .sheet-body { padding-bottom:calc(18px + env(safe-area-inset-bottom)); }
 .audio-queue { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0; padding:0; list-style:none; }
 .audio-queue button {
   display:grid; grid-template-columns:24px minmax(0,1fr); align-items:center; gap:8px;
@@ -827,7 +828,7 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
   position:relative; z-index:1; display:flex; flex-direction:column;
   /* 46em was the binding limit rather than the viewport, which is what forced
      the walkthrough to scroll on a phone with room to spare. */
-  width:min(100%,32em); max-height:min(88dvh,52em);
+  width:min(100%,32em); max-height:var(--sheet-height);
   background:var(--paper);
   border-radius:var(--radius-sheet) var(--radius-sheet) 0 0;
   box-shadow:0 -10px 30px rgb(0 0 0 / .16);
@@ -865,43 +866,80 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 }
 .sheet-dots span[data-done] { background:var(--faint); }
 .sheet-dots span[data-on] { width:20px; background:var(--ink); }
+/* One heading, one size, one place: the fixed bar above the well. It used to
+   be a 16px toolbar label on four sheets and a 21–26px title written into the
+   scroll on the other four, which is most of the reason two sheets never read
+   as the same object. This is the in-body scale, kept — a sheet is a short
+   document with a title, not a window with a chrome strip. */
+/* Declared on the parts that do not scroll rather than on the panel, and
+   never on an ancestor of the well. `touch-action` is resolved by walking up
+   from whatever the finger landed on, and a `none` sitting above the well is
+   the kind of rule that is either harmless or makes every sheet in the app
+   impossible to scroll, depending on a reading of the spec — not a thing to
+   be clever about. The grip has worn this since it was written, and drawing
+   the sheet down from the title now works the way it does from the grip. */
+.sheet-title, .sheet-foot { touch-action:none; }
 .sheet-title {
-  flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
-  padding:6px 20px 12px;
+  flex:none; display:flex; align-items:baseline; justify-content:space-between; gap:12px;
+  padding:8px 20px 14px;
 }
-.sheet-title h2 { margin:0; font-size:16px; font-weight:600; }
-.sheet-meta { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.sheet-title h2 {
+  margin:0; font-size:22px; font-weight:600; line-height:1.2; letter-spacing:-.025em;
+  text-wrap:balance;
+}
+/* The heading is a destination, not a control: a view swapping under the
+   reader puts them at the top of the new one. Ringing it draws a box round the
+   first line of the sheet every time the plan flow moves a step, which is the
+   same mistake the panel's own ring made — it reads as a defect, not as
+   focus. Everything anyone can actually operate keeps its ring. */
+[data-sheet-heading]:focus { outline:none; }
+.sheet-meta { flex:none; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+
+/* The well: everything between the title and the foot, and the only part of a
+   sheet that scrolls. The fades are its, not any one view's, so a sheet with
+   more under the reader's thumb says so the same way wherever it is. */
+.sheet-well { --sheet-fade:44px; position:relative; display:flex; flex:1 1 auto; min-height:0; }
+.sheet-well::before,
+.sheet-well::after {
+  content:""; position:absolute; left:0; right:0; height:var(--sheet-fade); z-index:1;
+  opacity:0; pointer-events:none; transition:opacity .2s ease;
+}
+.sheet-well::after { bottom:0; background:linear-gradient(to top,var(--paper),transparent); }
+.sheet-well::before { top:0; background:linear-gradient(to bottom,var(--paper),transparent); }
+.sheet-well[data-more]::after { opacity:1; }
+.sheet-well[data-less]::before { opacity:1; }
+@media (prefers-reduced-motion:reduce) {
+  .sheet-well::before, .sheet-well::after { transition:none; }
+}
 .sheet-body {
   flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
-  padding:0 20px calc(22px + env(safe-area-inset-bottom));
+  /* The one gesture a sheet forwards to the browser. */
+  touch-action:pan-y;
+  padding:0 20px 20px;
 }
-.sheet:has(.sheet-foot) .sheet-body { padding-bottom:8px; }
+/* The foot holds the bottom safe area when there is a foot; the well holds it
+   when there is not. One rule instead of the four the sheets had between
+   them. */
+.sheet:not(:has(.sheet-foot)) .sheet-body { padding-bottom:calc(20px + env(safe-area-inset-bottom)); }
+/* Every sheet ends the same way: the way on across the full width, the way
+   past under it, both dead centre, both outside the scroll. A button that
+   scrolls with the text is a button a reader has to go looking for, and a
+   sticky one inside the scroll is a button the text slides under. */
 .sheet-foot {
-  flex:none; padding:12px 20px calc(12px + env(safe-area-inset-bottom));
+  flex:none; display:flex; flex-direction:column; align-items:stretch; gap:2px;
+  padding:14px 20px calc(12px + env(safe-area-inset-bottom));
   border-top:1px solid var(--rule); text-align:center;
 }
-.sheet-foot .text-button { color:var(--muted); font-size:13px; }
-/* A foot that answers the sheet rather than annotating it: the way on across
-   the full width, the way past under it, both dead centre and both in the same
-   place on every step — so what moves between steps is the question, never the
-   button beneath the thumb. */
-.sheet-foot--stack {
-  display:flex; flex-direction:column; align-items:stretch; gap:2px;
-  padding-top:14px;
-}
-.sheet-foot--stack .action { width:100%; }
-.sheet-foot--stack .text-button { align-self:center; padding:0 12px; }
+.sheet-foot .action { width:100%; }
+.sheet-foot .text-button { align-self:center; padding:0 12px; color:var(--muted); font-size:13px; }
 .sheet-body p { margin:0 0 20px; }
 .sheet-body p:last-child { margin-bottom:0; }
 .place-plan { color:var(--ink); font-size:18px; font-weight:600; line-height:24px; }
-.sheet-eyebrow {
-  margin:0 0 20px; color:var(--faint); font-size:11px; font-weight:400;
-  letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
-}
 .sheet-subhead { margin:24px 0 10px; font-size:inherit; font-weight:600; }
 /* A row of ways out: the quiet one first, the committing one hard right. Used
-   by the reminder sheet and by each saveable block on Preferences — where the
-   pair can be wide enough to need the second line, hence the wrap. */
+   by each saveable block on Preferences — where the pair can be wide enough to
+   need the second line, hence the wrap. Not by any sheet: a sheet's ways out
+   are its foot. */
 .sheet-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin-top:20px; }
 .sheet-actions .action { margin-left:auto; }
 .sheet-step strong { font-weight:600; }
@@ -919,7 +957,6 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
   position:absolute; inset:0; background:var(--ink); transform:scaleX(0);
   transform-origin:left center; transition:transform .18s ease;
 }
-#offline-sheet .profile-message { min-height:20px; margin-top:12px; }
 /* The sheet is a narrow column whatever the viewport is, so its forms take the
    narrow layout regardless of the page's breakpoint. */
 .sheet .schedule { grid-template-columns:1fr; }
@@ -931,11 +968,6 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    measure, and `text-wrap:pretty` so no line is left carrying one word.
    --------------------------------------------------------------------------- */
 
-.step-title {
-  margin:2px 0 14px; max-width:20em;
-  font-size:21px; font-weight:600; line-height:27px; letter-spacing:-.02em;
-  text-wrap:balance;
-}
 .sheet-step p {
   max-width:32em; color:var(--muted); font-size:15px; line-height:24px;
   text-wrap:pretty;
@@ -948,9 +980,6 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 .step-source a:hover { color:var(--ink); }
 .step-block { margin-top:20px; }
 .sheet-step .email-form { margin-bottom:14px; }
-/* The one step that opens rather than asks gets the larger setting: it is the
-   only line in the app that has to say what the app is. */
-.step-title--lead { margin-top:-6px; font-size:26px; line-height:32px; letter-spacing:-.03em; }
 
 /* What this is, in three. Hairline-divided rather than bulleted — a list of
    claims, not a list of features. */
@@ -1023,20 +1052,21 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
    them, not both — and the choices are the step. The tiles say what they are,
    and the line under the translations still names the one that is chosen. */
 @media (max-height:720px) {
+  /* The title bar gives up a little first: it is the same words either way,
+     and the room is worth more to the question underneath. */
+  .sheet-title { padding-bottom:10px; }
+  .sheet-title h2 { font-size:20px; }
   .sheet-step[data-step="scripture"] > p { display:none; }
-  .sheet-step[data-step="scripture"] .step-title { margin-bottom:10px; }
   .sheet-step[data-step="scripture"] .step-block { margin-top:18px; }
   .tiles .chip-face { min-height:36px; }
   .tiles--faces .chip-face { min-height:38px; }
   /* Same trade on the two steps that lead: the opening claim and the tiles are
      the step; the sentence introducing them is the part a short phone loses. */
-  .step-title--lead { font-size:22px; line-height:28px; }
   .sheet-step[data-step="intro"] > p { font-size:14px; line-height:21px; }
   .intro-points { margin-top:16px; }
   .intro-points li { padding:10px 0; }
   .intro-points span { font-size:12px; line-height:18px; }
   .sheet-step[data-step="plan"] > p:not(.profile-message) { display:none; }
-  .sheet-step[data-step="plan"] .step-title { margin-bottom:10px; }
   .plan-picker { margin-top:14px; }
   .plan-pick-face { padding:12px 14px; }
   /* Two lines of each blurb keep the larger catalog quick to scan. */
@@ -1047,14 +1077,22 @@ html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
 /* Two short controls that were each given a whole row: side by side, the
    sheet stays one screen. */
 .sheet-duo { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
-/* The Aa sheet never scrolls, whatever the phone: a tighter block rhythm than
-   the walkthrough's, three type tiles to a row instead of two, a gap where the
+/* The Aa sheet is the densest thing in the app: a tighter block rhythm than the
+   walkthrough's, three type tiles to a row instead of two, a gap where the
    spacing block follows the steppers — and no sample line at all, because the
-   scrim is lifted (prefs.ts) and the reading itself is the sample. */
-#type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:16px; }
-#type-sheet .tiles--faces .chip-face { min-height:40px; }
+   scrim is lifted (prefs.ts) and the reading itself is the sample.
+   It used to be sized never to scroll on any phone. It has a Done button in
+   its foot now, like every other sheet, and that is worth the 50px: what a
+   sheet costs to leave should not depend on which sheet it is. The rhythm
+   below buys most of it back, and on a phone short enough that the last
+   control still falls under the fold, the fade at the foot says so — the same
+   way it does everywhere else. */
+#type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:12px; }
+#type-sheet .sheet-block-label { margin-bottom:6px; }
+#type-sheet .option-card { padding:6px; }
+#type-sheet .tiles--faces .chip-face { min-height:38px; }
 @media (max-height:700px) {
-  #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:12px; }
+  #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:10px; }
   #type-sheet .tiles--faces .chip-face { min-height:36px; }
 }
 .sheet-block-label {
@@ -1107,35 +1145,13 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
    The two hand over rather than dissolve through each other: the one leaving is
    gone inside 130ms, the one arriving starts just after. Overlapping the fades
    for longer is what made this read as mush. */
-/* How much of each edge the fade covers. Named because onboarding.ts has to
-   keep a tile out from under it. */
-.sheet-steps { --step-fade:44px; position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
-/* A step taller than its well needs to say so. The catalog outgrew the well
-   when it went from two plans to five, and a list sliced clean by the foot
-   reads as a list that ends there — the two plans under the cut were on the
-   sheet and unfindable. The last of the page dissolves into the paper instead,
-   which is the phone's own way of saying there is more under your thumb. The
-   fade belongs to the well rather than the step so it holds still while the
-   step scrolls beneath it, and it lifts at the end of the list (onboarding.ts)
-   so the last plan is not left looking cut off too. */
-.sheet-steps::before,
-.sheet-steps::after {
-  content:""; position:absolute; left:0; right:0; height:var(--step-fade); z-index:1;
-  opacity:0; pointer-events:none; transition:opacity .2s ease;
-}
-.sheet-steps::after { bottom:0; background:linear-gradient(to top,var(--paper),transparent); }
-/* Both edges, because the plan step can open part-way down — a reader put
-   there by the app rather than by their own thumb has no memory of scrolling
-   to explain why the list begins mid-air. */
-.sheet-steps::before { top:0; background:linear-gradient(to bottom,var(--paper),transparent); }
-.sheet-steps[data-more]::after { opacity:1; }
-.sheet-steps[data-less]::before { opacity:1; }
-@media (prefers-reduced-motion:reduce) {
-  .sheet-steps::before, .sheet-steps::after { transition:none; }
-}
+/* The steps are laid in the sheet's well rather than owning one of their own;
+   the fade at either edge is drawn by .sheet-well, the same as every other
+   sheet, and sheet.ts is told which step is the one currently scrolling. */
+.sheet-steps { position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
 .sheet-step {
   position:absolute; inset:0; padding:4px 8px 14px;
-  overflow-y:auto; overscroll-behavior:contain;
+  overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y;
   opacity:0; pointer-events:none; transform:translateX(var(--enter,14px));
   transition:opacity .13s ease,transform .2s cubic-bezier(.4,0,1,1);
 }
@@ -1143,11 +1159,13 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
   opacity:1; pointer-events:auto; transform:none;
   transition:opacity .24s ease .07s,transform .4s var(--sheet-ease) .04s;
 }
-/* The walkthrough: one height, chosen for its longest step rather than
-   measured per step, and never taller than the phone it is on. The body stops
-   scrolling and each step scrolls inside the well instead, so the foot and the
-   dots sit still from the first question to the last. */
-#onboarding .sheet { height:min(88dvh,44em); }
+/* The walkthrough: one height, chosen once rather than measured per step, and
+   never taller than the phone it is on. It is the family's own maximum, so a
+   reader who meets the walkthrough and then the Aa sheet meets two sheets of
+   the same size. The body stops scrolling and each step scrolls inside the
+   well instead, so the foot, the title, and the dots sit still from the first
+   question to the last. */
+#onboarding .sheet { height:var(--sheet-height); }
 #onboarding .sheet-body { display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
 
 /* The day's ten, and the typeface list: rows inside a sheet, where a full
@@ -1223,11 +1241,11 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .restart-confirm div { display:flex; justify-content:flex-end; gap:10px; }
 .action--danger { background:#8b2f2f; color:#fff; }
 @media (prefers-reduced-motion:reduce) { .plan-meter i { transition:none; } }
-#place-message { min-height:18px; margin:8px 0 0; text-align:center; }
 
-/* Reading plans — quiet catalog cards open into one continuous, native-feeling sheet. */
-.plan-flow-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:14px; }
-.plan-flow-heading h2,.plan-flow-view > h2 { margin:0; font-size:22px; line-height:1.2; letter-spacing:-.025em; }
+/* Reading plans — quiet catalog cards open into one continuous, native-feeling
+   sheet. Its heading is the sheet's own title bar, rewritten as the reader
+   moves between the catalog, a plan, and the confirmation; its buttons are the
+   sheet's own foot. There is nothing here that is a heading or a button. */
 .plan-catalog > p { color:var(--muted); font-size:14px; line-height:21px; }
 .about-plans { margin-bottom:30px; scroll-margin-top:24px; }
 .about-plan-list { margin:0; padding:0; border:0; border-block:1px solid var(--rule); }
@@ -1253,8 +1271,7 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .plan-card-copy { display:block; margin-top:7px; color:var(--muted); font-size:13px; line-height:20px; }
 .plan-card-facts { display:flex; gap:9px; margin-top:12px; color:var(--faint); font-size:11px; }
 .plan-card-facts span + span::before { content:"·"; margin-right:9px; }
-.plan-flow-back { margin:0 0 14px; padding:0; color:var(--muted); }
-.plan-detail-facts { display:grid; grid-template-columns:repeat(3,1fr); margin:18px 0; border-block:1px solid var(--rule); }
+.plan-detail-facts { display:grid; grid-template-columns:repeat(3,1fr); margin:0 0 18px; border-block:1px solid var(--rule); }
 .plan-detail-facts div { min-width:0; padding:11px 8px; }
 .plan-detail-facts div + div { border-left:1px solid var(--rule); }
 .plan-detail-facts dt,.sheet-block-label { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
@@ -1269,16 +1286,20 @@ html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-event
 .plan-track > p { margin:0 4px 14px !important; color:var(--muted); font-size:13px; line-height:20px; }
 .plan-source { margin-top:22px !important; color:var(--faint); font-size:12px; }
 .plan-source a { color:inherit; }
-.plan-flow-actions { position:sticky; bottom:0; display:flex; flex-direction:column; gap:3px; margin:24px -20px 0; padding:14px 20px max(10px,env(safe-area-inset-bottom)); border-top:1px solid var(--rule); background:var(--paper); text-align:center; }
-.plan-flow-actions .action { width:100%; }
-.plan-outcomes { margin:20px 0 0; padding:0; list-style:none; border-block:1px solid var(--rule); }
+.plan-outcomes { margin:0; padding:0; list-style:none; border-block:1px solid var(--rule); }
 .plan-outcomes li { display:grid; grid-template-columns:76px 1fr; gap:12px; padding:14px 0; }
 .plan-outcomes li + li { border-top:1px solid var(--rule); }
 .plan-outcomes li > span { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
 .plan-outcomes strong,.plan-outcomes small { display:block; }
 .plan-outcomes strong { font-size:14px; }
 .plan-outcomes small { margin-top:4px; color:var(--muted); font-size:12px; line-height:19px; }
-.plan-flow-message { min-height:18px; margin:8px 0 0 !important; }
+/* Why something failed, in the foot with the button that failed rather than at
+   the bottom of a scroll the reader is not looking at. */
+/* Left in the tree whether or not it has anything to say — a live region that
+   comes and goes is a live region a screen reader stops watching — but an
+   empty block is an empty block, so it costs nothing until it speaks. */
+.sheet-foot .profile-message { min-height:0; margin:0; font-size:13px; }
+.sheet-foot .profile-message:not(:empty) { margin-bottom:10px; }
 @media (max-width:350px) { .plan-detail-facts { grid-template-columns:1fr; } .plan-detail-facts div + div { border-left:0; border-top:1px solid var(--rule); } .plan-outcomes li { grid-template-columns:64px 1fr; gap:8px; } }
 @media (prefers-reduced-motion:reduce) { .plan-card { transition:none; } .plan-card:hover { transform:none; } }
 

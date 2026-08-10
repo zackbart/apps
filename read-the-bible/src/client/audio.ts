@@ -1,4 +1,5 @@
 import { audioObjectKey, audioObjectKeyFromPublicUrl, audioPublicUrl } from "../audio";
+import { scrollPage } from "./sheet";
 import type { Reading } from "./shared";
 
 type AudioElements = {
@@ -606,7 +607,12 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
         ?? findPlayableReadingIndex(readings(), current() - 1, -1);
     if (target === null) return;
     el.panel.hidden = false;
-    scrollTo({ top: 0, behavior: "auto" });
+    // Through the pin rather than the document, on the same principle as
+    // everywhere else — though Listen lives on the page and not in a sheet, so
+    // in practice nothing is pinned when this runs. showChapter scrolls too;
+    // this is here because the panel is revealed first and the page under it
+    // should already be at its top by then.
+    scrollPage(0);
     showChapter(target);
     void play(target);
   };

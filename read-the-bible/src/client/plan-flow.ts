@@ -60,11 +60,41 @@ async function refresh(): Promise<void> {
   profile = await readPlanProfile();
 }
 
+// The foot is the sheet's, so it is relabelled rather than rewritten. The
+// job each button is doing this time is carried on the same data attributes
+// the click handler already dispatches on — the button is the constant and
+// the errand is what changes.
+type FootPlan = { primary: string; primaryRole: string; primaryDisabled?: boolean; secondary?: string; secondaryRole?: string };
+
+function setFoot(host: HTMLElement, plan: FootPlan): void {
+  const primary = host.querySelector<HTMLButtonElement>("[data-plan-primary]");
+  const secondary = host.querySelector<HTMLButtonElement>("[data-plan-secondary]");
+  const roles = ["data-plan-close", "data-plan-choose", "data-plan-confirm", "data-plan-back"];
+  for (const button of [primary, secondary]) {
+    if (button) for (const role of roles) button.removeAttribute(role);
+  }
+  if (primary) {
+    primary.textContent = plan.primary;
+    primary.disabled = plan.primaryDisabled ?? false;
+    primary.setAttribute(plan.primaryRole, "");
+  }
+  if (secondary) {
+    secondary.hidden = !plan.secondary;
+    if (plan.secondary && plan.secondaryRole) {
+      secondary.textContent = plan.secondary;
+      secondary.setAttribute(plan.secondaryRole, "");
+    }
+  }
+}
+
 function show(view: View): void {
   const host = root(); if (!host || !profile) return;
   host.querySelectorAll<HTMLElement>("[data-plan-view]").forEach((node) => { node.hidden = node.dataset.planView !== view.name; });
+  const sheet = controllerForFlow();
   if (view.name === "catalog") {
     decoratePlanCards(host, profile);
+    sheet?.setTitle("Reading plans");
+    setFoot(host, { primary: "Done", primaryRole: "data-plan-close" });
     return;
   }
   const plan = selected(view.planId); if (!plan) return;
@@ -72,20 +102,31 @@ function show(view: View): void {
   if (view.name === "detail") {
     const informational = host.dataset.planSource === "about";
     const tracks = plan.kind === "repeat" ? `<div class="plan-detail-block"><span class="sheet-block-label">The lists</span>${plan.tracks.map((track) => `<details class="plan-track"><summary><span><strong>${escapeHtml(track.name)}</strong><small>${escapeHtml(track.summary)}</small></span><span>${track.length} days</span></summary><p>${track.length} chapters, then this list begins again.</p></details>`).join("")}</div>` : `<div class="plan-detail-block"><span class="sheet-block-label">When it ends</span><p>Day ${plan.totalDays} is the last reading. After the completion note, daily delivery pauses until you choose another plan.</p></div>`;
-    const action = plan.state === "active" ? "You’re reading this" : plan.state === "paused" ? `Resume at day ${plan.day}` : plan.state === "finished" ? "Finished" : `Read ${escapeHtml(plan.shortName)}`;
+    const action = plan.state === "active" ? "You’re reading this" : plan.state === "paused" ? `Resume at day ${plan.day}` : plan.state === "finished" ? "Finished" : `Read ${plan.shortName}`;
     const source = plan.attribution ? `<p class="plan-source">${plan.source ? `<a href="${escapeHtml(plan.source)}" target="_blank" rel="noopener noreferrer">${escapeHtml(plan.attribution)}’s original guide ↗</a>` : escapeHtml(plan.attribution)}</p>` : "";
-    const topAction = informational
-      ? `<button class="plan-flow-back text-button" type="button" data-plan-close>Done</button>`
-      : `<button class="plan-flow-back text-button" type="button" data-plan-back>← Back</button>`;
-    const actions = informational
-      ? `<div class="plan-flow-actions"><button class="action" type="button" data-plan-close>Done</button></div>`
-      : `<div class="plan-flow-actions"><button class="action" type="button" data-plan-choose ${plan.state === "active" || plan.state === "finished" ? "disabled" : ""}>${action}</button><button class="text-button" type="button" data-plan-back>Back</button></div>`;
-    target.innerHTML = `${topAction}<p class="sheet-eyebrow">Reading plan</p><h2 tabindex="-1" data-plan-heading>${escapeHtml(plan.name)}</h2><dl class="plan-detail-facts"><div><dt>Reading</dt><dd>${escapeHtml(plan.dailyLoad)}</dd></div><div><dt>Duration</dt><dd>${escapeHtml(plan.duration)}</dd></div><div><dt>Shape</dt><dd>${escapeHtml(plan.shape)}</dd></div></dl><div class="plan-method">${plan.method.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}</div>${tracks}${source}${actions}`;
+    sheet?.setTitle(plan.name);
+    setFoot(host, informational
+      ? { primary: "Done", primaryRole: "data-plan-close" }
+      : {
+          primary: action,
+          primaryRole: "data-plan-choose",
+          primaryDisabled: plan.state === "active" || plan.state === "finished",
+          secondary: "Back",
+          secondaryRole: "data-plan-back",
+        });
+    target.innerHTML = `<dl class="plan-detail-facts"><div><dt>Reading</dt><dd>${escapeHtml(plan.dailyLoad)}</dd></div><div><dt>Duration</dt><dd>${escapeHtml(plan.duration)}</dd></div><div><dt>Shape</dt><dd>${escapeHtml(plan.shape)}</dd></div></dl><div class="plan-method">${plan.method.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}</div>${tracks}${source}`;
   } else {
     const outgoing = profile.plan;
     const resume = plan.state === "paused";
     const first = plan.kind === "finite" ? "day 1" : "day 1 of every list";
-    target.innerHTML = `<h2 tabindex="-1" data-plan-heading>${resume ? `Go back to ${escapeHtml(plan.shortName)}?` : `Read ${escapeHtml(plan.shortName)} instead?`}</h2><ul class="plan-outcomes"><li><span>Leaving</span><div><strong>${outgoing ? escapeHtml(outgoing.name) : "No current plan"}</strong><small>${outgoing ? `Frozen at day ${outgoing.day}. It waits there — a plan you are not reading does not keep moving.` : "Nothing is set aside."}</small></div></li><li><span>${resume ? "Resuming" : "Starting"}</span><div><strong>${escapeHtml(plan.name)}</strong><small>${resume ? `Picks up at day ${plan.day} — the day it froze on.` : `Today becomes ${first}.`}</small></div></li><li><span>The line</span><div><strong>${plan.kind === "finite" ? `Your Ledger becomes “Day 1 · ${plan.totalDays}”` : "Your Ledger stops counting down"}</strong><small>${plan.kind === "finite" ? "The rule fills a little each day until the last one." : "A cycling plan has no last day, so there is no finish line to fill."}</small></div></li></ul><div class="plan-flow-actions"><button class="action" type="button" data-plan-confirm>${resume ? "Resume it" : `Start ${escapeHtml(plan.shortName)}`}</button><button class="text-button" type="button" data-plan-back>Cancel</button></div>`;
+    sheet?.setTitle(resume ? `Go back to ${plan.shortName}?` : `Read ${plan.shortName} instead?`);
+    setFoot(host, {
+      primary: resume ? "Resume it" : `Start ${plan.shortName}`,
+      primaryRole: "data-plan-confirm",
+      secondary: "Cancel",
+      secondaryRole: "data-plan-back",
+    });
+    target.innerHTML = `<ul class="plan-outcomes"><li><span>Leaving</span><div><strong>${outgoing ? escapeHtml(outgoing.name) : "No current plan"}</strong><small>${outgoing ? `Frozen at day ${outgoing.day}. It waits there — a plan you are not reading does not keep moving.` : "Nothing is set aside."}</small></div></li><li><span>${resume ? "Resuming" : "Starting"}</span><div><strong>${escapeHtml(plan.name)}</strong><small>${resume ? `Picks up at day ${plan.day} — the day it froze on.` : `Today becomes ${first}.`}</small></div></li><li><span>The line</span><div><strong>${plan.kind === "finite" ? `Your Ledger becomes “Day 1 · ${plan.totalDays}”` : "Your Ledger stops counting down"}</strong><small>${plan.kind === "finite" ? "The rule fills a little each day until the last one." : "A cycling plan has no last day, so there is no finish line to fill."}</small></div></li></ul>`;
   }
 }
 
@@ -101,11 +142,13 @@ function activate(view: View, direction: "forward" | "back" | "initial"): void {
       body.scrollTop = view.scroll ?? 0;
     }));
   }
+  // Every view now lands on the sheet's own heading, which is the one thing
+  // that has already been rewritten to say where the reader is. Coming back
+  // is the exception: they are returning to something they left, so they are
+  // put back on the control they left from.
   const focusTarget = direction === "back" && view.restoreFocus
     ? root()?.querySelector<HTMLElement>(view.restoreFocus)
-    : view.name === "catalog"
-      ? root()?.querySelector<HTMLElement>("[data-plan-view=\"catalog\"] h2")
-      : root()?.querySelector<HTMLElement>(`[data-plan-view="${view.name}"] [data-plan-heading]`);
+    : controllerForFlow()?.heading;
   focusTarget?.focus({ preventScroll: true });
 }
 
@@ -160,6 +203,16 @@ async function switchTo(plan: CatalogPlan): Promise<void> {
       for (const [button, disabled] of disabledBefore) {
         if (button.isConnected) button.disabled = disabled;
       }
+      // The foot outlives the view it was labelled for now — it used to be
+      // rewritten wholesale, and a detached button was skipped by the guard
+      // above. So the snapshot taken before the request can put back a state
+      // that stopped being true while the request was in flight: a 409 sends
+      // the reader back to a plan that is now the one they are reading, and
+      // restoring "enabled" offers to switch them to it again. Whatever view
+      // they are actually on gets the last word.
+      const view = stack.at(-1);
+      const host = root();
+      if (view && host && profile) show(view);
     }
   }
 }

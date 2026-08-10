@@ -13,21 +13,22 @@
 // readable as copy, and so the option lists come from the same build-time
 // vocabulary Preferences, the plan catalog, and the Type sheet use.
 //
-// Only the question is in the well; every step's buttons live in the sheet's
-// own foot, which never moves. A reader tapping through six steps is tapping
-// the same two places each time, and the thing that animates is the answer
-// above them rather than the button under their thumb.
+// Only the question is in the well; every step's title is the sheet's own
+// title bar and every step's buttons are the sheet's own foot, neither of
+// which moves. A reader tapping through six steps is reading the same place
+// and tapping the same two places each time, and the thing that animates is
+// the answer between them.
 import Sheet from "./Sheet.astro";
 import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
 import { PLAN_CATALOG } from "../plan";
 ---
-<Sheet id="onboarding" label="Getting started" steps>
+<Sheet id="onboarding" label="Getting started" title="A few chapters, every morning." steps>
   <div class="sheet-steps" data-steps>
+    {/* Each step names its own title; onboarding.ts writes it into the bar on
+        the way in. */}
     {/* What the app is, before it asks for anything. Three lines, because a
         reader who has just landed will read three and not ten. */}
-    <section class="sheet-step" data-step="intro" data-active>
-      <p class="sheet-eyebrow">Read the Bible</p>
-      <h2 class="step-title step-title--lead">A few chapters, every morning.</h2>
+    <section class="sheet-step" data-step="intro" data-title="A few chapters, every morning." data-active>
       <p>Pick a plan. From then on it tells you what to read — open it tomorrow and today’s chapters are waiting.</p>
       <ul class="intro-points">
         <li>
@@ -50,8 +51,7 @@ import { PLAN_CATALOG } from "../plan";
         about the plan, which put a reader who only wanted to start reading two
         taps and a Back away from where they were going. What each plan is, is
         on the tile. */}
-    <section class="sheet-step" data-step="plan" inert>
-      <h2 class="step-title">Choose how you’ll read</h2>
+    <section class="sheet-step" data-step="plan" data-title="Choose how you’ll read" inert>
       <p>Today becomes day one. You can change plans whenever you like, and the one you leave waits where you left it.</p>
       <div class="plan-picker" role="radiogroup" aria-label="Reading plan" data-plan-picker>
         {PLAN_CATALOG.map((plan) => (
@@ -74,8 +74,7 @@ import { PLAN_CATALOG } from "../plan";
     {/* Both questions are tiles in a hairline card rather than rows running to
         the sheet's edge: it gives the options a margin to sit inside, and it
         keeps the whole step short enough that nothing here has to scroll. */}
-    <section class="sheet-step" data-step="scripture" inert>
-      <h2 class="step-title">Make it yours</h2>
+    <section class="sheet-step" data-step="scripture" data-title="Make it yours" inert>
       <p>The reading behind this changes as you tap.</p>
 
       <div class="step-block">
@@ -110,8 +109,7 @@ import { PLAN_CATALOG } from "../plan";
       </div>
     </section>
 
-    <section class="sheet-step" data-step="email" inert>
-      <h2 class="step-title">Save your choices</h2>
+    <section class="sheet-step" data-step="email" data-title="Save your choices" inert>
       <p>Add your email to save your plan, your place, and your reading choices.</p>
       <p>You can open your reading on any device with everything just as you left it. No password needed.</p>
       <form class="email-form" data-email-form novalidate>
@@ -120,8 +118,7 @@ import { PLAN_CATALOG } from "../plan";
       <p class="profile-message" aria-live="polite" data-email-message></p>
     </section>
 
-    <section class="sheet-step" data-step="delivery" inert>
-      <h2 class="step-title">Choose a time</h2>
+    <section class="sheet-step" data-step="delivery" data-title="Choose a time" inert>
       <p>You can receive each day’s reading by email, on your Kindle, or as a push notification. Choose a time now — nothing turns on yet.</p>
       <div class="schedule">
         <div class="schedule-field">
@@ -138,8 +135,7 @@ import { PLAN_CATALOG } from "../plan";
       <p class="profile-message" aria-live="polite" data-delivery-message></p>
     </section>
 
-    <section class="sheet-step" data-step="install" inert>
-      <h2 class="step-title">Keep it one tap away</h2>
+    <section class="sheet-step" data-step="install" data-title="Keep it one tap away" inert>
       <p>Add Read the Bible to your Home Screen. It opens like an app, with today’s reading right there when you’re ready.</p>
       <p class="step-note"><strong>For push notifications:</strong> add it to your Home Screen, then turn them on in Preferences.</p>
       <div data-install-copy></div>
@@ -148,7 +144,7 @@ import { PLAN_CATALOG } from "../plan";
 
   {/* The one place any of this is answered from. Its two buttons keep their
       places across all six steps; only their labels change. */}
-  <div class="sheet-foot sheet-foot--stack" slot="foot">
+  <div class="sheet-foot" slot="foot">
     <button class="action" type="button" data-primary>Get started</button>
     <button class="text-button" type="button" data-secondary>Skip — just read</button>
   </div>

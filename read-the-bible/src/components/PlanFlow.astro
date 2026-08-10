@@ -4,13 +4,23 @@ import PlanCatalog from "./PlanCatalog.astro";
 ---
 {/* The catalog flow About opens for plan details. The first visit used to borrow this
     sheet mid-walkthrough; it has its own plan step now, so this is one thing
-    again. */}
-<Sheet id="plan-flow" label="Reading plans">
+    again.
+
+    Three views in one sheet, and none of them carries its own heading or its
+    own buttons: the title bar is rewritten as the reader moves between them
+    and the foot is relabelled, so what changes on the way from the catalog to
+    a plan to the confirmation is the middle of the sheet. The buttons used to
+    be a sticky bar inside the scroll, which put the text of a long plan
+    sliding underneath the thing the reader was about to press. */}
+<Sheet id="plan-flow" label="Reading plans" title="Reading plans">
   <div class="plan-flow-view" data-plan-view="catalog">
-    <div class="plan-flow-heading"><h2 tabindex="-1" data-plan-catalog-heading>Reading plans</h2><button class="text-button" type="button" data-plan-close>Done</button></div>
     <PlanCatalog />
   </div>
   <div class="plan-flow-view" data-plan-view="detail" hidden></div>
   <div class="plan-flow-view" data-plan-view="confirm" hidden></div>
-  <p class="profile-message plan-flow-message" data-plan-message aria-live="polite"></p>
+  <div class="sheet-foot" slot="foot">
+    <p class="profile-message" data-plan-message aria-live="polite"></p>
+    <button class="action" type="button" data-plan-primary>Done</button>
+    <button class="text-button" type="button" data-plan-secondary hidden></button>
+  </div>
 </Sheet>
