@@ -1,8 +1,7 @@
 import Foundation
-import FirebaseFirestore
 
 struct DailyHealth: Identifiable, Codable {
-    @DocumentID var id: String?
+    var id: String?
     var userId: String
     var date: String
 

@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 /// Curated set of workout types the user can schedule. Kept intentionally
 /// small (no free text in v1). Each case maps to one or more
@@ -132,7 +131,7 @@ enum PlannedWorkoutStatus: String, Codable {
 }
 
 struct PlannedWorkout: Identifiable, Codable {
-    @DocumentID var id: String?
+    var id: String?
     var userId: String
     var date: String // logical day, YYYY-MM-DD in the user's tz
     var type: String // WorkoutType raw value

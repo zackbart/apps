@@ -80,6 +80,7 @@ struct eaterApp: App {
                 if newPhase == .active {
                     Task {
                         // Refresh HealthKit data every time the app comes to foreground
+                        await healthKitService.refreshAuthorizationState()
                         await healthKitService.fetchTodaySummary()
                         if let userId = authService.userId {
                             await budgetService.saveTodayBudget(

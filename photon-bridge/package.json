@@ -1,0 +1,20 @@
+{
+  "name": "eater-photon-bridge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "welcome": "tsx src/welcome.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@spectrum-ts/core": "^12.7.0",
+    "@spectrum-ts/imessage": "^12.7.0",
+    "sharp": "^0.35.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.17.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.2"
+  }
+}

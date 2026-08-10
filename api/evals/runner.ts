@@ -25,7 +25,9 @@ import { summarize, type Confidence, type EvalRecord, type Nutrients } from './m
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FIXTURES_PATH = join(HERE, 'fixtures.json')
-const RECORDED_PATH = join(HERE, 'recorded.json')
+const RECORDED_PATH = process.env['EVAL_OUTPUT_PATH']
+  ? join(process.cwd(), process.env['EVAL_OUTPUT_PATH'])
+  : join(HERE, 'recorded.json')
 
 const DIFFICULTIES = ['easy', 'medium', 'hard'] as const
 type Difficulty = (typeof DIFFICULTIES)[number]
@@ -243,7 +245,7 @@ async function runOffline(): Promise<number> {
     return 0
   }
 
-  console.log(`Loaded ${recorded.length} recorded results from recorded.json.`)
+  console.log(`Loaded ${recorded.length} recorded results from ${RECORDED_PATH}.`)
   const records = buildRecords(fixtures, recorded)
   if (records.length === 0) {
     console.log('No recorded results matched a fixture — nothing to report.')
@@ -263,6 +265,25 @@ type AnalyzeResponseShape = {
   carbsG?: number
   fatG?: number
   confidence?: Confidence
+}
+
+const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504])
+
+async function analyzeWithRetry(apiUrl: string, token: string, body: Record<string, unknown>): Promise<Response> {
+  let response: Response | undefined
+  for (let attempt = 0; attempt < 3; attempt++) {
+    response = await fetch(`${apiUrl}/meals/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    })
+    if (!RETRYABLE_STATUSES.has(response.status) || attempt === 2) return response
+    await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt))
+  }
+  return response!
 }
 
 function mimeFromUrl(url: string): string {
@@ -294,8 +315,14 @@ async function runLive(): Promise<number> {
     return 1
   }
 
-  const fixtures = await loadFixtures()
-  console.log(`Live mode: POSTing ${fixtures.length} fixtures to ${apiUrl}/meals/analyze\n`)
+  const allFixtures = await loadFixtures()
+  const start = Number.parseInt(process.env['EVAL_START_INDEX'] ?? '0', 10)
+  const limit = Number.parseInt(process.env['EVAL_LIMIT'] ?? String(allFixtures.length), 10)
+  if (!Number.isInteger(start) || start < 0 || !Number.isInteger(limit) || limit < 1) {
+    throw new Error('EVAL_START_INDEX must be >= 0 and EVAL_LIMIT must be >= 1')
+  }
+  const fixtures = allFixtures.slice(start, start + limit)
+  console.log(`Live mode: POSTing ${fixtures.length} fixtures (${start}..${start + fixtures.length - 1}) to ${apiUrl}/meals/analyze\n`)
 
   const recorded: RecordedResult[] = []
   for (const f of fixtures) {
@@ -309,17 +336,10 @@ async function runLive(): Promise<number> {
         mimeType = img.mimeType
       }
 
-      const res = await fetch(`${apiUrl}/meals/analyze`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          imageBase64,
-          mimeType,
-          description: f.description,
-        }),
+      const res = await analyzeWithRetry(apiUrl, token, {
+        imageBase64,
+        mimeType,
+        description: f.description,
       })
 
       if (!res.ok) {
@@ -347,13 +367,13 @@ async function runLive(): Promise<number> {
   }
 
   await writeFile(RECORDED_PATH, JSON.stringify(recorded, null, 2) + '\n', 'utf8')
-  console.log(`\nWrote ${recorded.length} results to recorded.json.`)
+  console.log(`\nWrote ${recorded.length} results to ${RECORDED_PATH}.`)
 
   if (recorded.length === 0) {
     console.log('No successful analyses — nothing to report.')
     return recorded.length === fixtures.length ? 0 : 1
   }
-  const records = buildRecords(fixtures, recorded)
+  const records = buildRecords(allFixtures, recorded)
   printReport(records)
   return 0
 }

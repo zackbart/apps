@@ -1,12 +1,11 @@
 import Foundation
-import FirebaseFirestore
 
 /// A completed strength-training session logged by the user. Written ONCE on
-/// Finish (not persisted mid-session). All writes include `userId` to satisfy
-/// Firestore create rules. Optional `appleBurnId` links to a HealthKit
+/// Finish (not persisted mid-session). All writes include `userId`. Optional
+/// `appleBurnId` links to a HealthKit
 /// "Strength Training" burn for calorie / HR data.
 struct StrengthSession: Identifiable, Codable {
-    @DocumentID var id: String?
+    var id: String?
     var userId: String
     /// Links back to the PlannedWorkout this session fulfilled, if any.
     var plannedWorkoutId: String?

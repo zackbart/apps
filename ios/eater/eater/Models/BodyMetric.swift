@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 enum BodyMetricType: String, Codable {
     case weightKg
@@ -9,7 +8,7 @@ enum BodyMetricType: String, Codable {
 }
 
 struct BodyMetric: Identifiable, Codable {
-    @DocumentID var id: String?
+    var id: String?
     var userId: String
     var type: String
     var value: Double

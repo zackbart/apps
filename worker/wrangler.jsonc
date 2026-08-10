@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "eater",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-10",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  },
+  "vars": {
+    "FIREBASE_PROJECT_ID": "eater-748cb",
+    "DEFAULT_TIMEZONE": "America/New_York",
+    "AI_PRIMARY_MODEL": "openai/gpt-5.6-luna",
+    "AI_ESCALATION_MODEL": "openai/gpt-5.6-terra",
+    "ADMIN_UIDS": "dWnwu4P5Tfb9Bu0P66HBTQoxz762",
+    "PHOTON_EATER_USER_ID": "dWnwu4P5Tfb9Bu0P66HBTQoxz762"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "eater-preview",
+      "database_id": "03f56c6e-ede4-443d-a1ff-d7f7e5e4bbbc",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

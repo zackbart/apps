@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 struct MealItem: Codable {
     var name: String
@@ -34,7 +33,7 @@ struct MealItem: Codable {
 }
 
 struct Meal: Identifiable, Codable {
-    @DocumentID var id: String?
+    var id: String?
     var userId: String
     var createdAt: String
     var name: String
@@ -74,7 +73,7 @@ struct Meal: Identifiable, Codable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        _id = try container.decode(DocumentID<String>.self, forKey: .id)
+        id = try container.decodeIfPresent(String.self, forKey: .id)
         userId = try container.decode(String.self, forKey: .userId)
         createdAt = try container.decode(String.self, forKey: .createdAt)
         name = try container.decode(String.self, forKey: .name)

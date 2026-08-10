@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 enum MacroGoalMode: String, CaseIterable {
     case none
@@ -19,8 +18,6 @@ final class MacroGoalsService {
     var isLoading = false
     var error: String?
 
-    private var db: Firestore { Firestore.firestore() }
-
     var hasGoals: Bool {
         goalMode != .none
     }
@@ -28,25 +25,24 @@ final class MacroGoalsService {
     func loadGoals(userId: String) async {
         isLoading = true
         do {
-            let doc = try await db.collection("user_settings").document(userId).getDocument()
-            if doc.exists, let data = doc.data() {
-                proteinGoalG = data["proteinGoalG"] as? Int
-                carbsGoalG = data["carbsGoalG"] as? Int
-                fatGoalG = data["fatGoalG"] as? Int
-                proteinRatio = data["proteinRatio"] as? Int
-                carbsRatio = data["carbsRatio"] as? Int
-                fatRatio = data["fatRatio"] as? Int
+            let data = try await APIClient.get("/settings", as: MacroSettings.self)
+            proteinGoalG = data.proteinGoalG
+            carbsGoalG = data.carbsGoalG
+            fatGoalG = data.fatGoalG
+            proteinRatio = data.proteinRatio
+            carbsRatio = data.carbsRatio
+            fatRatio = data.fatRatio
 
-                if let modeStr = data["macroGoalMode"] as? String,
-                   let mode = MacroGoalMode(rawValue: modeStr) {
-                    goalMode = mode
+            let normalizedMode = data.macroGoalMode == "ratio" ? "ratios" : data.macroGoalMode
+            if let modeStr = normalizedMode,
+               let mode = MacroGoalMode(rawValue: modeStr) {
+                goalMode = mode
+            } else {
+                // Backward compat: infer mode from existing gram goals
+                if proteinGoalG != nil || carbsGoalG != nil || fatGoalG != nil {
+                    goalMode = .grams
                 } else {
-                    // Backward compat: infer mode from existing gram goals
-                    if proteinGoalG != nil || carbsGoalG != nil || fatGoalG != nil {
-                        goalMode = .grams
-                    } else {
-                        goalMode = .none
-                    }
+                    goalMode = .none
                 }
             }
         } catch {
@@ -70,41 +66,41 @@ final class MacroGoalsService {
         if let p = proteinG {
             updates["proteinGoalG"] = max(0, min(1000, p))
         } else {
-            updates["proteinGoalG"] = FieldValue.delete()
+            updates["proteinGoalG"] = NSNull()
         }
 
         if let c = carbsG {
             updates["carbsGoalG"] = max(0, min(2000, c))
         } else {
-            updates["carbsGoalG"] = FieldValue.delete()
+            updates["carbsGoalG"] = NSNull()
         }
 
         if let f = fatG {
             updates["fatGoalG"] = max(0, min(1000, f))
         } else {
-            updates["fatGoalG"] = FieldValue.delete()
+            updates["fatGoalG"] = NSNull()
         }
 
         if let p = proteinRatioVal {
             updates["proteinRatio"] = max(0, min(100, p))
         } else {
-            updates["proteinRatio"] = FieldValue.delete()
+            updates["proteinRatio"] = NSNull()
         }
 
         if let c = carbsRatioVal {
             updates["carbsRatio"] = max(0, min(100, c))
         } else {
-            updates["carbsRatio"] = FieldValue.delete()
+            updates["carbsRatio"] = NSNull()
         }
 
         if let f = fatRatioVal {
             updates["fatRatio"] = max(0, min(100, f))
         } else {
-            updates["fatRatio"] = FieldValue.delete()
+            updates["fatRatio"] = NSNull()
         }
 
         do {
-            try await db.collection("user_settings").document(userId).setData(updates, merge: true)
+            let _: MacroSettings = try await APIClient.sendJSON("/settings", method: "PATCH", body: updates, as: MacroSettings.self)
             goalMode = mode
             proteinGoalG = proteinG
             carbsGoalG = carbsG
@@ -140,4 +136,14 @@ final class MacroGoalsService {
             fat: Int(round(Double(budget) * Double(f) / 100.0 / 9.0))
         )
     }
+}
+
+private struct MacroSettings: Decodable {
+    let macroGoalMode: String?
+    let proteinGoalG: Int?
+    let carbsGoalG: Int?
+    let fatGoalG: Int?
+    let proteinRatio: Int?
+    let carbsRatio: Int?
+    let fatRatio: Int?
 }

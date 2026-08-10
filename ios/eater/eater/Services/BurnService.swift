@@ -1,40 +1,34 @@
 import Foundation
-import FirebaseFirestore
 
 @Observable @MainActor
 final class BurnService {
     var todayBurns: [Burn] = []
     var allBurns: [Burn] = []
 
-    private var db: Firestore { Firestore.firestore() }
-    private var listener: ListenerRegistration?
+    private var refreshTask: Task<Void, Never>?
 
     func listenToBurns(userId: String) {
-        listener?.remove()
-        listener = db.collection("burns")
-            .whereField("userId", isEqualTo: userId)
-            .order(by: "createdAt", descending: true)
-            .addSnapshotListener { [weak self] snapshot, error in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if let error {
-                        // Log but don't surface to UI for listeners
-                        print("BurnService listener error: \(error.localizedDescription)")
-                        return
-                    }
-                    guard let snapshot else { return }
-                    let burns = snapshot.documents.compactMap { doc in
-                        try? doc.data(as: Burn.self)
-                    }
-                    self.allBurns = burns
-                    self.updateTodayBurns()
-                }
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(for: .seconds(30))
             }
+        }
     }
 
     func stopListening() {
-        listener?.remove()
-        listener = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
+    func refresh() async {
+        do {
+            allBurns = try await APIClient.get("/burns?limit=5000", as: [Burn].self)
+            updateTodayBurns()
+        } catch {
+            print("BurnService refresh error: \(error.localizedDescription)")
+        }
     }
 
     private func updateTodayBurns() {

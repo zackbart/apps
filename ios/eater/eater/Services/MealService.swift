@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 @Observable @MainActor
 final class MealService {
@@ -13,8 +12,7 @@ final class MealService {
     var deleteError: String?
     var relogError: String?
 
-    private var db: Firestore { Firestore.firestore() }
-    private var listener: ListenerRegistration?
+    private var refreshTask: Task<Void, Never>?
 
     private static let maxImageBytes = 4 * 1024 * 1024 // 4 MB
 
@@ -22,37 +20,28 @@ final class MealService {
     private static var deviceTimezone: String { TimeZone.current.identifier }
 
     func listenToMeals(userId: String) {
-        listener?.remove()
-        listener = db.collection("meals")
-            .whereField("userId", isEqualTo: userId)
-            .order(by: "createdAt", descending: true)
-            .addSnapshotListener { [weak self] snapshot, error in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if let error {
-                        print("Meals listener error: \(error)")
-                        self.error = "Unable to load your meals. Please try again."
-                        return
-                    }
-                    guard let snapshot else { return }
-                    let meals = snapshot.documents.compactMap { doc -> Meal? in
-                        do {
-                            return try doc.data(as: Meal.self)
-                        } catch {
-                            print("⚠️ Failed to decode meal \(doc.documentID): \(error)")
-                            print("   Raw data: \(doc.data())")
-                            return nil
-                        }
-                    }
-                    self.allMeals = meals
-                    self.updateTodayMeals()
-                }
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshMeals()
+                try? await Task.sleep(for: .seconds(30))
             }
+        }
     }
 
     func stopListening() {
-        listener?.remove()
-        listener = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
+    func refreshMeals() async {
+        do {
+            allMeals = try await APIClient.get("/meals?limit=5000", as: [Meal].self)
+            updateTodayMeals()
+        } catch {
+            print("Meals refresh error: \(error)")
+            self.error = "Unable to load your meals. Please try again."
+        }
     }
 
     private func updateTodayMeals() {
@@ -127,6 +116,7 @@ final class MealService {
                 print("Delete meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
                 throw MealError.serverError("Unable to delete this meal. Please try again.")
             }
+            await refreshMeals()
         } catch {
             print("Delete meal error: \(error)")
             deleteError = (error as? MealError)?.errorDescription ?? "Unable to delete this meal. Please try again."
@@ -161,6 +151,7 @@ final class MealService {
                 throw MealError.serverError("Unable to re-log this meal. Please try again.")
             }
 
+            await refreshMeals()
             return true
         } catch {
             print("Relog meal error: \(error)")
@@ -197,6 +188,7 @@ final class MealService {
             print("Edit meal error \(httpResponse.statusCode): \(errorBody?["error"] as? String ?? "unknown")")
             throw MealError.serverError("Unable to update this meal. Please try again.")
         }
+        await refreshMeals()
     }
 
     // MARK: - Phase 1: Analyze Meal (does not save unless high confidence)
@@ -246,6 +238,7 @@ final class MealService {
             if result.saved {
                 // High confidence, auto-saved
                 latestResult = result.toMeal()
+                await refreshMeals()
             } else {
                 // Needs clarification
                 latestAnalysis = result
@@ -314,6 +307,7 @@ final class MealService {
             let result = try JSONDecoder().decode(AnalysisResult.self, from: data)
             latestResult = result.toMeal()
             latestAnalysis = nil
+            await refreshMeals()
         } catch {
             print("Confirm meal error: \(error)")
             self.error = (error as? MealError)?.errorDescription ?? "Unable to save your meal. Please try again."

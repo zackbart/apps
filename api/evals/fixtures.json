@@ -159,16 +159,16 @@
       "description": "Chipotle burrito bowl: white rice, black beans, chicken, mild salsa, cheese, lettuce.",
       "imageUrl": null,
       "source": "Chipotle published nutrition (build calculator, US)",
-      "groundTruth": { "calories": 705, "proteinG": 49, "carbsG": 62, "fatG": 28 },
+      "groundTruth": { "calories": 660, "proteinG": 50, "carbsG": 68, "fatG": 21 },
       "difficulty": "hard",
-      "notes": "Computed from Chipotle per-ingredient values (rice 210, black beans 130, chicken 180, fajita 0, mild salsa 25, cheese 110, lettuce 5; macros summed). Approximate — portion scoops vary widely, which is the point of a 'hard' fixture."
+      "notes": "Computed from Chipotle's published per-ingredient values: rice 210, black beans 130, chicken 180, mild salsa 25, cheese 110, lettuce 5. Approximate — portion scoops vary widely, which is the point of a 'hard' fixture."
     },
     {
       "id": "chipotle-chicken-burrito-loaded",
       "description": "Chipotle flour-tortilla burrito: white rice, pinto beans, double chicken, cheese, sour cream, guacamole, salsa.",
       "imageUrl": null,
       "source": "Chipotle published nutrition (build calculator, US)",
-      "groundTruth": { "calories": 1175, "proteinG": 68, "carbsG": 99, "fatG": 56 },
+      "groundTruth": { "calories": 1495, "proteinG": 94, "carbsG": 126, "fatG": 68 },
       "difficulty": "hard",
       "notes": "Summed: tortilla 320, rice 210, pinto 130, double chicken 360, cheese 110, sour cream 110, guac 230, salsa 25. Approximate; guac and double-protein are hidden-calorie traps."
     },
@@ -222,9 +222,9 @@
       "description": "Two large eggs scrambled with one teaspoon of butter.",
       "imageUrl": null,
       "source": "USDA FoodData Central (eggs + butter, computed)",
-      "groundTruth": { "calories": 215, "proteinG": 13, "carbsG": 2, "fatG": 17 },
+      "groundTruth": { "calories": 190, "proteinG": 13, "carbsG": 1, "fatG": 14 },
       "difficulty": "medium",
-      "notes": "2 eggs (~156 kcal) + 1 tsp butter (~34 kcal) plus cooking fat. Added cooking fat is the hidden variable; approximate."
+      "notes": "2 eggs (~156 kcal) + 1 tsp butter (~34 kcal). The stated butter is the cooking fat and must not be counted twice."
     },
     {
       "id": "oatmeal-cooked-1cup-water",

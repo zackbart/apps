@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct TodayView: View {
     @Environment(AuthService.self) private var auth
@@ -320,7 +321,9 @@ struct TodayView: View {
                 )
             }
             .confirmationDialog("Add Photo", isPresented: $showingImageSource) {
-                Button("Take Photo") { showingCamera = true }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button("Take Photo") { showingCamera = true }
+                }
                 Button("Choose from Library") { showingPhotoPicker = true }
             }
             .fullScreenCover(isPresented: $showingCamera) {
@@ -498,6 +501,7 @@ struct TodayView: View {
 
     private func onAppear() async {
         guard let userId = auth.userId else { return }
+        await healthKit.refreshAuthorizationState()
         async let stepsLoad: () = stepsService.loadSteps(userId: userId)
         async let goalsLoad: () = macroGoals.loadGoals(userId: userId)
         async let healthLoad: () = healthKit.fetchTodaySummary()

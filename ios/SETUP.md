@@ -12,7 +12,7 @@ In Xcode: File → Add Package Dependencies
 
 | Package | URL | Products |
 |---------|-----|----------|
-| Firebase iOS SDK | `https://github.com/firebase/firebase-ios-sdk` | FirebaseAuth, FirebaseFirestore |
+| Firebase iOS SDK | `https://github.com/firebase/firebase-ios-sdk` | FirebaseAuth |
 | Google Sign-In | `https://github.com/google/GoogleSignIn-iOS` | GoogleSignIn, GoogleSignInSwift |
 
 ## Xcode Capabilities
@@ -52,19 +52,12 @@ For Google Sign-In callbacks:
 
 1. Enable **Google** sign-in provider in Authentication → Sign-in method
 2. Enable **Apple** sign-in provider in Authentication → Sign-in method
-3. Deploy Firestore Security Rules from `firestore.rules` in the project root
+3. Confirm the Cloudflare Worker accepts Firebase ID tokens for this project
 
 ## Environment
 
-The iOS app reads Firestore directly — no env vars needed on the device.
+The iOS app keeps Firebase Authentication and sends its ID token to the Cloudflare Worker.
 
-For the `analyzeMeal` API endpoint, the app hits the web backend which requires:
-- `ANTHROPIC_API_KEY`
-- `FIREBASE_SERVICE_ACCOUNT_KEY` (for ID token verification)
+The backend URL defaults to `https://eater.onemany.workers.dev` in the tracked `Debug.xcconfig` and `Release.xcconfig` files. To override it locally, copy `Config.xcconfig.example` to `Config.xcconfig`; both build configurations include that ignored file when it exists.
 
-## Backend Changes
-
-The web backend (`server.mjs`) has a new `/api/analyze-meal` POST endpoint that:
-- Accepts Firebase ID tokens via `Authorization: Bearer` header
-- Verifies the token server-side
-- Calls the Anthropic API and saves results to Firestore
+The Worker verifies Firebase ID tokens, stores app data in D1, and sends meal analysis through Cloudflare AI Gateway.

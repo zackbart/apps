@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 /// Per-mile split for a run or walk. Index is 1-based (mile number).
 /// The final split may be a partial mile; its distance reflects the actual
@@ -12,7 +11,7 @@ struct WorkoutSplit: Codable {
 }
 
 struct Burn: Identifiable, Codable {
-    @DocumentID var id: String?
+    var id: String?
     var userId: String
     var source: String // "api" | "healthkit"
     var activityName: String

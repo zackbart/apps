@@ -1,6 +1,5 @@
 import Foundation
 import HealthKit
-import FirebaseFirestore
 
 @Observable @MainActor
 final class HealthKitService {
@@ -44,8 +43,16 @@ final class HealthKitService {
         return basal + todayActiveCalories
     }
 
+    private static let authorizationRequestedKey = "eater.healthkit.authorization-requested"
+    private static let explicitlyDisconnectedKey = "eater.healthkit.explicitly-disconnected"
+
     private let store = HKHealthStore()
-    private var db: Firestore { Firestore.firestore() }
+
+    init() {
+        let defaults = UserDefaults.standard
+        hasRequestedAccess = defaults.bool(forKey: Self.authorizationRequestedKey)
+        isAuthorized = hasRequestedAccess && !defaults.bool(forKey: Self.explicitlyDisconnectedKey)
+    }
 
     private static let isoFormatter = ISO8601DateFormatter()
     private static let dayFormatter: DateFormatter = {
@@ -70,6 +77,9 @@ final class HealthKitService {
         do {
             try await store.requestAuthorization(toShare: [], read: Self.readTypes)
             hasRequestedAccess = true
+            isAuthorized = true
+            UserDefaults.standard.set(true, forKey: Self.authorizationRequestedKey)
+            UserDefaults.standard.set(false, forKey: Self.explicitlyDisconnectedKey)
             checkAuthorizationStatus()
         } catch {
             print("HealthKit authorization error: \(error)")
@@ -78,7 +88,7 @@ final class HealthKitService {
     }
 
     private static var readTypes: Set<HKObjectType> {
-        var types: Set<HKObjectType> = [
+        let types: Set<HKObjectType> = [
             HKObjectType.workoutType(),
             HKQuantityType(.activeEnergyBurned),
             HKQuantityType(.basalEnergyBurned),
@@ -123,14 +133,43 @@ final class HealthKitService {
         }
     }
 
-    // MARK: - Sync Status to Firestore
+    /// Restores connection state across launches without asking for Health data.
+    /// HealthKit only tells us whether another authorization prompt is needed,
+    /// not which read types the user enabled.
+    func refreshAuthorizationState() async {
+        guard isAvailable else {
+            isAuthorized = false
+            return
+        }
+        guard !UserDefaults.standard.bool(forKey: Self.explicitlyDisconnectedKey) else {
+            hasRequestedAccess = false
+            isAuthorized = false
+            return
+        }
 
-    /// Saves HealthKit connection status to user_settings so the web app knows
+        do {
+            let status = try await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes)
+            if status == .unnecessary {
+                hasRequestedAccess = true
+                isAuthorized = true
+                UserDefaults.standard.set(true, forKey: Self.authorizationRequestedKey)
+            } else if !hasRequestedAccess {
+                isAuthorized = false
+            }
+        } catch {
+            checkAuthorizationStatus()
+        }
+    }
+
+    // MARK: - Sync Status
+
+    /// Saves HealthKit connection status to the Worker-backed settings record.
     func syncConnectionStatus(userId: String) async {
         do {
-            try await db.collection("user_settings").document(userId).setData([
+            let _: HealthSettingsResponse = try await APIClient.sendJSON("/settings", method: "PATCH", body: [
                 "budgetSource": isAuthorized ? "healthkit" : "manual",
-            ], merge: true)
+                "healthKitAuthorized": isAuthorized,
+            ], as: HealthSettingsResponse.self)
         } catch {
             print("Failed to sync HealthKit status: \(error.localizedDescription)")
         }
@@ -376,12 +415,12 @@ final class HealthKitService {
         }
 
         var cursor = oldestStart
+        var days: [[String: Any]] = []
         while cursor <= now {
             let startOfDay = calendar.startOfDay(for: cursor)
             let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now
             let queryEnd = min(endOfDay, now)
             let dateKey = Self.dayFormatter.string(from: startOfDay)
-            let docId = "\(userId)_\(dateKey)"
 
             let sleepWindowStart = calendar.date(byAdding: .hour, value: -18, to: endOfDay) ?? startOfDay
             let sleepEnd = min(endOfDay, now)
@@ -423,17 +462,21 @@ final class HealthKitService {
                 data["awakeMinutes"] = sl.awake
             }
 
-            // Skip empty days entirely
+            // Skip empty days entirely.
             if data.count > 3 {
-                do {
-                    try await db.collection("daily_health").document(docId).setData(data, merge: true)
-                } catch {
-                    print("Failed to write daily_health \(dateKey): \(error.localizedDescription)")
-                }
+                data.removeValue(forKey: "userId")
+                days.append(data)
             }
 
             guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
             cursor = next
+        }
+
+        guard !days.isEmpty else { return }
+        do {
+            let _: HealthSyncResponse = try await APIClient.sendJSON("/health/sync", body: ["dailyHealth": days], as: HealthSyncResponse.self, timeout: 60)
+        } catch {
+            print("Failed to sync daily health: \(error.localizedDescription)")
         }
     }
 
@@ -455,10 +498,23 @@ final class HealthKitService {
 
         let (w, bf, lm, h) = await (weights, bodyFats, leanMasses, heights)
 
-        await persistBodyMetrics(samples: w, type: .weightKg, unit: "kg", userId: userId)
-        await persistBodyMetrics(samples: bf, type: .bodyFatPct, unit: "pct", userId: userId)
-        await persistBodyMetrics(samples: lm, type: .leanMassKg, unit: "kg", userId: userId)
-        await persistBodyMetrics(samples: h, type: .heightCm, unit: "cm", userId: userId)
+        let metrics = bodyMetricPayloads(samples: w, type: .weightKg, unit: "kg")
+            + bodyMetricPayloads(samples: bf, type: .bodyFatPct, unit: "pct")
+            + bodyMetricPayloads(samples: lm, type: .leanMassKg, unit: "kg")
+            + bodyMetricPayloads(samples: h, type: .heightCm, unit: "cm")
+        for start in stride(from: 0, to: metrics.count, by: 200) {
+            let end = min(start + 200, metrics.count)
+            do {
+                let _: HealthSyncResponse = try await APIClient.sendJSON(
+                    "/health/sync",
+                    body: ["bodyMetrics": Array(metrics[start..<end])],
+                    as: HealthSyncResponse.self,
+                    timeout: 60
+                )
+            } catch {
+                print("Body metric sync error: \(error.localizedDescription)")
+            }
+        }
 
         // Snapshot of the LATEST known value of each metric. Body characteristics
         // change rarely — height essentially never — so we look far back rather than
@@ -506,56 +562,39 @@ final class HealthKitService {
         if !snapshot.isEmpty {
             snapshot["bodyMetricsUpdatedAt"] = Self.isoFormatter.string(from: Date())
             do {
-                try await db.collection("user_settings").document(userId).setData(snapshot, merge: true)
+                let _: HealthSettingsResponse = try await APIClient.sendJSON("/settings", method: "PATCH", body: snapshot, as: HealthSettingsResponse.self)
             } catch {
                 print("Failed to update user_settings body snapshot: \(error.localizedDescription)")
             }
         }
     }
 
-    private func persistBodyMetrics(
+    private func bodyMetricPayloads(
         samples: [HKQuantitySample],
         type: BodyMetricType,
-        unit: String,
-        userId: String
-    ) async {
-        guard !samples.isEmpty else { return }
-
-        for sample in samples {
-            let externalId = sample.uuid.uuidString
-            do {
-                let existing = try await db.collection("body_metrics")
-                    .whereField("userId", isEqualTo: userId)
-                    .whereField("externalId", isEqualTo: externalId)
-                    .limit(to: 1)
-                    .getDocuments()
-                if !existing.documents.isEmpty { continue }
-
-                let value: Double
-                switch type {
-                case .weightKg, .leanMassKg:
-                    value = sample.quantity.doubleValue(for: .gramUnit(with: .kilo))
-                case .bodyFatPct:
-                    value = sample.quantity.doubleValue(for: .percent()) * 100
-                case .heightCm:
-                    value = sample.quantity.doubleValue(for: .meterUnit(with: .centi))
-                }
-
-                guard value.isFinite, value > 0 else { continue }
-
-                let data: [String: Any] = [
-                    "userId": userId,
-                    "type": type.rawValue,
-                    "value": value,
-                    "unit": unit,
-                    "measuredAt": Self.isoFormatter.string(from: sample.endDate),
-                    "source": "healthkit",
-                    "externalId": externalId,
-                ]
-                try await db.collection("body_metrics").addDocument(data: data)
-            } catch {
-                print("Body metric persist error (\(type.rawValue)): \(error.localizedDescription)")
+        unit: String
+    ) -> [[String: Any]] {
+        samples.compactMap { sample in
+            let value: Double
+            switch type {
+            case .weightKg, .leanMassKg:
+                value = sample.quantity.doubleValue(for: .gramUnit(with: .kilo))
+            case .bodyFatPct:
+                value = sample.quantity.doubleValue(for: .percent()) * 100
+            case .heightCm:
+                value = sample.quantity.doubleValue(for: .meterUnit(with: .centi))
             }
+            guard value.isFinite, value > 0 else { return nil }
+            let externalId = sample.uuid.uuidString
+            return [
+                "id": externalId,
+                "type": type.rawValue,
+                "value": value,
+                "unit": unit,
+                "measuredAt": Self.isoFormatter.string(from: sample.endDate),
+                "source": "healthkit",
+                "externalId": externalId,
+            ]
         }
     }
 
@@ -591,18 +630,10 @@ final class HealthKitService {
 
         do {
             let workouts = try await fetchRecentWorkouts()
-            var synced = 0
+            var burns: [[String: Any]] = []
 
             for workout in workouts {
                 let externalId = workout.uuid.uuidString
-
-                let existing = try await db.collection("burns")
-                    .whereField("externalId", isEqualTo: externalId)
-                    .whereField("userId", isEqualTo: userId)
-                    .getDocuments()
-
-                if !existing.documents.isEmpty { continue }
-
                 let activeCalories = totalActiveCalories(for: workout)
                 let totalCals = totalEnergy(for: workout)
                 let calories = activeCalories.isFinite ? Int(activeCalories) : 0
@@ -625,7 +656,7 @@ final class HealthKitService {
                 let cadence = isRunWalk ? await fetchAvgCadenceSpm(for: workout) : nil
 
                 var burnData: [String: Any] = [
-                    "userId": userId,
+                    "id": externalId,
                     "source": "healthkit",
                     "activityName": workoutName(for: workout.workoutActivityType),
                     "calories": calories,
@@ -659,22 +690,20 @@ final class HealthKitService {
                     }
                 }
                 if let cadence { burnData["avgCadenceSpm"] = cadence }
-
-                let ref = try await db.collection("burns").addDocument(data: burnData)
-                let burnId = ref.documentID
-                await suggestMatch(userId: userId, workout: workout, burnId: burnId)
-
-                // Back-attach: when a new "Strength Training" healthkit burn lands,
-                // try to link it to a recent unlinked strength_sessions doc.
-                // Single-claim: one burn ↔ one session; guard appleBurnId empty client-side (R13).
-                if workoutName(for: workout.workoutActivityType) == "Strength Training" {
-                    await backAttachStrengthSession(userId: userId, workout: workout, burnId: burnId)
-                }
-
-                synced += 1
+                burns.append(burnData)
             }
 
-            syncedCount = synced
+            if burns.isEmpty {
+                syncedCount = 0
+            } else {
+                let response: HealthSyncResponse = try await APIClient.sendJSON(
+                    "/health/sync",
+                    body: ["burns": burns],
+                    as: HealthSyncResponse.self,
+                    timeout: 60
+                )
+                syncedCount = response.synced
+            }
             isAuthorized = true
         } catch {
             print("Workout sync error: \(error)")
@@ -930,210 +959,16 @@ final class HealthKitService {
         }
     }
 
-    /// After a Health workout syncs into `burns`, look for an open planned workout
-    /// on the same logical day with a matching type and flag it for the user to
-    /// confirm.
-    ///
-    /// Matching precedence (highest → lowest):
-    ///   1. plannedTime window: if ANY candidate has a "HH:MM" plannedTime, pick
-    ///      the one with the smallest |startDate − plannedTime| within ±2 hours.
-    ///   2. Closest estimatedDurationMin fallback: used when no candidate has a
-    ///      plannedTime (Phase-1 behaviour, preserved for back-compat).
-    ///   3. First candidate: when no duration info is present either.
-    ///
-    /// plannedTime is parsed DST-safely via an explicit Calendar/DateComponents
-    /// anchored to the workout's start-day — no actor-isolated `.current` hazard
-    /// because `Calendar.current` is read in a nonisolated closure that captures
-    /// the already-computed `startDate`.
-    private func suggestMatch(userId: String, workout: HKWorkout, burnId: String) async {
-        guard let plannedType = Self.plannedType(for: workout.workoutActivityType) else { return }
-        let dateKey = Self.dayFormatter.string(from: workout.startDate)
-
-        do {
-            let matches = try await db.collection("planned_workouts")
-                .whereField("userId", isEqualTo: userId)
-                .whereField("date", isEqualTo: dateKey)
-                .whereField("type", isEqualTo: plannedType.rawValue)
-                .whereField("status", isEqualTo: PlannedWorkoutStatus.planned.rawValue)
-                .getDocuments()
-
-            // A plan is "available" only when both matchedBurnId and suggestedBurnId are
-            // absent or empty.  A non-nil, non-empty value in either field means another
-            // burn has already claimed (or been suggested for) this plan → skip it.
-            func isAvailable(_ data: [String: Any]) -> Bool {
-                let matched   = data["matchedBurnId"]   as? String
-                let suggested = data["suggestedBurnId"] as? String
-                let matchedTaken   = matched   != nil && !matched!.isEmpty
-                let suggestedTaken = suggested != nil && !suggested!.isEmpty
-                return !matchedTaken && !suggestedTaken
-            }
-
-            let candidates = matches.documents.filter { isAvailable($0.data()) }
-            guard !candidates.isEmpty else { return }
-
-            // ─── Phase 1: plannedTime time-window matching ───────────────────────────
-            // Parse "HH:MM" from the raw Firestore dict into a Date on the workout's
-            // start-day using an explicit Calendar + DateComponents. This avoids any
-            // actor-isolated Calendar.current hazard in a nonisolated/Sendable closure.
-            let workoutStart = workout.startDate
-            let twoHours: TimeInterval = 2 * 3600
-
-            func parsePlannedTime(_ timeString: String, onDayOf anchorDate: Date) -> Date? {
-                let parts = timeString.split(separator: ":")
-                guard parts.count == 2,
-                      let hour = Int(parts[0]),
-                      let minute = Int(parts[1]),
-                      hour >= 0, hour <= 23,
-                      minute >= 0, minute <= 59
-                else { return nil }
-
-                // Use a static, tz-aware calendar to anchor to the workout's start-day.
-                // Calendar.current is value-typed and safe to access from any context.
-                var cal = Calendar(identifier: .gregorian)
-                cal.timeZone = .current
-                var comps = cal.dateComponents([.year, .month, .day], from: anchorDate)
-                comps.hour = hour
-                comps.minute = minute
-                comps.second = 0
-                return cal.date(from: comps)
-            }
-
-            // Candidates that carry a parseable plannedTime.
-            let withPlannedTime: [(QueryDocumentSnapshot, Date)] = candidates.compactMap { doc in
-                guard let timeStr = doc.data()["plannedTime"] as? String,
-                      let planned = parsePlannedTime(timeStr, onDayOf: workoutStart)
-                else { return nil }
-                return (doc, planned)
-            }
-
-            let chosen: QueryDocumentSnapshot
-
-            if !withPlannedTime.isEmpty {
-                // Prefer the candidate within ±2h with the smallest absolute offset.
-                let inWindow = withPlannedTime.filter { abs($0.1.timeIntervalSince(workoutStart)) <= twoHours }
-                if let best = (inWindow.isEmpty ? withPlannedTime : inWindow)
-                    .min(by: { abs($0.1.timeIntervalSince(workoutStart)) < abs($1.1.timeIntervalSince(workoutStart)) }) {
-                    chosen = best.0
-                } else {
-                    chosen = candidates[0]
-                }
-            } else {
-                // ─── Phase 2 fallback: closest estimatedDurationMin ──────────────────
-                let actualMinutes = Int((workout.duration / 60).rounded())
-                let withDuration = candidates.filter { $0.data()["estimatedDurationMin"] is Int ||
-                                                        $0.data()["estimatedDurationMin"] is Double }
-                if withDuration.isEmpty {
-                    chosen = candidates[0]
-                } else {
-                    chosen = withDuration.min(by: {
-                        let a = ($0.data()["estimatedDurationMin"] as? Double) ??
-                                Double(($0.data()["estimatedDurationMin"] as? Int) ?? 0)
-                        let b = ($1.data()["estimatedDurationMin"] as? Double) ??
-                                Double(($1.data()["estimatedDurationMin"] as? Int) ?? 0)
-                        return abs(a - Double(actualMinutes)) < abs(b - Double(actualMinutes))
-                    }) ?? candidates[0]
-                }
-            }
-
-            try await chosen.reference.updateData(["suggestedBurnId": burnId])
-        } catch {
-            print("Suggest-match error: \(error.localizedDescription)")
-        }
-    }
-
-    // MARK: - Back-Attach Strength Session
-
-    /// After a new "Strength Training" healthkit burn is written to Firestore, attempt to
-    /// link it to a recent, unlinked strength_sessions doc for the same user.
-    ///
-    /// Strategy (R7, R12, R13):
-    ///   - Query strength_sessions by userId over a 3-day window (ordered date desc).
-    ///   - Client-side filter: skip docs that already have a non-empty appleBurnId (R13 —
-    ///     no Firestore query on the absent field; single-claim guard).
-    ///   - Match on TIMESTAMP: createdAt within ±4 hours of the burn's workout startDate (R7).
-    ///   - Pick the closest-in-time unclaimed session; updateData(["appleBurnId": burnId])
-    ///     — merge semantics keep existing fields intact, userId is preserved (R1).
-    ///   - No-op gracefully when no match is found.
-    private func backAttachStrengthSession(userId: String, workout: HKWorkout, burnId: String) async {
-        // Compute a YYYY-MM-DD cutoff 3 days before the workout start date.
-        guard let threeDaysAgo = Calendar.current.date(byAdding: .day, value: -3, to: workout.startDate) else { return }
-        let cutoff = Self.dayFormatter.string(from: threeDaysAgo)
-
-        do {
-            let snapshot = try await db.collection("strength_sessions")
-                .whereField("userId", isEqualTo: userId)
-                .whereField("date", isGreaterThanOrEqualTo: cutoff)
-                .order(by: "date", descending: true)
-                .getDocuments()
-
-            let burnStart = workout.startDate
-            let fourHours: TimeInterval = 4 * 3600
-            let isoFormatter = Self.isoFormatter
-
-            // Client-side: drop any doc that already has a non-empty appleBurnId (single-claim, R12/R13).
-            // Then keep only those whose createdAt timestamp is within ±4h of the burn's start (R7).
-            let candidates: [(QueryDocumentSnapshot, TimeInterval)] = snapshot.documents.compactMap { doc in
-                let data = doc.data()
-
-                // Single-claim guard: skip already-attached sessions.
-                if let existing = data["appleBurnId"] as? String, !existing.isEmpty {
-                    return nil
-                }
-
-                // Timestamp window: parse createdAt ISO string → Date → |delta| ≤ 4h.
-                guard let createdAtStr = data["createdAt"] as? String,
-                      let createdAt = isoFormatter.date(from: createdAtStr) else {
-                    return nil
-                }
-
-                let delta = abs(createdAt.timeIntervalSince(burnStart))
-                guard delta <= fourHours else { return nil }
-
-                return (doc, delta)
-            }
-
-            guard !candidates.isEmpty else { return }
-
-            // Pick the session closest in time to the burn.
-            guard let best = candidates.min(by: { $0.1 < $1.1 }) else { return }
-
-            try await best.0.reference.updateData(["appleBurnId": burnId])
-        } catch {
-            print("Back-attach strength session error: \(error.localizedDescription)")
-        }
-    }
-
     // MARK: - Disconnect (remove HealthKit-sourced data)
 
     func disconnect(userId: String) async {
         do {
-            let burns = try await db.collection("burns")
-                .whereField("userId", isEqualTo: userId)
-                .whereField("source", isEqualTo: "healthkit")
-                .getDocuments()
-            for doc in burns.documents { try await doc.reference.delete() }
+            try await APIClient.delete("/health")
 
-            let metrics = try await db.collection("body_metrics")
-                .whereField("userId", isEqualTo: userId)
-                .whereField("source", isEqualTo: "healthkit")
-                .getDocuments()
-            for doc in metrics.documents { try await doc.reference.delete() }
-
-            // Note: daily_health rollups are intentionally preserved on disconnect
-            // (mirroring daily_budgets/daily_summaries) so historical view stays intact.
-
-            try await db.collection("user_settings").document(userId).setData([
-                "latestWeightKg": FieldValue.delete(),
-                "latestBodyFatPct": FieldValue.delete(),
-                "latestLeanMassKg": FieldValue.delete(),
-                "heightCm": FieldValue.delete(),
-                "age": FieldValue.delete(),
-                "biologicalSex": FieldValue.delete(),
-                "bodyMetricsUpdatedAt": FieldValue.delete(),
-                "budgetSource": "manual",
-            ], merge: true)
-
+            hasRequestedAccess = false
             isAuthorized = false
+            UserDefaults.standard.set(false, forKey: Self.authorizationRequestedKey)
+            UserDefaults.standard.set(true, forKey: Self.explicitlyDisconnectedKey)
             todaySteps = 0
             todayActiveCalories = 0
             todayBasalCalories = 0
@@ -1151,3 +986,9 @@ final class HealthKitService {
         }
     }
 }
+
+private struct HealthSyncResponse: Decodable {
+    let synced: Int
+}
+
+private struct HealthSettingsResponse: Decodable {}

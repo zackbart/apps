@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 @Observable @MainActor
 final class StepsService {
@@ -8,16 +7,12 @@ final class StepsService {
     var isLoading = false
     var error: String?
 
-    private var db: Firestore { Firestore.firestore() }
-
     func loadSteps(userId: String) async {
         isLoading = true
         do {
-            let doc = try await db.collection("user_settings").document(userId).getDocument()
-            if doc.exists, let data = doc.data() {
-                dailySteps = data["dailySteps"] as? Int ?? 0
-                dailyStepCalories = data["dailyStepCalories"] as? Int ?? 0
-            }
+            let value = try await APIClient.get("/settings/steps", as: StepSettings?.self)
+            dailySteps = value?.steps ?? 0
+            dailyStepCalories = value?.calories ?? 0
         } catch {
             print("Load steps error: \(error)")
             self.error = "Unable to load your step goal. Please try again."
@@ -32,16 +27,10 @@ final class StepsService {
             return
         }
 
-        let calories = CalorieCalculator.stepsToCalories(steps)
-
         do {
-            try await db.collection("user_settings").document(userId).setData([
-                "dailySteps": steps,
-                "dailyStepCalories": calories,
-            ], merge: true)
-
-            dailySteps = steps
-            dailyStepCalories = calories
+            let value: StepSettings = try await APIClient.sendJSON("/settings/steps", body: ["steps": steps], as: StepSettings.self)
+            dailySteps = value.steps
+            dailyStepCalories = value.calories
         } catch {
             print("Save steps error: \(error)")
             self.error = "Unable to save your step goal. Please try again."
@@ -61,4 +50,9 @@ final class StepsService {
     func totalBudget(activityCalories: Int) -> Int {
         max(dailyStepCalories, CalorieCalculator.baseBMR + activityCalories)
     }
+}
+
+private struct StepSettings: Decodable {
+    let steps: Int
+    let calories: Int
 }

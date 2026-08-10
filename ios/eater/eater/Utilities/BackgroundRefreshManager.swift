@@ -1,7 +1,6 @@
 import Foundation
 import BackgroundTasks
 import FirebaseAuth
-import FirebaseFirestore
 import WidgetKit
 
 enum BackgroundRefreshManager {
@@ -42,92 +41,47 @@ enum BackgroundRefreshManager {
     }
 
     private static func refreshWidgetData(userId: String) async {
-        let db = Firestore.firestore()
-        let (start, end) = DayBoundary.todayQueryRange()
-
-        // Fetch today's meals
-        var totalCalories = 0
-        var totalProtein = 0
-        var totalCarbs = 0
-        var totalFat = 0
-
         do {
-            let mealSnapshot = try await db.collection("meals")
-                .whereField("userId", isEqualTo: userId)
-                .whereField("createdAt", isGreaterThanOrEqualTo: start)
-                .whereField("createdAt", isLessThan: end)
-                .getDocuments()
+            async let mealRequest = APIClient.get("/meals/today", as: WidgetMealSummary.self)
+            async let budgetRequest = APIClient.get("/budget/today", as: WidgetBudget.self)
+            async let settingsRequest = APIClient.get("/settings", as: WidgetSettings.self)
+            let (meals, budget, settings) = try await (mealRequest, budgetRequest, settingsRequest)
 
-            for doc in mealSnapshot.documents {
-                let data = doc.data()
-                totalCalories += (data["calories"] as? Int) ?? 0
-                totalProtein += (data["proteinG"] as? Int) ?? 0
-                totalCarbs += (data["carbsG"] as? Int) ?? 0
-                totalFat += (data["fatG"] as? Int) ?? 0
-            }
+            WidgetDataManager.update(
+                consumed: meals.calories,
+                budget: budget.budget,
+                proteinG: meals.proteinG,
+                carbsG: meals.carbsG,
+                fatG: meals.fatG,
+                goalMode: settings.macroGoalMode ?? "none",
+                proteinGoalG: settings.proteinGoalG,
+                carbsGoalG: settings.carbsGoalG,
+                fatGoalG: settings.fatGoalG,
+                proteinRatio: settings.proteinRatio,
+                carbsRatio: settings.carbsRatio,
+                fatRatio: settings.fatRatio
+            )
         } catch {
-            // If Firestore read fails, just complete without updating
             return
         }
-
-        // Fetch today's budget
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        dateFormatter.timeZone = .current
-        let dateKey = dateFormatter.string(from: Date())
-
-        var budget = 0
-        do {
-            let budgetDoc = try await db.collection("daily_budgets")
-                .document("\(userId)_\(dateKey)")
-                .getDocument()
-            if budgetDoc.exists {
-                budget = (budgetDoc.data()?["budget"] as? Int) ?? 0
-            }
-        } catch {
-            // Continue with 0 budget
-        }
-
-        // Fetch macro goals
-        var goalMode = "none"
-        var proteinGoalG: Int?
-        var carbsGoalG: Int?
-        var fatGoalG: Int?
-        var proteinRatio: Int?
-        var carbsRatio: Int?
-        var fatRatio: Int?
-
-        do {
-            let settingsDoc = try await db.collection("user_settings")
-                .document(userId)
-                .getDocument()
-            if let data = settingsDoc.data() {
-                goalMode = (data["macroGoalMode"] as? String) ?? "none"
-                proteinGoalG = data["proteinGoalG"] as? Int
-                carbsGoalG = data["carbsGoalG"] as? Int
-                fatGoalG = data["fatGoalG"] as? Int
-                proteinRatio = data["proteinRatio"] as? Int
-                carbsRatio = data["carbsRatio"] as? Int
-                fatRatio = data["fatRatio"] as? Int
-            }
-        } catch {
-            // Continue with defaults
-        }
-
-        // Update widget
-        WidgetDataManager.update(
-            consumed: totalCalories,
-            budget: budget,
-            proteinG: totalProtein,
-            carbsG: totalCarbs,
-            fatG: totalFat,
-            goalMode: goalMode,
-            proteinGoalG: proteinGoalG,
-            carbsGoalG: carbsGoalG,
-            fatGoalG: fatGoalG,
-            proteinRatio: proteinRatio,
-            carbsRatio: carbsRatio,
-            fatRatio: fatRatio
-        )
     }
+}
+
+private nonisolated struct WidgetMealSummary: Decodable {
+    let calories: Int
+    let proteinG: Int
+    let carbsG: Int
+    let fatG: Int
+}
+
+private nonisolated struct WidgetBudget: Decodable { let budget: Int }
+
+private nonisolated struct WidgetSettings: Decodable {
+    let macroGoalMode: String?
+    let proteinGoalG: Int?
+    let carbsGoalG: Int?
+    let fatGoalG: Int?
+    let proteinRatio: Int?
+    let carbsRatio: Int?
+    let fatRatio: Int?
 }

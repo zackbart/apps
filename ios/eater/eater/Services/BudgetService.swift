@@ -1,13 +1,11 @@
 import Foundation
-import FirebaseFirestore
 
 @Observable @MainActor
 final class BudgetService {
     /// Cached daily budgets keyed by date string "yyyy-MM-dd"
     var dailyBudgets: [String: Int] = [:]
 
-    private var db: Firestore { Firestore.firestore() }
-    private var listener: ListenerRegistration?
+    private var refreshTask: Task<Void, Never>?
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -18,24 +16,23 @@ final class BudgetService {
 
     // MARK: - Save Today's Budget
 
-    /// Saves the current day's calorie budget to Firestore.
+    /// Saves the current day's calorie budget through the Worker.
     /// Called whenever HealthKit data refreshes or steps budget is recalculated.
     func saveTodayBudget(_ budget: Int, userId: String) async {
         guard budget > 0 else { return }
 
         let dateKey = Self.dateFormatter.string(from: Date())
-        let docId = "\(userId)_\(dateKey)"
-
         // Skip write if we already have this value cached
         if dailyBudgets[dateKey] == budget { return }
 
         do {
-            try await db.collection("daily_budgets").document(docId).setData([
-                "userId": userId,
-                "date": dateKey,
-                "budget": budget,
-                "updatedAt": ISO8601DateFormatter().string(from: Date()),
-            ], merge: true)
+            let _: SyncResponse = try await APIClient.sendJSON("/health/sync", body: [
+                "dailyBudgets": [[
+                    "date": dateKey,
+                    "budget": budget,
+                    "updatedAt": ISO8601DateFormatter().string(from: Date()),
+                ]]
+            ], as: SyncResponse.self)
 
             dailyBudgets[dateKey] = budget
         } catch {
@@ -44,31 +41,30 @@ final class BudgetService {
         }
     }
 
-    // MARK: - Listen to Budgets
+    // MARK: - Refresh Budgets
 
     func listenToBudgets(userId: String) {
-        listener?.remove()
-        listener = db.collection("daily_budgets")
-            .whereField("userId", isEqualTo: userId)
-            .addSnapshotListener { [weak self] snapshot, error in
-                Task { @MainActor in
-                    guard let self, let snapshot, error == nil else { return }
-                    var budgets: [String: Int] = [:]
-                    for doc in snapshot.documents {
-                        let data = doc.data()
-                        if let date = data["date"] as? String,
-                           let budget = data["budget"] as? Int {
-                            budgets[date] = budget
-                        }
-                    }
-                    self.dailyBudgets = budgets
-                }
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(for: .seconds(60))
             }
+        }
     }
 
     func stopListening() {
-        listener?.remove()
-        listener = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
+    func refresh() async {
+        do {
+            let values = try await APIClient.get("/budgets?limit=5000", as: [DailyBudgetResponse].self)
+            dailyBudgets = Dictionary(uniqueKeysWithValues: values.map { ($0.date, $0.budget) })
+        } catch {
+            print("Budget refresh error: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Lookup
@@ -78,4 +74,13 @@ final class BudgetService {
         let dateKey = Self.dateFormatter.string(from: date)
         return dailyBudgets[dateKey]
     }
+}
+
+private struct DailyBudgetResponse: Decodable {
+    let date: String
+    let budget: Int
+}
+
+private struct SyncResponse: Decodable {
+    let synced: Int
 }

@@ -75,16 +75,16 @@ Eater is focused by design. Its value is doing *less* friction than other tracke
 ### Platform scope
 
 - **Primary platform:** iOS — the native app is the daily driver for photo capture, meal logging, workout planning, and live set-logging. HealthKit-driven features live exclusively here.
-- **AI connector (MCP):** Claude.ai connectors can read nutrition and activity history, and can plan workouts on the user's behalf (runs with targets, lift sessions with exercises and sets). Live set-logging is iOS-only.
-- **No web front-end:** The standalone web app is retired. The only web surface in the MCP service is the OAuth consent page (`/oauth/consent`), served same-origin with the OAuth endpoints it calls.
+- **No AI connector or MCP:** Eater is a personal iOS app. It does not expose nutrition or workout data to external AI clients.
+- **No web front-end:** The standalone web app is retired. HealthKit keeps the daily experience native.
 
 ## Constraints
 
 Real-world limits shaping every decision. If these change, the calculus changes.
 
 - **Team:** Solo maintainer, built as a nights-and-weekends side project. Favor simple, low-maintenance solutions over anything that assumes a team or ops function.
-- **Money — infra:** Firebase Spark (free) tier. No native Firestore TTL, limited quotas, no paid infrastructure budget. This already shapes patterns like the MCP OAuth store's opportunistic cleanup sweep.
-- **Money — AI:** Every meal analysis costs Anthropic API money out of pocket. A real budget line that constrains model choice and any accuracy work (e.g., tiered escalation, extra calls).
+- **Money — infra:** Keep Cloudflare Worker and D1 usage simple and inexpensive. Avoid infrastructure that assumes an operations team.
+- **Money — AI:** Every meal analysis uses paid Cloudflare AI Gateway credits. Cost constrains model choice and accuracy work such as tiered escalation and extra calls.
 - **Tech:** Locked to the Apple ecosystem. HealthKit and Apple sign-in are load-bearing; there is no Android target, deliberately.
 
 ## Principles

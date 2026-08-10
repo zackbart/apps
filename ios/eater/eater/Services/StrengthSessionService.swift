@@ -1,13 +1,11 @@
 import Foundation
-import FirebaseFirestore
 
 @Observable @MainActor
 final class StrengthSessionService {
     var sessions: [StrengthSession] = []
     var error: String?
 
-    private var db: Firestore { Firestore.firestore() }
-    nonisolated(unsafe) private var listener: ListenerRegistration?
+    private var refreshTask: Task<Void, Never>?
 
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -21,30 +19,27 @@ final class StrengthSessionService {
     // MARK: - Listening
 
     func listen(userId: String) {
-        listener?.remove()
-        let cutoff = Calendar.current.date(byAdding: .day, value: -120, to: Date()) ?? Date()
-        let cutoffString = Self.dayFormatter.string(from: cutoff)
-        listener = db.collection("strength_sessions")
-            .whereField("userId", isEqualTo: userId)
-            .whereField("date", isGreaterThanOrEqualTo: cutoffString)
-            .order(by: "date", descending: true)
-            .addSnapshotListener { [weak self] snapshot, error in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if let error {
-                        print("StrengthSessionService listener error: \(error.localizedDescription)")
-                        self.error = "Couldn't load strength sessions."
-                        return
-                    }
-                    guard let snapshot else { return }
-                    self.sessions = snapshot.documents.compactMap { try? $0.data(as: StrengthSession.self) }
-                }
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(for: .seconds(30))
             }
+        }
     }
 
     func stopListening() {
-        listener?.remove()
-        listener = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
+    func refresh() async {
+        do {
+            sessions = try await APIClient.get("/strength-sessions?limit=5000", as: [StrengthSession].self)
+        } catch {
+            print("StrengthSessionService refresh error: \(error.localizedDescription)")
+            self.error = "Couldn't load strength sessions."
+        }
     }
 
     // MARK: - Mutations
@@ -55,8 +50,12 @@ final class StrengthSessionService {
     @discardableResult
     func finish(_ session: StrengthSession) async -> String? {
         do {
-            let ref = try db.collection("strength_sessions").addDocument(from: session)
-            return ref.documentID
+            let id = UUID().uuidString.lowercased()
+            var saved = session
+            saved.id = id
+            let _: StrengthSession = try await APIClient.send("/strength-sessions/\(id)", method: "PUT", body: saved)
+            await refresh()
+            return id
         } catch {
             print("StrengthSessionService finish error: \(error.localizedDescription)")
             self.error = "Couldn't save your session. Please try again."

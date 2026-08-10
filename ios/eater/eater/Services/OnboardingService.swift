@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 @Observable @MainActor
 final class OnboardingService {
@@ -7,18 +6,12 @@ final class OnboardingService {
     var isLoading = true  // CRITICAL: starts TRUE to prevent flash of OnboardingView for returning users
     var error: String?
 
-    private var db: Firestore { Firestore.firestore() }
-
-    /// Load the onboarding flag from Firestore user_settings/{userId}
+    /// Load the onboarding flag from the Worker.
     func loadOnboardingStatus(userId: String) async {
         isLoading = true
         do {
-            let doc = try await db.collection("user_settings").document(userId).getDocument()
-            if doc.exists, let data = doc.data() {
-                hasSeenOnboarding = (data["hasSeenOnboarding"] as? Bool) ?? false
-            } else {
-                hasSeenOnboarding = false
-            }
+            let value = try await APIClient.get("/settings", as: OnboardingSettings.self)
+            hasSeenOnboarding = value.hasSeenOnboarding ?? false
         } catch {
             // On error, default to not showing onboarding (don't block the user)
             hasSeenOnboarding = true
@@ -28,14 +21,12 @@ final class OnboardingService {
         isLoading = false
     }
 
-    /// Mark onboarding as complete in Firestore
+    /// Mark onboarding as complete through the Worker.
     func markOnboardingComplete(userId: String) async {
         // Set optimistically first so the UI transitions immediately
         hasSeenOnboarding = true
         do {
-            try await db.collection("user_settings").document(userId).setData([
-                "hasSeenOnboarding": true,
-            ], merge: true)
+            let _: OnboardingSettings = try await APIClient.sendJSON("/settings", method: "PATCH", body: ["hasSeenOnboarding": true], as: OnboardingSettings.self)
         } catch {
             // Write failed, but we've already set the flag optimistically.
             // Worst case: onboarding re-shows on next launch. Acceptable UX.
@@ -50,4 +41,8 @@ final class OnboardingService {
         isLoading = true
         error = nil
     }
+}
+
+private struct OnboardingSettings: Decodable {
+    let hasSeenOnboarding: Bool?
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct CameraView: View {
     @Binding var imageData: Data?
@@ -8,8 +9,19 @@ struct CameraView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            CameraRepresentable(imageData: $imageData, dismiss: dismiss)
-                .ignoresSafeArea()
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                CameraRepresentable(imageData: $imageData, dismiss: dismiss)
+                    .ignoresSafeArea()
+            } else {
+                ContentUnavailableView {
+                    Label("Camera Unavailable", systemImage: "camera.fill")
+                } description: {
+                    Text("Use a device with a camera or choose a photo from your library.")
+                } actions: {
+                    Button("Close") { dismiss() }
+                }
+                .foregroundStyle(.white)
+            }
         }
     }
 }

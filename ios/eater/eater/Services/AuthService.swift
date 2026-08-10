@@ -23,6 +23,20 @@ final class AuthService {
                 self?.isLoading = false
             }
         }
+
+        #if DEBUG
+        if let customToken = ProcessInfo.processInfo.environment["EATER_TEST_FIREBASE_CUSTOM_TOKEN"],
+           !customToken.isEmpty {
+            Task {
+                do {
+                    _ = try await Auth.auth().signIn(withCustomToken: customToken)
+                } catch {
+                    self.error = "Test sign-in failed: \(error.localizedDescription)"
+                    self.isLoading = false
+                }
+            }
+        }
+        #endif
     }
 
     deinit {

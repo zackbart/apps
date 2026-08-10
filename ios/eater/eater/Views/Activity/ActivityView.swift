@@ -1,5 +1,4 @@
 import SwiftUI
-import FirebaseFirestore
 
 struct SettingsView: View {
     @Environment(AuthService.self) private var auth
@@ -54,7 +53,7 @@ struct SettingsView: View {
                 await loadName()
                 loadMacroGoalInputs()
                 if healthKit.isAvailable {
-                    healthKit.checkAuthorizationStatus()
+                    await healthKit.refreshAuthorizationState()
                     await healthKit.fetchTodaySummary()
                 }
             }
@@ -398,6 +397,7 @@ struct SettingsView: View {
                             await healthKit.fetchTodaySummary()
                             await healthKit.syncDailyHealth(userId: userId, lastNDays: 14)
                             await healthKit.syncBodyMetrics(userId: userId, lastNDays: 30)
+                            await healthKit.syncConnectionStatus(userId: userId)
                         }
                     } label: {
                         if healthKit.isSyncing {
@@ -425,6 +425,7 @@ struct SettingsView: View {
                     Task {
                         await healthKit.requestAuthorization()
                         if healthKit.isAuthorized, let userId = auth.userId {
+                            await healthKit.syncConnectionStatus(userId: userId)
                             await healthKit.syncWorkouts(userId: userId)
                             await healthKit.syncDailyHealth(userId: userId, lastNDays: 30)
                             await healthKit.syncBodyMetrics(userId: userId, lastNDays: 90)
@@ -547,10 +548,9 @@ struct SettingsView: View {
     // MARK: - Actions
 
     private func loadName() async {
-        guard let userId = auth.userId else { return }
-        let db = Firestore.firestore()
-        if let doc = try? await db.collection("user_settings").document(userId).getDocument(),
-           let name = doc.data()?["displayName"] as? String {
+        guard auth.userId != nil else { return }
+        if let settings = try? await APIClient.get("/settings", as: SettingsNameResponse.self),
+           let name = settings.displayName {
             displayName = name
         } else {
             displayName = auth.displayName
@@ -558,15 +558,17 @@ struct SettingsView: View {
     }
 
     private func saveName() async {
-        guard let userId = auth.userId else { return }
+        guard auth.userId != nil else { return }
         let trimmed = displayName.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
         isSavingName = true
-        let db = Firestore.firestore()
-        try? await db.collection("user_settings").document(userId).setData([
-            "displayName": trimmed,
-        ], merge: true)
+        let _: SettingsNameResponse? = try? await APIClient.sendJSON(
+            "/settings",
+            method: "PATCH",
+            body: ["displayName": trimmed],
+            as: SettingsNameResponse.self
+        )
         isSavingName = false
         savedName = true
         Task {
@@ -628,6 +630,10 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+private struct SettingsNameResponse: Decodable {
+    let displayName: String?
 }
 
 #Preview("HealthKit Connected") {

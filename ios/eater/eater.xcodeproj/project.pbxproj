@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		D89ABA272F71BBD2000A060B /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = D89ABA262F71BBD2000A060B /* FirebaseAuth */; };
-		D89ABA292F71BBD2000A060B /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = D89ABA282F71BBD2000A060B /* FirebaseFirestore */; };
 		D89ABA2C2F71BC00000A060B /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = D89ABA2B2F71BC00000A060B /* GoogleSignIn */; };
 		D89ABA2E2F71BC00000A060B /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = D89ABA2D2F71BC00000A060B /* GoogleSignInSwift */; };
 		D8CA100E2FA9A00E000A060B /* CalorieWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D8CA10012FA9A001000A060B /* CalorieWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -87,7 +86,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				D89ABA272F71BBD2000A060B /* FirebaseAuth in Frameworks */,
-				D89ABA292F71BBD2000A060B /* FirebaseFirestore in Frameworks */,
 				D89ABA2C2F71BC00000A060B /* GoogleSignIn in Frameworks */,
 				D89ABA2E2F71BC00000A060B /* GoogleSignInSwift in Frameworks */,
 			);
@@ -146,7 +144,6 @@
 			name = eater;
 			packageProductDependencies = (
 				D89ABA262F71BBD2000A060B /* FirebaseAuth */,
-				D89ABA282F71BBD2000A060B /* FirebaseFirestore */,
 				D89ABA2B2F71BC00000A060B /* GoogleSignIn */,
 				D89ABA2D2F71BC00000A060B /* GoogleSignInSwift */,
 			);
@@ -568,11 +565,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = D89ABA252F71BBD2000A060B /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAuth;
-		};
-		D89ABA282F71BBD2000A060B /* FirebaseFirestore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = D89ABA252F71BBD2000A060B /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseFirestore;
 		};
 		D89ABA2B2F71BC00000A060B /* GoogleSignIn */ = {
 			isa = XCSwiftPackageProductDependency;
