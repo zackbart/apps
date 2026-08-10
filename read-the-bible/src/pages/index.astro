@@ -166,10 +166,12 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       other end, so the reading receding says "still here, underneath". */}
   <Sheet id="day-sheet" label="Today’s chapters" title="Today’s reading" metaId="day-sheet-meta" recede>
     <div id="day-list"></div>
+    <div slot="foot" class="sheet-foot">
+      <button class="action" id="day-sheet-done" type="button">Done</button>
+    </div>
   </Sheet>
 
   <Sheet id="audio-sheet" label="Choose a chapter to listen to" title="Today’s chapters" metaId="audio-sheet-meta">
-    <button slot="title-action" class="sheet-done" id="audio-sheet-done" type="button">Done</button>
     <ol class="audio-queue" id="audio-queue"></ol>
     <section class="offline-audio" id="offline-audio" aria-labelledby="offline-audio-title" data-state="unavailable">
       <div class="offline-audio-head">
@@ -186,6 +188,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         <button class="text-button" id="offline-audio-secondary" type="button" hidden>Cancel</button>
       </div>
     </section>
+    <div slot="foot" class="sheet-foot">
+      <button class="action" id="audio-sheet-done" type="button">Done</button>
+    </div>
   </Sheet>
 
   <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
@@ -200,21 +205,20 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       <button class="place-arrow" id="place-forward" type="button" aria-label="Move one day forward">→</button>
     </div>
     <p class="place-boundary" id="place-boundary"></p>
-    <p class="profile-message" id="place-message" aria-live="polite"></p>
-    <div slot="foot" class="sheet-foot sheet-foot--stack">
+    <div slot="foot" class="sheet-foot">
+      <p class="profile-message" id="place-message" aria-live="polite"></p>
       <button class="action" id="place-save" type="button" disabled>No change</button>
       <button class="text-button" id="place-cancel" type="button">Cancel</button>
     </div>
   </Sheet>
 
-  <Sheet id="offline-sheet" label="Download this Bible version">
-    <h2 class="step-title">Read without a connection</h2>
+  <Sheet id="offline-sheet" label="Download this Bible version" title="Read without a connection">
     <p class="offline-offer-copy" id="offline-offer-copy"></p>
     <div class="offline-meter" id="offline-offer-meter" hidden>
       <span id="offline-offer-fill"></span>
     </div>
-    <p class="profile-message" id="offline-offer-message" aria-live="polite"></p>
-    <div slot="foot" class="sheet-foot sheet-foot--stack">
+    <div slot="foot" class="sheet-foot">
+      <p class="profile-message" id="offline-offer-message" aria-live="polite"></p>
       <button class="action" id="offline-offer-action" type="button">Download version</button>
       <button class="text-button" id="offline-offer-dismiss" type="button">Not now</button>
     </div>
@@ -402,6 +406,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   } });
 
   byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
+  byId<HTMLButtonElement>("day-sheet-done").addEventListener("click", () => daySheet?.close());
 
   const renderDayList = (): void => {
     const plan = visiblePayload?.plan;

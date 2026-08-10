@@ -145,19 +145,20 @@ const paint = (): void => {
   frame = 0;
   const y = scrollY;
 
+  // A sheet is up: the page behind it is pinned (sheet.ts) and not being read.
+  // Nothing here is measurable while it is — a pinned body takes the document
+  // out of flow, so scrollY reads 0 and the page has no scroll height — and
+  // chrome that slides while a modal is open reads as a glitch either way. The
+  // unpin restores the scroll position, which fires this again with real
+  // numbers.
+  if (document.querySelector('.sheet-root[data-state="open"]')) return;
+
   if (progress) {
     const max = document.documentElement.scrollHeight - innerHeight;
     progress.style.width = `${max > 0 ? Math.min(100, (y / max) * 100) : 0}%`;
   }
 
   topbar?.toggleAttribute("data-scrolled", y > 2);
-
-  // A sheet is up: the page behind it is not being read, and chrome that
-  // slides while a modal is open reads as a glitch.
-  if (document.querySelector('.sheet-root[data-state="open"]')) {
-    last = y;
-    return;
-  }
 
   if (y > last + THRESHOLD && y > HIDE_AFTER) {
     topbar?.setAttribute("data-hidden", "");

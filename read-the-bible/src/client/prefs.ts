@@ -35,6 +35,8 @@ const sheet = createSheet("type-sheet", {
 // reader's own place, which no canned verse in the sheet could be.
 sheet?.setDim("light");
 
+document.getElementById("prefs-done")?.addEventListener("click", () => sheet?.close());
+
 toggle?.addEventListener("click", () => {
   if (!sheet) return;
   if (sheet.isOpen()) {

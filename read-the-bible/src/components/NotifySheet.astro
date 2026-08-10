@@ -6,12 +6,11 @@
 // Logic lives in src/client/notify.ts.
 import Sheet from "./Sheet.astro";
 ---
-<Sheet id="notify-sheet" label="Daily reminder">
-  <h2 class="sheet-eyebrow">Tomorrow morning</h2>
+<Sheet id="notify-sheet" label="Daily reminder" title="Tomorrow morning">
   <p id="notify-copy">Want tomorrow’s reading to knock? One notification a day, at your delivery time, and nothing else — ever.</p>
-  <div class="sheet-actions">
-    <button class="text-button" id="notify-dismiss" type="button">Not now</button>
+  <div class="sheet-foot" slot="foot">
     <button class="action" id="notify-action" type="button">Yes, remind me</button>
+    <button class="text-button" id="notify-dismiss" type="button">Not now</button>
   </div>
 </Sheet>
 

@@ -17,6 +17,48 @@ const CLOSE_DURATION = 360;
 
 const reducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// ---------------------------------------------------------------------------
+// Holding the page still
+// ---------------------------------------------------------------------------
+// A sheet is modal, so the page under it does not move. `overscroll-behavior`
+// on the scrolling part of the sheet was the whole defence before this, and it
+// only ever answered for touches that began inside something already
+// scrollable — a finger on the title, on the foot, on a sheet short enough not
+// to scroll, or dragging the panel down, all went through to the document and
+// took the reading with them.
+//
+// The body is pinned rather than `overflow:hidden` on the root, because iOS
+// Safari ignores the latter. Ref-counted: two sheets have never been open at
+// once, but the reading page has enough of them that "never" is not worth
+// betting the scroll position on.
+let lockDepth = 0;
+let lockedAt = 0;
+
+const lockPage = (): void => {
+  if (lockDepth++ > 0) return;
+  lockedAt = window.scrollY;
+  const style = document.body.style;
+  style.position = "fixed";
+  style.top = `${-lockedAt}px`;
+  style.left = "0";
+  style.right = "0";
+  style.width = "100%";
+};
+
+const unlockPage = (): void => {
+  if (lockDepth === 0 || --lockDepth > 0) return;
+  const style = document.body.style;
+  style.position = "";
+  style.top = "";
+  style.left = "";
+  style.right = "";
+  style.width = "";
+  // Instant, and before the sheet has finished going down: the page has to be
+  // back where it was by the time it is visible again, or the descent uncovers
+  // the top of the reading instead of the line someone left off on.
+  window.scrollTo({ top: lockedAt, left: 0, behavior: "instant" });
+};
+
 export type SheetOptions = {
   /** Runs whenever the sheet closes, however it was closed. */
   onClose?: (reason: SheetCloseReason) => void;
@@ -34,6 +76,15 @@ export type Sheet = {
   setSteps: (index: number, total: number) => void;
   /** "light" lifts the scrim so the reading behind can be seen changing. */
   setDim: (level: "full" | "light") => void;
+  /** The heading in the fixed bar, for a sheet whose view changes under it. */
+  setTitle: (text: string) => void;
+  /** The heading element, for a caller that has to put focus on it. */
+  heading: HTMLElement | null;
+  /** Which element inside the well actually scrolls. The body by default; a
+      stepped sheet names the step it is showing. Null puts it back. */
+  setScroller: (element: HTMLElement | null) => void;
+  /** Re-ask whether either edge of the well has anything under it. */
+  syncEdges: () => void;
 };
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -93,12 +144,64 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     root.dataset.dim = level;
   };
 
+  const heading = root.querySelector<HTMLElement>("[data-sheet-heading]");
+  const setTitle = (text: string): void => {
+    if (heading) heading.textContent = text;
+  };
+
+  // -------------------------------------------------------------------------
+  // The edges of the well
+  // -------------------------------------------------------------------------
+  // A list sliced clean by the foot reads as a list that ends there. The last
+  // of the page dissolves into the paper instead, which is the phone's own way
+  // of saying there is more under your thumb — and the top edge does the same,
+  // because a view that opens part-way down (the plan step, a restored scroll
+  // position) has no memory of scrolling to explain why it begins mid-air.
+  //
+  // This used to belong to the walkthrough alone. It belongs to the well now,
+  // so every sheet that outgrows its height says so the same way.
+  const well = root.querySelector<HTMLElement>("[data-sheet-well]");
+  let scroller: HTMLElement = body;
+
+  const syncEdges = (): void => {
+    if (!well) return;
+    const room = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    well.toggleAttribute("data-more", room > 2);
+    well.toggleAttribute("data-less", scroller.scrollTop > 2);
+  };
+
+  const setScroller = (element: HTMLElement | null): void => {
+    scroller = element ?? body;
+    syncEdges();
+  };
+
+  if (well) {
+    // Scroll does not bubble, so the well hears it on the way down. Mutations
+    // cover anything written into a view — usually the line saying why a save
+    // failed, which is exactly the thing that must not be left under the fade.
+    // The well's own box covers a foot that grew a second button and a phone
+    // that turned. A late webfont is neither: it changes the height of text
+    // already written, so it is asked for once.
+    well.addEventListener("scroll", syncEdges, true);
+    new MutationObserver(syncEdges).observe(well, { subtree: true, childList: true, characterData: true });
+    new ResizeObserver(syncEdges).observe(well);
+    document.fonts?.ready.then(syncEdges, () => { /* the fallback face is what fits */ });
+  }
+
   const doOpen = (): void => {
     if (open) return;
     open = true;
     clearTimeout(closeTimer);
     restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setBackgroundInert(true);
+    // A sheet that is opening is not background, whatever a sheet already up
+    // decided about it a moment ago. Two have never been open at once by
+    // design, but when it happened the one on top was inert — visible, on the
+    // screen, and refusing every tap — because the first sheet had marked all
+    // of its siblings on the way in and nothing ever unmarked the one that
+    // then opened.
+    root.inert = false;
+    lockPage();
     root.hidden = false;
     // The sheet is laid out at its resting position before the state flips, or
     // the browser has nothing to animate from.
@@ -107,6 +210,9 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     // The panel itself takes focus rather than the first field: a keyboard
     // should not spring up before anyone has asked for one.
     panel.focus({ preventScroll: true });
+    // Measurable at last: a hidden well has no scroll range, so the fades can
+    // only be settled once the sheet is on screen.
+    syncEdges();
   };
 
   const doClose = (reason: SheetCloseReason = "code"): void => {
@@ -118,6 +224,7 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     document.documentElement.style.removeProperty("--sheet-pull");
     root.removeAttribute("data-dragging");
     setBackgroundInert(false);
+    unlockPage();
     const finish = (): void => {
       root.hidden = true;
       delete root.dataset.state;
@@ -246,5 +353,9 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
     close: doClose,
     setSteps,
     setDim,
+    setTitle,
+    heading,
+    setScroller,
+    syncEdges,
   };
 };

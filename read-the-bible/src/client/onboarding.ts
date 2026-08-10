@@ -194,13 +194,12 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     sheet.setSteps(Math.max(0, order.indexOf(current)), order.length);
   };
 
-  // Whether the step being read has anything under its own bottom edge. Only
-  // the plan step ever does — five plans do not fit a well sized for the
-  // longest step — but nothing here is about plans, so any step that outgrows
-  // the well gets the same fade (global.css).
+  // Which step is the one scrolling. The fade at either edge of the well is
+  // the sheet's own (sheet.ts, global.css) — every sheet in the app says "there
+  // is more under your thumb" the same way — so all this has to do is name the
+  // step that is currently in the well.
   const syncOverflow = (): void => {
-    stepsEl.toggleAttribute("data-more", current.scrollHeight - current.scrollTop - current.clientHeight > 2);
-    stepsEl.toggleAttribute("data-less", current.scrollTop > 2);
+    sheet.setScroller(current);
   };
 
   // Why something failed, put where it can be read. Every one of these lines
@@ -275,13 +274,17 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
     // away to answer a question nobody asked. The fade's own depth comes off
     // the bottom: a plan delivered under the gradient has been washed out
     // rather than shown, which is the opposite of the point.
-    const fade = parseFloat(getComputedStyle(stepsEl).getPropertyValue("--step-fade")) || 0;
+    const fade = parseFloat(getComputedStyle(stepsEl).getPropertyValue("--sheet-fade")) || 0;
     if (tile.offsetTop + tile.offsetHeight <= step.clientHeight - fade) return;
     step.scrollTop = Math.max(0, tile.offsetTop - (step.clientHeight - tile.offsetHeight) / 2);
   };
 
   const enter = (step: HTMLElement): void => {
     const key = step.dataset.step;
+    // The title is the sheet's, not the step's: it sits in the same bar for
+    // all six, so what changes between steps is the words rather than a
+    // heading arriving from the side with everything else.
+    if (step.dataset.title) sheet.setTitle(step.dataset.title);
     if (key === "plan") revealChosenPlan();
     // On the Scripture step the scrim lifts and the page moves the first
     // chapter into the strip above the sheet, because the point of that step
@@ -582,19 +585,10 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
   setFoot(FOOT.intro);
   syncProgress();
 
-  // Everything that can change what fits, because a fade that is only right
-  // on the way in is wrong the moment a step grows under the reader — and the
-  // step that grows is usually the one that just wrote the reason a save
-  // failed, which is then the thing hidden under the foot.
-  //
-  // Scroll does not bubble, so the well hears it on the way down. Mutations
-  // cover anything written into a step; the well's own box covers a foot that
-  // grew a second button and a phone that turned. A late webfont is neither:
-  // it changes the height of text already written, so it is asked for once.
-  stepsEl.addEventListener("scroll", syncOverflow, true);
-  new MutationObserver(syncOverflow).observe(stepsEl, { subtree: true, childList: true, characterData: true });
-  new ResizeObserver(syncOverflow).observe(stepsEl);
-  document.fonts?.ready.then(syncOverflow, () => { /* the fallback face is what fits */ });
+  // Everything that can change what fits — a step growing under the reader, a
+  // phone turning, a late webfont — is watched by the sheet itself now, on the
+  // well these steps are laid in. This module only has to say which step is in
+  // there.
 
   // The reading is already behind the sheet by the time it rises; the pause is
   // long enough for the page to have settled and read as a place.

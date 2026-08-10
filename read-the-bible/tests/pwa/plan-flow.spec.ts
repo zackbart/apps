@@ -67,7 +67,11 @@ test("restores scroll and focus through internal and browser Back while isolatin
   const catalogScroll = await sheetBody.evaluate((node) => { node.scrollTop = 90; return node.scrollTop; });
   await card.evaluate((node: HTMLButtonElement) => node.click());
   await expect(dialog.getByRole("heading", { name: "Bible in a Year" })).toBeFocused();
-  await sheetBody.evaluate((node) => { node.scrollTop = 170; });
+  // Asked for rather than asserted: the detail view lost its own heading and
+  // its own button bar to the sheet's title and foot, so how far it scrolls is
+  // a layout fact now. What has to hold is the round trip.
+  const detailScroll = await sheetBody.evaluate((node) => { node.scrollTop = 170; return node.scrollTop; });
+  expect(detailScroll).toBeGreaterThan(0);
   await dialog.getByRole("button", { name: "Read Bible in a Year" }).evaluate((node: HTMLButtonElement) => node.click());
   await expect(dialog.getByRole("heading", { name: "Read Bible in a Year instead?" })).toBeFocused();
   await sheetBody.evaluate((node) => { node.scrollTop = node.scrollHeight; });
@@ -79,7 +83,7 @@ test("restores scroll and focus through internal and browser Back while isolatin
 
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog.getByRole("button", { name: "Read Bible in a Year" })).toBeFocused();
-  expect(await sheetBody.evaluate((node) => node.scrollTop)).toBe(170);
+  expect(await sheetBody.evaluate((node) => node.scrollTop)).toBe(detailScroll);
   await dialog.locator("[data-plan-back]").first().click();
   await expect(card).toBeFocused();
   expect(await sheetBody.evaluate((node) => node.scrollTop)).toBe(catalogScroll);
