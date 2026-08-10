@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { selectTrackEntry } from "../src/plan-engine";
-import { HORNER_PLAN, PLAN_CATALOG } from "../src/plan";
+import { BIBLE_BOOKS, HORNER_PLAN } from "../src/plan";
 import { sendPush } from "../src/push";
 
 vi.mock("../src/push", async () => ({
@@ -190,13 +190,9 @@ const seedVerses = (db: DatabaseSync): void => {
   const insert = db.prepare(
     "INSERT OR IGNORE INTO verses (translation, book_code, chapter, verse, text) VALUES ('esv', ?, ?, 1, ?)",
   );
-  for (const plan of PLAN_CATALOG) {
-    for (const track of plan.tracks) {
-      for (const entry of track.entries) {
-        for (const chapter of entry.chapters) {
-          insert.run(chapter.bookCode, chapter.chapter, `${chapter.bookName} ${chapter.chapter}`);
-        }
-      }
+  for (const book of BIBLE_BOOKS) {
+    for (let chapter = 1; chapter <= book.chapters; chapter += 1) {
+      insert.run(book.code, chapter, `${book.name} ${chapter}`);
     }
   }
 };
@@ -327,6 +323,9 @@ describe("plan-aware Worker APIs", () => {
     expect(profileBody.planStates).toMatchObject([
       { id: "horner", state: "active", day: 1 },
       { id: "bible-in-a-year", state: "new", day: null },
+      { id: "chronological", state: "new", day: null },
+      { id: "ninety-day", state: "new", day: null },
+      { id: "life-journal", state: "new", day: null },
     ]);
     expect(profileBody.lists).toHaveLength(10);
     expect(profileBody.lists[0]).toMatchObject({
@@ -904,6 +903,9 @@ describe("plan-aware Worker APIs", () => {
       planStates: [
         { id: "horner", state: "new", day: null, completedOn: null },
         { id: "bible-in-a-year", state: "finished", day: 365, completedOn: body.date },
+        { id: "chronological", state: "new", day: null, completedOn: null },
+        { id: "ninety-day", state: "new", day: null, completedOn: null },
+        { id: "life-journal", state: "new", day: null, completedOn: null },
       ],
     });
     expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
@@ -927,6 +929,59 @@ describe("plan-aware Worker APIs", () => {
     });
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ code: "unknown_plan", details: { planId: "gospels" } });
+  });
+
+  it("switches through every added plan and serves its first chapter-based reading day", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    let currentPlanId = "horner";
+    const cases = [
+      {
+        id: "chronological",
+        totalDays: 365,
+        references: ["Genesis 1", "Genesis 2", "Genesis 3"],
+      },
+      {
+        id: "ninety-day",
+        totalDays: 88,
+        references: Array.from({ length: 16 }, (_, index) => `Genesis ${index + 1}`),
+      },
+      {
+        id: "life-journal",
+        totalDays: 365,
+        references: ["Genesis 1", "Genesis 2", "Luke 1"],
+      },
+    ];
+
+    for (const plan of cases) {
+      const response = await mutation("/api/profile/plan", DB, {
+        planId: plan.id,
+        expectedPlanId: currentPlanId,
+        revision: body.planRevision,
+      });
+      expect(response.status).toBe(200);
+      const switched = await response.json() as Record<string, any>;
+      expect(switched.plan).toMatchObject({
+        id: plan.id,
+        kind: "finite",
+        totalDays: plan.totalDays,
+        dayPosition: 0,
+        day: 1,
+        controls: { shiftDays: true, startingPositions: false, restart: true },
+      });
+      body = await bootstrap(DB);
+      expect(body.readings.map(({ reference }: { reference: string }) => reference)).toEqual(plan.references);
+      const profileResponse = await request("/api/profile", DB, {
+        headers: { cookie: `read_the_bible_reader=${READER_ID}` },
+      });
+      expect(profileResponse.status).toBe(200);
+      const profile = await profileResponse.json() as Record<string, any>;
+      expect(profile.lists).toHaveLength(1);
+      expect(profile.lists[0].options).toEqual([]);
+      expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
+        .toEqual({ active_plan_id: plan.id });
+      currentPlanId = plan.id;
+    }
   });
 
   it("uses revision CAS so concurrent switches, write-vs-switch, and ABA stale requests lose cleanly", async () => {
@@ -1253,7 +1308,7 @@ describe("plan-aware Worker APIs", () => {
       headers: { cookie: `read_the_bible_reader=${READER_ID}` },
     });
     expect(response.status).toBe(200);
-    expect((await response.json() as Record<string, any>).planStates).toHaveLength(2);
+    expect((await response.json() as Record<string, any>).planStates).toHaveLength(5);
 
     DB.db.prepare(`
       INSERT INTO reader_plans (

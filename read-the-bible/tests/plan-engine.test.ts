@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   BIBLE_BOOKS,
   BIBLE_IN_A_YEAR_PLAN,
+  CHRONOLOGICAL_PLAN,
   HORNER_PLAN,
+  LIFE_JOURNAL_PLAN,
+  NINETY_DAY_PLAN,
   PLAN_CATALOG,
   PUBLISHED_PLAN_SCHEDULES,
   PlanCatalogValidationError,
@@ -114,6 +117,9 @@ describe("published Horner catalog", () => {
     expect(Object.isFrozen(BIBLE_IN_A_YEAR_PLAN.controls)).toBe(true);
     expect(planScheduleFingerprint(HORNER_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES.horner);
     expect(planScheduleFingerprint(BIBLE_IN_A_YEAR_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES["bible-in-a-year"]);
+    expect(planScheduleFingerprint(CHRONOLOGICAL_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES.chronological);
+    expect(planScheduleFingerprint(NINETY_DAY_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES["ninety-day"]);
+    expect(planScheduleFingerprint(LIFE_JOURNAL_PLAN)).toBe(PUBLISHED_PLAN_SCHEDULES["life-journal"]);
   });
 
   it("derives safe controls for bootstrap payloads cached before the contract", () => {
@@ -190,7 +196,9 @@ describe("published Horner catalog", () => {
 
 describe("published Bible in a Year catalog", () => {
   it("locks the exact metadata and mechanical canonical schedule", () => {
-    expect(PLAN_CATALOG).toEqual([HORNER_PLAN, BIBLE_IN_A_YEAR_PLAN]);
+    expect(PLAN_CATALOG).toEqual([
+      HORNER_PLAN, BIBLE_IN_A_YEAR_PLAN, CHRONOLOGICAL_PLAN, NINETY_DAY_PLAN, LIFE_JOURNAL_PLAN,
+    ]);
     expect(BIBLE_IN_A_YEAR_PLAN).toMatchObject({
       id: "bible-in-a-year",
       name: "Bible in a Year",
@@ -227,11 +235,53 @@ describe("published Bible in a Year catalog", () => {
 });
 
 describe("published plan catalog", () => {
-  it("contains exactly the two readable plans and keeps Horner track IDs distinct", () => {
-    expect(PLAN_CATALOG.map(({ id }) => id)).toEqual(["horner", "bible-in-a-year"]);
+  it("contains the five readable plans and keeps Horner track IDs distinct", () => {
+    expect(PLAN_CATALOG.map(({ id }) => id)).toEqual([
+      "horner", "bible-in-a-year", "chronological", "ninety-day", "life-journal",
+    ]);
     expect(planById("gospels")).toBeUndefined();
     expect(planById("psalms")).toBeUndefined();
     expect(HORNER_PLAN.tracks.map(({ id }) => id)).toEqual(expect.arrayContaining(["gospels", "psalms"]));
+  });
+
+  it("pins complete chapter-based schedules for the three added plans", () => {
+    const canonical = BIBLE_BOOKS.flatMap((book) => Array.from(
+      { length: book.chapters }, (_, index) => wholeChapter(book.code, index + 1),
+    ));
+    const ninetyChapters = NINETY_DAY_PLAN.tracks[0].entries.flatMap(({ chapters }) => chapters);
+    const chronologicalChapters = CHRONOLOGICAL_PLAN.tracks[0].entries.flatMap(({ chapters }) => chapters);
+    const lifeJournalEntries = LIFE_JOURNAL_PLAN.tracks[0].entries;
+    const lifeJournalCounts = new Map<string, number>();
+    lifeJournalEntries.flatMap(({ chapters }) => chapters).forEach(({ bookCode, chapter }) => {
+      const reference = `${bookCode}.${chapter}`;
+      lifeJournalCounts.set(reference, (lifeJournalCounts.get(reference) ?? 0) + 1);
+    });
+
+    expect(NINETY_DAY_PLAN.totalDays).toBe(88);
+    expect(NINETY_DAY_PLAN.tracks[0].entries).toHaveLength(88);
+    expect(ninetyChapters).toEqual(canonical);
+
+    expect(CHRONOLOGICAL_PLAN.tracks[0].entries).toHaveLength(365);
+    expect(chronologicalChapters).toHaveLength(1_189);
+    expect(new Set(chronologicalChapters.map(({ bookCode, chapter }) => `${bookCode}.${chapter}`)).size).toBe(1_189);
+    expect(chronologicalChapters).not.toEqual(canonical);
+
+    expect(lifeJournalEntries).toHaveLength(365);
+    expect(lifeJournalEntries[0].label).toBe("Genesis 1-2; Luke 1");
+    expect(lifeJournalEntries[119].label).toBe("2 Samuel 6; 1 Chronicles 13; Psalm 68; Matthew 17");
+    expect(lifeJournalEntries[338].label).toContain("Psalm 119");
+    expect(lifeJournalEntries[359].label).toContain("Psalm 119");
+    expect(lifeJournalEntries[364].label).toBe("Revelation 19-22");
+    const unexpectedCounts = canonical.flatMap(({ bookCode, chapter }) => {
+      const expected = bookCode === "PSA" && chapter === 119
+        ? 2
+        : bookCode === "1CO" && chapter === 13
+          ? 3
+          : BIBLE_BOOKS.findIndex(({ code }) => code === bookCode) >= 39 ? 2 : 1;
+      const actual = lifeJournalCounts.get(`${bookCode}.${chapter}`) ?? 0;
+      return actual === expected ? [] : [`${bookCode}.${chapter}: ${actual}, expected ${expected}`];
+    });
+    expect(unexpectedCounts).toEqual([]);
   });
 });
 

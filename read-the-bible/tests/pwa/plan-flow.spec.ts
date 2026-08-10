@@ -48,8 +48,8 @@ test("restores scroll and focus through internal and browser Back while isolatin
   await page.setViewportSize({ width: 320, height: 568 });
   await open(page);
   const dialog = page.getByRole("dialog", { name: "Reading plans" });
-  await expect(dialog.locator("[data-plan-catalog-summary]")).toHaveText("Two curated plans. One cycles indefinitely; one has a last day.");
-  await expect(dialog.locator("[data-plan-card]")).toHaveCount(2);
+  await expect(dialog.locator("[data-plan-catalog-summary]")).toHaveText("Five curated plans. One cycles indefinitely; four have a last day.");
+  await expect(dialog.locator("[data-plan-card]")).toHaveCount(5);
   const sheetBody = dialog.locator("[data-sheet-body]");
   const card = dialog.getByRole("button", { name: /Bible in a Year/ });
   expect(await card.getAttribute("aria-current")).toBeNull();
