@@ -39,6 +39,11 @@ final class AboutViewController: UIViewController {
 
     private func configure() {
         view.backgroundColor = Theme.paper
+        // The header is an overlay and hands its room over as safe area, so the
+        // page has to take that room whether or not it has enough on it to
+        // scroll — under the default behaviour a short page is not scrollable on
+        // any axis, gets no inset at all, and starts under the header band.
+        scroll.contentInsetAdjustmentBehavior = .always
         view.addSubview(scroll); scroll.pin(to: view)
         scroll.addSubview(column)
         column.translatesAutoresizingMaskIntoConstraints = false
@@ -142,47 +147,35 @@ final class AboutViewController: UIViewController {
                 font: Theme.ui(15), color: Theme.faint, lines: 0))
             return
         }
-        let name = UILabel.label(lead?.name ?? "Not started yet", font: Theme.ui(26, weight: .semibold), lines: 0)
-        planBlock.addArrangedSubview(name)
-        planBlock.setCustomSpacing(5, after: name)
-        let standing = UILabel.label(
-            lead.map(PlanCopy.lead) ?? "Choose a plan and today’s chapters are ready the next time you open the app.",
-            font: Theme.ui(13, tabular: true), color: Theme.muted, lines: 0)
-        planBlock.addArrangedSubview(standing)
-        planBlock.setCustomSpacing(14, after: standing)
-        if let lead {
-            let blurb = PlanCopy.prose(lead.blurb, size: 17, color: Theme.muted)
-            planBlock.addArrangedSubview(blurb)
-            planBlock.setCustomSpacing(18, after: blurb)
-        }
-        var buttons: [UIButton] = []
-        let change = ActionButton(profile?.plan == nil ? "Choose a plan" : "Change plan")
-        change.addAction(UIAction { [weak self] _ in self?.openPlans() }, for: .touchUpInside)
-        buttons.append(change)
+        // The plan itself is the way into the whole of it — the name, the day,
+        // and the sentence it describes itself with are one tappable block —
+        // so the page keeps a single button, and that button is the one thing
+        // the reader might actually want to do here.
+        let block = PlanLeadBlock(plan: lead)
         if let lead {
             // A plan that has finished is the head of this page and is also the
             // one thing the reader is most likely to want again, so its own page
             // can start it: the button on it says "Start it again". A plan that
             // is running has nothing to be started, and gets no such button.
             let running = profile?.plan != nil
-            let detail = ActionButton("Plan details", hollow: true)
-            detail.addAction(UIAction { [weak self] _ in
+            block.addAction(UIAction { [weak self] _ in
                 guard let self else { return }
                 let sheet = running
                     ? PlanDetailViewController(plan: lead)
                     : PlanDetailViewController(plan: lead) { [weak self] plan in self?.commit(plan) }
                 present(sheet, animated: false)
             }, for: .touchUpInside)
-            buttons.append(detail)
         }
-        // The buttons are as wide as their words; the slack is left to the page.
-        // They give way before the page does, so a title wraps rather than
-        // running off the margin at the largest type sizes.
-        for button in buttons {
-            button.setContentHuggingPriority(.required, for: .horizontal)
-            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        let row = UIStackView.horizontal(buttons + [UIView()], spacing: 10)
+        planBlock.addArrangedSubview(block)
+        planBlock.setCustomSpacing(18, after: block)
+        let change = ActionButton(profile?.plan == nil ? "Choose a plan" : "Change plan")
+        change.addAction(UIAction { [weak self] _ in self?.openPlans() }, for: .touchUpInside)
+        // The button is as wide as its words; the slack is left to the page. It
+        // gives way before the page does, so a title wraps rather than running
+        // off the margin at the largest type sizes.
+        change.setContentHuggingPriority(.required, for: .horizontal)
+        change.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let row = UIStackView.horizontal([change, UIView()], spacing: 10)
         row.alignment = .center
         planBlock.addArrangedSubview(row)
     }
@@ -198,7 +191,8 @@ final class AboutViewController: UIViewController {
 
     /// A plan finished is not switched to, it is begun again — and either way
     /// the plan being left freezes where it stands. The reader has already said
-    /// so on the plan's own page; this is only the writing of it.
+    /// so on a button that named which of the two it was; this is only the
+    /// writing of it.
     private func commit(_ plan: CatalogPlan) {
         guard let profile, plan.id != profile.plan?.id else { return }
         setStatus("Changing to \(plan.name)…")
@@ -233,50 +227,186 @@ final class AboutViewController: UIViewController {
     }
 }
 
-/// One plan on the change sheet: its name, where the reader stands in it or
-/// what it is, and the sentence it describes itself with. Enough to tell one
-/// plan from another; the chevron says the rest of it is one tap away.
-private final class PlanSummaryRow: UIControl {
-    init(plan: CatalogPlan) {
+/// The head of About: the plan the reader is on, said in the order it would be
+/// said out loud. The block is itself the way into the plan's own page, so the
+/// page needs no second button to reach the whole of it.
+private final class PlanLeadBlock: UIControl {
+    init(plan: CatalogPlan?) {
         super.init(frame: .zero)
-        let name = UILabel.label(plan.name, font: Theme.ui(16, weight: .semibold), lines: 0)
-        let note = UILabel.label(PlanCopy.rowNote(plan), font: Theme.ui(11), color: Theme.faint, lines: 0)
-        let blurb = PlanCopy.prose(plan.blurb, size: 15, color: Theme.muted)
+        let name = UILabel.label(plan?.name ?? "Not started yet", font: Theme.ui(26, weight: .semibold), lines: 0)
+        let standing = UILabel.label(
+            plan.map(PlanCopy.lead) ?? "Choose a plan and today’s chapters are ready the next time you open the app.",
+            font: Theme.ui(13, tabular: true), color: Theme.muted, lines: 0)
+        var head: UIView = name
+        if plan != nil {
+            let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: RowAccessory.symbol))
+            chevron.tintColor = Theme.faint
+            chevron.contentMode = .center
+            chevron.setContentHuggingPriority(.required, for: .horizontal)
+            chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let row = UIStackView.horizontal([name, chevron], spacing: 10)
+            row.alignment = .center
+            head = row
+        }
+        let column = UIStackView.vertical([head, standing], spacing: 0)
+        column.setCustomSpacing(5, after: head)
+        if let plan {
+            column.setCustomSpacing(14, after: standing)
+            column.addArrangedSubview(PlanCopy.prose(plan.blurb, size: 17, color: Theme.muted))
+        }
+        // The block is the control; what is drawn in it is not.
+        column.isUserInteractionEnabled = false
+        addSubview(column)
+        column.pin(to: self)
+        guard let plan else { return }
+        isAccessibilityElement = true
+        accessibilityLabel = "\(plan.name). \(PlanCopy.lead(plan)). \(plan.blurb)"
+        accessibilityHint = "Opens everything about this plan"
+        accessibilityTraits = .button
+        addTarget(self, action: #selector(touchDown), for: [.touchDown, .touchDragEnter])
+        addTarget(self, action: #selector(touchUp), for: [.touchUpInside, .touchCancel, .touchDragExit])
+    }
+
+    /// A block of text is not a row and not a button: it takes the press the way
+    /// a link does, by going quiet under the finger.
+    @objc private func touchDown() { alpha = 0.5 }
+    @objc private func touchUp() { alpha = 1 }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
+/// One plan on the change sheet. Closed it is a name, where the reader stands in
+/// it, and the sentence it describes itself with — enough to tell one plan from
+/// another. Opened, in place, it says what it asks of you and carries the button
+/// that takes it up, so a plan is changed from this list rather than from a
+/// second sheet stacked over it. The whole of it stays one tap further on.
+private final class PlanChoiceRow: UIView {
+    let plan: CatalogPlan
+    private(set) var isOpen = false
+    private let head = UIControl()
+    private let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: RowAccessory.symbol))
+    private let blurb: UILabel
+    private let detail = UIStackView.vertical(spacing: 14)
+
+    init(plan: CatalogPlan, toggle: @escaping (PlanChoiceRow) -> Void, details: @escaping () -> Void, take: @escaping () -> Void) {
+        self.plan = plan
+        blurb = PlanCopy.prose(plan.blurb, size: 15, color: Theme.muted)
+        super.init(frame: .zero)
         blurb.numberOfLines = 3
-        let names = UIStackView.vertical([name, note, blurb], spacing: 0)
+        let name = UILabel.label(plan.name, font: Theme.ui(16, weight: .semibold), lines: 0)
+        let note = PlanCopy.rowNote(plan)
+        let noteLabel = UILabel.label(note, font: Theme.ui(11), color: Theme.faint, lines: 0)
+        let names = UIStackView.vertical([name, noteLabel, blurb], spacing: 0)
         names.setCustomSpacing(2, after: name)
-        names.setCustomSpacing(8, after: note)
-        let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: RowAccessory.symbol))
+        names.setCustomSpacing(8, after: noteLabel)
         chevron.tintColor = Theme.faint
         chevron.contentMode = .center
         chevron.setContentHuggingPriority(.required, for: .horizontal)
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
         let content = UIStackView.horizontal([names, chevron], spacing: 12)
         content.alignment = .center
-        // The row is the control; what is drawn in it is not.
+        // The head is the control; what is drawn in it is not.
         content.isUserInteractionEnabled = false
-        addSubview(content)
-        content.pin(to: self, insets: UIEdgeInsets(top: 14, left: 0, bottom: 14, right: 0))
-        heightAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
-        isAccessibilityElement = true
-        accessibilityLabel = "\(plan.name). \(PlanCopy.rowNote(plan)). \(plan.blurb)"
-        accessibilityHint = "Opens what this plan is"
-        accessibilityTraits = .button
-        addTarget(self, action: #selector(touchDown), for: [.touchDown, .touchDragEnter])
-        addTarget(self, action: #selector(touchUp), for: [.touchUpInside, .touchCancel, .touchDragExit])
+        head.addSubview(content)
+        content.pin(to: head, insets: UIEdgeInsets(top: 14, left: 0, bottom: 14, right: 0))
+        head.heightAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
+
+        // Where the reader already stands in this plan comes first: it is the
+        // one thing on the row that is about them rather than about the plan.
+        if let standing = PlanCopy.standing(plan) { detail.addArrangedSubview(StandingView(text: standing)) }
+        // Only what the closed row has not already said: the line under the name
+        // is the duration and the shape for a plan the reader has never met, and
+        // stating them twice, eight points apart, is noise rather than detail.
+        var facts: [(String, String)] = [("Reading", plan.dailyLoad), ("Duration", plan.duration), ("Shape", plan.shape)]
+        if plan.tracks.count > 1 { facts.append(("Lists", "\(PlanCopy.number(plan.tracks.count)) side by side")) }
+        let factStack = UIStackView.vertical(facts.filter { !note.contains($0.1) }.map(Self.fact), spacing: 5)
+        detail.addArrangedSubview(factStack)
+        // A taste of the method in the plan's own words — the first paragraph
+        // that is not already on the row. The rest of it, the lists, the ending,
+        // the attribution, is behind "Full details".
+        if let taste = plan.method.first(where: { $0 != plan.dailyLoad && $0 != plan.blurb }) {
+            detail.addArrangedSubview(PlanCopy.prose(taste, size: 15, color: Theme.muted))
+        }
+        let more = ActionButton("Full details", hollow: true)
+        more.addAction(UIAction { _ in details() }, for: .touchUpInside)
+        let start = ActionButton(PlanCopy.takeUpTitle(plan))
+        start.addAction(UIAction { _ in take() }, for: .touchUpInside)
+        let actions = UIStackView.horizontal([more, start], spacing: 10)
+        actions.distribution = .fillEqually
+        detail.addArrangedSubview(actions)
+        detail.isLayoutMarginsRelativeArrangement = true
+        detail.layoutMargins = UIEdgeInsets(top: 2, left: 0, bottom: 16, right: 0)
+        detail.isHidden = true
+        detail.alpha = 0
+
+        let stack = UIStackView.vertical([head, detail], spacing: 0)
+        addSubview(stack)
+        stack.pin(to: self)
+
+        head.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            toggle(self)
+        }, for: .touchUpInside)
+        head.addTarget(self, action: #selector(touchDown), for: [.touchDown, .touchDragEnter])
+        head.addTarget(self, action: #selector(touchUp), for: [.touchUpInside, .touchCancel, .touchDragExit])
+        head.isAccessibilityElement = true
+        head.accessibilityLabel = "\(plan.name). \(PlanCopy.rowNote(plan)). \(plan.blurb)"
+        head.accessibilityTraits = .button
+        syncAccessibility()
     }
 
-    @objc private func touchDown() { backgroundColor = Theme.hair }
-    @objc private func touchUp() { backgroundColor = .clear }
+    /// The one change the row makes. Everything in it moves together, inside
+    /// whatever animation the sheet is running: the detail arrives, the blurb
+    /// stops being clipped, the chevron turns down.
+    func setOpen(_ open: Bool) {
+        guard open != isOpen else { return }
+        isOpen = open
+        detail.isHidden = !open
+        detail.alpha = open ? 1 : 0
+        blurb.numberOfLines = open ? 0 : 3
+        chevron.transform = open ? CGAffineTransform(rotationAngle: .pi / 2) : .identity
+        syncAccessibility()
+    }
+
+    /// The whole row, in another view's coordinates, for scrolling an opened row
+    /// back onto the screen.
+    func box(in other: UIView) -> CGRect { convert(bounds, to: other) }
+
+    private func syncAccessibility() {
+        head.accessibilityHint = isOpen ? "Closes this plan" : "Shows what this plan asks of you"
+        head.accessibilityValue = isOpen ? "Open" : nil
+    }
+
+    /// One fact about the plan: its name in the margin, its value beside it.
+    private static func fact(_ fact: (name: String, value: String)) -> UIView {
+        let (name, value) = fact
+        let nameLabel = UILabel.label(name, font: Theme.ui(12), color: Theme.faint, lines: 1)
+        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
+        nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let width = nameLabel.widthAnchor.constraint(equalToConstant: UIFontMetrics.default.scaledValue(for: 72))
+        width.priority = .defaultHigh
+        width.isActive = true
+        let valueLabel = UILabel.label(value, font: Theme.ui(12), lines: 0)
+        let row = UIStackView.horizontal([nameLabel, valueLabel], spacing: 10)
+        row.alignment = .firstBaseline
+        row.isAccessibilityElement = true
+        row.accessibilityLabel = name
+        row.accessibilityValue = value
+        return row
+    }
+
+    @objc private func touchDown() { head.backgroundColor = Theme.hair }
+    @objc private func touchUp() { head.backgroundColor = .clear }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
-/// The other plans, each said in enough words to tell them apart, with the
-/// whole of any one a tap away. Nothing is switched from this list: the choice
-/// is made on the plan's own page, where everything about it is on screen and
-/// the button can name what it will actually do.
+/// The other plans, each said in enough words to tell them apart, and each
+/// opening in place into what it actually asks of the reader — including the
+/// button that takes it up, which names what it will do. One sheet does the
+/// whole change; the plan's own page is there for the curious, not for the
+/// switch.
 final class PlanChangeSheet: SheetViewController {
     private let choose: (CatalogPlan) -> Void
+    private var rows: [PlanChoiceRow] = []
     private var committing = false
 
     init(plans: [CatalogPlan], choose: @escaping (CatalogPlan) -> Void) {
@@ -290,8 +420,16 @@ final class PlanChangeSheet: SheetViewController {
         contentStack.setCustomSpacing(18, after: lede)
         for (index, plan) in plans.enumerated() {
             if index == 0 { contentStack.addArrangedSubview(HairlineView()) }
-            let row = PlanSummaryRow(plan: plan)
-            row.addAction(UIAction { [weak self] _ in self?.open(plan) }, for: .touchUpInside)
+            let row = PlanChoiceRow(plan: plan) { [weak self] row in
+                self?.toggle(row)
+            } details: { [weak self] in
+                self?.open(plan)
+            } take: { [weak self] in
+                guard let self else { return }
+                committing = true
+                closeSheet { self.choose(plan) }
+            }
+            rows.append(row)
             contentStack.addArrangedSubview(row)
             contentStack.addArrangedSubview(HairlineView())
         }
@@ -300,14 +438,28 @@ final class PlanChangeSheet: SheetViewController {
         footer.addArrangedSubview(done)
     }
 
+    /// One plan is open at a time, and opening one is one move: the row grows,
+    /// the sheet grows with it, and the row is brought back onto the screen.
+    private func toggle(_ row: PlanChoiceRow) {
+        let opening = !row.isOpen
+        let changes = { [weak self] in
+            guard let self else { return }
+            for other in rows where other !== row { other.setOpen(false) }
+            row.setOpen(opening)
+            view.layoutIfNeeded()
+            guard opening else { return }
+            bodyScroll.scrollRectToVisible(row.box(in: bodyScroll), animated: false)
+        }
+        guard isViewLoaded, view.window != nil, Theme.motion else { changes(); return }
+        Theme.sheetAnimator(0.34, changes).startAnimation()
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
     /// The plan's own page rises over this list rather than in place of it, so a
     /// reader who only wanted to read about it comes back to where they were.
+    /// Nothing is switched from there: the button that switches is on the row.
     private func open(_ plan: CatalogPlan) {
-        let detail = PlanDetailViewController(plan: plan) { [weak self] chosen in
-            guard let self else { return }
-            committing = true
-            closeSheet { self.choose(chosen) }
-        }
+        let detail = PlanDetailViewController(plan: plan)
         detail.afterClose = { [weak self] in
             guard let self, !committing else { return }
             setLightDim(false)
@@ -491,6 +643,16 @@ enum PlanCopy {
         }
     }
 
+    /// What taking a plan up would actually be, in its own words. Said the same
+    /// on the row that switches and on the plan's own page.
+    static func takeUpTitle(_ plan: CatalogPlan) -> String {
+        switch plan.state {
+        case "finished": "Start it again"
+        case "paused": "Take it back up"
+        default: "Start this plan"
+        }
+    }
+
     /// The line under your plan's name at the head of About: the day you are on
     /// first, because that is what the reader came to see, and then the shape of
     /// the thing they are on. A plan that is not running says its own state.
@@ -646,20 +808,11 @@ final class PlanDetailViewController: SheetViewController {
         let done = ActionButton("Done", hollow: choose != nil)
         done.addTarget(self, action: #selector(close), for: .touchUpInside)
         guard choose != nil else { footer.addArrangedSubview(done); return }
-        let take = ActionButton(Self.takeUpTitle(plan))
+        let take = ActionButton(PlanCopy.takeUpTitle(plan))
         take.addTarget(self, action: #selector(takeUp), for: .touchUpInside)
         let pair = UIStackView.horizontal([done, take], spacing: 10)
         pair.distribution = .fillEqually
         footer.addArrangedSubview(pair)
-    }
-
-    /// What taking this plan up would actually be, in its own words.
-    private static func takeUpTitle(_ plan: CatalogPlan) -> String {
-        switch plan.state {
-        case "finished": "Start it again"
-        case "paused": "Take it back up"
-        default: "Start this plan"
-        }
     }
 
     @objc private func takeUp() {
