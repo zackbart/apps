@@ -78,7 +78,15 @@ for await (const [space, message] of app.messages) {
 
   try {
     const source = await content.read()
-    const image = await sharp(source)
+    if (source.byteLength > 25 * 1024 * 1024) throw new Error('Source photo is larger than 25 MB')
+    const image = await sharp(source, {
+      // Modern iPhone HEIC files can contain more auxiliary references than
+      // libheif's default safety cap. The sender and byte size are bounded;
+      // retain explicit pixel and channel limits while allowing those refs.
+      unlimited: true,
+      limitInputPixels: 50_000_000,
+      limitInputChannels: 5,
+    })
       .rotate()
       .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 84 })
