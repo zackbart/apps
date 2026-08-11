@@ -29,7 +29,7 @@ targets:
         DEVELOPMENT_TEAM: F2J8ZU2NQJ
         PRODUCT_NAME: ReadTheBible
         MARKETING_VERSION: 0.0.1
-        CURRENT_PROJECT_VERSION: 1
+        CURRENT_PROJECT_VERSION: 2
         TARGETED_DEVICE_FAMILY: 1
         INFOPLIST_FILE: ReadTheBible/Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: ReadTheBible/Resources/ReadTheBible.entitlements
