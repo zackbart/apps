@@ -13,7 +13,6 @@ final class AppearanceViewController: SheetViewController {
     private var selectedTranslation: String?
     private var selectedFont: ReadingFont
     private let versionRow = RowButton(name: "Version", note: "Used for reading and delivery")
-    private let versionPicker = UIButton(type: .system)
     private var fontChips: [(font: ReadingFont, chip: UIButton)] = []
     private weak var sizeStepper: StepperView?
     private var pendingChange = false
@@ -57,35 +56,36 @@ final class AppearanceViewController: SheetViewController {
         let group = GroupView()
         group.addRow(versionRow)
         versionRow.setAccessory("chevron.down", tint: Theme.muted)
-        // A menu rather than a sheet: the nine are a list of names, and a sheet
-        // over them would hide the page the choice is about. RowButton is a
-        // UIControl and only a UIButton opens a menu on a single tap, so the
-        // row wears a clear one.
-        versionRow.isAccessibilityElement = false
-        versionRow.content.accessibilityElementsHidden = true
-        versionPicker.showsMenuAsPrimaryAction = true
-        versionPicker.accessibilityLabel = "Bible version"
-        versionPicker.accessibilityHint = "Used for reading and delivery"
-        versionRow.addSubview(versionPicker)
-        versionPicker.pin(to: versionRow)
+        // The same chooser Preferences opens, raised over this sheet. A menu
+        // was a second way of asking one question; one list of nine names, in
+        // one shape, is the answer everywhere.
+        versionRow.accessibilityLabel = "Bible version"
+        versionRow.accessibilityHint = "Used for reading and delivery"
+        versionRow.addAction(UIAction { [weak self] _ in self?.pickVersion() }, for: .touchUpInside)
         syncVersion()
         contentStack.addArrangedSubview(block("Bible version", group))
+    }
+
+    private func pickVersion() {
+        present(ChoiceSheetViewController(
+            title: "Bible version",
+            choices: TranslationCatalog.all.map { ($0.id, "\($0.shortName) — \($0.name)") },
+            selected: selectedTranslation
+        ) { [weak self] choice in
+            guard let translation = TranslationCatalog.all.first(where: { $0.id == choice }) else { return }
+            self?.choose(translation: translation)
+        }, animated: false)
     }
 
     private func syncVersion() {
         let current = TranslationCatalog.all.first { $0.id == selectedTranslation }
         versionRow.valueLabel.setText(current?.shortName ?? selectedTranslation?.uppercased())
-        versionPicker.accessibilityValue = current.map { "\($0.shortName), \($0.name)" }
-        versionPicker.menu = UIMenu(children: TranslationCatalog.all.map { translation in
-            UIAction(
-                title: "\(translation.shortName) — \(translation.name)",
-                state: translation.id == selectedTranslation ? .on : .off
-            ) { [weak self] _ in self?.choose(translation: translation) }
-        })
+        versionRow.accessibilityValue = current.map { "\($0.shortName), \($0.name)" }
     }
 
+    /// The chooser has already ticked under the finger, so this only records
+    /// the answer.
     private func choose(translation: Translation) {
-        selection.selectionChanged()
         guard translation.id != selectedTranslation else { return }
         selectedTranslation = translation.id
         syncVersion()

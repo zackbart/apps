@@ -2,11 +2,11 @@ import UIKit
 
 final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     // The scroll rules are the web's, to the pixel (src/client/chrome.ts): the
-    // dock only leaves after the reader has really committed to going down, it
+    // chrome only leaves after the reader has really committed to going down, it
     // always comes back near the top, jitter is ignored, and the last screen
-    // keeps the dock because the room is already being held for it. The header
-    // does not travel — paper has to stay under the island — so the rules now
-    // decide the dock alone.
+    // keeps the dock because the room is already being held for it. One rule
+    // moves both ends of the screen — the dock and the header's tab row — so
+    // they leave and return together.
     private static let hideAfter: CGFloat = 140
     private static let alwaysShowAbove: CGFloat = 80
     private static let jitter: CGFloat = 6
@@ -17,7 +17,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         controlPoint2: CGPoint(x: 0.3, y: 1)
     )
     private static let audioRise: CGFloat = 10
-    private static let columnTop: CGFloat = 20
+    private static let columnTop: CGFloat = 12
     /// No tail under the reading: the room the dock stands in is held by the
     /// scroll's bottom inset, and a second helping of it kept the progress bar
     /// from ever reaching the end of the text.
@@ -27,17 +27,15 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
 
     private let scroll = UIScrollView()
     private let column = UIStackView.vertical(spacing: 0)
-    private let placeControl = UIControl()
+    private let placeControl = TouchTargetControl()
     private let dateLabel = UILabel.label(font: Theme.ui(11), color: Theme.faint)
     private let dateChevron = UIImageView()
     private let planName = UILabel.label("Loading plan…", font: Theme.ui(13))
-    private let planPlace = UILabel.label(font: Theme.ui(12, tabular: true), color: Theme.faint)
     private let ledgerRule = UIView()
     private let ledgerFill = UIView()
     private var ledgerFillWidth: NSLayoutConstraint!
-    private let reference = UILabel.label("Today’s reading", font: Theme.ui(22, weight: .semibold), lines: 0)
+    private let reference = UILabel.label("Today’s reading", font: Theme.ui(22, weight: .semibold), lines: 1)
     private let listen = TouchTargetButton()
-    private let chapterMeta = UILabel.label("Loading today’s reading…", font: Theme.ui(13), color: Theme.faint, lines: 0)
     private let scripture = UILabel.label(font: Theme.reading(), lines: 0)
     private let colophon = UILabel.label(font: Theme.ui(11), color: Theme.faint, lines: 0)
     private let finishButton = ActionButton("Finish this plan")
@@ -50,9 +48,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private let dock = UIView()
     private let previous = UIButton(type: .system)
     private let nextButton = UIButton(type: .system)
-    private let dockReference = UIButton(type: .system)
+    private let dockPlace = UIButton(type: .system)
     private let appearance = UIButton(type: .system)
-    private var dockReferenceWidth: NSLayoutConstraint!
+    private var dockPlaceWidth: NSLayoutConstraint!
     private let turnFeedback = UISelectionFeedbackGenerator()
     /// Layers whose colour is a snapshot rather than a dynamic UIColor, so the
     /// surface has to be painted onto them by hand when it changes.
@@ -62,6 +60,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private var chapterIndex = 0
     /// Set by the last `renderChapter` when it put different words on the page.
     private var scriptureChanged = false
+    /// What is standing in for the reading — a load, a failure, a day with
+    /// nothing in it. Kept so a change of surface can draw it again.
+    private var noticeText: String?
     private var renderedDate: String?
     /// What is on the screen. A network answer that matches it is not redrawn,
     /// so the reader's place survives a refresh that changed nothing.
@@ -72,9 +73,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private var loadTask: Task<Void, Never>?
     private var finishRequestID: String?
     private var lastScrollY: CGFloat = 0
-    /// What the scroll asks for, before the end-of-page reveal has its say;
-    /// `dockHidden` is what the dock was actually left in.
-    private var dockRetracted = false
+    /// What the scroll asks of the chrome, before the end-of-page reveal has its
+    /// say; `dockHidden` is what the dock was actually left in.
+    private var chromeRetracted = false
     private var dockHidden = false
     private var dockAvailable = false
     private var audioMode = false
@@ -142,11 +143,6 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         ])
 
         configurePlace()
-        let ledger = UIStackView.horizontal([planName, UIView(), planPlace])
-        ledger.alignment = .center
-        readingHeaderViews.append(ledger)
-        column.addArrangedSubview(ledger)
-        column.setCustomSpacing(16, after: ledger)
         ledgerRule.backgroundColor = Theme.rule
         readingHeaderViews.append(ledgerRule)
         // A point, not a device pixel: the web draws this rule at 1 CSS px.
@@ -162,16 +158,14 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             ledgerFillWidth,
         ])
         column.addArrangedSubview(ledgerRule)
-        column.setCustomSpacing(26, after: column.arrangedSubviews.last!)
+        column.setCustomSpacing(22, after: column.arrangedSubviews.last!)
 
         configureListen()
         let listenRow = UIStackView.horizontal([reference, UIView(), listen], spacing: 14)
         listenRow.alignment = .center
         listen.setContentCompressionResistancePriority(.required, for: .horizontal)
         readingContent.addArrangedSubview(listenRow)
-        readingContent.setCustomSpacing(6, after: listenRow)
-        readingContent.addArrangedSubview(chapterMeta)
-        readingContent.setCustomSpacing(22, after: chapterMeta)
+        readingContent.setCustomSpacing(20, after: listenRow)
         readingContent.addArrangedSubview(scripture)
         readingContent.setCustomSpacing(28, after: scripture)
         readingContent.addArrangedSubview(HairlineView())
@@ -203,33 +197,51 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         configureDock()
     }
 
-    /// The whole top line is the way to another day. As a bare date it was a
-    /// 15pt target in the corner of the screen; the caption, the date and the
-    /// chevron are one control now, and the control is 44pt tall.
+    /// One line over the rule, and two things on it: what is being read on the
+    /// left, and the day it belongs to on the right — the day being the way to
+    /// another one. A "TODAY" caption used to hold a 44pt row of its own above
+    /// this, with the date across the screen from it and the day count on a
+    /// third line; that is a band of empty paper and two greys saying what the
+    /// rule under them and the dock already say. The date reads as 30pt of
+    /// small type and answers to a 44pt finger.
     private func configurePlace() {
-        let todayCaption = UILabel.label("TODAY", font: Theme.ui(11), color: Theme.faint)
-        todayCaption.letterSpacing(0.12)
+        dateLabel.numberOfLines = 1
+        dateLabel.lineBreakMode = .byTruncatingTail
         dateChevron.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
         dateChevron.tintColor = Theme.faint
         dateChevron.contentMode = .center
         dateChevron.setContentHuggingPriority(.required, for: .horizontal)
         dateChevron.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = UIStackView.horizontal([todayCaption, UIView(), dateLabel, dateChevron], spacing: 5)
-        row.alignment = .center
-        row.isUserInteractionEnabled = false
-        placeControl.addSubview(row)
-        row.pin(to: placeControl)
-        placeControl.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        let caption = UIStackView.horizontal([dateLabel, dateChevron], spacing: 4)
+        caption.alignment = .center
+        caption.isUserInteractionEnabled = false
+        placeControl.addSubview(caption)
+        caption.pin(to: placeControl)
+        placeControl.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
         placeControl.addTarget(self, action: #selector(openPlace), for: .touchUpInside)
         placeControl.isAccessibilityElement = true
         placeControl.accessibilityTraits = .button
         placeControl.accessibilityLabel = "Today"
-        readingHeaderViews.append(placeControl)
-        column.addArrangedSubview(placeControl)
-        column.setCustomSpacing(6, after: placeControl)
+        planName.numberOfLines = 1
+        planName.lineBreakMode = .byTruncatingTail
+        // A long plan name gives way before the date does: the date is the one
+        // thing on the line that can be tapped.
+        planName.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let row = UIStackView.horizontal([planName, UIView(), placeControl], spacing: 12)
+        row.alignment = .center
+        readingHeaderViews.append(row)
+        column.addArrangedSubview(row)
+        column.setCustomSpacing(10, after: row)
     }
 
     private func configureListen() {
+        // "1 Thessalonians" is a heading, not a paragraph: it holds one line and
+        // gives up a little of its size rather than breaking in two.
+        reference.adjustsFontSizeToFitWidth = true
+        reference.minimumScaleFactor = 0.62
+        reference.allowsDefaultTighteningForTruncation = true
+        reference.lineBreakMode = .byTruncatingTail
+        reference.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var configuration = UIButton.Configuration.plain()
         // A configured button draws its own title and drops titleLabel?.font,
         // so the face has to arrive through the transformer or the pill says
@@ -272,33 +284,32 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         previous.setTitle("←", for: .normal)
         nextButton.setTitle("→", for: .normal)
         appearance.setTitle("Aa", for: .normal)
-        for button in [previous, nextButton, dockReference, appearance] {
+        for button in [previous, nextButton, dockPlace, appearance] {
             button.setTitleColor(Theme.ink, for: .normal)
             button.setTitleColor(Theme.hair, for: .disabled)
-            button.titleLabel?.font = Theme.ui(button === dockReference ? 12 : 17)
+            button.titleLabel?.font = Theme.ui(button === dockPlace ? 13 : 17)
         }
         previous.accessibilityLabel = "Previous chapter"
         nextButton.accessibilityLabel = "Next chapter"
         appearance.accessibilityLabel = "Type and surface"
         previous.addTarget(self, action: #selector(previousChapter), for: .touchUpInside)
         nextButton.addTarget(self, action: #selector(nextChapter), for: .touchUpInside)
-        dockReference.addTarget(self, action: #selector(openChapterList), for: .touchUpInside)
+        dockPlace.addTarget(self, action: #selector(openChapterList), for: .touchUpInside)
         appearance.addTarget(self, action: #selector(openAppearance), for: .touchUpInside)
         previous.widthAnchor.constraint(equalToConstant: 44).isActive = true
         nextButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
         appearance.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        // The middle is reserved for the day's longest reference rather than a
-        // hard number: a fixed 222 cut "1 Corinthians 13" down to nothing, and
-        // a middle sized to whatever it happens to say walks both arrows
-        // outward by half the difference every time the page turns.
-        dockReferenceWidth = dockReference.widthAnchor.constraint(equalToConstant: 120)
-        dockReferenceWidth.isActive = true
-        dockReference.titleLabel?.numberOfLines = 1
-        dockReference.titleLabel?.lineBreakMode = .byTruncatingTail
+        // The middle says where in the day the reader is and nothing else. The
+        // reference was already at the top of the page in 22pt type; down here
+        // it was a truncated second copy of it, and it changed width under the
+        // arrows every time the page turned.
+        dockPlaceWidth = dockPlace.widthAnchor.constraint(equalToConstant: 74)
+        dockPlaceWidth.isActive = true
+        dockPlace.titleLabel?.numberOfLines = 1
         let divider = UIView(); divider.backgroundColor = Theme.rule
         divider.translatesAutoresizingMaskIntoConstraints = false
         divider.widthAnchor.constraint(equalToConstant: hairline).isActive = true
-        let row = UIStackView.horizontal([previous, dockReference, nextButton, divider, appearance])
+        let row = UIStackView.horizontal([previous, dockPlace, nextButton, divider, appearance])
         row.distribution = .fill
         dock.addSubview(row)
         row.pin(to: dock, insets: UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10))
@@ -324,8 +335,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         }
         if renderedBootstrap == nil {
             reference.setText("Today’s reading")
-            chapterMeta.setText("Loading today’s reading…")
-            scripture.text = nil
+            showNotice("Loading today’s reading…")
             listen.isEnabled = false
         }
         let early = APIClient.shared.takeEarlyBootstrap()
@@ -346,9 +356,20 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             } catch {
                 if error is CancellationError { return }
                 guard self.renderedBootstrap == nil else { return }
-                self.chapterMeta.setText("Today’s reading could not be loaded. Check your connection and try again.")
+                self.showNotice("Today’s reading could not be loaded. Check your connection and try again.")
             }
         }
+    }
+
+    /// What stands where the chapter would be when there is no chapter to put
+    /// there — loading, a failed load, a day with nothing scheduled. The line
+    /// under the reference that used to carry these is gone: it spent the rest
+    /// of its life repeating the dock and the colophon.
+    private func showNotice(_ text: String) {
+        noticeText = text
+        let notice = NSAttributedString(string: text, attributes: [.font: Theme.ui(14), .foregroundColor: Theme.muted])
+        scriptureChanged = scripture.attributedText?.string != notice.string
+        scripture.attributedText = notice
     }
 
     private func apply(_ bootstrap: Bootstrap) {
@@ -398,11 +419,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         let wasFraction = planFraction
         if let plan = payload.plan {
             planName.setText(plan.name)
-            planPlace.setText(plan.kind == "finite" ? "Day \(plan.day) · \(plan.totalDays ?? plan.day)" : "Day \(plan.day) · cycling")
             planFraction = plan.kind == "finite" ? min(1, CGFloat(plan.day) / CGFloat(max(1, plan.totalDays ?? plan.day))) : 0
         } else {
             planName.setText("Reading plan")
-            planPlace.setText(nil)
             planFraction = 0
         }
         // A day gained is a day the ledger walks, not one it jumps.
@@ -443,16 +462,14 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private func renderChapter() {
         guard let payload, payload.readings.indices.contains(chapterIndex) else {
             reference.setText(payload?.finale == nil ? "Choose a reading plan" : "Plan complete")
-            chapterMeta.setText("Open About to choose what you’ll read next.")
-            scriptureChanged = scripture.attributedText?.length ?? 0 > 0
-            scripture.text = nil
+            showNotice("Open About to choose what you’ll read next.")
+            listen.setHidden(true)
             setDockAvailable(false)
             return
         }
         let chapter = payload.readings[chapterIndex]
+        noticeText = nil
         reference.setText(chapter.reference)
-        let track = chapter.trackName ?? chapter.listName
-        chapterMeta.setText("Chapter \(chapterIndex + 1) of \(payload.readings.count) · \(track) · \(payload.translation.name)")
         // Whether the words themselves moved, or the same ones are only being
         // drawn again in another face. The face is a redraw; the words are a
         // page turn, and only a page turn is worth animating.
@@ -464,8 +481,8 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             planCredit = "\n\n\(plan.name) · \(attribution)."
         } else { planCredit = "" }
         colophon.setText("Scripture from the \(payload.translation.name). \(payload.translation.note)\(planCredit)")
-        dockReference.setAttributedTitle(dockTitle(chapter, at: chapterIndex, of: payload.readings.count), for: .normal)
-        dockReference.accessibilityLabel = "\(chapter.reference), chapter \(chapterIndex + 1) of \(payload.readings.count). Choose a chapter."
+        dockPlace.setAttributedTitle(dockTitle(at: chapterIndex, of: payload.readings.count), for: .normal)
+        dockPlace.accessibilityLabel = "Chapter \(chapterIndex + 1) of \(payload.readings.count) today. Choose a chapter."
         previous.isEnabled = chapterIndex > 0
         nextButton.isEnabled = chapterIndex + 1 < payload.readings.count
         listen.setHidden(chapter.audio == nil)
@@ -600,28 +617,27 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         return result
     }
 
-    private func dockTitle(_ chapter: Reading, at index: Int, of total: Int) -> NSAttributedString {
-        let title = NSMutableAttributedString(string: chapter.reference, attributes: [.font: Theme.ui(14), .foregroundColor: Theme.ink])
-        title.append(NSAttributedString(string: "   \(index + 1)/\(total)", attributes: [.font: Theme.ui(12, tabular: true), .foregroundColor: Theme.faint]))
-        return title
+    /// Where the reader is in the day, and nothing else: "3 of 10". Tabular, so
+    /// the arrows on either side of it never move.
+    private func dockTitle(at index: Int, of total: Int) -> NSAttributedString {
+        NSAttributedString(
+            string: "\(index + 1) of \(total)",
+            attributes: [.font: Theme.ui(13, tabular: true), .foregroundColor: Theme.muted]
+        )
     }
 
-    /// The dock's middle is measured once a day, against the longest thing the
-    /// day can say, so the dock holds still while the reader pages through it —
-    /// and gives, rather than pushing the arrows off a narrow screen.
+    /// The dock's middle is measured once a day, against the last chapter of it,
+    /// so it holds still while the reader pages through — and gives, rather than
+    /// pushing the arrows off a narrow screen.
     private func updateDockWidth() {
         guard let payload, !payload.readings.isEmpty else { return }
-        // Ten attributed strings measured per layout pass is ten too many when
-        // nothing that decides the answer has changed.
-        let key = "\(payload.readings.map(\.reference).joined(separator: "|"))|\(view.bounds.width)|\(traitCollection.preferredContentSizeCategory.rawValue)"
+        let key = "\(payload.readings.count)|\(view.bounds.width)|\(traitCollection.preferredContentSizeCategory.rawValue)"
         guard key != dockWidthKey else { return }
         dockWidthKey = key
-        let widest = payload.readings.enumerated().reduce(CGFloat(0)) { widest, item in
-            max(widest, dockTitle(item.element, at: item.offset, of: payload.readings.count).size().width)
-        }
+        let widest = dockTitle(at: payload.readings.count - 1, of: payload.readings.count).size().width
         let fixed: CGFloat = 20 + 44 * 3 + hairline
-        let room = max(120, view.bounds.width - 24 - fixed)
-        dockReferenceWidth.constant = min(room, (widest + 24).rounded(.up))
+        let room = max(64, view.bounds.width - 24 - fixed)
+        dockPlaceWidth.constant = min(room, max(64, (widest + 22).rounded(.up)))
     }
 
     /// One device pixel, for the places that genuinely want one.
@@ -683,13 +699,14 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         audioPlayerView.configure(readings: readings, startingAt: chapterIndex)
         AudioPlayer.shared.play(readings, startingAt: chapterIndex)
         setDock(hidden: true)
+        (parent as? AppContainerViewController)?.setChrome(collapsed: false)
         (parent as? AppContainerViewController)?.setChrome(scrolled: false)
         (parent as? AppContainerViewController)?.setReadingProgress(0)
         // Listening is a screen, not a document: nothing to bounce, nothing to
         // scroll, and no chrome to take away by dragging it.
         scroll.alwaysBounceVertical = false
         scroll.contentInset.bottom = 0
-        dockRetracted = false
+        chromeRetracted = false
         let swap = {
             self.readingContent.isHidden = true
             self.readingHeaderViews.forEach { $0.isHidden = true }
@@ -837,6 +854,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     /// Everything whose colour or measure was baked at draw time, drawn again.
     private func repaint() {
         refreshLayerColors()
+        if let noticeText { showNotice(noticeText) }
         guard let payload, !payload.readings.isEmpty else { return }
         updateDockWidth()
         renderChapter()
@@ -855,32 +873,38 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         // One decision per event. The retract rule and the end-of-page reveal
         // used to be two rules answering the same frame, each starting its own
         // animation on the dock in the opposite direction.
-        var retracted = dockRetracted
+        var retracted = chromeRetracted
         if y > lastScrollY + Self.jitter, y > Self.hideAfter { retracted = true }
         else if y < lastScrollY - Self.jitter || y < Self.alwaysShowAbove { retracted = false }
         lastScrollY = y
-        dockRetracted = retracted
+        chromeRetracted = retracted
         paintChrome()
     }
 
     /// Everything the chrome reads off the scroll position — the bar, the
-    /// header's hairline, the dock's end-of-page reveal. The scroll is one
-    /// caller; a chapter turned from a sheet, a face changed, a re-layout are
-    /// the others (chrome.ts's onPageUnpinned).
+    /// header's tab row and its hairline, the dock's end-of-page reveal. The
+    /// scroll is one caller; a chapter turned from a sheet, a face changed, a
+    /// re-layout are the others (chrome.ts's onPageUnpinned).
     private func paintChrome() {
         guard isViewLoaded, !audioMode else { return }
         let y = max(0, scroll.contentOffset.y + scroll.adjustedContentInset.top)
         let maximum = max(0, scroll.contentSize.height + scroll.adjustedContentInset.top + scroll.adjustedContentInset.bottom - scroll.bounds.height)
         let container = parent as? AppContainerViewController
         container?.setReadingProgress(maximum > 0 ? y / maximum : 0)
-        setDock(hidden: dockRetracted && maximum - y > Self.endReveal)
+        // The dock is given back the last screen of the page, where the room for
+        // it is already being held. The tab row is not: there is nothing under
+        // the header that needs it, and the reading keeps the screen.
+        setDock(hidden: chromeRetracted && maximum - y > Self.endReveal)
+        container?.setChrome(collapsed: chromeRetracted)
         container?.setChrome(scrolled: y > 2)
     }
 
     private func revealChrome() {
-        dockRetracted = false
+        chromeRetracted = false
         setDock(hidden: false)
-        (parent as? AppContainerViewController)?.setChrome(scrolled: false)
+        let container = parent as? AppContainerViewController
+        container?.setChrome(collapsed: false)
+        container?.setChrome(scrolled: false)
     }
 
     /// Whether there is a dock to show at all — a day with no readings, or the
@@ -931,6 +955,18 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
 /// A control the eye is allowed to see as small and the finger is not: the
 /// pill stays 34pt tall and answers to a 44pt touch.
 private final class TouchTargetButton: UIButton {
+    var minimumTouchSize = CGSize(width: 44, height: 44)
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let dx = min(0, bounds.width - minimumTouchSize.width) / 2
+        let dy = min(0, bounds.height - minimumTouchSize.height) / 2
+        return bounds.insetBy(dx: dx, dy: dy).contains(point)
+    }
+}
+
+/// The same bargain, for a control that is not a button: the day caption is
+/// small type and a 44pt target.
+private final class TouchTargetControl: UIControl {
     var minimumTouchSize = CGSize(width: 44, height: 44)
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {

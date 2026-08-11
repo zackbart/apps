@@ -578,8 +578,18 @@ final class PreferencesViewController: UIViewController {
                 version?.valueLabel.setText(choice.uppercased()); Task { try? await APIClient.shared.savePreference(translation: choice); NotificationCenter.default.post(name: .profileChanged, object: nil) }
             }, animated: false)
         }, for: .touchUpInside); group.addRow(version)
-        let place = RowButton(name: "Starting chapters", note: profile.plan?.name, value: profile.lists.isEmpty ? "Unavailable" : "Adjust")
-        place.isEnabled = !profile.lists.isEmpty
+        // The row above it opens a sheet and says so with a chevron; this one
+        // opened the same kind of sheet while looking like a line of type. It
+        // now wears the app's own way on: an action in ink, and the chevron.
+        let adjustable = !profile.lists.isEmpty
+        let place = RowButton(name: "Starting chapters", note: profile.plan?.name, value: adjustable ? "Adjust" : "Unavailable")
+        place.isEnabled = adjustable
+        if adjustable {
+            place.valueLabel.font = Theme.ui(14, weight: .semibold)
+            place.valueLabel.textColor = Theme.ink
+            place.setAccessory("chevron.right", tint: Theme.faint)
+            place.accessibilityHint = "Opens today’s chapter for each list"
+        }
         place.addAction(UIAction { [weak self] _ in self?.present(PositionsViewController(profile: profile), animated: false) }, for: .touchUpInside); group.addRow(place)
         return block(title: "What you read", group: group)
     }
@@ -628,6 +638,11 @@ final class PreferencesViewController: UIViewController {
 /// already here. A download started from this sheet belongs to DownloadManager,
 /// so the reader can close it and let thirty megabytes finish on their own.
 final class BibleDownloadsSheet: SheetViewController {
+    /// The shelf is the same nine editions every time it is opened. Keeping the
+    /// last manifest means the second open has its rows before the sheet rises,
+    /// rather than filling in under the reader a moment later.
+    private static var lastEditions: [OfflineEdition] = []
+
     private let translations: [Translation]
     private let current: String
     private let list = UIStackView.vertical()
@@ -651,6 +666,10 @@ final class BibleDownloadsSheet: SheetViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Nine editions always fill the sheet, so it is given that height from
+        // the start and keeps it. The sheet rises once; nothing about it grows
+        // or fades while the reader is watching it arrive.
+        fixedHeightRatio = maxHeightRatio
         contentStack.addArrangedSubview(UILabel.label(
             "Complete editions stay on this device and keep the reading available without a connection.",
             font: Theme.ui(), color: Theme.muted, lines: 0
@@ -669,22 +688,33 @@ final class BibleDownloadsSheet: SheetViewController {
         let done = ActionButton("Done")
         done.addTarget(self, action: #selector(close), for: .touchUpInside)
         footer.addArrangedSubview(done)
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .downloadsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(downloadsChanged), name: .downloadsChanged, object: nil)
+        // Built before the sheet is on screen. The shelf is the same nine names
+        // every time, and this device already knows which of them are here, so
+        // the sheet has its list from the first frame; only what each one costs
+        // has to come off the network.
+        editions = Self.lastEditions
+        build()
         load()
     }
 
     private func load() {
-        message.setText("Checking this device…")
-        message.setHidden(false)
-        retry.setHidden(true)
+        retry.isHidden = true
         Task { @MainActor in
             do {
                 editions = try await DownloadManager.shared.manifest().editions
+                Self.lastEditions = editions
                 build()
             } catch {
-                message.setText("The editions could not be listed. \(error.localizedDescription)")
-                retry.setHidden(false)
-                updateSheetHeight()
+                // A shelf nobody can price is not a shelf. It is cleared and
+                // the sheet says why.
+                guard editions.isEmpty else { return }
+                list.arrangedSubviews.forEach { $0.removeFromSuperview() }
+                rows = [:]
+                summary.isHidden = true
+                message.setText("The editions could not be listed. \(error.localizedDescription)", animated: false)
+                message.isHidden = false
+                retry.isHidden = false
             }
         }
     }
@@ -692,51 +722,58 @@ final class BibleDownloadsSheet: SheetViewController {
     private func build() {
         list.arrangedSubviews.forEach { $0.removeFromSuperview() }
         rows = [:]
-        for (index, edition) in editions.enumerated() {
+        // Before the manifest lands the names come from the reader's own
+        // catalog, in the order the manifest uses, so the rows the sheet opened
+        // with are the rows it keeps once the sizes arrive.
+        let identifiers = editions.isEmpty ? translations.map(\.id).sorted() : editions.map(\.id)
+        for (index, identifier) in identifiers.enumerated() {
             if index > 0 { list.addArrangedSubview(HairlineView()) }
-            let row = DownloadRow(name: name(edition.id))
-            row.addAction(UIAction { [weak self] _ in self?.tapped(edition) }, for: .touchUpInside)
-            rows[edition.id] = row
+            let row = DownloadRow(name: name(identifier))
+            // The manifest prices a download; the receipt on disk is enough to
+            // take one off again.
+            if let edition = editions.first(where: { $0.id == identifier })
+                ?? DownloadManager.shared.installedEdition(identifier) {
+                row.addAction(UIAction { [weak self] _ in self?.tapped(edition) }, for: .touchUpInside)
+            }
+            rows[identifier] = row
             list.addArrangedSubview(row)
         }
-        message.setHidden(true)
-        summary.setHidden(false)
-        refresh()
-        // The shelf arrives with the room the sheet is opening for it rather
-        // than being printed into it a frame later.
-        if Theme.motion, view.window != nil {
-            list.alpha = 0
-            UIView.animate(withDuration: 0.26, delay: 0.04, options: [.beginFromCurrentState, .curveEaseOut]) { self.list.alpha = 1 }
-        }
-        updateSheetHeight()
+        message.isHidden = true
+        summary.isHidden = false
+        // The shelf is simply there: no fade, no stagger, and no row dissolving
+        // from "checking" into its real state while the sheet is still rising.
+        refresh(animated: false)
+        // Laid out straight away, so the height update the stack schedules for
+        // itself has nothing left to animate.
+        updateSheetHeight(animated: false)
     }
 
-    @objc private func refresh() {
+    @objc private func downloadsChanged() { refresh(animated: true) }
+
+    private func refresh(animated: Bool) {
         let running = Set(DownloadManager.shared.running.keys).union(DownloadManager.shared.failures.keys)
         if running != lastRunning || !shelfIsCurrent {
             lastRunning = running
             shelfIsCurrent = true
             shelf = Dictionary(DownloadManager.shared.installedEditions().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         }
-        var reshaped = false
-        for edition in editions {
-            guard let row = rows[edition.id] else { continue }
-            let next = state(of: edition)
-            if next.action != row.phase.action { reshaped = true }
-            row.set(next)
-        }
-        summary.setText(summaryLine(shelf.values.sorted { $0.id < $1.id }))
-        // Only a real change of state can change a row's height; a percentage
-        // ticking over must not re-measure the sheet thirty times a second.
-        if reshaped { updateSheetHeight() }
+        for (identifier, row) in rows { row.set(state(of: identifier), animated: animated) }
+        summary.setText(summaryLine(shelf.values.sorted { $0.id < $1.id }), animated: animated)
     }
 
-    private func state(of edition: OfflineEdition) -> DownloadRow.Phase {
-        let key = DownloadManager.bibleKey(edition.id)
+    private func state(of identifier: String) -> DownloadRow.Phase {
+        let key = DownloadManager.bibleKey(identifier)
         if let stage = DownloadManager.shared.stage(for: key) { return .working(stage.note, stage.fraction) }
         if let failure = DownloadManager.shared.failure(for: key) { return .failed(failure) }
-        let mine = edition.id == current ? " · Your reading version" : ""
-        guard let installed = shelf[edition.id] else {
+        let mine = identifier == current ? " · Your reading version" : ""
+        let installed = shelf[identifier]
+        guard let edition = editions.first(where: { $0.id == identifier }) else {
+            // Before the manifest lands, what is already here is known; what a
+            // download would cost is not.
+            guard let installed else { return .waiting("Checking this device…") }
+            return .installed("On this device · \(DownloadManager.megabytes(installed.compressedBytes))\(mine)")
+        }
+        guard let installed else {
             return .available("\(DownloadManager.megabytes(edition.compressedBytes)) download\(mine)")
         }
         guard installed.hash == edition.hash else {

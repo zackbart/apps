@@ -132,6 +132,16 @@ final class GroupView: UIView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
+/// Every trailing mark in the app — the chevron on a row that leads somewhere,
+/// the checkmark on one that is already chosen or already here — is drawn at
+/// one size and one weight. A row's mark is flush with the row's trailing
+/// margin, so marks line up down a column of mixed rows.
+enum RowAccessory {
+    static let symbol = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+    /// What every row keeps between its content and its trailing edge.
+    static let margin: CGFloat = 16
+}
+
 final class RowButton: UIControl {
     let nameLabel = UILabel.label(font: Theme.ui())
     let noteLabel = UILabel.label(font: Theme.ui(12), color: Theme.faint)
@@ -167,7 +177,7 @@ final class RowButton: UIControl {
         // loses it — every row in a sheet or in Preferences was inert.
         content.isUserInteractionEnabled = false
         addSubview(content)
-        content.pin(to: self, insets: UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16))
+        content.pin(to: self, insets: UIEdgeInsets(top: 9, left: RowAccessory.margin, bottom: 9, right: RowAccessory.margin))
         heightAnchor.constraint(greaterThanOrEqualToConstant: 54).isActive = true
         isAccessibilityElement = true
         accessibilityLabel = name
@@ -182,7 +192,7 @@ final class RowButton: UIControl {
     func setAccessory(_ symbolName: String?, tint: UIColor = Theme.ink) {
         guard let symbolName else { accessoryView.image = nil; accessoryView.isHidden = true; return }
         accessoryView.tintColor = tint
-        accessoryView.image = UIImage(systemName: symbolName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
+        accessoryView.image = UIImage(systemName: symbolName, withConfiguration: RowAccessory.symbol)
         accessoryView.isHidden = false
     }
 
@@ -248,7 +258,10 @@ final class DownloadRow: UIControl {
         // delivery loses a touch that lands on an inner view instead.
         content.isUserInteractionEnabled = false
         addSubview(content)
-        content.pin(to: self, insets: UIEdgeInsets(top: 11, left: 16, bottom: 14, right: 16))
+        // The same trailing margin as RowButton, so the checkmark on a
+        // downloaded row sits exactly where the chevron and checkmark on every
+        // other row sit.
+        content.pin(to: self, insets: UIEdgeInsets(top: 11, left: RowAccessory.margin, bottom: 14, right: RowAccessory.margin))
         heightAnchor.constraint(greaterThanOrEqualToConstant: 62).isActive = true
 
         track.backgroundColor = Theme.hair
@@ -303,7 +316,6 @@ final class DownloadRow: UIControl {
         }
         if next.isWorking { setFraction(next.fraction, animated: false) }
         showTrack(next.isWorking, animated: live, completed: previous.isWorking && next.isSettled)
-        if case .installed = next, live { pop() }
     }
 
     private func paint() {
@@ -315,7 +327,7 @@ final class DownloadRow: UIControl {
         actionLabel.isHidden = phase.action == nil
         actionLabel.textColor = Theme.ink
         if let symbol = phase.mark {
-            mark.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+            mark.image = UIImage(systemName: symbol, withConfiguration: RowAccessory.symbol)
             mark.isHidden = false
         } else {
             mark.image = nil
@@ -324,13 +336,6 @@ final class DownloadRow: UIControl {
         isEnabled = phase.isActionable
         accessibilityValue = phase.detail
         accessibilityHint = phase.hint
-    }
-
-    /// The checkmark lands rather than appears.
-    private func pop() {
-        mark.transform = CGAffineTransform(scaleX: 0.4, y: 0.4)
-        UIView.animate(withDuration: 0.5, delay: 0.04, usingSpringWithDamping: 0.62, initialSpringVelocity: 0.6,
-                       options: [.allowUserInteraction]) { self.mark.transform = .identity }
     }
 
     private func showTrack(_ visible: Bool, animated: Bool, completed: Bool) {
