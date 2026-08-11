@@ -61,6 +61,7 @@ final class AppContainerViewController: UIViewController {
     private var chromeHidden = false
     private var chromeScrolled = false
     private var paintedTab: Tab?
+    private var readingFraction: CGFloat = 0
 
     init(initialURL: URL? = nil) {
         self.initialURL = initialURL
@@ -72,6 +73,7 @@ final class AppContainerViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Theme.paper
+        Theme.applyAppearance()
         configureHeader()
         if let initialURL { handle(url: initialURL) }
         else { show(.today) }
@@ -81,21 +83,28 @@ final class AppContainerViewController: UIViewController {
             container.paintedTab = nil
             container.updateHeader()
         }
-        Theme.applyAppearance()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // The header is an overlay the reading passes under, so the room it
+        // takes has to be handed to the children as safe area: it is what feeds
+        // their adjustedContentInset and their scroll indicators.
+        let room = max(0, header.bounds.height - view.safeAreaInsets.top)
+        for child in children where child.additionalSafeAreaInsets.top != room {
+            child.additionalSafeAreaInsets.top = room
+        }
+        progressWidth.constant = view.bounds.width * readingFraction
     }
 
     private func configureHeader() {
         header.backgroundColor = Theme.paper
         view.addSubview(header)
         header.translatesAutoresizingMaskIntoConstraints = false
-        let preferredHeight = header.heightAnchor.constraint(equalToConstant: 54)
-        preferredHeight.priority = .defaultLow
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            header.topAnchor.constraint(equalTo: view.topAnchor),
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            header.heightAnchor.constraint(greaterThanOrEqualToConstant: 54),
-            preferredHeight,
         ])
 
         for (index, button) in navButtons.enumerated() {
@@ -108,7 +117,20 @@ final class AppContainerViewController: UIViewController {
         let row = UIStackView.horizontal([wordmark, UIView(), nav])
         row.alignment = .center
         header.addSubview(row)
-        row.pin(to: header, insets: UIEdgeInsets(top: 0, left: 22, bottom: 0, right: 22))
+        // The band is the status bar plus the 54pt row, the way .topbar is
+        // env(safe-area-inset-top) plus --head. Hiding it then clears the screen
+        // rather than parking the row over the clock.
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let preferredHeight = row.heightAnchor.constraint(equalToConstant: 54)
+        preferredHeight.priority = .defaultLow
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: header.safeAreaLayoutGuide.topAnchor),
+            row.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 22),
+            row.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -22),
+            row.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 54),
+            preferredHeight,
+        ])
 
         progress.backgroundColor = Theme.ink
         progress.isHidden = true
@@ -116,7 +138,10 @@ final class AppContainerViewController: UIViewController {
         progress.translatesAutoresizingMaskIntoConstraints = false
         progressWidth = progress.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
-            progress.topAnchor.constraint(equalTo: view.topAnchor), progress.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            // Not the top of the screen: the display's corner radius and the
+            // island crop it there.
+            progress.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            progress.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             progress.heightAnchor.constraint(equalToConstant: 2), progressWidth,
         ])
 
@@ -131,10 +156,12 @@ final class AppContainerViewController: UIViewController {
         ])
 
         content.backgroundColor = Theme.paper
-        view.addSubview(content)
+        view.insertSubview(content, at: 0)
         content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: header.bottomAnchor), content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            // The reading runs to the top of the screen and passes under the
+            // header; the room the header takes arrives as safe area instead.
+            content.topAnchor.constraint(equalTo: view.topAnchor), content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: view.trailingAnchor), content.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         updateHeader()
@@ -144,10 +171,9 @@ final class AppContainerViewController: UIViewController {
 
     func show(_ tab: Tab) {
         selected = tab
-        current?.willMove(toParent: nil)
-        current?.view.removeFromSuperview()
-        current?.removeFromParent()
         let next: UIViewController = switch tab { case .today: today; case .about: about; case .preferences: preferences }
+        let previous = current
+        guard previous !== next else { updateHeader(); return }
         addChild(next)
         content.addSubview(next.view)
         next.view.pin(to: content)
@@ -158,6 +184,23 @@ final class AppContainerViewController: UIViewController {
         progress.isHidden = tab != .today
         if tab != .today { setChrome(hidden: false, scrolled: false) }
         updateHeader()
+
+        let detach = { [weak self] in
+            guard let previous, previous !== self?.current else { return }
+            previous.view.alpha = 1
+            previous.willMove(toParent: nil)
+            previous.view.removeFromSuperview()
+            previous.removeFromParent()
+        }
+        // A tab is a change of subject, not a place being navigated to: it is a
+        // dissolve rather than a push, and under reduced motion it is a cut.
+        guard let previous, Theme.motion, view.window != nil else { detach(); return }
+        content.layoutIfNeeded()
+        next.view.alpha = 0
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+            next.view.alpha = 1
+            previous.view.alpha = 0
+        } completion: { _ in detach() }
     }
 
     private func updateHeader() {
@@ -174,7 +217,14 @@ final class AppContainerViewController: UIViewController {
 
     func setReadingProgress(_ fraction: CGFloat) {
         progress.isHidden = selected != .today
-        progressWidth.constant = view.bounds.width * min(1, max(0, fraction))
+        let clamped = min(1, max(0, fraction))
+        guard clamped != readingFraction else { return }
+        readingFraction = clamped
+        progressWidth.constant = view.bounds.width * clamped
+        guard Theme.motion, view.window != nil else { return }
+        UIView.animate(withDuration: 0.1, delay: 0, options: [.beginFromCurrentState, .curveLinear]) {
+            self.view.layoutIfNeeded()
+        }
     }
 
     func setChrome(hidden: Bool, scrolled: Bool) {
@@ -184,8 +234,11 @@ final class AppContainerViewController: UIViewController {
         }
         guard hidden != chromeHidden else { return }
         chromeHidden = hidden
+        // Before the first layout the header has no height of its own, and the
+        // band it has to clear is the status bar plus the row.
+        let travel = max(header.bounds.height, 54 + view.safeAreaInsets.top) + 4
         let changes = {
-            self.header.transform = hidden ? CGAffineTransform(translationX: 0, y: -(self.header.bounds.height + 4)) : .identity
+            self.header.transform = hidden ? CGAffineTransform(translationX: 0, y: -travel) : .identity
         }
         if UIAccessibility.isReduceMotionEnabled { changes() }
         else { UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .curveEaseOut], animations: changes) }
@@ -209,11 +262,14 @@ final class AppContainerViewController: UIViewController {
         let destination = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
             .first(where: { $0.name == "to" })?.value
         today.cancelLoading()
+        // The head-started bootstrap belongs to the reader whose cookie was on
+        // the device when the scene connected. This is a different reader.
+        APIClient.shared.takeEarlyBootstrap()?.cancel()
         APIClient.shared.cancelAllRequests()
         Task { @MainActor in
             do {
                 try await APIClient.shared.restore(readerID: readerID)
-                today.reload()
+                today.reload(reset: true)
                 preferences.reload()
                 if destination == "/about" { show(.about) }
                 else if destination == "/preferences" { show(.preferences) }
@@ -222,9 +278,14 @@ final class AppContainerViewController: UIViewController {
         }
     }
 
+    /// Coming back to the app is not a reason to throw the page away. Only a
+    /// day that has rolled over, or a reading that has been sitting for a
+    /// minute, is worth asking the server about — and the reload renders from
+    /// the device first, so the reader never watches it blank.
     func refreshForActivation() {
         guard didBecomeActiveOnce else { didBecomeActiveOnce = true; return }
-        if selected == .today { today.reload() }
+        guard selected == .today, today.needsRefresh else { return }
+        today.reload()
     }
 
     @objc private func refreshProfile() {

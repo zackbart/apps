@@ -19,34 +19,74 @@ final class APIClient {
     private let session: URLSession
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
+    @MainActor private var earlyBootstrap: Task<Bootstrap, Error>?
 
     private init() {
         let configuration = URLSessionConfiguration.default
         configuration.httpCookieStorage = .shared
         configuration.httpShouldSetCookies = true
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 30
+        // The device snapshot is the offline authority, so the request only has
+        // to fail inside human patience for the reader to get yesterday's page.
+        configuration.timeoutIntervalForRequest = 10
         session = URLSession(configuration: configuration)
     }
 
-    func bootstrap() async throws -> Bootstrap {
+    /// The device snapshot, decoded off the main actor. No network.
+    func cachedBootstrap() async -> Bootstrap? {
+        await Task.detached(priority: .userInitiated) { OfflineStore.shared.currentBootstrap() }.value
+    }
+
+    func freshBootstrap() async throws -> Bootstrap {
         do {
             let value: Bootstrap = try await get("/api/bootstrap")
             OfflineStore.shared.save(value)
+            prefetchTomorrow(after: value)
             return value
         } catch {
-            if let cached = await Task.detached(priority: .userInitiated, operation: {
-                OfflineStore.shared.currentBootstrap()
-            }).value { return cached }
+            if let cached = await cachedBootstrap() { return cached }
             throw error
         }
     }
 
-    func readings(translation: String? = nil) async throws -> ReadingsPayload {
-        var path = "/api/readings"
-        if let translation { path += "?translation=\(translation.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? translation)" }
+    /// For callers that must have the server's answer rather than the device's.
+    func bootstrap() async throws -> Bootstrap { try await freshBootstrap() }
+
+    /// Started at scene connect, before there is a view to render it into, and
+    /// taken once by the first reload.
+    @MainActor func startEarlyBootstrap() {
+        guard earlyBootstrap == nil else { return }
+        earlyBootstrap = Task { try await self.freshBootstrap() }
+    }
+
+    @MainActor func takeEarlyBootstrap() -> Task<Bootstrap, Error>? {
+        defer { earlyBootstrap = nil }
+        return earlyBootstrap
+    }
+
+    /// Tomorrow, while today is being read, so the rollover has a page already.
+    private func prefetchTomorrow(after bootstrap: Bootstrap) {
+        guard let tomorrow = OfflineStore.adding(days: 1, to: bootstrap.date) else { return }
+        Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            if let cached = OfflineStore.shared.snapshot(for: tomorrow),
+               cached.profile.translationPreference == bootstrap.profile.translationPreference,
+               cached.translation.id == bootstrap.translation.id,
+               cached.planRevision == bootstrap.planRevision,
+               cached.plan?.id == bootstrap.plan?.id { return }
+            guard let payload = try? await self.readings(date: tomorrow), payload.date == tomorrow else { return }
+            OfflineStore.shared.saveSnapshot(OfflineStore.shared.makeBootstrap(payload, profile: bootstrap.profile))
+        }
+    }
+
+    func readings(translation: String? = nil, date: String? = nil) async throws -> ReadingsPayload {
+        var query: [String] = []
+        if let translation { query.append("translation=\(translation.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? translation)") }
+        if let date { query.append("date=\(date.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? date)") }
+        let path = "/api/readings" + (query.isEmpty ? "" : "?" + query.joined(separator: "&"))
         do { return try await get(path) }
         catch {
+            if date != nil { throw error }
             if let translation, let cached = OfflineStore.shared.bootstrap?.readingsPayload,
                let offline = try? DownloadManager.shared.offlinePayload(from: cached, translation: translation) { return offline }
             throw error

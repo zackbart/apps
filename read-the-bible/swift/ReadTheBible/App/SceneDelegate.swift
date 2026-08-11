@@ -8,12 +8,23 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if ProcessInfo.processInfo.arguments.contains("-UITestSkipOnboarding") {
             UserDefaults.standard.set(true, forKey: "onboardingAnswered")
         }
+        // The reading is asked for before there is anything to put it in, and
+        // the plan catalog is warmed off to the side so a rollover never pays
+        // for its decode on the way to the first paint.
+        APIClient.shared.startEarlyBootstrap()
+        Task.detached(priority: .utility) { OfflineStore.warmCatalog() }
+
         let window = UIWindow(windowScene: windowScene)
+        // The saved surface has to be on the window before it is shown, or a
+        // sepia or night reader gets a frame of white.
+        let surface = Theme.surface
+        window.overrideUserInterfaceStyle = surface == .night ? .dark : (surface == .paper || surface == .sepia ? .light : .unspecified)
+        window.traitOverrides.surfaceOverride = surface == .system ? nil : surface
+        window.tintColor = Theme.ink
         let initialURL = connectionOptions.urlContexts.first?.url
             ?? connectionOptions.userActivities.first?.webpageURL
         let root = AppContainerViewController(initialURL: initialURL)
         window.rootViewController = root
-        window.tintColor = Theme.ink
         window.makeKeyAndVisible()
         self.window = window
 

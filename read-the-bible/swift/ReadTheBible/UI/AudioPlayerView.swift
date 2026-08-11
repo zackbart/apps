@@ -8,8 +8,8 @@ final class AudioPlayerView: UIView {
     private let reference = UILabel.label("Chapter", font: Theme.ui(48, weight: .semibold), lines: 2)
     private let context = UILabel.label("Today’s reading", font: Theme.ui(13), color: Theme.faint)
     private let slider = Scrubber()
-    private let elapsed = UILabel.label("0:00", font: Theme.ui(11), color: Theme.faint)
-    private let remaining = UILabel.label("−0:00", font: Theme.ui(11), color: Theme.faint)
+    private let elapsed = UILabel.label("0:00", font: Theme.ui(11, tabular: true), color: Theme.faint)
+    private let remaining = UILabel.label("−0:00", font: Theme.ui(11, tabular: true), color: Theme.faint)
     private let play = UIButton(type: .system)
     private let previous = UIButton(type: .system)
     private let nextButton = UIButton(type: .system)
@@ -58,6 +58,13 @@ final class AudioPlayerView: UIView {
         slider.isEnabled = false
         slider.accessibilityLabel = "Playback position"
         setThumb(grabbed: false)
+        // The handle is ink baked into a bitmap, and a bitmap does not re-resolve
+        // itself the way a colour does. It is redrawn when the surface changes.
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (view: AudioPlayerView, _: UITraitCollection) in
+            view.slider.minimumTrackTintColor = Theme.ink
+            view.slider.maximumTrackTintColor = Theme.rule
+            view.setThumb(grabbed: view.dragging)
+        }
         slider.addTarget(self, action: #selector(sliderDown), for: .touchDown)
         slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
         slider.addTarget(self, action: #selector(sliderUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])

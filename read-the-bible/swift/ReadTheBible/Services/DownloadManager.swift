@@ -7,6 +7,14 @@ struct OfflineEdition: Codable { let id: String; let schema: Int; let hash: Stri
 final class DownloadManager {
     static let shared = DownloadManager()
     private let root: URL
+    /// A whole Bible is 30MB of JSON behind a gzip stream, and an offline day
+    /// asks for ten chapters of it. Expanding the corpus once per reading is
+    /// nine expansions too many, so the last one stays until the edition on
+    /// disk is a different one.
+    private let corpusLock = NSLock()
+    private var corpusID: String?
+    private var corpusStamp: Date?
+    private var corpusBooks: [String: Any]?
 
     private init() {
         root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Downloads")
@@ -34,7 +42,10 @@ final class DownloadManager {
     }
 
     func download(_ edition: OfflineEdition) async throws {
-        let (temporary, response) = try await URLSession.shared.download(from: APIClient.shared.absoluteURL(for: edition.url)!)
+        // The address comes off the manifest, which comes off the network: it is
+        // not ours to promise is a URL.
+        guard let source = APIClient.shared.absoluteURL(for: edition.url) else { throw APIError.invalidResponse }
+        let (temporary, response) = try await URLSession.shared.download(from: source)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw APIError.invalidResponse }
         let compressed = try Data(contentsOf: temporary)
         try await Task.detached(priority: .userInitiated) {
@@ -51,6 +62,7 @@ final class DownloadManager {
             }
         }.value
         let destination = root.appending(path: "\(edition.id).json.gz")
+        forgetCorpus(edition.id)
         try? FileManager.default.removeItem(at: destination)
         try compressed.write(to: destination, options: .atomic)
         let receipt = try JSONEncoder().encode(edition)
@@ -58,6 +70,7 @@ final class DownloadManager {
     }
 
     func remove(_ id: String) throws {
+        forgetCorpus(id)
         let file = root.appending(path: "\(id).json.gz")
         let receipt = root.appending(path: "\(id).receipt.json")
         if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
@@ -65,17 +78,8 @@ final class DownloadManager {
     }
 
     func offlinePayload(from base: ReadingsPayload, translation id: String) throws -> ReadingsPayload {
-        let file = root.appending(path: "\(id).json.gz")
-        let compressed = try Data(contentsOf: file)
-        var decompressionError: NSError?
-        guard let data = BRSDecompressGzip(compressed, &decompressionError),
-              let corpus = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              corpus["schema"] as? Int == 1,
-              corpus["translation"] as? String == id,
-              let books = corpus["books"] as? [String: Any],
-              let translation = TranslationCatalog.all.first(where: { $0.id == id }) else {
-            throw decompressionError ?? APIError.invalidResponse
-        }
+        guard let translation = TranslationCatalog.all.first(where: { $0.id == id }) else { throw APIError.invalidResponse }
+        let books = try expandedBooks(id)
         let readings = try base.readings.map { reading -> Reading in
             guard let chapters = books[reading.bookCode] as? [Any], chapters.indices.contains(reading.chapter - 1),
                   let rows = chapters[reading.chapter - 1] as? [[Any]] else { throw APIError.invalidResponse }
@@ -92,6 +96,42 @@ final class DownloadManager {
                                translation: translation, readings: readings, plan: base.plan,
                                planRevision: base.planRevision, planStates: base.planStates, history: base.history,
                                finale: base.finale, delivery: base.delivery)
+    }
+
+    /// The books of an edition, expanded from the gzip on disk and then held.
+    /// The file's modification date is the key alongside the id, so a re-download
+    /// of the same edition is not answered with the old corpus.
+    private func expandedBooks(_ id: String) throws -> [String: Any] {
+        let file = root.appending(path: "\(id).json.gz")
+        let stamp = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        corpusLock.lock()
+        if corpusID == id, corpusStamp == stamp, let books = corpusBooks {
+            corpusLock.unlock()
+            return books
+        }
+        corpusLock.unlock()
+
+        let compressed = try Data(contentsOf: file)
+        var decompressionError: NSError?
+        guard let data = BRSDecompressGzip(compressed, &decompressionError),
+              let corpus = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              corpus["schema"] as? Int == 1,
+              corpus["translation"] as? String == id,
+              let books = corpus["books"] as? [String: Any] else {
+            throw decompressionError ?? APIError.invalidResponse
+        }
+        corpusLock.lock()
+        corpusID = id
+        corpusStamp = stamp
+        corpusBooks = books
+        corpusLock.unlock()
+        return books
+    }
+
+    private func forgetCorpus(_ id: String) {
+        corpusLock.lock()
+        if corpusID == id { corpusID = nil; corpusStamp = nil; corpusBooks = nil }
+        corpusLock.unlock()
     }
 
     func downloadAudio(_ readings: [Reading]) async throws {

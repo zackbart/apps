@@ -16,6 +16,7 @@ final class AppearanceViewController: SheetViewController {
     private let versionPicker = UIButton(type: .system)
     private var fontChips: [(font: ReadingFont, chip: UIButton)] = []
     private weak var sizeStepper: StepperView?
+    private var pendingChange = false
     private let selection = UISelectionFeedbackGenerator()
 
     init(profile: BootstrapProfile?, onChange: @escaping (String?) -> Void) {
@@ -95,10 +96,10 @@ final class AppearanceViewController: SheetViewController {
     // MARK: Surface
 
     private func addSurface() {
-        let control = PillSegmentedControl(items: ["System", "Paper", "Sepia", "Night"])
+        let control = SegmentedPicker(items: ["System", "Paper", "Sepia", "Night"])
         control.selectedSegmentIndex = Surface.allCases.firstIndex(of: Theme.surface) ?? 0
         control.addAction(UIAction { sender in
-            guard let control = sender.sender as? UISegmentedControl else { return }
+            guard let control = sender.sender as? SegmentedPicker else { return }
             Theme.surface = Surface.allCases[control.selectedSegmentIndex]
         }, for: .valueChanged)
         contentStack.addArrangedSubview(block("Surface", control))
@@ -190,7 +191,7 @@ final class AppearanceViewController: SheetViewController {
             format: { [weak self] offset in "\(Int(self?.selectedFont.baseSize ?? 19) + offset)px" }
         ) { [weak self] value in
             UserDefaults.standard.set(value, forKey: "readingSize")
-            self?.onChange(nil)
+            self?.scheduleChange()
         }
         sizeStepper = size
         let weight = StepperView(
@@ -198,7 +199,7 @@ final class AppearanceViewController: SheetViewController {
             labels: ("Lighter text", "Heavier text"), format: { "\($0)" }
         ) { [weak self] value in
             UserDefaults.standard.set(value, forKey: "readingWeight")
-            self?.onChange(nil)
+            self?.scheduleChange()
         }
         // Two short controls that were each given a whole row: side by side,
         // the sheet stays one screen.
@@ -206,11 +207,11 @@ final class AppearanceViewController: SheetViewController {
         duo.distribution = .fillEqually
         contentStack.addArrangedSubview(duo)
 
-        let leading = PillSegmentedControl(items: ["Snug", "Normal", "Loose"])
+        let leading = SegmentedPicker(items: ["Snug", "Normal", "Loose"])
         let current = UserDefaults.standard.object(forKey: "readingLeading") as? Int ?? 31
         leading.selectedSegmentIndex = [24, 28, 32].firstIndex(of: current) ?? 2
         leading.addAction(UIAction { [weak self] action in
-            let control = action.sender as! UISegmentedControl
+            let control = action.sender as! SegmentedPicker
             UserDefaults.standard.set([24, 28, 32][control.selectedSegmentIndex], forKey: "readingLeading")
             self?.onChange(nil)
         }, for: .valueChanged)
@@ -219,6 +220,19 @@ final class AppearanceViewController: SheetViewController {
 
     private func number(forKey key: String, fallback: Int) -> Int {
         UserDefaults.standard.object(forKey: key) as? Int ?? fallback
+    }
+
+    /// A held stepper repeats six times a second and each tick re-renders the
+    /// chapter behind the sheet. One re-render per runloop turn is enough: the
+    /// stored value is read when the render runs, so dropped ticks cost nothing.
+    private func scheduleChange() {
+        guard !pendingChange else { return }
+        pendingChange = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            pendingChange = false
+            onChange(nil)
+        }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -239,7 +253,7 @@ private final class StepperView: UIView {
     private let onChange: (Int) -> Void
     private let minus = UIButton(type: .system)
     private let plus = UIButton(type: .system)
-    private let valueLabel = UILabel.label(font: Theme.ui(13), color: Theme.muted, lines: 1)
+    private let valueLabel = UILabel.label(font: Theme.ui(13, tabular: true), color: Theme.muted, lines: 1)
     private let tick = UIImpactFeedbackGenerator(style: .light)
     private let wall = UIImpactFeedbackGenerator(style: .rigid)
     private var repeatTimer: Timer?

@@ -131,6 +131,11 @@ final class RowButton: UIControl {
         content.addArrangedSubview(names)
         content.addArrangedSubview(valueLabel)
         content.addArrangedSubview(accessoryView)
+        // The row is the control; what is drawn in it is not. Without this the
+        // hit test lands on the inner stack, the touch reaches the row only by
+        // walking the responder chain, and a scroll view's delayed delivery
+        // loses it — every row in a sheet or in Preferences was inert.
+        content.isUserInteractionEnabled = false
         addSubview(content)
         content.pin(to: self, insets: UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16))
         heightAnchor.constraint(greaterThanOrEqualToConstant: 54).isActive = true
@@ -230,6 +235,14 @@ final class SwitchRow: UIControl {
         syncAccessibility()
     }
 
+    /// Everything but the switch is the row, so a tap on the name reaches this
+    /// control rather than the stack that happens to be drawn over it. The
+    /// switch keeps its own touches: it is still a thing you can drag.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        return hit.isDescendant(of: toggle) ? hit : self
+    }
+
     @objc private func rowTapped() {
         toggle.setOn(!toggle.isOn, animated: Theme.motion)
         toggle.sendActions(for: .valueChanged)
@@ -244,58 +257,81 @@ final class SwitchRow: UIControl {
 }
 
 /// The web's segmented control: a hairline track with 4pt of padding and a
-/// filled face under the checked segment. Stays a UISegmentedControl — callers
-/// read `action.sender as! UISegmentedControl` — but every stock image is
-/// replaced so nothing of the system control shows through.
-final class PillSegmentedControl: UISegmentedControl {
-    private static let trackHeight: CGFloat = 46
+/// filled face under the chosen segment. Buttons in a stack rather than a
+/// UISegmentedControl, whose resizable background images are read as per-segment
+/// content insets and eat a long title like "System".
+final class SegmentedPicker: UIControl {
+    private let track = UIStackView.horizontal(spacing: 4)
+    private var segments: [UIButton] = []
 
-    override init(items: [Any]?) {
-        super.init(items: items)
-        backgroundColor = .clear
-        selectedSegmentTintColor = .clear
+    private var index = 0
+
+    var selectedSegmentIndex: Int {
+        get { index }
+        set { guard newValue != index else { return }; index = newValue; paint(animated: false) }
+    }
+
+    init(items: [String]) {
+        super.init(frame: .zero)
         layer.cornerRadius = 13
         layer.cornerCurve = .continuous
         layer.borderWidth = 1 / UIScreen.main.scale
-        clipsToBounds = true
-        heightAnchor.constraint(equalToConstant: PillSegmentedControl.trackHeight).isActive = true
-        addTarget(self, action: #selector(selectionChanged), for: .valueChanged)
-        registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (control: PillSegmentedControl, _: UITraitCollection) in
-            control.restyle()
+        layer.borderColor = Theme.rule.resolvedColor(with: traitCollection).cgColor
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (picker: SegmentedPicker, _: UITraitCollection) in
+            picker.layer.borderColor = Theme.rule.resolvedColor(with: picker.traitCollection).cgColor
+            picker.paint(animated: false)
         }
-        restyle()
+        track.distribution = .fillEqually
+        for (position, item) in items.enumerated() {
+            let button = segment(item)
+            button.addAction(UIAction { [weak self] _ in self?.pick(position) }, for: .touchUpInside)
+            segments.append(button)
+            track.addArrangedSubview(button)
+        }
+        addSubview(track)
+        track.pin(to: self, insets: UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4))
+        paint(animated: false)
     }
 
-    private func restyle() {
-        let traits = traitCollection
-        layer.borderColor = Theme.rule.resolvedColor(with: traits).cgColor
-        let empty = PillSegmentedControl.face(.clear)
-        let filled = PillSegmentedControl.face(Theme.ink.resolvedColor(with: traits))
-        setBackgroundImage(empty, for: .normal, barMetrics: .default)
-        setBackgroundImage(empty, for: .highlighted, barMetrics: .default)
-        setBackgroundImage(filled, for: .selected, barMetrics: .default)
-        setBackgroundImage(filled, for: [.selected, .highlighted], barMetrics: .default)
-        for left in [UIControl.State.normal, .selected] {
-            for right in [UIControl.State.normal, .selected] {
-                setDividerImage(empty, forLeftSegmentState: left, rightSegmentState: right, barMetrics: .default)
+    private func segment(_ title: String) -> UIButton {
+        let button = UIButton(type: .custom)
+        var configuration = UIButton.Configuration.plain()
+        configuration.title(title, font: Theme.ui(14))
+        configuration.background.cornerRadius = 10
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+        button.configuration = configuration
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = 0.8
+        button.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        button.isAccessibilityElement = true
+        button.accessibilityLabel = title
+        return button
+    }
+
+    private func pick(_ next: Int) {
+        guard next != index else { return }
+        index = next
+        paint(animated: true)
+        UISelectionFeedbackGenerator().selectionChanged()
+        sendActions(for: .valueChanged)
+    }
+
+    private func paint(animated: Bool) {
+        let apply = {
+            for (position, button) in self.segments.enumerated() {
+                guard var configuration = button.configuration else { continue }
+                let on = position == self.index
+                configuration.background.backgroundColor = on ? Theme.ink : .clear
+                configuration.baseForegroundColor = on ? Theme.paper : Theme.muted
+                button.configuration = configuration
+                button.accessibilityTraits = on ? [.button, .selected] : .button
             }
         }
-        setTitleTextAttributes([.font: Theme.ui(14), .foregroundColor: Theme.muted], for: .normal)
-        setTitleTextAttributes([.font: Theme.ui(14), .foregroundColor: Theme.muted], for: .highlighted)
-        setTitleTextAttributes([.font: Theme.ui(14), .foregroundColor: Theme.paper], for: .selected)
-    }
-
-    @objc private func selectionChanged() { UISelectionFeedbackGenerator().selectionChanged() }
-
-    private static func face(_ color: UIColor) -> UIImage {
-        let inset: CGFloat = 4, radius: CGFloat = 10
-        let cap = inset + radius
-        let size = CGSize(width: cap * 2 + 1, height: trackHeight)
-        let image = UIGraphicsImageRenderer(size: size).image { _ in
-            color.setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset), cornerRadius: radius).fill()
+        guard animated, Theme.motion else { apply(); return }
+        UIView.transition(with: self, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            apply()
+            self.layoutIfNeeded()
         }
-        return image.resizableImage(withCapInsets: UIEdgeInsets(top: 0, left: cap, bottom: 0, right: cap), resizingMode: .stretch)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }

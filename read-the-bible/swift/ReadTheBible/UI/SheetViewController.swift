@@ -22,6 +22,11 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
     let bodyScroll = UIScrollView()
     let footer = SheetContentStack(spacing: 2)
 
+    /// Work that has to wait for this sheet to be gone — a second sheet in a
+    /// chain, which cannot rise while the first one is still presented. Set it
+    /// from inside a row action; `close()` runs it after the dismissal.
+    var afterClose: (() -> Void)?
+
     /// A sheet is as tall as what is in it, and no taller than this.
     var maxHeightRatio: CGFloat { didSet { applyHeightMode() } }
     /// Opt-in for a stepped sheet: one height for the whole conversation.
@@ -55,7 +60,9 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
         scrim.isAccessibilityElement = true
         scrim.accessibilityLabel = "Close"
         scrim.accessibilityTraits = .button
-        scrim.addTarget(self, action: #selector(close), for: .touchDown)
+        // On the lift, not the press: a finger that lands on the scrim and slides
+        // onto the sheet has not asked for anything to close.
+        scrim.addTarget(self, action: #selector(close), for: .touchUpInside)
         view.addSubview(scrim)
         scrim.pin(to: view)
 
@@ -107,7 +114,9 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
         bodyScroll.addSubview(contentStack)
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         let bodyHeight = bodyScroll.heightAnchor.constraint(equalTo: bodyScroll.contentLayoutGuide.heightAnchor)
-        bodyHeight.priority = .defaultHigh
+        // Under the lowest hugging in the shell (a button's 250), so a fixed-height
+        // sheet spends its slack on the well rather than stretching the footer.
+        bodyHeight.priority = UILayoutPriority(240)
         NSLayoutConstraint.activate([
             contentStack.topAnchor.constraint(equalTo: bodyScroll.contentLayoutGuide.topAnchor),
             contentStack.leadingAnchor.constraint(equalTo: bodyScroll.frameLayoutGuide.leadingAnchor, constant: 20),
@@ -143,16 +152,23 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
         Theme.sheetAnimator(0.4) { self.scrim.alpha = self.dim }.startAnimation()
     }
 
-    @objc func close() {
+    /// The control-target entry point. Kept as the only `close` so the several
+    /// `#selector(close)` call sites stay unambiguous.
+    @objc func close() { closeSheet() }
+
+    /// The completion runs once the sheet is off the screen and dismissed, which
+    /// is what a caller with a second sheet to raise has to wait for.
+    func closeSheet(completion: (() -> Void)? = nil) {
         guard !closing else { return }
         closing = true
         stopSettling()
         view.isUserInteractionEnabled = false
-        guard Theme.motion else { dismiss(animated: false); return }
+        let done = { [afterClose] in completion?(); afterClose?() }
+        guard Theme.motion else { dismiss(animated: false, completion: done); return }
         let exit = Theme.sheetAnimator(0.34) {
             self.sheet.transform = CGAffineTransform(translationX: 0, y: max(self.sheet.bounds.height, 1))
         }
-        exit.addCompletion { _ in self.dismiss(animated: false) }
+        exit.addCompletion { _ in self.dismiss(animated: false, completion: done) }
         Theme.sheetAnimator(0.3) { self.scrim.alpha = 0 }.startAnimation()
         exit.startAnimation()
     }
@@ -268,6 +284,9 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
 
 final class ChoiceSheetViewController: SheetViewController {
     private weak var selectedRow: UIView?
+    /// Picking from a list is a pick, the same as moving a segmented control or
+    /// turning a chapter: it gets the same tick under the finger.
+    private let selection = UISelectionFeedbackGenerator()
 
     init(title: String, choices: [(String, String)], selected: String?, action: @escaping (String) -> Void) {
         super.init(title: title)
@@ -277,7 +296,11 @@ final class ChoiceSheetViewController: SheetViewController {
             let chosen = choice.0 == selected
             let row = RowButton(name: choice.1, accessory: chosen ? "checkmark" : nil)
             row.accessibilityTraits = chosen ? [.button, .selected] : .button
-            row.addAction(UIAction { [weak self] _ in action(choice.0); self?.close() }, for: .touchUpInside)
+            row.addAction(UIAction { [weak self] _ in
+                self?.selection.selectionChanged()
+                action(choice.0)
+                self?.close()
+            }, for: .touchUpInside)
             contentStack.addArrangedSubview(row)
             if chosen { selectedRow = row }
         }
@@ -285,6 +308,7 @@ final class ChoiceSheetViewController: SheetViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        selection.prepare()
         guard let selectedRow, bodyScroll.contentSize.height > bodyScroll.bounds.height else { return }
         let box = contentStack.convert(selectedRow.frame, to: bodyScroll)
         bodyScroll.scrollRectToVisible(box.insetBy(dx: 0, dy: -60), animated: false)

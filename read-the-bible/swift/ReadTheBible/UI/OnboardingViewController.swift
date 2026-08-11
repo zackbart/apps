@@ -243,7 +243,12 @@ final class OnboardingViewController: SheetViewController {
         contentStack.addArrangedSubview(body("Add your email to save your plan, your place, and your reading choices."))
         contentStack.addArrangedSubview(body("You can open your reading on any device with everything just as you left it. No password needed."))
         let field = UITextField()
-        field.placeholder = "you@example.com"
+        // Both colours, or the stock black label and grey placeholder stay black
+        // and grey on sepia and on night.
+        field.textColor = Theme.ink
+        field.attributedPlaceholder = NSAttributedString(
+            string: "you@example.com", attributes: [.foregroundColor: Theme.faint, .font: Theme.ui()]
+        )
         field.keyboardType = .emailAddress
         field.textContentType = .emailAddress
         field.autocapitalizationType = .none

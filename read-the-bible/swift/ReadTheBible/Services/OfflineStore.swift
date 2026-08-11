@@ -2,30 +2,87 @@ import Foundation
 
 final class OfflineStore {
     static let shared = OfflineStore()
+    private let root: URL
     private let fileURL: URL
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
+    /// The snapshot is read on the way to the first paint, and then again by
+    /// every rollover check. Decoding it from disk each time is the one cost
+    /// the render-first path cannot afford, so it is held once it is known.
+    private let lock = NSLock()
+    private var memo: Bootstrap?
+    private var memoLoaded = false
 
     private init() {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        self.root = root
         fileURL = root.appending(path: "today.json")
     }
 
     var bootstrap: Bootstrap? {
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        return try? decoder.decode(Bootstrap.self, from: data)
+        lock.lock(); defer { lock.unlock() }
+        if memoLoaded { return memo }
+        memo = (try? Data(contentsOf: fileURL)).flatMap { try? decoder.decode(Bootstrap.self, from: $0) }
+        memoLoaded = true
+        return memo
     }
 
     func save(_ bootstrap: Bootstrap) {
+        lock.lock()
+        memo = bootstrap
+        memoLoaded = true
+        lock.unlock()
         guard let data = try? encoder.encode(bootstrap) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
+
+    /// Tomorrow, fetched while today is being read. Kept beside today.json and
+    /// keyed by its own date, so a rollover has something to render at once.
+    func snapshot(for date: String) -> Bootstrap? {
+        guard let data = try? Data(contentsOf: dayURL(date)),
+              let value = try? decoder.decode(Bootstrap.self, from: data),
+              value.date == date else { return nil }
+        return value
+    }
+
+    func saveSnapshot(_ bootstrap: Bootstrap) {
+        guard let data = try? encoder.encode(bootstrap) else { return }
+        clearSnapshots(except: bootstrap.date)
+        try? data.write(to: dayURL(bootstrap.date), options: .atomic)
+    }
+
+    func makeBootstrap(_ payload: ReadingsPayload, profile: BootstrapProfile) -> Bootstrap {
+        Bootstrap(
+            date: payload.date, dateLabel: payload.dateLabel, rewindAvailable: payload.rewindAvailable,
+            translation: payload.translation, readings: payload.readings, plan: payload.plan,
+            planRevision: payload.planRevision, planStates: payload.planStates, history: payload.history,
+            finale: payload.finale, delivery: payload.delivery, profile: profile
+        )
+    }
+
+    private func dayURL(_ date: String) -> URL { root.appending(path: "day-\(date).json") }
+
+    private func clearSnapshots(except keep: String? = nil) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        for name in names where name.hasPrefix("day-") && name.hasSuffix(".json") {
+            if let keep, name == "day-\(keep).json" { continue }
+            try? FileManager.default.removeItem(at: root.appending(path: name))
+        }
+    }
+
+    /// The plan catalog is a third of a megabyte of JSON. Decoding it on the
+    /// rollover path would land inline on the first paint of the new day.
+    static func warmCatalog() { _ = OfflinePlanCatalog.shared }
 
     func currentBootstrap() -> Bootstrap? {
         guard let base = bootstrap else { return nil }
         let today = Self.date(in: base.profile.timeZone)
         guard today != base.date else { return base }
+        if let ahead = snapshot(for: today),
+           ahead.profile.translationPreference == base.profile.translationPreference,
+           ahead.planRevision == base.planRevision,
+           ahead.plan?.id == base.plan?.id { return ahead }
         guard let plan = base.plan,
               let schedule = OfflinePlanCatalog.shared.plan(id: plan.id),
               DownloadManager.shared.isDownloaded(base.profile.translationPreference),
@@ -79,7 +136,24 @@ final class OfflineStore {
         )
     }
 
-    func clear() { try? FileManager.default.removeItem(at: fileURL) }
+    func clear() {
+        lock.lock(); memo = nil; memoLoaded = false; lock.unlock()
+        try? FileManager.default.removeItem(at: fileURL)
+        clearSnapshots()
+    }
+
+    static func adding(days: Int, to date: String) -> String? {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard let value = formatter.date(from: date),
+              let moved = calendar.date(byAdding: .day, value: days, to: value) else { return nil }
+        return formatter.string(from: moved)
+    }
 
     static func date(in timeZoneID: String, now: Date = Date()) -> String {
         let formatter = DateFormatter()

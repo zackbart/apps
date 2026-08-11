@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 
 enum Surface: String, CaseIterable, Sendable {
@@ -56,9 +57,23 @@ enum ReadingFont: String, CaseIterable, Codable {
 }
 
 enum Theme {
+    /// Every dynamic colour asks for the surface, and on "System" it asks once
+    /// per resolution — several hundred times a paint. The defaults read and the
+    /// string parse behind it are held here and dropped whenever it is set.
+    nonisolated(unsafe) private static var surfaceCache: Surface?
+
     static var surface: Surface {
-        get { Surface(rawValue: UserDefaults.standard.string(forKey: "surface") ?? "system") ?? .system }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "surface"); applyAppearance() }
+        get {
+            if let surfaceCache { return surfaceCache }
+            let value = Surface(rawValue: UserDefaults.standard.string(forKey: "surface") ?? "system") ?? .system
+            surfaceCache = value
+            return value
+        }
+        set {
+            surfaceCache = newValue
+            UserDefaults.standard.set(newValue.rawValue, forKey: "surface")
+            applyAppearance()
+        }
     }
 
     static var resolvedSurface: Surface { resolved(UITraitCollection.current) }
@@ -103,9 +118,18 @@ enum Theme {
         return animator
     }
 
-    static func ui(_ size: CGFloat = 15, weight: UIFont.Weight = .regular) -> UIFont {
+    /// `tabular` is the type ladder's `font-variant-numeric: tabular-nums`
+    /// (DESIGN.md): a numeric readout that changes every half second must not
+    /// re-flow the label around it.
+    static func ui(_ size: CGFloat = 15, weight: UIFont.Weight = .regular, tabular: Bool = false) -> UIFont {
         let name = weight >= .semibold ? "Lexend-SemiBold" : "Lexend-Regular"
-        let font = UIFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: weight)
+        var font = UIFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: weight)
+        if tabular {
+            let settings: [[UIFontDescriptor.FeatureKey: Int]] = [
+                [.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector],
+            ]
+            font = UIFont(descriptor: font.fontDescriptor.addingAttributes([.featureSettings: settings]), size: size)
+        }
         return UIFontMetrics.default.scaledFont(for: font)
     }
 
@@ -130,6 +154,10 @@ enum Theme {
     static var readingLeading: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "readingLeading") as? Int ?? 31) }
 
     static func applyAppearance() {
+        // Anything that reaches the defaults behind our back — a reset, a
+        // restore — is picked up here, on the one path that repaints.
+        surfaceCache = nil
+        let surface = surface
         let style: UIUserInterfaceStyle = surface == .night ? .dark : (surface == .paper || surface == .sepia ? .light : .unspecified)
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {

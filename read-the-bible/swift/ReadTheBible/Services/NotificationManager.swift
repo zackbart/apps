@@ -26,6 +26,9 @@ final class NotificationManager {
         components.calendar = .current
         components.timeZone = TimeZone(identifier: timeZone) ?? .current
         components.hour = hour
+        // Without a minute the trigger matches every minute of the hour, and the
+        // reader is reminded sixty times.
+        components.minute = 0
         return components
     }
 

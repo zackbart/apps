@@ -15,8 +15,13 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         controlPoint2: CGPoint(x: 0.3, y: 1)
     )
     private static let audioRise: CGFloat = 10
-    private static let columnTop: CGFloat = 4
-    private static let columnBottom: CGFloat = 60
+    private static let columnTop: CGFloat = 20
+    /// No tail under the reading: the room the dock stands in is held by the
+    /// scroll's bottom inset, and a second helping of it kept the progress bar
+    /// from ever reaching the end of the text.
+    private static let columnBottom: CGFloat = 0
+    /// The dock's 52pt, its 18pt standoff, and air.
+    private static let readingTail: CGFloat = 84
 
     private let scroll = UIScrollView()
     private let column = UIStackView.vertical(spacing: 0)
@@ -24,7 +29,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private let dateLabel = UILabel.label(font: Theme.ui(11), color: Theme.faint)
     private let dateChevron = UIImageView()
     private let planName = UILabel.label("Loading plan…", font: Theme.ui(13))
-    private let planPlace = UILabel.label(font: Theme.ui(12), color: Theme.faint)
+    private let planPlace = UILabel.label(font: Theme.ui(12, tabular: true), color: Theme.faint)
     private let ledgerRule = UIView()
     private let ledgerFill = UIView()
     private var ledgerFillWidth: NSLayoutConstraint!
@@ -54,6 +59,11 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private var profile: BootstrapProfile?
     private var chapterIndex = 0
     private var renderedDate: String?
+    /// What is on the screen. A network answer that matches it is not redrawn,
+    /// so the reader's place survives a refresh that changed nothing.
+    private var renderedBootstrap: Bootstrap?
+    private var lastLoaded = Date.distantPast
+    private var dockWidthKey: String?
     private var planFraction: CGFloat = 0
     private var loadTask: Task<Void, Never>?
     private var finishRequestID: String?
@@ -93,13 +103,25 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         // nothing at all the first time they are asked for.
         updateLedger()
         updateDockWidth()
+        // The bar and the hairline are painted from the scroll position and
+        // from nowhere else, so a change that moved the text without moving the
+        // reader would otherwise leave them where they were.
+        paintChrome()
     }
 
     private func configure() {
         view.backgroundColor = Theme.paper
         scroll.delegate = self
         scroll.alwaysBounceVertical = true
-        scroll.contentInset.bottom = 100
+        scroll.contentInset.bottom = Self.readingTail
+        // The reading-progress bar is this indicator, drawn better. Two of them
+        // is one too many (global.css, @media display-mode: standalone).
+        scroll.showsVerticalScrollIndicator = false
+        // The header's room arrives as safe area, and the listening screen does
+        // not scroll — under the default behaviour a non-scrollable axis gets no
+        // inset at all, and the player's own head row was laid out beneath the
+        // header, with no way back to the reading.
+        scroll.contentInsetAdjustmentBehavior = .always
         view.addSubview(scroll)
         scroll.pin(to: view)
         scroll.addSubview(column)
@@ -121,7 +143,8 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         column.setCustomSpacing(16, after: ledger)
         ledgerRule.backgroundColor = Theme.rule
         readingHeaderViews.append(ledgerRule)
-        ledgerRule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+        // A point, not a device pixel: the web draws this rule at 1 CSS px.
+        ledgerRule.heightAnchor.constraint(equalToConstant: 1).isActive = true
         ledgerRule.addSubview(ledgerFill)
         ledgerFill.backgroundColor = Theme.ink
         ledgerFill.translatesAutoresizingMaskIntoConstraints = false
@@ -159,8 +182,10 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         // Active only while listening: kept on while the player is hidden, this
         // link plus the player's internal minimums lets the engine shrink the
         // scroll frame instead of the player.
+        // Against the safe area rather than the scroll's frame: the frame now
+        // runs under the header, and the player has to fit in what is left.
         playerHeightConstraint = audioPlayerView.heightAnchor.constraint(
-            greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor,
+            greaterThanOrEqualTo: view.safeAreaLayoutGuide.heightAnchor,
             constant: -22
         )
         audioPlayerView.onClose = { [weak self] in self?.closeAudio() }
@@ -225,7 +250,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         dock.backgroundColor = Theme.paper
         dock.layer.cornerRadius = 26
         dock.layer.cornerCurve = .continuous
-        dock.layer.borderWidth = 1 / UIScreen.main.scale
+        dock.layer.borderWidth = hairline
         dock.layer.borderColor = Theme.rule.resolvedColor(with: traitCollection).cgColor
         dock.layer.shadowColor = UIColor.black.cgColor
         dock.layer.shadowOpacity = 0.08
@@ -235,7 +260,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         dock.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             dock.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            dock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+            dock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -18),
             dock.heightAnchor.constraint(equalToConstant: 52),
         ])
         previous.setTitle("←", for: .normal)
@@ -266,7 +291,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         dockReference.titleLabel?.lineBreakMode = .byTruncatingTail
         let divider = UIView(); divider.backgroundColor = Theme.rule
         divider.translatesAutoresizingMaskIntoConstraints = false
-        divider.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+        divider.widthAnchor.constraint(equalToConstant: hairline).isActive = true
         let row = UIStackView.horizontal([previous, dockReference, nextButton, divider, appearance])
         row.distribution = .fill
         dock.addSubview(row)
@@ -274,27 +299,69 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         dock.isHidden = true
     }
 
-    func reload() {
+    /// Whether coming back to the app should ask the server anything: a day
+    /// that has turned over, or a page that has been sitting a while.
+    var needsRefresh: Bool {
+        guard let rendered = renderedBootstrap else { return true }
+        if OfflineStore.date(in: rendered.profile.timeZone) != rendered.date { return true }
+        return Date().timeIntervalSince(lastLoaded) > 60
+    }
+
+    /// The device's snapshot first, the network second, and a redraw only if
+    /// the two differ (index.astro's bootstrapSignature gate). `reset` is for a
+    /// restored profile, where what is on the screen belongs to someone else.
+    func reload(reset: Bool = false) {
         loadTask?.cancel()
-        reference.text = "Today’s reading"
-        chapterMeta.text = "Loading today’s reading…"
-        scripture.text = nil
-        listen.isEnabled = false
-        loadTask = Task { @MainActor in
+        if reset {
+            renderedBootstrap = nil
+            renderedDate = nil
+        }
+        if renderedBootstrap == nil {
+            reference.text = "Today’s reading"
+            chapterMeta.text = "Loading today’s reading…"
+            scripture.text = nil
+            listen.isEnabled = false
+        }
+        let early = APIClient.shared.takeEarlyBootstrap()
+        loadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if self.renderedBootstrap == nil, let cached = await APIClient.shared.cachedBootstrap() {
+                if Task.isCancelled { return }
+                self.apply(cached)
+            }
             do {
-                let bootstrap = try await APIClient.shared.bootstrap()
+                let fresh: Bootstrap
+                if let early { fresh = try await early.value }
+                else { fresh = try await APIClient.shared.freshBootstrap() }
                 try Task.checkCancellation()
-                profile = bootstrap.profile
-                UserDefaults.standard.set(bootstrap.profile.fontPreference.rawValue, forKey: "readingFont")
-                render(bootstrap.readingsPayload)
-                if shouldShowOnboarding(bootstrap.profile), viewIfLoaded?.window != nil, presentedViewController == nil {
-                    try? await APIClient.shared.saveOnboarding("seen")
-                    present(OnboardingViewController(bootstrap: bootstrap) { [weak self] in self?.reload() }, animated: false)
-                }
+                self.lastLoaded = Date()
+                self.apply(fresh)
+                self.presentOnboardingIfNeeded(fresh)
             } catch {
                 if error is CancellationError { return }
-                chapterMeta.text = "Today’s reading could not be loaded. Check your connection and try again."
+                guard self.renderedBootstrap == nil else { return }
+                self.chapterMeta.text = "Today’s reading could not be loaded. Check your connection and try again."
             }
+        }
+    }
+
+    private func apply(_ bootstrap: Bootstrap) {
+        guard renderedBootstrap != bootstrap else { return }
+        renderedBootstrap = bootstrap
+        profile = bootstrap.profile
+        UserDefaults.standard.set(bootstrap.profile.fontPreference.rawValue, forKey: "readingFont")
+        render(bootstrap.readingsPayload)
+    }
+
+    /// Off the first paint. The check is cheap; the POST behind it is not, and
+    /// nothing about it belongs on the way to the reading.
+    private func presentOnboardingIfNeeded(_ bootstrap: Bootstrap) {
+        guard shouldShowOnboarding(bootstrap.profile) else { return }
+        Task(priority: .utility) { @MainActor [weak self] in
+            guard let self, self.viewIfLoaded?.window != nil, self.presentedViewController == nil else { return }
+            try? await APIClient.shared.saveOnboarding("seen")
+            guard self.presentedViewController == nil else { return }
+            self.present(OnboardingViewController(bootstrap: bootstrap) { [weak self] in self?.reload() }, animated: false)
         }
     }
 
@@ -311,7 +378,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private func render(_ payload: ReadingsPayload) {
         // The chapter the reader was on belongs to the day they were on. A new
         // day — a shift, a rollover, a restore — opens at its first chapter.
-        if renderedDate != payload.date { chapterIndex = 0 }
+        let wasReading = self.payload?.readings[safe: chapterIndex]?.reference
+        let dayChanged = renderedDate != payload.date
+        if dayChanged { chapterIndex = 0 }
         renderedDate = payload.date
         self.payload = payload
         chapterIndex = min(max(0, chapterIndex), max(0, payload.readings.count - 1))
@@ -342,8 +411,14 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         updateDockWidth()
         renderChapter()
         guard !audioMode else { return }
-        resetScroll()
-        revealChrome()
+        // A refresh that lands on the same chapter of the same day is not a
+        // reason to throw the reader back to the top of it.
+        if dayChanged || payload.readings[safe: chapterIndex]?.reference != wasReading {
+            resetScroll()
+            revealChrome()
+        } else {
+            paintChrome()
+        }
     }
 
     private func updateLedger() {
@@ -401,7 +476,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         if let finale = payload.finale {
             let mark = UILabel.label("✓", font: Theme.reading())
             mark.textAlignment = .center
-            mark.layer.borderWidth = 1 / UIScreen.main.scale
+            mark.layer.borderWidth = hairline
             mark.layer.cornerRadius = 42
             mark.translatesAutoresizingMaskIntoConstraints = false
             themedBorders.append(mark)
@@ -425,7 +500,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             stats.distribution = .fillEqually
             stats.isLayoutMarginsRelativeArrangement = true
             stats.layoutMargins = UIEdgeInsets(top: 18, left: 0, bottom: 18, right: 0)
-            stats.layer.borderWidth = 1 / UIScreen.main.scale
+            stats.layer.borderWidth = hairline
             themedBorders.append(stats)
             emptyState.addArrangedSubview(stats)
         } else if payload.plan?.status == "complete" {
@@ -462,17 +537,19 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         paragraph.maximumLineHeight = leading
         paragraph.lineSpacing = 0
         paragraph.paragraphSpacing = 0
+        // Apparatus, not text: the interface face, small, faint and raised. The
+        // raise costs nothing now the line height is fixed. Both dictionaries
+        // and the small face are the same for every verse in the chapter.
+        let numberAttributes: [NSAttributedString.Key: Any] = [
+            .font: Theme.ui(9), .foregroundColor: Theme.faint, .baselineOffset: 4,
+        ]
+        let textAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.ink]
+        let spaceAttributes: [NSAttributedString.Key: Any] = [.font: font]
         let result = NSMutableAttributedString()
         for (index, verse) in verses.enumerated() {
-            if index > 0 { result.append(NSAttributedString(string: " ", attributes: [.font: font])) }
-            // Apparatus, not text: the interface face, small, faint and raised.
-            // The raise costs nothing now the line height is fixed.
-            result.append(NSAttributedString(string: "\(verse.verse)\u{202F}", attributes: [
-                .font: Theme.ui(9), .foregroundColor: Theme.faint, .baselineOffset: 4,
-            ]))
-            result.append(NSAttributedString(string: verse.text, attributes: [
-                .font: font, .foregroundColor: Theme.ink,
-            ]))
+            if index > 0 { result.append(NSAttributedString(string: " ", attributes: spaceAttributes)) }
+            result.append(NSAttributedString(string: "\(verse.verse)\u{202F}", attributes: numberAttributes))
+            result.append(NSAttributedString(string: verse.text, attributes: textAttributes))
         }
         result.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: result.length))
         return result
@@ -480,7 +557,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
 
     private func dockTitle(_ chapter: Reading, at index: Int, of total: Int) -> NSAttributedString {
         let title = NSMutableAttributedString(string: chapter.reference, attributes: [.font: Theme.ui(14), .foregroundColor: Theme.ink])
-        title.append(NSAttributedString(string: "   \(index + 1)/\(total)", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.faint]))
+        title.append(NSAttributedString(string: "   \(index + 1)/\(total)", attributes: [.font: Theme.ui(12, tabular: true), .foregroundColor: Theme.faint]))
         return title
     }
 
@@ -489,13 +566,21 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     /// and gives, rather than pushing the arrows off a narrow screen.
     private func updateDockWidth() {
         guard let payload, !payload.readings.isEmpty else { return }
+        // Ten attributed strings measured per layout pass is ten too many when
+        // nothing that decides the answer has changed.
+        let key = "\(payload.readings.map(\.reference).joined(separator: "|"))|\(view.bounds.width)|\(traitCollection.preferredContentSizeCategory.rawValue)"
+        guard key != dockWidthKey else { return }
+        dockWidthKey = key
         let widest = payload.readings.enumerated().reduce(CGFloat(0)) { widest, item in
             max(widest, dockTitle(item.element, at: item.offset, of: payload.readings.count).size().width)
         }
-        let fixed: CGFloat = 20 + 44 * 3 + 1 / UIScreen.main.scale
+        let fixed: CGFloat = 20 + 44 * 3 + hairline
         let room = max(120, view.bounds.width - 24 - fixed)
         dockReferenceWidth.constant = min(room, (widest + 24).rounded(.up))
     }
+
+    /// One device pixel, for the places that genuinely want one.
+    private var hairline: CGFloat { 1 / max(1, traitCollection.displayScale) }
 
     @objc private func previousChapter() {
         guard chapterIndex > 0 else { return }
@@ -515,6 +600,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         guard let readings = payload?.readings else { return }
         let sheet = ChoiceSheetViewController(title: "Today’s reading", choices: readings.enumerated().map { (String($0.offset), "\($0.offset + 1).  \($0.element.reference)  ·  \($0.element.trackName ?? $0.element.listName)") }, selected: String(chapterIndex)) { [weak self] value in
             self?.showChapter(Int(value) ?? 0)
+            self?.paintChrome()
         }
         present(sheet, animated: false)
     }
@@ -527,13 +613,19 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
                     do { self.render(try await APIClient.shared.readings(translation: translation)) }
                     catch { self.showError(error) }
                 }
-            } else { self.refreshAppearance() }
+            } else {
+                self.refreshAppearance()
+                self.paintChrome()
+            }
         }, animated: false)
     }
 
     @objc private func openPlace() {
         guard let payload, let plan = payload.plan, plan.controls?.shiftDays ?? true else { return }
-        present(PlaceViewController(payload: payload) { [weak self] next in self?.render(next) }, animated: false)
+        present(PlaceViewController(payload: payload) { [weak self] next in
+            self?.render(next)
+            self?.paintChrome()
+        }, animated: false)
     }
 
     @objc private func playAudio() {
@@ -606,7 +698,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         stopAudioAnimation()
         AudioPlayer.shared.stop()
         scroll.alwaysBounceVertical = true
-        scroll.contentInset.bottom = 100
+        scroll.contentInset.bottom = Self.readingTail
         let swap = {
             self.audioPlayerView.isHidden = true
             self.audioPlayerView.alpha = 1
@@ -715,9 +807,6 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         // The listening screen is not a document being read through.
         guard !audioMode else { return }
         let y = max(0, scrollView.contentOffset.y + scrollView.adjustedContentInset.top)
-        let maximum = max(0, scrollView.contentSize.height + scrollView.adjustedContentInset.top + scrollView.adjustedContentInset.bottom - scrollView.bounds.height)
-        let container = parent as? AppContainerViewController
-        container?.setReadingProgress(maximum > 0 ? y / maximum : 0)
         // One decision per event. The hide rule and the end-of-page reveal used
         // to be two rules answering the same frame, each starting its own
         // animation on the dock in the opposite direction.
@@ -726,8 +815,21 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         else if y < lastScrollY - Self.jitter || y < Self.alwaysShowAbove { hidden = false }
         lastScrollY = y
         chromeHidden = hidden
-        setDock(hidden: hidden && maximum - y > Self.endReveal)
-        container?.setChrome(hidden: hidden, scrolled: y > 2)
+        paintChrome()
+    }
+
+    /// Everything the chrome reads off the scroll position — the bar, the
+    /// header's hairline, the dock's end-of-page reveal. The scroll is one
+    /// caller; a chapter turned from a sheet, a face changed, a re-layout are
+    /// the others (chrome.ts's onPageUnpinned).
+    private func paintChrome() {
+        guard isViewLoaded, !audioMode else { return }
+        let y = max(0, scroll.contentOffset.y + scroll.adjustedContentInset.top)
+        let maximum = max(0, scroll.contentSize.height + scroll.adjustedContentInset.top + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+        let container = parent as? AppContainerViewController
+        container?.setReadingProgress(maximum > 0 ? y / maximum : 0)
+        setDock(hidden: chromeHidden && maximum - y > Self.endReveal)
+        container?.setChrome(hidden: chromeHidden, scrolled: y > 2)
     }
 
     private func revealChrome() {

@@ -56,15 +56,21 @@ final class AudioPlayer: NSObject {
         let player = AVPlayer(playerItem: item)
         player.defaultRate = playbackRate
         self.player = player
+        // Twice a second, for the panel's scrubber and its two clocks. The lock
+        // screen is not on this path: it extrapolates from the rate and the
+        // elapsed time it was last handed, so writing to it at this cadence
+        // would only be the same answer, computed again.
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             self?.publishTime()
         }
         statusObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] _, _ in
             self?.publishState()
         }
-        // The scrubber stays inert until there is a duration to scrub against.
+        // The scrubber stays inert until there is a duration to scrub against —
+        // and so does the lock screen's own scrubber.
         durationObservation = item.observe(\.duration, options: [.initial, .new]) { [weak self] _, _ in
             self?.publishTime()
+            self?.pushNowPlaying()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(itemEnded), name: .AVPlayerItemDidPlayToEndTime, object: item)
         updateNowPlaying(chapter)
@@ -98,6 +104,7 @@ final class AudioPlayer: NSObject {
         guard target.isFinite else { return }
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             self?.publishTime()
+            self?.pushNowPlaying()
         }
     }
 
@@ -121,8 +128,7 @@ final class AudioPlayer: NSObject {
         if isPlaying { player?.rate = rate }
         guard !nowPlaying.isEmpty else { return }
         nowPlaying[MPNowPlayingInfoPropertyDefaultPlaybackRate] = rate
-        nowPlaying[MPNowPlayingInfoPropertyPlaybackRate] = player?.rate ?? 0
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlaying
+        pushNowPlaying()
     }
 
     func stop() {
@@ -170,18 +176,27 @@ final class AudioPlayer: NSObject {
     private func publishState() {
         guard Thread.isMainThread else { DispatchQueue.main.async { [weak self] in self?.publishState() }; return }
         onState?(state)
-        guard !nowPlaying.isEmpty else { return }
-        nowPlaying[MPNowPlayingInfoPropertyPlaybackRate] = player?.rate ?? 0
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlaying
+        pushNowPlaying()
     }
 
+    /// The in-app panel only: the scrubber and the two clocks.
     private func publishTime() {
         guard Thread.isMainThread else { DispatchQueue.main.async { [weak self] in self?.publishTime() }; return }
         guard let player, let duration = duration() else { return }
-        let elapsed = max(0, player.currentTime().seconds)
-        onTime?(elapsed, duration)
-        nowPlaying[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
-        nowPlaying[MPMediaItemPropertyPlaybackDuration] = duration
+        onTime?(max(0, player.currentTime().seconds), duration)
+    }
+
+    /// The lock screen and Control Centre. Sent when something they cannot work
+    /// out for themselves changes — the chapter, the state, a seek, the rate —
+    /// and never on a timer: between those, the rate and the elapsed time they
+    /// were last given are enough for them to run their own clock.
+    private func pushNowPlaying() {
+        guard Thread.isMainThread else { DispatchQueue.main.async { [weak self] in self?.pushNowPlaying() }; return }
+        guard !nowPlaying.isEmpty, let player else { return }
+        if let duration = duration() {
+            nowPlaying[MPMediaItemPropertyPlaybackDuration] = duration
+            nowPlaying[MPNowPlayingInfoPropertyElapsedPlaybackTime] = max(0, player.currentTime().seconds)
+        }
         nowPlaying[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlaying
     }
@@ -221,7 +236,7 @@ final class AudioPlayer: NSObject {
             MPNowPlayingInfoPropertyPlaybackRate: player?.rate ?? 0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: playbackRate,
         ]
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlaying
+        pushNowPlaying()
         let commands = MPRemoteCommandCenter.shared()
         commands.previousTrackCommand.isEnabled = hasPrevious
         commands.nextTrackCommand.isEnabled = hasNext

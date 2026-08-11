@@ -42,7 +42,12 @@ final class PreferencesViewController: UIViewController {
         column.setCustomSpacing(20, after: settingsStack)
         column.addArrangedSubview(status)
         emailField.keyboardType = .emailAddress; emailField.textContentType = .emailAddress; emailField.autocapitalizationType = .none; emailField.autocorrectionType = .no
-        emailField.font = Theme.ui(13); emailField.placeholder = "you@example.com"; emailField.textAlignment = .right
+        // Both colours, or the stock black label and grey placeholder stay black
+        // and grey on sepia and on night.
+        emailField.font = Theme.ui(13); emailField.textColor = Theme.ink; emailField.textAlignment = .right
+        emailField.attributedPlaceholder = NSAttributedString(
+            string: "you@example.com", attributes: [.foregroundColor: Theme.faint, .font: Theme.ui(13)]
+        )
         for toggle in [emailSwitch, kindleSwitch, confirmedSwitch, notificationSwitch] { toggle.onTintColor = Theme.ink }
     }
 
@@ -135,12 +140,14 @@ final class PreferencesViewController: UIViewController {
     }
 
     /// A choice sheet runs its action and then closes itself, so a second sheet
-    /// has to wait for the first one to finish leaving before it can rise.
-    private func presentAfterCurrent(_ controller: UIViewController, attempt: Int = 0) {
-        guard presentedViewController != nil, attempt < 60 else { present(controller, animated: false); return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1 / 60) { [weak self] in
-            self?.presentAfterCurrent(controller, attempt: attempt + 1)
+    /// has to wait for the first one to finish leaving before it can rise. The
+    /// first sheet says when that is; nothing has to sit and watch for it.
+    private func presentAfterCurrent(_ controller: UIViewController) {
+        guard let current = presentedViewController as? SheetViewController else {
+            present(controller, animated: false)
+            return
         }
+        current.afterClose = { [weak self] in self?.present(controller, animated: false) }
     }
 
     private func emailBlock(_ profile: Profile) -> UIView {
