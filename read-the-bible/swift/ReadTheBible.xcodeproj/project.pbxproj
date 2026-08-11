@@ -1,0 +1,701 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00C7268FEA3F61CC98D11DA0 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5570CA309ADA639B996D9D23 /* AppDelegate.swift */; };
+		03FC3279AA6D76E3F80A6EF0 /* lexend-latin-wght-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D0AD6680CF47E4198A9580B4 /* lexend-latin-wght-normal.ttf */; };
+		067466C6F9A71A2D79D16FED /* PreferencesViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8EFC7C1B9E8443A4D25BA45 /* PreferencesViewController.swift */; };
+		14DB77DF7651244533A4905E /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94E399464207C61B88C645E8 /* APIClient.swift */; };
+		1B43935926494F50CC44873E /* AboutViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B3F507C6A609666F9D02657 /* AboutViewController.swift */; };
+		21EB9D5B9C1944553EFBDD00 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E44C2CA82DA510B75063F60 /* Layout.swift */; };
+		2EBAEF63AF1CFB205143A563 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1593501C68DDF200E8D8E36A /* Theme.swift */; };
+		3367799085209E4384A2CBD5 /* OfflineStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4D4420C899AAA283F56EF5 /* OfflineStore.swift */; };
+		3B39BE11F6ECD0E1BFD194CB /* crimson-pro-latin-wght-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D510BE55446BF709F87ECFDE /* crimson-pro-latin-wght-normal.ttf */; };
+		3DDACFA413E997DC254741DE /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61E478657C97943809BB959 /* ModelTests.swift */; };
+		41BDFE61CB0AA05FE80839FC /* PlaceViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA45AAC46DDAAAA8940051A1 /* PlaceViewController.swift */; };
+		4CC3D4E5288209A749308678 /* ReadingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 783FF77E48F0BF018AC2183C /* ReadingViewController.swift */; };
+		53024CFEFC332BD87FEBA3B8 /* LICENSE-EB-Garamond.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8A9D7A9450CEECB41FE7B1A7 /* LICENSE-EB-Garamond.txt */; };
+		5B60DE8FD25D2A70C93B523B /* OnboardingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF771A5CC6332BBB46C78F1A /* OnboardingViewController.swift */; };
+		620523D36A3AD0658C6CCE61 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6684B097C33B8E81A69CD1B /* Models.swift */; };
+		737760FBDA8FE9EC7379A548 /* plan-catalog.json in Resources */ = {isa = PBXBuildFile; fileRef = EF65B45533B4A08B42281BF4 /* plan-catalog.json */; };
+		759398D318E89CFBCB13234F /* eb-garamond-latin-wght-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D93A3E4C597B564120D7A9F9 /* eb-garamond-latin-wght-normal.ttf */; };
+		7C8D61BE711C2AFB2BD983C4 /* SmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E89C2C8E28839880B3B080E /* SmokeTests.swift */; };
+		7D598C07A4D336EA08435589 /* LICENSE-Lexend.txt in Resources */ = {isa = PBXBuildFile; fileRef = E2A5B06D8FF0CACDCD5A204B /* LICENSE-Lexend.txt */; };
+		8C2954E282E0C4506393A929 /* Gzip.m in Sources */ = {isa = PBXBuildFile; fileRef = 96C6F0432309A9806D65E99C /* Gzip.m */; };
+		8DAEE8AAEEA2DC377BC11524 /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E5AD853A5B283CC004B6814 /* DownloadManager.swift */; };
+		97406A10BE7BF7783B8C4CF2 /* AppearanceViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E57B47F041B2C022FDA7E2 /* AppearanceViewController.swift */; };
+		9AFD4ECEA7DFAEC982CDC0FF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BA15EB06BDFFBC002D63FC24 /* Assets.xcassets */; };
+		9B6D07DBF3EE7E135ADF3543 /* AudioPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5730391FFD0A33B6B5AEC309 /* AudioPlayerView.swift */; };
+		9EE43DC23FB4B34D6C268619 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0DE8A2F4E0F3937DCD67D3 /* NotificationManager.swift */; };
+		A6B7DFEDC344FB47A2AE0395 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = D073FD5CAD9F4D74E265CAB5 /* Components.swift */; };
+		AC9BC4634B2C609BC5DE468C /* AudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83AD9847BAE8027C64B8AA5 /* AudioPlayer.swift */; };
+		B39DA40882A6326045C17763 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F2E29BD43CC2F36F74876A0 /* SceneDelegate.swift */; };
+		C417F0E611E8BBE0BC27EEFB /* LICENSE-Lora.txt in Resources */ = {isa = PBXBuildFile; fileRef = CE6807F3DA469938CDC0ABAE /* LICENSE-Lora.txt */; };
+		D3F62F5E76855D83D5D0F6B7 /* LICENSE-Crimson-Pro.txt in Resources */ = {isa = PBXBuildFile; fileRef = CFFC3340F9B5E0CA20C1AC59 /* LICENSE-Crimson-Pro.txt */; };
+		DE3E26DBE8495A2D4A20B5B4 /* SheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6031BE0529704FE3B7773A39 /* SheetViewController.swift */; };
+		F36726F8BC1B575F3B168DDD /* cardo-latin-400-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CB0783E212DBED0E47BBECA6 /* cardo-latin-400-normal.ttf */; };
+		F5F60EB5404433CF1A3F3E0E /* lora-latin-wght-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1732DA2DCE096E658362C821 /* lora-latin-wght-normal.ttf */; };
+		FABB4F568D39AC1DBD99C768 /* AppContainerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5F307E92567FF550C6C9F5 /* AppContainerViewController.swift */; };
+		FCA869657C1FF8FC674BAE8A /* LICENSE-Cardo.txt in Resources */ = {isa = PBXBuildFile; fileRef = A6BF6E1F768E9DCE1012239F /* LICENSE-Cardo.txt */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2C4A4859D5F892E29B3ADCC4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 93D9F7B1714D1ED232F54CCC /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1220331480942250EB57544B;
+			remoteInfo = ReadTheBible;
+		};
+		8CDF049CA1D6DFE043891F7F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 93D9F7B1714D1ED232F54CCC /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1220331480942250EB57544B;
+			remoteInfo = ReadTheBible;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0E3500F96B1360482527793C /* ReadTheBible-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "ReadTheBible-Bridging-Header.h"; sourceTree = "<group>"; };
+		0E89C2C8E28839880B3B080E /* SmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
+		102E7150293B0112382989A8 /* ReadTheBible.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ReadTheBible.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1593501C68DDF200E8D8E36A /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		1732DA2DCE096E658362C821 /* lora-latin-wght-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "lora-latin-wght-normal.ttf"; sourceTree = "<group>"; };
+		1E5AD853A5B283CC004B6814 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
+		1FB897B1F7AE2CF570FE0BCA /* Gzip.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Gzip.h; sourceTree = "<group>"; };
+		29E57B47F041B2C022FDA7E2 /* AppearanceViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceViewController.swift; sourceTree = "<group>"; };
+		2B0DE8A2F4E0F3937DCD67D3 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		4B5F307E92567FF550C6C9F5 /* AppContainerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppContainerViewController.swift; sourceTree = "<group>"; };
+		4D4D4420C899AAA283F56EF5 /* OfflineStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineStore.swift; sourceTree = "<group>"; };
+		4E44C2CA82DA510B75063F60 /* Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Layout.swift; sourceTree = "<group>"; };
+		52C402FBFEFD3FE6E5BF6F25 /* ReadTheBibleUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ReadTheBibleUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5570CA309ADA639B996D9D23 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		5730391FFD0A33B6B5AEC309 /* AudioPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerView.swift; sourceTree = "<group>"; };
+		5B3F507C6A609666F9D02657 /* AboutViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutViewController.swift; sourceTree = "<group>"; };
+		5F2E29BD43CC2F36F74876A0 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		6031BE0529704FE3B7773A39 /* SheetViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetViewController.swift; sourceTree = "<group>"; };
+		783FF77E48F0BF018AC2183C /* ReadingViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingViewController.swift; sourceTree = "<group>"; };
+		8A9D7A9450CEECB41FE7B1A7 /* LICENSE-EB-Garamond.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-EB-Garamond.txt"; sourceTree = "<group>"; };
+		94E399464207C61B88C645E8 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		96C6F0432309A9806D65E99C /* Gzip.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Gzip.m; sourceTree = "<group>"; };
+		A6BF6E1F768E9DCE1012239F /* LICENSE-Cardo.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Cardo.txt"; sourceTree = "<group>"; };
+		BA15EB06BDFFBC002D63FC24 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BF771A5CC6332BBB46C78F1A /* OnboardingViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingViewController.swift; sourceTree = "<group>"; };
+		C61BD1DBED0D12C91B27C4B3 /* ReadTheBibleTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ReadTheBibleTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C83AD9847BAE8027C64B8AA5 /* AudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayer.swift; sourceTree = "<group>"; };
+		C8EFC7C1B9E8443A4D25BA45 /* PreferencesViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesViewController.swift; sourceTree = "<group>"; };
+		CB0783E212DBED0E47BBECA6 /* cardo-latin-400-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "cardo-latin-400-normal.ttf"; sourceTree = "<group>"; };
+		CE6807F3DA469938CDC0ABAE /* LICENSE-Lora.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Lora.txt"; sourceTree = "<group>"; };
+		CFFC3340F9B5E0CA20C1AC59 /* LICENSE-Crimson-Pro.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Crimson-Pro.txt"; sourceTree = "<group>"; };
+		D073FD5CAD9F4D74E265CAB5 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		D0AD6680CF47E4198A9580B4 /* lexend-latin-wght-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "lexend-latin-wght-normal.ttf"; sourceTree = "<group>"; };
+		D510BE55446BF709F87ECFDE /* crimson-pro-latin-wght-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "crimson-pro-latin-wght-normal.ttf"; sourceTree = "<group>"; };
+		D61E478657C97943809BB959 /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
+		D93A3E4C597B564120D7A9F9 /* eb-garamond-latin-wght-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "eb-garamond-latin-wght-normal.ttf"; sourceTree = "<group>"; };
+		DA45AAC46DDAAAA8940051A1 /* PlaceViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceViewController.swift; sourceTree = "<group>"; };
+		E2A5B06D8FF0CACDCD5A204B /* LICENSE-Lexend.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Lexend.txt"; sourceTree = "<group>"; };
+		E6684B097C33B8E81A69CD1B /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		EF65B45533B4A08B42281BF4 /* plan-catalog.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "plan-catalog.json"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		3641AF232D4A486A46C694E4 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				5B3F507C6A609666F9D02657 /* AboutViewController.swift */,
+				4B5F307E92567FF550C6C9F5 /* AppContainerViewController.swift */,
+				29E57B47F041B2C022FDA7E2 /* AppearanceViewController.swift */,
+				5730391FFD0A33B6B5AEC309 /* AudioPlayerView.swift */,
+				D073FD5CAD9F4D74E265CAB5 /* Components.swift */,
+				BF771A5CC6332BBB46C78F1A /* OnboardingViewController.swift */,
+				DA45AAC46DDAAAA8940051A1 /* PlaceViewController.swift */,
+				C8EFC7C1B9E8443A4D25BA45 /* PreferencesViewController.swift */,
+				783FF77E48F0BF018AC2183C /* ReadingViewController.swift */,
+				6031BE0529704FE3B7773A39 /* SheetViewController.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		37E26849BD350FF608069C8B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				102E7150293B0112382989A8 /* ReadTheBible.app */,
+				C61BD1DBED0D12C91B27C4B3 /* ReadTheBibleTests.xctest */,
+				52C402FBFEFD3FE6E5BF6F25 /* ReadTheBibleUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		3DBB6B5E63FB64454B7EBABD = {
+			isa = PBXGroup;
+			children = (
+				C2F8CF7FD8C17DB0F7977DBC /* ReadTheBible */,
+				97BD76089662C5E5A9FE8A47 /* ReadTheBibleTests */,
+				8741C975268217CFD7F79A01 /* ReadTheBibleUITests */,
+				37E26849BD350FF608069C8B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		63F1313E49371A641730733E /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				CB0783E212DBED0E47BBECA6 /* cardo-latin-400-normal.ttf */,
+				D510BE55446BF709F87ECFDE /* crimson-pro-latin-wght-normal.ttf */,
+				D93A3E4C597B564120D7A9F9 /* eb-garamond-latin-wght-normal.ttf */,
+				D0AD6680CF47E4198A9580B4 /* lexend-latin-wght-normal.ttf */,
+				A6BF6E1F768E9DCE1012239F /* LICENSE-Cardo.txt */,
+				CFFC3340F9B5E0CA20C1AC59 /* LICENSE-Crimson-Pro.txt */,
+				8A9D7A9450CEECB41FE7B1A7 /* LICENSE-EB-Garamond.txt */,
+				E2A5B06D8FF0CACDCD5A204B /* LICENSE-Lexend.txt */,
+				CE6807F3DA469938CDC0ABAE /* LICENSE-Lora.txt */,
+				1732DA2DCE096E658362C821 /* lora-latin-wght-normal.ttf */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		8741C975268217CFD7F79A01 /* ReadTheBibleUITests */ = {
+			isa = PBXGroup;
+			children = (
+				0E89C2C8E28839880B3B080E /* SmokeTests.swift */,
+			);
+			path = ReadTheBibleUITests;
+			sourceTree = "<group>";
+		};
+		97BD76089662C5E5A9FE8A47 /* ReadTheBibleTests */ = {
+			isa = PBXGroup;
+			children = (
+				D61E478657C97943809BB959 /* ModelTests.swift */,
+			);
+			path = ReadTheBibleTests;
+			sourceTree = "<group>";
+		};
+		9CDABD476FC3789BA84A6D41 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				E6684B097C33B8E81A69CD1B /* Models.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		BBDAB478776A643EF039EEC4 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				94E399464207C61B88C645E8 /* APIClient.swift */,
+				C83AD9847BAE8027C64B8AA5 /* AudioPlayer.swift */,
+				1E5AD853A5B283CC004B6814 /* DownloadManager.swift */,
+				2B0DE8A2F4E0F3937DCD67D3 /* NotificationManager.swift */,
+				4D4D4420C899AAA283F56EF5 /* OfflineStore.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		C2F8CF7FD8C17DB0F7977DBC /* ReadTheBible */ = {
+			isa = PBXGroup;
+			children = (
+				D74CBD92CBF2469A653DD597 /* App */,
+				FA3CEB9A71AD7301D95A2403 /* Core */,
+				9CDABD476FC3789BA84A6D41 /* Models */,
+				FC7359B08AD580C554CBF46B /* Resources */,
+				BBDAB478776A643EF039EEC4 /* Services */,
+				3641AF232D4A486A46C694E4 /* UI */,
+			);
+			path = ReadTheBible;
+			sourceTree = "<group>";
+		};
+		D74CBD92CBF2469A653DD597 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				5570CA309ADA639B996D9D23 /* AppDelegate.swift */,
+				5F2E29BD43CC2F36F74876A0 /* SceneDelegate.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		FA3CEB9A71AD7301D95A2403 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				1FB897B1F7AE2CF570FE0BCA /* Gzip.h */,
+				96C6F0432309A9806D65E99C /* Gzip.m */,
+				4E44C2CA82DA510B75063F60 /* Layout.swift */,
+				0E3500F96B1360482527793C /* ReadTheBible-Bridging-Header.h */,
+				1593501C68DDF200E8D8E36A /* Theme.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		FC7359B08AD580C554CBF46B /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				BA15EB06BDFFBC002D63FC24 /* Assets.xcassets */,
+				EF65B45533B4A08B42281BF4 /* plan-catalog.json */,
+				63F1313E49371A641730733E /* Fonts */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1220331480942250EB57544B /* ReadTheBible */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 157DE1143794D313B69B232B /* Build configuration list for PBXNativeTarget "ReadTheBible" */;
+			buildPhases = (
+				C5F6DC99CCB6A0CF52E4A441 /* Sources */,
+				F11804701A51083572ABD5CF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ReadTheBible;
+			packageProductDependencies = (
+			);
+			productName = ReadTheBible;
+			productReference = 102E7150293B0112382989A8 /* ReadTheBible.app */;
+			productType = "com.apple.product-type.application";
+		};
+		5A772EA46A5EB5A4BD563A69 /* ReadTheBibleUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 48A06C8AD7527502F12FC9DF /* Build configuration list for PBXNativeTarget "ReadTheBibleUITests" */;
+			buildPhases = (
+				84EBB909C5618DDAC1A1518D /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0A21BB021E0AF4C03B129B6B /* PBXTargetDependency */,
+			);
+			name = ReadTheBibleUITests;
+			packageProductDependencies = (
+			);
+			productName = ReadTheBibleUITests;
+			productReference = 52C402FBFEFD3FE6E5BF6F25 /* ReadTheBibleUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		D1805C75990F4B8C4EF3C790 /* ReadTheBibleTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 99D625A942C33662FAC51DCF /* Build configuration list for PBXNativeTarget "ReadTheBibleTests" */;
+			buildPhases = (
+				A8A644A4077C36539C78CAD6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				48C9C1E5732162BEEF7DE9C0 /* PBXTargetDependency */,
+			);
+			name = ReadTheBibleTests;
+			packageProductDependencies = (
+			);
+			productName = ReadTheBibleTests;
+			productReference = C61BD1DBED0D12C91B27C4B3 /* ReadTheBibleTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		93D9F7B1714D1ED232F54CCC /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					1220331480942250EB57544B = {
+						DevelopmentTeam = 65TGF62L37;
+					};
+					5A772EA46A5EB5A4BD563A69 = {
+						TestTargetID = 1220331480942250EB57544B;
+					};
+				};
+			};
+			buildConfigurationList = DDD83685977E9D1EAE702672 /* Build configuration list for PBXProject "ReadTheBible" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 3DBB6B5E63FB64454B7EBABD;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 37E26849BD350FF608069C8B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1220331480942250EB57544B /* ReadTheBible */,
+				D1805C75990F4B8C4EF3C790 /* ReadTheBibleTests */,
+				5A772EA46A5EB5A4BD563A69 /* ReadTheBibleUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F11804701A51083572ABD5CF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9AFD4ECEA7DFAEC982CDC0FF /* Assets.xcassets in Resources */,
+				FCA869657C1FF8FC674BAE8A /* LICENSE-Cardo.txt in Resources */,
+				D3F62F5E76855D83D5D0F6B7 /* LICENSE-Crimson-Pro.txt in Resources */,
+				53024CFEFC332BD87FEBA3B8 /* LICENSE-EB-Garamond.txt in Resources */,
+				7D598C07A4D336EA08435589 /* LICENSE-Lexend.txt in Resources */,
+				C417F0E611E8BBE0BC27EEFB /* LICENSE-Lora.txt in Resources */,
+				F36726F8BC1B575F3B168DDD /* cardo-latin-400-normal.ttf in Resources */,
+				3B39BE11F6ECD0E1BFD194CB /* crimson-pro-latin-wght-normal.ttf in Resources */,
+				759398D318E89CFBCB13234F /* eb-garamond-latin-wght-normal.ttf in Resources */,
+				03FC3279AA6D76E3F80A6EF0 /* lexend-latin-wght-normal.ttf in Resources */,
+				F5F60EB5404433CF1A3F3E0E /* lora-latin-wght-normal.ttf in Resources */,
+				737760FBDA8FE9EC7379A548 /* plan-catalog.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		84EBB909C5618DDAC1A1518D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7C8D61BE711C2AFB2BD983C4 /* SmokeTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A8A644A4077C36539C78CAD6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3DDACFA413E997DC254741DE /* ModelTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C5F6DC99CCB6A0CF52E4A441 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				14DB77DF7651244533A4905E /* APIClient.swift in Sources */,
+				1B43935926494F50CC44873E /* AboutViewController.swift in Sources */,
+				FABB4F568D39AC1DBD99C768 /* AppContainerViewController.swift in Sources */,
+				00C7268FEA3F61CC98D11DA0 /* AppDelegate.swift in Sources */,
+				97406A10BE7BF7783B8C4CF2 /* AppearanceViewController.swift in Sources */,
+				AC9BC4634B2C609BC5DE468C /* AudioPlayer.swift in Sources */,
+				9B6D07DBF3EE7E135ADF3543 /* AudioPlayerView.swift in Sources */,
+				A6B7DFEDC344FB47A2AE0395 /* Components.swift in Sources */,
+				8DAEE8AAEEA2DC377BC11524 /* DownloadManager.swift in Sources */,
+				8C2954E282E0C4506393A929 /* Gzip.m in Sources */,
+				21EB9D5B9C1944553EFBDD00 /* Layout.swift in Sources */,
+				620523D36A3AD0658C6CCE61 /* Models.swift in Sources */,
+				9EE43DC23FB4B34D6C268619 /* NotificationManager.swift in Sources */,
+				3367799085209E4384A2CBD5 /* OfflineStore.swift in Sources */,
+				5B60DE8FD25D2A70C93B523B /* OnboardingViewController.swift in Sources */,
+				41BDFE61CB0AA05FE80839FC /* PlaceViewController.swift in Sources */,
+				067466C6F9A71A2D79D16FED /* PreferencesViewController.swift in Sources */,
+				4CC3D4E5288209A749308678 /* ReadingViewController.swift in Sources */,
+				B39DA40882A6326045C17763 /* SceneDelegate.swift in Sources */,
+				DE3E26DBE8495A2D4A20B5B4 /* SheetViewController.swift in Sources */,
+				2EBAEF63AF1CFB205143A563 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0A21BB021E0AF4C03B129B6B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1220331480942250EB57544B /* ReadTheBible */;
+			targetProxy = 2C4A4859D5F892E29B3ADCC4 /* PBXContainerItemProxy */;
+		};
+		48C9C1E5732162BEEF7DE9C0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1220331480942250EB57544B /* ReadTheBible */;
+			targetProxy = 8CDF049CA1D6DFE043891F7F /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3661D6CE096FF22DED791C13 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		438356F69184FCCE89CB2C8D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ReadTheBible.app/ReadTheBible";
+			};
+			name = Debug;
+		};
+		609A4A558108093807AE9291 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ReadTheBible.app/ReadTheBible";
+			};
+			name = Release;
+		};
+		6C71AA87FDA482E12759E3A0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ReadTheBible;
+			};
+			name = Debug;
+		};
+		9DA54939E4E5CFDC59DCFC46 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A202D06C8D1855DCA3216AF1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ReadTheBible/Resources/ReadTheBible.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 65TGF62L37;
+				INFOPLIST_FILE = ReadTheBible/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = "$(inherited) -lz";
+				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart;
+				PRODUCT_NAME = ReadTheBible;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "ReadTheBible/Core/ReadTheBible-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		CFC8ED73D03059A8BE8A2906 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ReadTheBible;
+			};
+			name = Release;
+		};
+		DA6C360BD1F1A160B5928502 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ReadTheBible/Resources/ReadTheBible.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 65TGF62L37;
+				INFOPLIST_FILE = ReadTheBible/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = "$(inherited) -lz";
+				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart;
+				PRODUCT_NAME = ReadTheBible;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "ReadTheBible/Core/ReadTheBible-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		157DE1143794D313B69B232B /* Build configuration list for PBXNativeTarget "ReadTheBible" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DA6C360BD1F1A160B5928502 /* Debug */,
+				A202D06C8D1855DCA3216AF1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		48A06C8AD7527502F12FC9DF /* Build configuration list for PBXNativeTarget "ReadTheBibleUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6C71AA87FDA482E12759E3A0 /* Debug */,
+				CFC8ED73D03059A8BE8A2906 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		99D625A942C33662FAC51DCF /* Build configuration list for PBXNativeTarget "ReadTheBibleTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				438356F69184FCCE89CB2C8D /* Debug */,
+				609A4A558108093807AE9291 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DDD83685977E9D1EAE702672 /* Build configuration list for PBXProject "ReadTheBible" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9DA54939E4E5CFDC59DCFC46 /* Debug */,
+				3661D6CE096FF22DED791C13 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 93D9F7B1714D1ED232F54CCC /* Project object */;
+}

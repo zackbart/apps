@@ -1,0 +1,117 @@
+import UIKit
+
+enum Surface: String, CaseIterable {
+    case system, paper, sepia, night
+}
+
+enum ReadingFont: String, CaseIterable, Codable {
+    case crimsonPro = "crimson-pro"
+    case ebGaramond = "eb-garamond"
+    case lora
+    case cardo
+    case lexend
+
+    var title: String {
+        switch self {
+        case .crimsonPro: "Crimson Pro"
+        case .ebGaramond: "EB Garamond"
+        case .lora: "Lora"
+        case .cardo: "Cardo"
+        case .lexend: "Lexend"
+        }
+    }
+
+    var postScriptName: String {
+        switch self {
+        case .crimsonPro: "CrimsonPro-Regular"
+        case .ebGaramond: "EBGaramond-Regular"
+        case .lora: "Lora-Regular"
+        case .cardo: "Cardo-Regular"
+        case .lexend: "Lexend-Regular"
+        }
+    }
+
+    var baseSize: CGFloat { self == .lora || self == .lexend ? 17 : 19 }
+}
+
+enum Theme {
+    static var surface: Surface {
+        get { Surface(rawValue: UserDefaults.standard.string(forKey: "surface") ?? "system") ?? .system }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "surface"); applyAppearance() }
+    }
+
+    static var resolvedSurface: Surface {
+        if surface != .system { return surface }
+        return UITraitCollection.current.userInterfaceStyle == .dark ? .night : .paper
+    }
+
+    static var ink: UIColor { dynamic(paper: .black, sepia: 0x241A10, night: 0xECECEC) }
+    static var paper: UIColor { dynamic(paper: .white, sepia: 0xF6ECD9, night: 0x111111) }
+    static var muted: UIColor { dynamic(paper: 0x575757, sepia: 0x5C4630, night: 0x9C9C9C) }
+    static var faint: UIColor { dynamic(paper: 0x8B8B8B, sepia: 0x8A7050, night: 0x757575) }
+    static var field: UIColor { dynamic(paper: 0xC9C9C9, sepia: 0xC8AE86, night: 0x3A3A3A) }
+    static var rule: UIColor { dynamic(paper: 0xE3E3E3, sepia: 0xE0CFAE, night: 0x2A2A2A) }
+    static var hair: UIColor { dynamic(paper: 0xF0F0F0, sepia: 0xEEE2C8, night: 0x1D1D1D) }
+
+    static let sheetEase = UICubicTimingParameters(controlPoint1: CGPoint(x: 0.32, y: 0.72), controlPoint2: CGPoint(x: 0, y: 1))
+
+    static func ui(_ size: CGFloat = 15, weight: UIFont.Weight = .regular) -> UIFont {
+        let name = weight >= .semibold ? "Lexend-SemiBold" : "Lexend-Regular"
+        let font = UIFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: weight)
+        return UIFontMetrics.default.scaledFont(for: font)
+    }
+
+    static func reading() -> UIFont {
+        let saved = ReadingFont(rawValue: UserDefaults.standard.string(forKey: "readingFont") ?? "crimson-pro") ?? .crimsonPro
+        let offset = CGFloat(UserDefaults.standard.integer(forKey: "readingSize"))
+        let size = saved.baseSize + offset
+        let descriptor = UIFont(name: saved.postScriptName, size: size)?.fontDescriptor ?? UIFont.systemFont(ofSize: size).fontDescriptor
+        let weight = UserDefaults.standard.object(forKey: "readingWeight") as? Int ?? 400
+        let nativeWeight: CGFloat = switch weight {
+        case ...300: UIFont.Weight.light.rawValue
+        case 301...400: UIFont.Weight.regular.rawValue
+        case 401...500: UIFont.Weight.medium.rawValue
+        case 501...550: UIFont.Weight.semibold.rawValue
+        default: UIFont.Weight.bold.rawValue
+        }
+        let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: nativeWeight]
+        let font = UIFont(descriptor: descriptor.addingAttributes([.traits: traits]), size: size)
+        return UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
+    }
+
+    static var readingLeading: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "readingLeading") as? Int ?? 31) }
+
+    static func applyAppearance() {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        let style: UIUserInterfaceStyle = surface == .night ? .dark : (surface == .paper || surface == .sepia ? .light : .unspecified)
+        scene.windows.forEach { $0.overrideUserInterfaceStyle = style; $0.tintColor = ink }
+        NotificationCenter.default.post(name: .themeChanged, object: nil)
+    }
+
+    private static func dynamic(paper: UIColor, sepia: Int, night: Int) -> UIColor {
+        UIColor { traits in
+            let resolved = surface == .system ? (traits.userInterfaceStyle == .dark ? Surface.night : .paper) : surface
+            return switch resolved {
+            case .sepia: UIColor(hex: sepia)
+            case .night: UIColor(hex: night)
+            default: paper
+            }
+        }
+    }
+
+    private static func dynamic(paper: Int, sepia: Int, night: Int) -> UIColor {
+        dynamic(paper: UIColor(hex: paper), sepia: sepia, night: night)
+    }
+}
+
+extension UIColor {
+    convenience init(hex: Int) {
+        self.init(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+}
+
+extension Notification.Name {
+    static let themeChanged = Notification.Name("themeChanged")
+    static let profileChanged = Notification.Name("profileChanged")
+    static let readingPreferencesChanged = Notification.Name("readingPreferencesChanged")
+}
