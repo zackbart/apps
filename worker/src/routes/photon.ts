@@ -31,7 +31,7 @@ const contentSchema = z.object({
 
 const pollOptionSchema = z.object({
   type: z.literal('poll_option'),
-  option: z.object({ title: z.string().min(1) }),
+  option: z.object({ title: z.string().min(1).max(200) }),
   poll: z.object({
     type: z.literal('poll'),
     title: z.string().optional().default(''),

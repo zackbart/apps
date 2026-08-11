@@ -106,6 +106,11 @@ export function classifyPromptReply(text: string, prompt: ChannelPrompt): Prompt
   return option ? { kind: 'answer', value: option.value } : { kind: 'new-meal' }
 }
 
+export function resolvePollAnswer(prompt: ChannelPrompt, optionTitle: string): string {
+  const option = prompt.options.find((candidate) => normalize(candidate.title) === normalize(optionTitle))
+  return option?.value ?? optionTitle.trim()
+}
+
 export async function createChannelPrompt(
   db: D1Database,
   input: {
@@ -219,9 +224,9 @@ export async function claimChannelPollVote(
   ).bind(userId, channel, now, voteMessageId, voteMessageId).first<Record<string, unknown>>()
   if (!row) return null
   const prompt = promptRow(row)
-  const option = prompt.options.find((candidate) => normalize(candidate.title) === normalize(optionTitle))
-  if (!option || !(await claimChannelPrompt(db, prompt.id, userId))) return null
-  return { prompt, value: option.value }
+  const value = resolvePollAnswer(prompt, optionTitle)
+  if (!value || !(await claimChannelPrompt(db, prompt.id, userId))) return null
+  return { prompt, value }
 }
 
 export async function finishChannelPrompt(

@@ -4,6 +4,7 @@ import {
   classifyPromptReply,
   preparePromptOptions,
   promptView,
+  resolvePollAnswer,
   type ChannelPrompt,
 } from './channel-prompts'
 
@@ -56,4 +57,11 @@ test('the transport receives the exact stored poll title', () => {
   const active = { ...prompt(), question: 'Long original question', pollTitle: 'Short poll title' }
 
   assert.equal(promptView(active).question, 'Short poll title')
+})
+
+test('native poll choices map known labels and accept user-added choices', () => {
+  const active = prompt(preparePromptOptions(['Brown rice (assumed)', 'Farro or wheat berries']))
+
+  assert.equal(resolvePollAnswer(active, 'Farro or wheat berries'), 'Farro or wheat berries')
+  assert.equal(resolvePollAnswer(active, '  Farro  '), 'Farro')
 })
