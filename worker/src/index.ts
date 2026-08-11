@@ -8,7 +8,7 @@ import type { AppBindings } from './types'
 import meals from './routes/meals'
 import account from './routes/account'
 import health from './routes/health'
-import { photonAttachment, photonResult, photonWebhook } from './routes/photon'
+import { photonAttachment, photonRegisterPoll, photonResult, photonWebhook } from './routes/photon'
 
 const app = new Hono<AppBindings>()
 
@@ -30,6 +30,7 @@ app.use('*', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: (c) => c.json({ erro
 app.get('/health', (c) => c.json({ ok: true, service: 'eater', database: 'd1', ai: c.env.AI_PRIMARY_MODEL }))
 app.post('/webhooks/photon', photonWebhook)
 app.post('/webhooks/photon/attachment', photonAttachment)
+app.post('/webhooks/photon/prompts/:promptId/poll', photonRegisterPoll)
 app.get('/webhooks/photon/result/:messageId', photonResult)
 app.use('*', (c, next) => c.req.path.startsWith('/webhooks/photon') ? next() : authMiddleware(c, next))
 

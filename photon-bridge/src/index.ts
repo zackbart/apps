@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { Spectrum } from '@spectrum-ts/core'
+import { poll, Spectrum, type Message, type Space } from '@spectrum-ts/core'
 import { imessage } from '@spectrum-ts/imessage'
 
 const projectId = required('SPECTRUM_PROJECT_ID')
@@ -8,6 +8,23 @@ const allowedSender = required('PHOTON_ALLOWED_SENDER')
 const bridgeSecret = required('PHOTON_BRIDGE_SECRET')
 const workerUrl = (process.env.EATER_WORKER_URL ?? 'https://eater.onemany.workers.dev').replace(/\/$/, '')
 
+type Prompt = {
+  promptId: string
+  question: string
+  options: string[]
+  assumed: string
+}
+
+type WorkerResult = {
+  status: string
+  saved?: boolean
+  mealId?: string
+  name?: string
+  calories?: number
+  prompt?: Prompt
+  error?: string
+}
+
 const app = await Spectrum({
   projectId,
   projectSecret,
@@ -15,17 +32,41 @@ const app = await Spectrum({
   options: { flattenGroups: true, logLevel: 'warn' },
 })
 
-console.log('Eater Photon photo bridge is listening.')
+console.log('Eater Photon transport is listening.')
 
-for await (const [, message] of app.messages) {
+for await (const [space, message] of app.messages) {
   if (message.direction !== 'inbound' || message.sender?.id !== allowedSender) continue
   const content = message.content
+
+  if (content.type === 'poll_option') {
+    if (!content.selected) continue
+    try {
+      const result = await waitForResult(message.id)
+      if (result.status === 'updated') {
+        await space.send(`Updated ${result.name ?? 'meal'}: ${result.calories ?? 0} kcal.`)
+      } else if (result.status === 'failed') {
+        await space.send('I could not apply that change. You can pick another option or edit the meal in Eater.')
+      }
+    } catch (error) {
+      console.error('Photon poll confirmation failed:', error instanceof Error ? error.message : error)
+    }
+    continue
+  }
+
   if (content.type === 'text') {
     try {
       const result = await waitForResult(message.id)
       if (result.status === 'saved') {
-        await message.reply(`Logged ${result.name ?? 'meal'}: ${result.calories ?? 0} kcal.`)
-      } else {
+        await sendMealConfirmation(space, message, result)
+      } else if (result.status === 'updated') {
+        await message.reply(`Updated ${result.name ?? 'meal'}: ${result.calories ?? 0} kcal.`)
+      } else if (result.status === 'accepted') {
+        await message.reply('Kept it as logged.')
+      } else if (result.status === 'cancelled') {
+        await message.reply('Dismissed the question. The meal is still logged.')
+      } else if (result.status === 'undone') {
+        await message.reply('Removed that meal.')
+      } else if (result.status !== 'ignored') {
         await message.reply('I could not log that meal. Try a more specific description.')
       }
     } catch (error) {
@@ -58,28 +99,63 @@ for await (const [, message] of app.messages) {
         timestamp: message.timestamp.toISOString(),
       }),
     })
-    const result = await response.json() as { saved?: boolean; name?: string; calories?: number; error?: string }
+    const result = await response.json() as WorkerResult
     if (!response.ok || !result.saved) throw new Error(result.error ?? `Worker returned ${response.status}`)
-    await message.reply(`Logged ${result.name ?? 'meal'}: ${result.calories ?? 0} kcal.`)
+    await sendMealConfirmation(space, message, result)
   } catch (error) {
     console.error('Photon photo failed:', error instanceof Error ? error.message : error)
     await message.reply('I could not log that photo. Try another image or send a text description.')
   }
 }
 
-async function waitForResult(messageId: string): Promise<{
-  status: string
-  name?: string
-  calories?: number
-}> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
+async function sendMealConfirmation(space: Space, message: Message, result: WorkerResult): Promise<void> {
+  const assumption = result.prompt ? ` I assumed ${result.prompt.assumed}.` : ''
+  await message.reply(`Logged ${result.name ?? 'meal'}: ${result.calories ?? 0} kcal.${assumption}`)
+  if (!result.prompt) return
+  await sendPrompt(space, result.prompt)
+}
+
+async function sendPrompt(space: Space, promptData: Prompt): Promise<void> {
+  let pollWasSent = false
+  try {
+    const sent = await space.send(poll(promptData.question, promptData.options))
+    if (!sent) throw new Error('Spectrum did not return the poll message')
+    pollWasSent = true
+    await registerPoll(promptData.promptId, sent.id)
+  } catch (error) {
+    console.error('Photon native poll failed:', error instanceof Error ? error.message : error)
+    const options = promptData.options.map((option, index) => `${index + 1}. ${option}`).join('\n')
+    const question = pollWasSent ? 'The poll did not connect. Reply with a number instead.' : promptData.question
+    await space.send(`${question}\n${options}\nIgnore this to keep “${promptData.assumed}.”`)
+  }
+}
+
+async function registerPoll(promptId: string, pollGuid: string): Promise<void> {
+  let lastStatus = 0
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const response = await fetch(`${workerUrl}/webhooks/photon/prompts/${encodeURIComponent(promptId)}/poll`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${bridgeSecret}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ pollGuid }),
+    })
+    if (response.ok) return
+    lastStatus = response.status
+    if (response.status < 500) break
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)))
+  }
+  throw new Error(`Worker rejected poll registration (${lastStatus})`)
+}
+
+async function waitForResult(messageId: string): Promise<WorkerResult> {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
     const response = await fetch(`${workerUrl}/webhooks/photon/result/${encodeURIComponent(messageId)}`, {
       headers: { authorization: `Bearer ${bridgeSecret}` },
     })
-    const result = await response.json() as { status?: string; name?: string; calories?: number }
-    if (result.status === 'saved' || result.status === 'failed') {
-      return { status: result.status, name: result.name, calories: result.calories }
-    }
+    const result = await response.json() as WorkerResult
+    if (['saved', 'updated', 'accepted', 'cancelled', 'undone', 'ignored', 'failed'].includes(result.status)) return result
     await new Promise((resolve) => setTimeout(resolve, 1500))
   }
   return { status: 'timed-out' }
