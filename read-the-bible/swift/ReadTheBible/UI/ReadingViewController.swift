@@ -95,6 +95,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     /// must not finish its half of the swap on top of it.
     private var audioTransition = 0
     private var audioAnimator: UIViewPropertyAnimator?
+    /// The picture the listening screen leaves behind while it fades off the
+    /// reading that is already back underneath it.
+    private var audioGhost: UIView?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -707,7 +710,17 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         let crossing = audioTransition
         stopAudioAnimation()
         audioPlayerView.configure(readings: readings, startingAt: chapterIndex)
-        AudioPlayer.shared.play(readings, startingAt: chapterIndex)
+        // Waking the media stack — a session activation and a fresh AVPlayer —
+        // is the better part of a tenth of a second of blocked main thread, and
+        // none of it is the reader's business. The screen goes up first and the
+        // chapter starts a hop later, from the render server's point of view in
+        // the same movement; a reader who has already turned back finds the
+        // crossing has moved on and nothing starts.
+        let started = chapterIndex
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.audioMode, self.audioTransition == crossing else { return }
+            AudioPlayer.shared.play(readings, startingAt: started)
+        }
         setDock(hidden: true)
         (parent as? AppContainerViewController)?.setChrome(collapsed: false)
         (parent as? AppContainerViewController)?.setChrome(scrolled: false)
@@ -718,50 +731,60 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         scroll.contentInset.bottom = 0
         headerRetracted = false
         dockRetracted = false
-        let swap = {
-            self.readingContent.isHidden = true
-            self.readingHeaderViews.forEach { $0.isHidden = true }
-            self.readingContent.alpha = 1
-            self.readingHeaderViews.forEach { $0.alpha = 1 }
-            self.columnTopConstraint.constant = 0
-            // The reading's tail is what a dock stands over. Listening has no
-            // dock, and the leftover room was the 60pt of drag that let the
-            // screen be pulled about.
-            self.columnBottomConstraint.constant = 0
-            self.audioPlayerView.isHidden = false
-            self.view.layoutIfNeeded()
-            self.scroll.setContentOffset(CGPoint(x: 0, y: -self.scroll.adjustedContentInset.top), animated: false)
-            self.lastScrollY = 0
+        let animated = Theme.motion
+        // The same bargain as the way back: the reading stays on the screen as a
+        // picture of itself while the listening screen rises through it, so the
+        // panel is laid out and answering the finger in the turn of the run loop
+        // the tap arrived in rather than a fade later.
+        let ghost = animated ? scroll.snapshotView(afterScreenUpdates: false) : nil
+        if let ghost {
+            ghost.frame = scroll.frame
+            ghost.isUserInteractionEnabled = false
+            view.insertSubview(ghost, belowSubview: dock)
+            audioGhost = ghost
         }
-        guard Theme.motion else {
-            swap()
+        readingContent.isHidden = true
+        readingHeaderViews.forEach { $0.isHidden = true }
+        readingContent.alpha = 1
+        readingHeaderViews.forEach { $0.alpha = 1 }
+        columnTopConstraint.constant = 0
+        // The reading's tail is what a dock stands over. Listening has no
+        // dock, and the leftover room was the 60pt of drag that let the
+        // screen be pulled about.
+        columnBottomConstraint.constant = 0
+        audioPlayerView.isHidden = false
+        view.layoutIfNeeded()
+        scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: false)
+        lastScrollY = 0
+        guard animated else {
             audioPlayerView.alpha = 1
             audioPlayerView.transform = .identity
             return
         }
-        let leaving = UIViewPropertyAnimator(duration: 0.15, curve: .easeIn) {
-            self.readingContent.alpha = 0
-            self.readingHeaderViews.forEach { $0.alpha = 0 }
+        audioPlayerView.alpha = 0
+        audioPlayerView.transform = CGAffineTransform(translationX: 0, y: Self.audioRise)
+        let rising = UIViewPropertyAnimator(duration: 0.28, timingParameters: Self.audioEase)
+        rising.addAnimations {
+            self.audioPlayerView.alpha = 1
+            self.audioPlayerView.transform = .identity
+            ghost?.alpha = 0
         }
-        leaving.addCompletion { _ in
+        rising.addCompletion { _ in
             guard self.audioTransition == crossing else { return }
-            swap()
-            self.audioPlayerView.alpha = 0
-            self.audioPlayerView.transform = CGAffineTransform(translationX: 0, y: Self.audioRise)
-            let rising = UIViewPropertyAnimator(duration: 0.38, timingParameters: Self.audioEase)
-            rising.addAnimations {
-                self.audioPlayerView.alpha = 1
-                self.audioPlayerView.transform = .identity
-            }
-            self.audioAnimator = rising
-            rising.startAnimation()
+            self.clearAudioGhost()
         }
-        audioAnimator = leaving
-        leaving.startAnimation()
+        audioAnimator = rising
+        rising.startAnimation()
     }
 
     private func closeAudio() { exitAudio(animated: Theme.motion) }
 
+    /// The way back is not a crossing the reader should have to wait out. The
+    /// reading is put back in the same turn of the run loop as the tap — laid
+    /// out, scrolled to its top, its dock returned — and the listening screen
+    /// leaves over the top of it as a picture of itself. Fading the panel out
+    /// first and only then laying the page back out spent the whole of that
+    /// fade with nothing on the screen to read or to touch.
     private func exitAudio(animated: Bool) {
         guard audioMode else { return }
         audioMode = false
@@ -772,44 +795,44 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         AudioPlayer.shared.stop()
         scroll.alwaysBounceVertical = true
         scroll.contentInset.bottom = Self.readingTail
-        let swap = {
-            self.audioPlayerView.isHidden = true
-            self.audioPlayerView.alpha = 1
-            self.audioPlayerView.transform = .identity
-            self.columnTopConstraint.constant = Self.columnTop
-            self.columnBottomConstraint.constant = -Self.columnBottom
-            self.readingContent.isHidden = false
-            self.readingHeaderViews.forEach { $0.isHidden = false }
-            self.view.layoutIfNeeded()
-            self.setDockAvailable(!(self.payload?.readings.isEmpty ?? true))
-            self.resetScroll()
-            self.revealChrome()
+        let ghost = animated ? audioPlayerView.snapshotView(afterScreenUpdates: false) : nil
+        if let ghost {
+            ghost.frame = view.convert(audioPlayerView.bounds, from: audioPlayerView)
+            ghost.isUserInteractionEnabled = false
+            view.insertSubview(ghost, belowSubview: dock)
+            audioGhost = ghost
         }
+        audioPlayerView.isHidden = true
+        audioPlayerView.alpha = 1
+        audioPlayerView.transform = .identity
+        columnTopConstraint.constant = Self.columnTop
+        columnBottomConstraint.constant = -Self.columnBottom
+        readingContent.isHidden = false
+        readingHeaderViews.forEach { $0.isHidden = false }
+        view.layoutIfNeeded()
+        setDockAvailable(!(payload?.readings.isEmpty ?? true))
+        resetScroll()
+        revealChrome()
         guard animated else {
             readingContent.alpha = 1
             readingHeaderViews.forEach { $0.alpha = 1 }
-            swap()
             return
         }
-        let leaving = UIViewPropertyAnimator(duration: 0.18, curve: .easeIn) {
-            self.audioPlayerView.alpha = 0
-            self.audioPlayerView.transform = CGAffineTransform(translationX: 0, y: Self.audioRise)
+        readingContent.alpha = 0
+        readingHeaderViews.forEach { $0.alpha = 0 }
+        let returning = UIViewPropertyAnimator(duration: 0.22, timingParameters: Self.audioEase)
+        returning.addAnimations {
+            self.readingContent.alpha = 1
+            self.readingHeaderViews.forEach { $0.alpha = 1 }
+            ghost?.alpha = 0
+            ghost?.transform = CGAffineTransform(translationX: 0, y: Self.audioRise)
         }
-        leaving.addCompletion { _ in
+        returning.addCompletion { _ in
             guard self.audioTransition == crossing else { return }
-            self.readingContent.alpha = 0
-            self.readingHeaderViews.forEach { $0.alpha = 0 }
-            swap()
-            let returning = UIViewPropertyAnimator(duration: 0.28, timingParameters: Self.audioEase)
-            returning.addAnimations {
-                self.readingContent.alpha = 1
-                self.readingHeaderViews.forEach { $0.alpha = 1 }
-            }
-            self.audioAnimator = returning
-            returning.startAnimation()
+            self.clearAudioGhost()
         }
-        audioAnimator = leaving
-        leaving.startAnimation()
+        audioAnimator = returning
+        returning.startAnimation()
     }
 
     /// A crossing that is still on screen when the next one starts: it hands
@@ -817,6 +840,14 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private func stopAudioAnimation() {
         if let animator = audioAnimator, animator.state == .active { animator.stopAnimation(true) }
         audioAnimator = nil
+        // A stopped animator runs no completion, so the picture the last
+        // crossing left over the page has to be taken away here.
+        clearAudioGhost()
+    }
+
+    private func clearAudioGhost() {
+        audioGhost?.removeFromSuperview()
+        audioGhost = nil
     }
 
     private func openAudioChapterList() {
