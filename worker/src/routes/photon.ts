@@ -34,7 +34,7 @@ const pollOptionSchema = z.object({
   option: z.object({ title: z.string().min(1) }),
   poll: z.object({
     type: z.literal('poll'),
-    title: z.string().min(1),
+    title: z.string().optional().default(''),
   }).passthrough(),
   selected: z.boolean(),
 }).passthrough()
@@ -66,6 +66,12 @@ const attachmentSchema = z.object({
 })
 
 const pollRegistrationSchema = z.object({ pollGuid: z.string().min(1).max(500) })
+const bridgePollVoteSchema = z.object({
+  messageId: z.string().min(1).max(1000),
+  sender: z.string().min(1).max(500),
+  optionTitle: z.string().min(1).max(200),
+  timestamp: z.string().datetime().optional(),
+})
 
 type PhotonMealResult = {
   status: 'saved'
@@ -124,7 +130,6 @@ export async function photonWebhook(c: Context<AppBindings>) {
         c.env,
         payload.message.id,
         userId,
-        vote.data.poll.title,
         vote.data.option.title,
       ))
     }
@@ -221,6 +226,33 @@ export async function photonRegisterPoll(c: Context<AppBindings>) {
   return registered ? c.json({ registered: true }) : c.json({ error: 'Prompt not found or expired' }, 404)
 }
 
+export async function photonPollVote(c: Context<AppBindings>) {
+  const auth = authorizeBridge(c)
+  if ('response' in auth) return auth.response
+  const parsed = bridgePollVoteSchema.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) return c.json({ error: 'Invalid poll vote' }, 400)
+  if (parsed.data.sender !== auth.allowedSender) return c.json({ error: 'Sender is not allowed' }, 403)
+
+  const senderHash = await hashSender(auth.bridgeSecret, parsed.data.sender)
+  const inserted = await recordInbound(
+    c.env.DB,
+    parsed.data.messageId,
+    auth.userId,
+    senderHash,
+    parsed.data.optionTitle,
+    parsed.data.timestamp ?? new Date().toISOString(),
+  )
+  if (inserted) {
+    c.executionCtx.waitUntil(processPollVote(
+      c.env,
+      parsed.data.messageId,
+      auth.userId,
+      parsed.data.optionTitle,
+    ))
+  }
+  return c.json({ accepted: true }, inserted ? 202 : 200)
+}
+
 export async function photonResult(c: Context<AppBindings>) {
   const auth = authorizeBridge(c)
   if ('response' in auth) return auth.response
@@ -295,12 +327,11 @@ async function processPollVote(
   env: AppBindings['Bindings'],
   messageId: string,
   userId: string,
-  pollTitle: string,
   optionTitle: string,
 ): Promise<void> {
   let prompt: ChannelPrompt | null = null
   try {
-    const claimed = await claimChannelPollVote(env.DB, userId, CHANNEL, messageId, pollTitle, optionTitle)
+    const claimed = await claimChannelPollVote(env.DB, userId, CHANNEL, messageId, optionTitle)
     if (!claimed) {
       await markInbound(env.DB, messageId, 'ignored')
       return

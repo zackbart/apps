@@ -207,7 +207,6 @@ export async function claimChannelPollVote(
   userId: string,
   channel: string,
   voteMessageId: string,
-  pollTitle: string,
   optionTitle: string,
 ): Promise<{ prompt: ChannelPrompt; value: string } | null> {
   const now = new Date().toISOString()
@@ -216,9 +215,8 @@ export async function claimChannelPollVote(
      WHERE user_id=? AND channel=? AND status='open' AND expires_at>?
        AND poll_guid IS NOT NULL
        AND (?=poll_guid OR ? LIKE poll_guid || ':%')
-       AND poll_title=?
      ORDER BY created_at DESC LIMIT 1`,
-  ).bind(userId, channel, now, voteMessageId, voteMessageId, pollTitle).first<Record<string, unknown>>()
+  ).bind(userId, channel, now, voteMessageId, voteMessageId).first<Record<string, unknown>>()
   if (!row) return null
   const prompt = promptRow(row)
   const option = prompt.options.find((candidate) => normalize(candidate.title) === normalize(optionTitle))

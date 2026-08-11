@@ -42,6 +42,7 @@ for await (const [space, message] of app.messages) {
   if (content.type === 'poll_option') {
     if (!content.selected) continue
     try {
+      await forwardPollVote(message, content.option.title)
       const result = await waitForResult(message.id)
       if (result.status === 'updated') {
         await space.send(`Updated ${result.name ?? 'meal'}: ${result.calories ?? 0} kcal.`)
@@ -103,6 +104,23 @@ for await (const [space, message] of app.messages) {
     console.error('Photon photo failed:', error instanceof Error ? error.message : error)
     await message.reply('I could not log that photo. Try another image or send a text description.')
   }
+}
+
+async function forwardPollVote(message: Message, optionTitle: string): Promise<void> {
+  const response = await fetch(`${workerUrl}/webhooks/photon/poll-vote`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${bridgeSecret}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      messageId: message.id,
+      sender: message.sender?.id,
+      optionTitle,
+      timestamp: message.timestamp.toISOString(),
+    }),
+  })
+  if (!response.ok) throw new Error(`Worker rejected poll vote (${response.status})`)
 }
 
 async function preparePhoto(source: Buffer, mimeType: string, name?: string): Promise<Buffer> {
