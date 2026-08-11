@@ -1,7 +1,28 @@
 import UIKit
 
-enum Surface: String, CaseIterable {
+enum Surface: String, CaseIterable, Sendable {
     case system, paper, sepia, night
+}
+
+/// The chosen surface, carried in the trait collection so every dynamic colour
+/// re-resolves when it changes. Paper and sepia are both `.light`, so a style
+/// override alone repaints nothing when the reader moves between them.
+struct SurfaceTrait: UITraitDefinition {
+    static let defaultValue: Surface? = nil
+    static let name = "Surface"
+    static let identifier = "nyc.readthebible.surface"
+    static let affectsColorAppearance = true
+}
+
+extension UITraitCollection {
+    var surfaceOverride: Surface? { self[SurfaceTrait.self] }
+}
+
+extension UIMutableTraits {
+    var surfaceOverride: Surface? {
+        get { self[SurfaceTrait.self] }
+        set { self[SurfaceTrait.self] = newValue }
+    }
 }
 
 enum ReadingFont: String, CaseIterable, Codable {
@@ -40,9 +61,14 @@ enum Theme {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "surface"); applyAppearance() }
     }
 
-    static var resolvedSurface: Surface {
-        if surface != .system { return surface }
-        return UITraitCollection.current.userInterfaceStyle == .dark ? .night : .paper
+    static var resolvedSurface: Surface { resolved(UITraitCollection.current) }
+
+    /// The surface a view is painted in: its own trait override when it has one,
+    /// otherwise the saved choice, otherwise the system style.
+    static func resolved(_ traits: UITraitCollection) -> Surface {
+        let chosen = traits.surfaceOverride ?? surface
+        if chosen != .system { return chosen }
+        return traits.userInterfaceStyle == .dark ? .night : .paper
     }
 
     static var ink: UIColor { dynamic(paper: .black, sepia: 0x241A10, night: 0xECECEC) }
@@ -53,7 +79,29 @@ enum Theme {
     static var rule: UIColor { dynamic(paper: 0xE3E3E3, sepia: 0xE0CFAE, night: 0x2A2A2A) }
     static var hair: UIColor { dynamic(paper: 0xF0F0F0, sepia: 0xEEE2C8, night: 0x1D1D1D) }
 
+    /// The dim behind a sheet. Sepia gets its own ink rather than black.
+    static var scrim: UIColor {
+        UIColor { traits in
+            switch resolved(traits) {
+            case .sepia: UIColor(hex: 0x241A10).withAlphaComponent(0.38)
+            case .night: UIColor.black.withAlphaComponent(0.62)
+            default: UIColor.black.withAlphaComponent(0.36)
+            }
+        }
+    }
+
+    /// The scrim opacity while a sheet is lifted so the reading can be seen changing.
+    static let liftedDim: CGFloat = 0.42
+
     static let sheetEase = UICubicTimingParameters(controlPoint1: CGPoint(x: 0.32, y: 0.72), controlPoint2: CGPoint(x: 0, y: 1))
+
+    static var motion: Bool { !UIAccessibility.isReduceMotionEnabled }
+
+    static func sheetAnimator(_ duration: TimeInterval, _ animations: @escaping () -> Void) -> UIViewPropertyAnimator {
+        let animator = UIViewPropertyAnimator(duration: duration, timingParameters: sheetEase)
+        animator.addAnimations(animations)
+        return animator
+    }
 
     static func ui(_ size: CGFloat = 15, weight: UIFont.Weight = .regular) -> UIFont {
         let name = weight >= .semibold ? "Lexend-SemiBold" : "Lexend-Regular"
@@ -82,16 +130,20 @@ enum Theme {
     static var readingLeading: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "readingLeading") as? Int ?? 31) }
 
     static func applyAppearance() {
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         let style: UIUserInterfaceStyle = surface == .night ? .dark : (surface == .paper || surface == .sepia ? .light : .unspecified)
-        scene.windows.forEach { $0.overrideUserInterfaceStyle = style; $0.tintColor = ink }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                window.overrideUserInterfaceStyle = style
+                window.traitOverrides.surfaceOverride = surface == .system ? nil : surface
+                window.tintColor = ink
+            }
+        }
         NotificationCenter.default.post(name: .themeChanged, object: nil)
     }
 
     private static func dynamic(paper: UIColor, sepia: Int, night: Int) -> UIColor {
         UIColor { traits in
-            let resolved = surface == .system ? (traits.userInterfaceStyle == .dark ? Surface.night : .paper) : surface
-            return switch resolved {
+            switch resolved(traits) {
             case .sepia: UIColor(hex: sepia)
             case .night: UIColor(hex: night)
             default: paper

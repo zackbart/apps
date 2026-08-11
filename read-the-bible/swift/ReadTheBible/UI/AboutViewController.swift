@@ -73,20 +73,26 @@ final class AboutViewController: UIViewController {
 
     private func renderPlans(_ plans: [CatalogPlan]) {
         planStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for plan in plans {
+        for (index, plan) in plans.enumerated() {
             let active = selectedPlanID == plan.id
             let state = active ? "Active · day \(plan.day ?? 1)" : (plan.state == "paused" ? "Paused · day \(plan.day ?? 1)" : plan.duration)
             let row = PlanChoiceRow(name: plan.name, note: state, selected: active)
-            row.addAction(UIAction { [weak self] _ in self?.selectedPlanID = plan.id; self?.renderPlans(plans); self?.saveButton.isEnabled = plan.id != self?.profile?.plan?.id }, for: .touchUpInside)
+            row.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                if selectedPlanID != plan.id { UISelectionFeedbackGenerator().selectionChanged() }
+                selectedPlanID = plan.id
+                renderPlans(plans)
+                saveButton.isEnabled = plan.id != profile?.plan?.id
+            }, for: .touchUpInside)
             row.info.addAction(UIAction { [weak self] _ in self?.present(PlanDetailViewController(plan: plan), animated: false) }, for: .touchUpInside)
+            if index > 0 { planStack.addArrangedSubview(HairlineView()) }
             planStack.addArrangedSubview(row)
-            planStack.addArrangedSubview(HairlineView())
         }
     }
 
     @objc private func savePlan() {
         guard let profile, let selectedPlanID, selectedPlanID != profile.plan?.id else { return }
-        saveButton.isEnabled = false; saveButton.configuration?.title = "Saving…"
+        saveButton.isEnabled = false; saveButton.setConfiguredTitle("Saving…")
         Task { @MainActor in
             do {
                 if profile.planStates.first(where: { $0.id == selectedPlanID })?.state == "finished" {
@@ -97,12 +103,12 @@ final class AboutViewController: UIViewController {
                 } else {
                     try await APIClient.shared.switchPlan(to: selectedPlanID, current: profile.plan?.id, revision: profile.planRevision)
                 }
-                saveButton.configuration?.title = "Saved"
+                saveButton.setConfiguredTitle("Saved")
                 NotificationCenter.default.post(name: .profileChanged, object: nil)
                 reload()
             } catch {
                 showError(error)
-                saveButton.configuration?.title = "Save active plan"
+                saveButton.setConfiguredTitle("Save active plan")
                 saveButton.isEnabled = true
                 if case APIError.conflict = error { reload() }
             }
@@ -110,13 +116,24 @@ final class AboutViewController: UIViewController {
     }
 }
 
+/// Quiet type, honest target: the label stays Lexend 11 while the button answers
+/// to anything within 44pt of it.
+private final class InfoButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2)).contains(point)
+    }
+}
+
 private final class PlanChoiceRow: UIControl {
-    let info = UIButton(type: .system)
+    let info = InfoButton()
+    private let ring = UIView()
+    private let chosen: Bool
 
     init(name: String, note: String, selected: Bool) {
+        chosen = selected
         super.init(frame: .zero)
         backgroundColor = selected ? Theme.hair : .clear
-        let ring = UIView(); ring.layer.cornerRadius = 9; ring.layer.borderWidth = 1; ring.layer.borderColor = (selected ? Theme.ink : Theme.faint).cgColor
+        ring.layer.cornerRadius = 9; ring.layer.borderWidth = 1
         ring.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([ring.widthAnchor.constraint(equalToConstant: 18), ring.heightAnchor.constraint(equalToConstant: 18)])
         if selected {
@@ -124,10 +141,60 @@ private final class PlanChoiceRow: UIControl {
             NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 10), dot.heightAnchor.constraint(equalToConstant: 10), dot.centerXAnchor.constraint(equalTo: ring.centerXAnchor), dot.centerYAnchor.constraint(equalTo: ring.centerYAnchor)])
         }
         let labels = UIStackView.vertical([UILabel.label(name, font: Theme.ui(13, weight: .semibold), lines: 2), UILabel.label(note, font: Theme.ui(10), color: Theme.faint)], spacing: 0)
-        info.setTitle("More info", for: .normal); info.setTitleColor(Theme.muted, for: .normal); info.titleLabel?.font = Theme.ui(11)
+        var configuration = UIButton.Configuration.plain()
+        configuration.title("More info", font: Theme.ui(11))
+        configuration.baseForegroundColor = Theme.muted
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 6)
+        info.configuration = configuration
+        info.setContentHuggingPriority(.required, for: .horizontal)
+        info.setContentCompressionResistancePriority(.required, for: .horizontal)
         let row = UIStackView.horizontal([ring, labels, UIView(), info], spacing: 8); row.alignment = .center; row.isUserInteractionEnabled = true
         addSubview(row); row.pin(to: self, insets: UIEdgeInsets(top: 7, left: 0, bottom: 7, right: 4))
         heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        isAccessibilityElement = true
+        accessibilityLabel = "\(name), \(note)"
+        accessibilityTraits = selected ? [.button, .selected] : .button
+        accessibilityCustomActions = [UIAccessibilityCustomAction(name: "More info") { [weak self] _ in
+            self?.info.sendActions(for: .touchUpInside); return true
+        }]
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (row: PlanChoiceRow, _: UITraitCollection) in
+            row.updateRing()
+        }
+        updateRing()
+    }
+
+    /// The stack's 7pt margins would clip the button's own slack, so the row
+    /// hands over any touch the button is willing to claim.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, isUserInteractionEnabled, self.point(inside: point, with: event) else { return super.hitTest(point, with: event) }
+        return info.point(inside: convert(point, to: info), with: event) ? info : super.hitTest(point, with: event)
+    }
+
+    private func updateRing() {
+        ring.layer.borderColor = (chosen ? Theme.ink : Theme.faint).resolvedColor(with: traitCollection).cgColor
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
+/// A row that only states a fact: the same measure as `RowButton` with none of
+/// the promises — no flash under the finger, no button trait, nothing to tap.
+private final class FactRow: UIView {
+    init(name: String, value: String) {
+        super.init(frame: .zero)
+        let nameLabel = UILabel.label(name, font: Theme.ui())
+        nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let valueLabel = UILabel.label(value, font: Theme.ui(14), color: Theme.muted)
+        valueLabel.textAlignment = .right
+        valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let content = UIStackView.horizontal([nameLabel, valueLabel], spacing: 12)
+        content.alignment = .center
+        addSubview(content)
+        content.pin(to: self, insets: UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16))
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 54).isActive = true
+        isAccessibilityElement = true
+        accessibilityLabel = name
+        accessibilityValue = value
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
@@ -137,9 +204,9 @@ final class PlanDetailViewController: SheetViewController {
         super.init(title: plan.name)
         contentStack.addArrangedSubview(UILabel.label(plan.blurb, font: Theme.ui(), color: Theme.muted, lines: 0))
         let facts = GroupView()
-        facts.addRow(RowButton(name: "Duration", value: plan.duration))
-        facts.addRow(RowButton(name: "Shape", value: plan.shape))
-        facts.addRow(RowButton(name: "Daily reading", value: plan.dailyLoad))
+        facts.addRow(FactRow(name: "Duration", value: plan.duration))
+        facts.addRow(FactRow(name: "Shape", value: plan.shape))
+        facts.addRow(FactRow(name: "Daily reading", value: plan.dailyLoad))
         contentStack.addArrangedSubview(facts)
         for item in plan.method { contentStack.addArrangedSubview(UILabel.label("•  \(item)", font: Theme.ui(), color: Theme.muted, lines: 0)) }
         let done = ActionButton("Done"); done.addTarget(self, action: #selector(close), for: .touchUpInside); footer.addArrangedSubview(done)

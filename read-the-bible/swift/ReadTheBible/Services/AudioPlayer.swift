@@ -3,23 +3,36 @@ import MediaPlayer
 import UIKit
 
 final class AudioPlayer: NSObject {
+    // What the transport shows follows the player, never the tap that asked for it.
+    enum State { case paused, playing, buffering }
+
     static let shared = AudioPlayer()
     private var player: AVPlayer?
     private var timeObserver: Any?
+    private var statusObservation: NSKeyValueObservation?
+    private var durationObservation: NSKeyValueObservation?
     private var chapters: [Reading] = []
     private var chapterIndex = 0
-    var onProgress: ((Double) -> Void)?
+    private var playbackRate: Float = 1
+    private var nowPlaying: [String: Any] = [:]
     var onTime: ((Double, Double) -> Void)?
-    var onState: ((Bool) -> Void)?
+    var onState: ((State) -> Void)?
     var onChapter: ((Reading) -> Void)?
 
-    var isPlaying: Bool { player?.rate ?? 0 > 0 }
+    var isPlaying: Bool { player?.timeControlStatus == .playing }
+    var state: State { Self.state(for: player?.timeControlStatus) }
     var currentIndex: Int { chapterIndex }
     var chapterCount: Int { chapters.count }
+    var hasPrevious: Bool { playable(from: chapterIndex - 1, step: -1) != nil }
+    var hasNext: Bool { playable(from: chapterIndex + 1, step: 1) != nil }
 
-    func play(_ chapter: AudioChapter) {
-        chapters = []
-        start(chapter)
+    private override init() {
+        super.init()
+        let center = NotificationCenter.default
+        let session = AVAudioSession.sharedInstance()
+        center.addObserver(self, selector: #selector(sessionInterrupted), name: AVAudioSession.interruptionNotification, object: session)
+        center.addObserver(self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: session)
+        configureRemoteCommands()
     }
 
     func play(_ readings: [Reading], startingAt index: Int) {
@@ -34,155 +47,229 @@ final class AudioPlayer: NSObject {
         start(audio, localURL: DownloadManager.shared.audioURL(for: chapters[chapterIndex]))
     }
 
-    private func start(_ chapter: AudioChapter, localURL: URL? = nil) {
+    private func start(_ chapter: AudioChapter, localURL: URL?) {
         guard let url = localURL ?? APIClient.shared.absoluteURL(for: chapter.assetUrl ?? chapter.url) else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         clearPlayer()
-        let player = AVPlayer(url: url)
+        let item = AVPlayerItem(url: url)
+        let player = AVPlayer(playerItem: item)
+        player.defaultRate = playbackRate
         self.player = player
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
-            guard let duration = self?.player?.currentItem?.duration.seconds, duration.isFinite, duration > 0 else { return }
-            self?.onProgress?(time.seconds / duration)
-            self?.onTime?(time.seconds, duration)
-            MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] = time.seconds
-            MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyPlaybackDuration] = duration
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
+            self?.publishTime()
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(itemEnded), name: .AVPlayerItemDidPlayToEndTime, object: player.currentItem)
-        player.play()
-        onState?(true)
-        configureRemoteCommands()
+        statusObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] _, _ in
+            self?.publishState()
+        }
+        // The scrubber stays inert until there is a duration to scrub against.
+        durationObservation = item.observe(\.duration, options: [.initial, .new]) { [weak self] _, _ in
+            self?.publishTime()
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(itemEnded), name: .AVPlayerItemDidPlayToEndTime, object: item)
         updateNowPlaying(chapter)
+        player.play()
     }
 
     @objc private func itemEnded() {
-        guard !chapters.isEmpty else { stop(); return }
-        var candidate = chapterIndex + 1
-        while chapters.indices.contains(candidate), chapters[candidate].audio == nil { candidate += 1 }
-        guard chapters.indices.contains(candidate) else { stop(); return }
-        chapterIndex = candidate
+        guard let next = playable(from: chapterIndex + 1, step: 1) else { stop(); return }
+        chapterIndex = next
         playCurrentChapter()
     }
 
     func toggle() {
         guard let player else { return }
-        if isPlaying { player.pause() } else { player.play() }
-        onState?(isPlaying)
+        if player.timeControlStatus == .paused { player.play() } else { player.pause() }
     }
 
     func seek(by seconds: Double) {
         guard let player else { return }
-        player.seek(to: CMTime(seconds: max(0, player.currentTime().seconds + seconds), preferredTimescale: 600))
+        seek(toSeconds: player.currentTime().seconds + seconds)
     }
 
     func seek(to fraction: Double) {
-        guard let duration = player?.currentItem?.duration.seconds, duration.isFinite else { return }
-        player?.seek(to: CMTime(seconds: max(0, min(duration, duration * fraction)), preferredTimescale: 600))
+        guard let duration = duration() else { return }
+        seek(toSeconds: duration * fraction)
+    }
+
+    func seek(toSeconds seconds: Double) {
+        guard let player else { return }
+        let target = max(0, min(duration() ?? seconds, seconds))
+        guard target.isFinite else { return }
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            self?.publishTime()
+        }
     }
 
     func previousChapter() {
-        guard !chapters.isEmpty else { return }
-        var candidate = chapterIndex - 1
-        while chapters.indices.contains(candidate), chapters[candidate].audio == nil { candidate -= 1 }
-        guard chapters.indices.contains(candidate) else { return }
-        chapterIndex = candidate
+        guard let previous = playable(from: chapterIndex - 1, step: -1) else { return }
+        chapterIndex = previous
         playCurrentChapter()
     }
 
     func nextChapter() {
-        guard !chapters.isEmpty else { return }
-        var candidate = chapterIndex + 1
-        while chapters.indices.contains(candidate), chapters[candidate].audio == nil { candidate += 1 }
-        guard chapters.indices.contains(candidate) else { return }
-        chapterIndex = candidate
+        guard let next = playable(from: chapterIndex + 1, step: 1) else { return }
+        chapterIndex = next
         playCurrentChapter()
     }
 
     func setRate(_ rate: Float) {
+        playbackRate = rate
+        // defaultRate is what play() restores after a pause, an interruption or
+        // a lock-screen tap; rate alone would be forgotten by the next resume.
         player?.defaultRate = rate
         if isPlaying { player?.rate = rate }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] = rate
+        guard !nowPlaying.isEmpty else { return }
+        nowPlaying[MPNowPlayingInfoPropertyDefaultPlaybackRate] = rate
+        nowPlaying[MPNowPlayingInfoPropertyPlaybackRate] = player?.rate ?? 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlaying
     }
 
     func stop() {
         chapters = []
+        chapterIndex = 0
         clearPlayer()
-        onState?(false)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        publishState()
     }
 
     private func clearPlayer() {
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: player?.currentItem)
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         timeObserver = nil
+        statusObservation = nil
+        durationObservation = nil
         player?.pause()
         player = nil
+        nowPlaying = [:]
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    private func playable(from start: Int, step: Int) -> Int? {
+        var candidate = start
+        while chapters.indices.contains(candidate) {
+            if chapters[candidate].audio != nil { return candidate }
+            candidate += step
+        }
+        return nil
+    }
+
+    private func duration() -> Double? {
+        guard let seconds = player?.currentItem?.duration.seconds, seconds.isFinite, seconds > 0 else { return nil }
+        return seconds
+    }
+
+    private static func state(for status: AVPlayer.TimeControlStatus?) -> State {
+        switch status {
+        case .playing: .playing
+        case .waitingToPlayAtSpecifiedRate: .buffering
+        default: .paused
+        }
+    }
+
+    private func publishState() {
+        guard Thread.isMainThread else { DispatchQueue.main.async { [weak self] in self?.publishState() }; return }
+        onState?(state)
+        guard !nowPlaying.isEmpty else { return }
+        nowPlaying[MPNowPlayingInfoPropertyPlaybackRate] = player?.rate ?? 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlaying
+    }
+
+    private func publishTime() {
+        guard Thread.isMainThread else { DispatchQueue.main.async { [weak self] in self?.publishTime() }; return }
+        guard let player, let duration = duration() else { return }
+        let elapsed = max(0, player.currentTime().seconds)
+        onTime?(elapsed, duration)
+        nowPlaying[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+        nowPlaying[MPMediaItemPropertyPlaybackDuration] = duration
+        nowPlaying[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlaying
+    }
+
+    @objc private func sessionInterrupted(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let player = self.player else { return }
+            switch type {
+            case .began:
+                player.pause()
+            case .ended:
+                let raw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                guard AVAudioSession.InterruptionOptions(rawValue: raw).contains(.shouldResume) else { return }
+                try? AVAudioSession.sharedInstance().setActive(true)
+                player.play()
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    @objc private func routeChanged(_ note: Notification) {
+        // Headphones out is a request for silence, not for the room to hear it.
+        guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+        DispatchQueue.main.async { [weak self] in self?.player?.pause() }
     }
 
     private func updateNowPlaying(_ chapter: AudioChapter) {
         let reference = chapters.indices.contains(chapterIndex) ? chapters[chapterIndex].reference : "Read the Bible"
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        nowPlaying = [
             MPMediaItemPropertyTitle: reference,
             MPMediaItemPropertyAlbumTitle: "Today’s reading",
             MPMediaItemPropertyArtist: chapter.reader ?? chapter.translationName,
-            MPNowPlayingInfoPropertyPlaybackRate: player?.rate ?? 1,
+            MPNowPlayingInfoPropertyPlaybackRate: player?.rate ?? 0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: playbackRate,
         ]
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlaying
+        let commands = MPRemoteCommandCenter.shared()
+        commands.previousTrackCommand.isEnabled = hasPrevious
+        commands.nextTrackCommand.isEnabled = hasNext
     }
 
     private func configureRemoteCommands() {
         let commands = MPRemoteCommandCenter.shared()
-        commands.playCommand.removeTarget(nil)
-        commands.pauseCommand.removeTarget(nil)
-        commands.nextTrackCommand.removeTarget(nil)
-        commands.previousTrackCommand.removeTarget(nil)
-        commands.playCommand.addTarget { [weak self] _ in self?.player?.play(); self?.onState?(true); return .success }
-        commands.pauseCommand.addTarget { [weak self] _ in self?.player?.pause(); self?.onState?(false); return .success }
-        commands.nextTrackCommand.addTarget { [weak self] _ in self?.nextChapter(); return .success }
-        commands.previousTrackCommand.addTarget { [weak self] _ in self?.previousChapter(); return .success }
+        commands.playCommand.addTarget { [weak self] _ in
+            guard let player = self?.player else { return .noSuchContent }
+            player.play()
+            return .success
+        }
+        commands.pauseCommand.addTarget { [weak self] _ in
+            guard let player = self?.player else { return .noSuchContent }
+            player.pause()
+            return .success
+        }
+        commands.togglePlayPauseCommand.addTarget { [weak self] _ in
+            guard self?.player != nil else { return .noSuchContent }
+            self?.toggle()
+            return .success
+        }
+        commands.nextTrackCommand.addTarget { [weak self] _ in
+            guard let self, self.hasNext else { return .noSuchContent }
+            self.nextChapter()
+            return .success
+        }
+        commands.previousTrackCommand.addTarget { [weak self] _ in
+            guard let self, self.hasPrevious else { return .noSuchContent }
+            self.previousChapter()
+            return .success
+        }
+        commands.skipBackwardCommand.preferredIntervals = [15]
+        commands.skipForwardCommand.preferredIntervals = [15]
+        commands.skipBackwardCommand.addTarget { [weak self] event in
+            guard let self, self.player != nil else { return .noSuchContent }
+            self.seek(by: -((event as? MPSkipIntervalCommandEvent)?.interval ?? 15))
+            return .success
+        }
+        commands.skipForwardCommand.addTarget { [weak self] event in
+            guard let self, self.player != nil else { return .noSuchContent }
+            self.seek(by: (event as? MPSkipIntervalCommandEvent)?.interval ?? 15)
+            return .success
+        }
+        commands.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let self, self.player != nil, let event = event as? MPChangePlaybackPositionCommandEvent else { return .noSuchContent }
+            self.seek(toSeconds: event.positionTime)
+            return .success
+        }
     }
-}
-
-final class AudioBar: UIView {
-    let reference = UILabel.label(font: Theme.ui(12, weight: .medium))
-    private let play = UIButton(type: .system)
-    private let progress = UIProgressView(progressViewStyle: .bar)
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = Theme.paper
-        layer.borderColor = Theme.rule.cgColor
-        layer.borderWidth = 1 / UIScreen.main.scale
-        layer.cornerRadius = 18
-        layer.cornerCurve = .continuous
-        play.setImage(UIImage(systemName: "pause.fill"), for: .normal)
-        play.tintColor = Theme.ink
-        let back = button("gobackward.15") { AudioPlayer.shared.seek(by: -15) }
-        let forward = button("goforward.15") { AudioPlayer.shared.seek(by: 15) }
-        let close = button("xmark") { AudioPlayer.shared.stop(); self.removeFromSuperview() }
-        let row = UIStackView.horizontal([back, play, reference, UIView(), forward, close], spacing: 14)
-        row.alignment = .center
-        addSubview(row)
-        addSubview(progress)
-        row.translatesAutoresizingMaskIntoConstraints = false
-        progress.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 8), row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
-            progress.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18), progress.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-            progress.bottomAnchor.constraint(equalTo: bottomAnchor), heightAnchor.constraint(equalToConstant: 58),
-        ])
-        play.addAction(UIAction { _ in AudioPlayer.shared.toggle() }, for: .touchUpInside)
-        AudioPlayer.shared.onProgress = { [weak self] value in self?.progress.progress = Float(value) }
-        AudioPlayer.shared.onState = { [weak self] playing in self?.play.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill"), for: .normal) }
-        AudioPlayer.shared.onChapter = { [weak self] chapter in self?.reference.text = chapter.reference }
-    }
-
-    private func button(_ image: String, action: @escaping () -> Void) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setImage(UIImage(systemName: image), for: .normal)
-        button.tintColor = Theme.ink
-        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
-        return button
-    }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }

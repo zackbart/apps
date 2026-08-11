@@ -1,18 +1,45 @@
 import UIKit
 
-class SheetViewController: UIViewController {
+/// A stack that tells the sheet when its contents changed, so the sheet can
+/// grow or shrink to fit on the one curve.
+final class SheetContentStack: UIStackView {
+    var onContentChange: (() -> Void)?
+
+    convenience init(spacing: CGFloat) {
+        self.init(frame: .zero)
+        axis = .vertical
+        self.spacing = spacing
+    }
+
+    override func didAddSubview(_ subview: UIView) { super.didAddSubview(subview); onContentChange?() }
+    override func willRemoveSubview(_ subview: UIView) { super.willRemoveSubview(subview); onContentChange?() }
+}
+
+class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
     let sheet = UIView()
-    let contentStack = UIStackView.vertical(spacing: 18)
+    let contentStack = SheetContentStack(spacing: 18)
     let titleLabel = UILabel.label(font: Theme.ui(22, weight: .semibold), lines: 0)
     let bodyScroll = UIScrollView()
-    let footer = UIStackView.vertical(spacing: 8)
+    let footer = SheetContentStack(spacing: 2)
+
+    /// A sheet is as tall as what is in it, and no taller than this.
+    var maxHeightRatio: CGFloat { didSet { applyHeightMode() } }
+    /// Opt-in for a stepped sheet: one height for the whole conversation.
+    var fixedHeightRatio: CGFloat? { didSet { applyHeightMode() } }
+
     private let scrim = UIControl()
     private let handle = UIView()
-    private let heightRatio: CGFloat
+    private let footRule = HairlineView()
+    private var capHeight: NSLayoutConstraint?
+    private var fixedHeight: NSLayoutConstraint?
     private var lightDim = false
+    private var settle: UIViewPropertyAnimator?
+    private var dragging = false
+    private var closing = false
+    private var heightUpdateScheduled = false
 
-    init(title: String, heightRatio: CGFloat = 0.72) {
-        self.heightRatio = heightRatio
+    init(title: String, heightRatio: CGFloat? = nil) {
+        maxHeightRatio = heightRatio ?? 0.88
         super.init(nibName: nil, bundle: nil)
         titleLabel.text = title
         modalPresentationStyle = .overFullScreen
@@ -22,8 +49,13 @@ class SheetViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        scrim.backgroundColor = UIColor.black.withAlphaComponent(Theme.resolvedSurface == .night ? 0.62 : 0.36)
-        scrim.addTarget(self, action: #selector(close), for: .touchUpInside)
+        view.keyboardLayoutGuide.usesBottomSafeArea = false
+
+        scrim.backgroundColor = Theme.scrim
+        scrim.isAccessibilityElement = true
+        scrim.accessibilityLabel = "Close"
+        scrim.accessibilityTraits = .button
+        scrim.addTarget(self, action: #selector(close), for: .touchDown)
         view.addSubview(scrim)
         scrim.pin(to: view)
 
@@ -31,18 +63,24 @@ class SheetViewController: UIViewController {
         sheet.layer.cornerRadius = 12
         sheet.layer.cornerCurve = .continuous
         sheet.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        sheet.layer.shadowColor = UIColor.black.cgColor
+        sheet.layer.shadowOpacity = 0.16
+        sheet.layer.shadowRadius = 30
+        sheet.layer.shadowOffset = CGSize(width: 0, height: -10)
+        sheet.accessibilityViewIsModal = true
         view.addSubview(sheet)
         sheet.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             sheet.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             sheet.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            sheet.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            // The keyboard guide, so a footer rides above the keyboard rather
+            // than under it. Without the bottom safe area the guide sits on the
+            // screen edge while the keyboard is away, which is where a sheet ends.
+            sheet.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             sheet.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
-            sheet.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: heightRatio),
-            sheet.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor, multiplier: 0.88),
         ])
 
-        handle.backgroundColor = Theme.field
+        handle.backgroundColor = Theme.rule
         handle.layer.cornerRadius = 2.5
         handle.translatesAutoresizingMaskIntoConstraints = false
         sheet.addSubview(handle)
@@ -54,10 +92,8 @@ class SheetViewController: UIViewController {
 
         let head = UIView()
         head.addSubview(titleLabel)
-        titleLabel.pin(to: head, insets: UIEdgeInsets(top: 24, left: 20, bottom: 18, right: 20))
-        let headerRule = HairlineView()
-        let footRule = HairlineView()
-        let shell = UIStackView.vertical([head, headerRule, bodyScroll, footRule, footer])
+        titleLabel.pin(to: head, insets: UIEdgeInsets(top: 20, left: 20, bottom: 14, right: 20))
+        let shell = UIStackView.vertical([head, bodyScroll, footRule, footer])
         sheet.addSubview(shell)
         shell.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -65,63 +101,194 @@ class SheetViewController: UIViewController {
             shell.leadingAnchor.constraint(equalTo: sheet.leadingAnchor), shell.trailingAnchor.constraint(equalTo: sheet.trailingAnchor),
             shell.bottomAnchor.constraint(equalTo: sheet.safeAreaLayoutGuide.bottomAnchor),
         ])
+
+        bodyScroll.alwaysBounceVertical = false
+        bodyScroll.keyboardDismissMode = .interactive
         bodyScroll.addSubview(contentStack)
         contentStack.translatesAutoresizingMaskIntoConstraints = false
+        let bodyHeight = bodyScroll.heightAnchor.constraint(equalTo: bodyScroll.contentLayoutGuide.heightAnchor)
+        bodyHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            contentStack.topAnchor.constraint(equalTo: bodyScroll.contentLayoutGuide.topAnchor, constant: 20),
+            contentStack.topAnchor.constraint(equalTo: bodyScroll.contentLayoutGuide.topAnchor),
             contentStack.leadingAnchor.constraint(equalTo: bodyScroll.frameLayoutGuide.leadingAnchor, constant: 20),
             contentStack.trailingAnchor.constraint(equalTo: bodyScroll.frameLayoutGuide.trailingAnchor, constant: -20),
             contentStack.bottomAnchor.constraint(equalTo: bodyScroll.contentLayoutGuide.bottomAnchor, constant: -20),
+            bodyHeight,
         ])
         footer.isLayoutMarginsRelativeArrangement = true
-        footer.layoutMargins = UIEdgeInsets(top: 16, left: 20, bottom: 8, right: 20)
+        footer.layoutMargins = UIEdgeInsets(top: 14, left: 20, bottom: 12, right: 20)
+        applyHeightMode()
+        syncFooter()
+
+        contentStack.onContentChange = { [weak self] in self?.scheduleHeightUpdate() }
+        footer.onContentChange = { [weak self] in self?.scheduleHeightUpdate() }
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+        pan.delegate = self
         sheet.addGestureRecognizer(pan)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        sheet.transform = CGAffineTransform(translationX: 0, y: view.bounds.height)
+        syncFooter()
+        view.layoutIfNeeded()
+        let drop = sheet.bounds.height > 0 ? sheet.bounds.height : view.bounds.height
+        sheet.transform = CGAffineTransform(translationX: 0, y: drop)
         scrim.alpha = 0
-        let animator = UIViewPropertyAnimator(duration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.45, timingParameters: Theme.sheetEase)
-        animator.addAnimations { self.sheet.transform = .identity; self.scrim.alpha = self.lightDim ? 0.42 : 1 }
-        animator.startAnimation()
+        guard Theme.motion else { sheet.transform = .identity; scrim.alpha = dim; return }
+        let rise = Theme.sheetAnimator(0.5) { self.sheet.transform = .identity }
+        rise.isInterruptible = true
+        settle = rise
+        rise.startAnimation()
+        Theme.sheetAnimator(0.4) { self.scrim.alpha = self.dim }.startAnimation()
     }
 
     @objc func close() {
-        let animator = UIViewPropertyAnimator(duration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.32, timingParameters: Theme.sheetEase)
-        animator.addAnimations { self.sheet.transform = CGAffineTransform(translationX: 0, y: self.view.bounds.height); self.scrim.alpha = 0 }
-        animator.addCompletion { _ in self.dismiss(animated: false) }
-        animator.startAnimation()
+        guard !closing else { return }
+        closing = true
+        stopSettling()
+        view.isUserInteractionEnabled = false
+        guard Theme.motion else { dismiss(animated: false); return }
+        let exit = Theme.sheetAnimator(0.34) {
+            self.sheet.transform = CGAffineTransform(translationX: 0, y: max(self.sheet.bounds.height, 1))
+        }
+        exit.addCompletion { _ in self.dismiss(animated: false) }
+        Theme.sheetAnimator(0.3) { self.scrim.alpha = 0 }.startAnimation()
+        exit.startAnimation()
     }
 
     func setLightDim(_ enabled: Bool) {
         lightDim = enabled
-        if viewIfLoaded?.window != nil { scrim.alpha = enabled ? 0.42 : 1 }
+        guard isViewLoaded, view.window != nil, !dragging else { return }
+        guard Theme.motion else { scrim.alpha = dim; return }
+        Theme.sheetAnimator(0.3) { self.scrim.alpha = self.dim }.startAnimation()
+    }
+
+    /// Re-measures the sheet against its contents. Called for you when the
+    /// content or footer stack changes; call it after any other change that
+    /// makes the sheet a different height.
+    func updateSheetHeight(animated: Bool = true) {
+        syncFooter()
+        guard isViewLoaded, view.window != nil, animated, Theme.motion else { view.layoutIfNeeded(); return }
+        Theme.sheetAnimator(0.34) { self.view.layoutIfNeeded() }.startAnimation()
+    }
+
+    private var dim: CGFloat { lightDim ? Theme.liftedDim : 1 }
+
+    private func syncFooter() {
+        let empty = footer.arrangedSubviews.allSatisfy { $0.isHidden }
+        footer.isHidden = empty
+        footRule.isHidden = empty
+    }
+
+    private func scheduleHeightUpdate() {
+        guard isViewLoaded, view.window != nil, !heightUpdateScheduled else { return }
+        heightUpdateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.heightUpdateScheduled = false
+            self?.updateSheetHeight()
+        }
+    }
+
+    private func applyHeightMode() {
+        guard isViewLoaded else { return }
+        capHeight?.isActive = false
+        let cap = sheet.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor, multiplier: maxHeightRatio)
+        cap.isActive = true
+        capHeight = cap
+        fixedHeight?.isActive = false
+        fixedHeight = nil
+        if let ratio = fixedHeightRatio {
+            let fixed = sheet.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: ratio)
+            fixed.priority = .required - 1
+            fixed.isActive = true
+            fixedHeight = fixed
+        }
+    }
+
+    // MARK: Drag to dismiss
+
+    private var atTop: Bool { bodyScroll.contentOffset.y <= -bodyScroll.adjustedContentInset.top + 0.5 }
+
+    /// A running rise or settle hands the sheet over to the finger mid-flight.
+    private func stopSettling() {
+        if let settle, settle.state == .active { settle.stopAnimation(true) }
+        settle = nil
     }
 
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
-        let y = max(0, gesture.translation(in: view).y)
-        if gesture.state == .changed { sheet.transform = CGAffineTransform(translationX: 0, y: y) }
-        if gesture.state == .ended || gesture.state == .cancelled {
-            if y > 120 || gesture.velocity(in: view).y > 900 { close() }
-            else { UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) { self.sheet.transform = .identity } }
+        let translation = gesture.translation(in: view).y
+        let velocity = gesture.velocity(in: view).y
+        switch gesture.state {
+        case .began:
+            stopSettling()
+            dragging = false
+        case .changed:
+            guard dragging else {
+                // 4pt of dead zone, and only from the top of the well downward:
+                // anything else belongs to the scroll.
+                guard translation > 4, atTop else { return }
+                dragging = true
+                bodyScroll.isScrollEnabled = false
+                gesture.setTranslation(.zero, in: view)
+                return
+            }
+            offset(translation > 0 ? translation : translation / 4)
+        case .ended, .cancelled, .failed:
+            bodyScroll.isScrollEnabled = true
+            guard dragging else { return }
+            dragging = false
+            let travelled = max(0, translation > 0 ? translation : translation / 4)
+            if gesture.state == .ended, travelled > 88 || velocity > 550 { close(); return }
+            settleBack(from: travelled, velocity: velocity)
+        default: break
         }
     }
+
+    private func offset(_ y: CGFloat) {
+        sheet.transform = CGAffineTransform(translationX: 0, y: y)
+        scrim.alpha = dim * max(0, 1 - max(0, y) / max(1, sheet.bounds.height))
+    }
+
+    private func settleBack(from travelled: CGFloat, velocity: CGFloat) {
+        guard Theme.motion else { offset(0); return }
+        let seeded = travelled > 0 ? max(-30, min(30, -velocity / travelled)) : 0
+        let spring = UISpringTimingParameters(dampingRatio: 1, initialVelocity: CGVector(dx: 0, dy: seeded))
+        let animator = UIViewPropertyAnimator(duration: 0.42, timingParameters: spring)
+        animator.isInterruptible = true
+        animator.addAnimations { self.offset(0) }
+        animator.startAnimation()
+        settle = animator
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
 final class ChoiceSheetViewController: SheetViewController {
+    private weak var selectedRow: UIView?
+
     init(title: String, choices: [(String, String)], selected: String?, action: @escaping (String) -> Void) {
         super.init(title: title)
-        for (id, label) in choices {
-            let row = RowButton(name: label, value: id == selected ? "✓" : "")
-            row.addAction(UIAction { [weak self] _ in action(id); self?.close() }, for: .touchUpInside)
+        contentStack.spacing = 0
+        for (index, choice) in choices.enumerated() {
+            if index > 0 { contentStack.addArrangedSubview(HairlineView()) }
+            let chosen = choice.0 == selected
+            let row = RowButton(name: choice.1, accessory: chosen ? "checkmark" : nil)
+            row.accessibilityTraits = chosen ? [.button, .selected] : .button
+            row.addAction(UIAction { [weak self] _ in action(choice.0); self?.close() }, for: .touchUpInside)
             contentStack.addArrangedSubview(row)
-            contentStack.addArrangedSubview(HairlineView())
+            if chosen { selectedRow = row }
         }
     }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard let selectedRow, bodyScroll.contentSize.height > bodyScroll.bounds.height else { return }
+        let box = contentStack.convert(selectedRow.frame, to: bodyScroll)
+        bodyScroll.scrollRectToVisible(box.insetBy(dx: 0, dy: -60), animated: false)
+    }
+
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }

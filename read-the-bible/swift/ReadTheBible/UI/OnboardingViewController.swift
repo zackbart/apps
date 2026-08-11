@@ -1,17 +1,30 @@
 import UIKit
 
+/// The first visit, end to end: what this is, which plan, then three short
+/// questions. The whole walkthrough is one sheet of one height — the title bar,
+/// the dots, and the foot sit still from the first question to the last, and
+/// the thing that moves between them is the answer in the well.
 final class OnboardingViewController: SheetViewController {
     private let bootstrap: Bootstrap
     private let completion: () -> Void
     private let primary = ActionButton("Get started")
     private let secondary = UIButton(type: .system)
     private let dots = UIStackView.horizontal(spacing: 8)
+    private var dotWidths: [NSLayoutConstraint] = []
     private var step = 0
     private var selectedPlan: String
     private var selectedTranslation: String
     private var selectedFont: ReadingFont
     private var emailField: UITextField?
+    private weak var chosenPlanCard: PlanPickControl?
+    private weak var outgoing: UIView?
     private var hour = 5
+
+    private static let stepCount = 5
+    private static let dotWidth: CGFloat = 7
+    private static let lozengeWidth: CGFloat = 20
+    /// How far a step travels on the way in or out. Enough to read as direction.
+    private static let handover: CGFloat = 14
 
     init(bootstrap: Bootstrap, completion: @escaping () -> Void) {
         self.bootstrap = bootstrap
@@ -24,15 +37,10 @@ final class OnboardingViewController: SheetViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        for index in 0..<5 {
-            let dot = UIView(); dot.layer.cornerRadius = 3.5; dot.tag = index
-            dot.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([dot.heightAnchor.constraint(equalToConstant: 7), dot.widthAnchor.constraint(equalToConstant: index == 0 ? 20 : 7)])
-            dots.addArrangedSubview(dot)
-        }
-        sheet.addSubview(dots)
-        dots.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([dots.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 23), dots.centerXAnchor.constraint(equalTo: sheet.centerXAnchor)])
+        // A stepped sheet keeps one height for the whole conversation: measuring
+        // each step would move the foot and the dots under the reader's finger.
+        fixedHeightRatio = 0.88
+        buildDots()
         primary.addTarget(self, action: #selector(nextStep), for: .touchUpInside)
         secondary.setTitle("Skip — just read", for: .normal)
         secondary.setTitleColor(Theme.muted, for: .normal)
@@ -41,24 +49,113 @@ final class OnboardingViewController: SheetViewController {
         secondary.addTarget(self, action: #selector(skip), for: .touchUpInside)
         footer.addArrangedSubview(primary)
         footer.addArrangedSubview(secondary)
-        renderStep()
+        renderStep(animated: false)
     }
 
-    private func renderStep() {
-        setLightDim(step == 2)
-        contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (index, dot) in dots.arrangedSubviews.enumerated() {
-            dot.backgroundColor = index == step ? Theme.ink : Theme.field
+    // MARK: The dots
+
+    /// A page control rather than a bar: one dot per step, the current one drawn
+    /// out into a lozenge. Its width is a constraint so it can move on.
+    private func buildDots() {
+        for _ in 0..<Self.stepCount {
+            let dot = UIView()
+            dot.layer.cornerRadius = Self.dotWidth / 2
+            dot.translatesAutoresizingMaskIntoConstraints = false
+            let width = dot.widthAnchor.constraint(equalToConstant: Self.dotWidth)
+            NSLayoutConstraint.activate([dot.heightAnchor.constraint(equalToConstant: Self.dotWidth), width])
+            dotWidths.append(width)
+            dots.addArrangedSubview(dot)
         }
+        // One element for the row: five unlabelled dots are five stops that say
+        // nothing. UIKit has no progress-bar trait, so the value carries it.
+        dots.isAccessibilityElement = true
+        dots.accessibilityLabel = "Progress"
+        dots.accessibilityTraits = .updatesFrequently
+        sheet.addSubview(dots)
+        dots.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            dots.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 23),
+            dots.centerXAnchor.constraint(equalTo: sheet.centerXAnchor),
+        ])
+    }
+
+    private func syncDots(animated: Bool) {
+        let apply = {
+            for (index, dot) in self.dots.arrangedSubviews.enumerated() {
+                dot.backgroundColor = index == self.step ? Theme.ink : (index < self.step ? Theme.faint : Theme.rule)
+                self.dotWidths[index].constant = index == self.step ? Self.lozengeWidth : Self.dotWidth
+            }
+            self.dots.layoutIfNeeded()
+        }
+        dots.accessibilityValue = "Step \(step + 1) of \(Self.stepCount)"
+        guard animated, Theme.motion, isViewLoaded, view.window != nil else { apply(); return }
+        Theme.sheetAnimator(0.4, apply).startAnimation()
+    }
+
+    // MARK: One step handing over to the next
+
+    /// The step that leaves goes the way the reader came from and fades; the one
+    /// that arrives comes from the other side. `direction` is 1 going on, -1
+    /// going back.
+    private func renderStep(direction: CGFloat = 1, animated: Bool = true) {
+        let moving = animated && Theme.motion && isViewLoaded && view.window != nil
+        if moving { lift(direction) }
+        setLightDim(step == 2)
+        syncDots(animated: animated)
+        contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        chosenPlanCard = nil
+        emailField = nil
         switch step {
         case 0: intro()
         case 1: plans()
         case 2: scriptureOptions()
         case 3: email()
-        case 4: delivery()
         default: delivery()
         }
+        view.layoutIfNeeded()
+        // Each step arrives at its own top, whatever the last one was left at.
+        bodyScroll.contentOffset = CGPoint(x: 0, y: -bodyScroll.adjustedContentInset.top)
+        if step == 1 { revealChosenPlan() }
+        guard moving else { return }
+        contentStack.alpha = 0
+        contentStack.transform = CGAffineTransform(translationX: Self.handover * direction, y: 0)
+        let fade = UIViewPropertyAnimator(duration: 0.24, curve: .easeInOut) { self.contentStack.alpha = 1 }
+        fade.startAnimation(afterDelay: 0.07)
+        Theme.sheetAnimator(0.4) { self.contentStack.transform = .identity }.startAnimation(afterDelay: 0.04)
     }
+
+    /// The outgoing step, kept on screen as a snapshot while the new one is
+    /// built underneath it. It is gone inside 130ms; overlapping the two fades
+    /// for longer reads as mush.
+    private func lift(_ direction: CGFloat) {
+        outgoing?.removeFromSuperview()
+        guard let snapshot = bodyScroll.snapshotView(afterScreenUpdates: false) else { return }
+        snapshot.isUserInteractionEnabled = false
+        snapshot.frame = sheet.convert(bodyScroll.bounds, from: bodyScroll)
+        sheet.addSubview(snapshot)
+        outgoing = snapshot
+        UIViewPropertyAnimator(duration: 0.13, curve: .easeInOut) { snapshot.alpha = 0 }.startAnimation()
+        let slide = UIViewPropertyAnimator(duration: 0.2, controlPoint1: CGPoint(x: 0.4, y: 0), controlPoint2: CGPoint(x: 1, y: 0)) {
+            snapshot.transform = CGAffineTransform(translationX: -Self.handover * direction, y: 0)
+        }
+        slide.addCompletion { _ in snapshot.removeFromSuperview() }
+        slide.startAnimation()
+    }
+
+    /// The plan step opens on the plan being read rather than on the top of the
+    /// list. A plan inside the first well-full is already on screen, and moving
+    /// the list would only scroll the heading away to answer nothing. Set
+    /// outright: the step is still sliding in behind this.
+    private func revealChosenPlan() {
+        guard let card = chosenPlanCard else { return }
+        let overflow = bodyScroll.contentSize.height - bodyScroll.bounds.height
+        guard overflow > 0 else { return }
+        let box = contentStack.convert(card.frame, to: bodyScroll)
+        guard box.maxY > bodyScroll.bounds.height - 24 else { return }
+        bodyScroll.contentOffset.y = min(max(0, box.midY - bodyScroll.bounds.height / 2), overflow)
+    }
+
+    // MARK: The steps
 
     private func intro() {
         contentStack.spacing = 0
@@ -78,7 +175,7 @@ final class OnboardingViewController: SheetViewController {
             stack.layoutMargins = UIEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
             contentStack.addArrangedSubview(stack)
         }
-        primary.configuration?.title = "Get started"
+        primary.setConfiguredTitle("Get started")
         secondary.setTitle("Skip — just read", for: .normal)
     }
 
@@ -88,12 +185,22 @@ final class OnboardingViewController: SheetViewController {
         contentStack.addArrangedSubview(body("Today becomes day one. You can change plans whenever you like, and the one you leave waits where you left it."))
         let plans = bootstrap.planStates ?? PlanCatalogFallback.plans
         for plan in plans {
-            let selected = plan.id == selectedPlan
-            let card = PlanPickControl(plan: plan, selected: selected)
-            card.addAction(UIAction { [weak self] _ in self?.selectedPlan = plan.id; self?.renderStep() }, for: .touchUpInside)
+            let card = PlanPickControl(plan: plan, selected: plan.id == selectedPlan)
+            if plan.id == selectedPlan { chosenPlanCard = card }
+            // The tap is answered by the tile itself filling its mark. Rebuilding
+            // the step would flash the whole catalog to say one thing.
+            card.addAction(UIAction { [weak self, weak card] _ in
+                guard let self, let card, !card.isPicked else { return }
+                UISelectionFeedbackGenerator().selectionChanged()
+                self.selectedPlan = plan.id
+                self.chosenPlanCard = card
+                for tile in self.contentStack.arrangedSubviews.compactMap({ $0 as? PlanPickControl }) {
+                    tile.setPicked(tile === card, animated: true)
+                }
+            }, for: .touchUpInside)
             contentStack.addArrangedSubview(card)
         }
-        primary.configuration?.title = "Continue"
+        primary.setConfiguredTitle("Continue")
         secondary.setTitle("Back", for: .normal)
     }
 
@@ -102,20 +209,31 @@ final class OnboardingViewController: SheetViewController {
         titleLabel.text = "Make it yours"
         contentStack.addArrangedSubview(body("The reading behind this changes as you tap."))
         contentStack.addArrangedSubview(caption("Translation"))
-        let translations = TranslationCatalog.all.map { ($0.id, $0.shortName, Theme.ui(13)) }
-        contentStack.addArrangedSubview(optionGrid(translations, columns: 4, selected: selectedTranslation) { [weak self] value in
+        let translations = TranslationCatalog.all.map { (value: $0.id, title: $0.shortName, face: Theme.ui(13)) }
+        contentStack.addArrangedSubview(OptionGridView(options: translations, columns: 4, minimumHeight: 40, selected: selectedTranslation) { [weak self] value in
+            // Held here and written with Continue, as before: the reading behind
+            // the sheet is re-rendered from the payload it already has, so a
+            // translation could only be previewed by saving it and making the
+            // reader's page refetch — which would commit a choice a reader who
+            // taps Back never made.
             self?.selectedTranslation = value
-            self?.renderStep()
         })
         contentStack.addArrangedSubview(caption("Typeface"))
-        let fonts = ReadingFont.allCases.map { ($0.rawValue, $0.title, UIFont(name: $0.postScriptName, size: 15) ?? Theme.ui(15)) }
-        contentStack.addArrangedSubview(optionGrid(fonts, columns: 3, selected: selectedFont.rawValue) { [weak self] value in
+        // Each tile is set in the face it names, so the tile is the specimen and
+        // needs no caption under it. The three old-style faces are set two points
+        // larger, the same compensation the reading itself gets.
+        let fonts = ReadingFont.allCases.map {
+            (value: $0.rawValue, title: $0.title, face: UIFont(name: $0.postScriptName, size: $0.baseSize - 2) ?? Theme.ui(15))
+        }
+        contentStack.addArrangedSubview(OptionGridView(options: fonts, columns: 3, minimumHeight: 42, selected: selectedFont.rawValue) { [weak self] value in
             guard let font = ReadingFont(rawValue: value) else { return }
             self?.selectedFont = font
             UserDefaults.standard.set(font.rawValue, forKey: "readingFont")
-            self?.renderStep()
+            // The promise in the line above this: the reading behind the lifted
+            // scrim is reset in the new face on the tap, not on Continue.
+            NotificationCenter.default.post(name: .readingPreferencesChanged, object: nil)
         })
-        primary.configuration?.title = "Continue"
+        primary.setConfiguredTitle("Continue")
         secondary.setTitle("Back", for: .normal)
     }
 
@@ -131,15 +249,18 @@ final class OnboardingViewController: SheetViewController {
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
         field.font = Theme.ui()
-        field.layer.borderColor = Theme.field.cgColor
+        field.layer.borderColor = Theme.field.resolvedColor(with: traitCollection).cgColor
         field.layer.borderWidth = 1
         field.layer.cornerRadius = 10
+        field.registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (view: UITextField, _: UITraitCollection) in
+            view.layer.borderColor = Theme.field.resolvedColor(with: view.traitCollection).cgColor
+        }
         field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1)); field.leftViewMode = .always
         field.heightAnchor.constraint(equalToConstant: 46).isActive = true
         field.text = bootstrap.profile.email
         emailField = field
         contentStack.addArrangedSubview(field)
-        primary.configuration?.title = "Save and continue"
+        primary.setConfiguredTitle("Save and continue")
         secondary.setTitle("Not now", for: .normal)
     }
 
@@ -158,9 +279,11 @@ final class OnboardingViewController: SheetViewController {
         let zone = RowButton(name: "Time zone", value: TimeZone.current.identifier.replacingOccurrences(of: "_", with: " "))
         let group = GroupView(); group.addRow(row); group.addRow(zone); contentStack.addArrangedSubview(group)
         contentStack.addArrangedSubview(UILabel.label("Your plan rides along. Nothing is sent until you choose a method in Preferences.", font: Theme.ui(12), color: Theme.faint, lines: 0))
-        primary.configuration?.title = "Continue"
+        primary.setConfiguredTitle("Continue")
         secondary.setTitle("Back", for: .normal)
     }
+
+    // MARK: The way through
 
     @objc private func nextStep() {
         if step == 1, selectedPlan != bootstrap.plan?.id {
@@ -221,7 +344,7 @@ final class OnboardingViewController: SheetViewController {
     @objc private func skip() {
         if step == 0 { finish("skipped") }
         else if step == 3 { step += 1; renderStep() }
-        else { step -= 1; renderStep() }
+        else { step -= 1; renderStep(direction: -1) }
     }
 
     private func finish(_ answer: String) {
@@ -235,66 +358,179 @@ final class OnboardingViewController: SheetViewController {
     private func caption(_ text: String) -> UILabel {
         let label = UILabel.label(text.uppercased(), font: Theme.ui(11), color: Theme.faint); label.letterSpacing(0.12); return label
     }
-    private func optionGrid(_ options: [(String, String, UIFont)], columns: Int, selected: String, action: @escaping (String) -> Void) -> UIView {
-        let card = UIView()
-        card.layer.borderColor = Theme.rule.cgColor
-        card.layer.borderWidth = 1 / UIScreen.main.scale
-        card.layer.cornerRadius = 16
-        let rows = UIStackView.vertical(spacing: 8)
-        for start in stride(from: 0, to: options.count, by: columns) {
-            let row = UIStackView.horizontal(spacing: 8)
-            row.distribution = .fillEqually
-            for option in options[start..<min(start + columns, options.count)] {
-                let button = UIButton(type: .system)
-                button.configuration = .filled()
-                button.configuration?.title = option.1
-                button.configuration?.baseBackgroundColor = option.0 == selected ? Theme.ink : Theme.hair
-                button.configuration?.baseForegroundColor = option.0 == selected ? Theme.paper : Theme.muted
-                button.configuration?.background.cornerRadius = 10
-                button.titleLabel?.font = option.2
-                button.heightAnchor.constraint(greaterThanOrEqualToConstant: 42).isActive = true
-                button.addAction(UIAction { _ in action(option.0) }, for: .touchUpInside)
-                row.addArrangedSubview(button)
-            }
-            while row.arrangedSubviews.count < columns {
-                let spacer = UIView(); spacer.alpha = 0; spacer.isUserInteractionEnabled = false; row.addArrangedSubview(spacer)
-            }
-            rows.addArrangedSubview(row)
-        }
-        card.addSubview(rows)
-        rows.pin(to: card, insets: UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8))
-        return card
-    }
     private func hourLabel(_ hour: Int) -> String { "\((hour + 11) % 12 + 1):00 \(hour < 12 ? "AM" : "PM")" }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
-private final class PlanPickControl: UIControl {
-    init(plan: CatalogPlan, selected: Bool) {
+/// The walkthrough's two choices: tiles in a hairline card. The card gives the
+/// options a margin to sit inside instead of running to the sheet's edge, and
+/// the tiles are quiet fills rather than outlines, so a card of them does not
+/// read as a box full of boxes.
+private final class OptionGridView: UIView {
+    private var chips: [ChipButton] = []
+    private let onPick: (String) -> Void
+
+    init(options: [(value: String, title: String, face: UIFont)], columns: Int, minimumHeight: CGFloat, selected: String, onPick: @escaping (String) -> Void) {
+        self.onPick = onPick
         super.init(frame: .zero)
-        layer.borderColor = (selected ? Theme.ink : Theme.rule).cgColor
-        layer.borderWidth = selected ? 2 : 1 / UIScreen.main.scale
+        let gap: CGFloat = 8
+        layer.borderColor = Theme.rule.resolvedColor(with: traitCollection).cgColor
+        layer.borderWidth = 1 / UIScreen.main.scale
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (view: OptionGridView, _: UITraitCollection) in
+            view.layer.borderColor = Theme.rule.resolvedColor(with: view.traitCollection).cgColor
+        }
+        let rows = UIStackView.vertical(spacing: gap)
+        for start in stride(from: 0, to: options.count, by: columns) {
+            let slice = options[start..<min(start + columns, options.count)]
+            let row = UIStackView.horizontal(spacing: gap)
+            row.distribution = slice.count == columns ? .fillEqually : .fill
+            for option in slice {
+                let chip = ChipButton(value: option.value, title: option.title, face: option.face, minimumHeight: minimumHeight)
+                chip.setPicked(option.value == selected, animated: false)
+                chip.addAction(UIAction { [weak self, weak chip] _ in
+                    guard let self, let chip else { return }
+                    self.pick(chip)
+                }, for: .touchUpInside)
+                chips.append(chip)
+                row.addArrangedSubview(chip)
+            }
+            // A short row keeps the grid's columns rather than being padded out
+            // with dead cells: every chip but the last is one column wide, and
+            // the last one closes the row.
+            if slice.count < columns {
+                let column = 1 / CGFloat(columns)
+                for chip in row.arrangedSubviews.dropLast() {
+                    chip.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: column, constant: -gap * CGFloat(columns - 1) * column).isActive = true
+                }
+                row.arrangedSubviews.last?.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            }
+            rows.addArrangedSubview(row)
+        }
+        addSubview(rows)
+        rows.pin(to: self, insets: UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8))
+    }
+
+    /// The tap is answered by the fill moving, and by nothing else moving.
+    private func pick(_ chip: ChipButton) {
+        guard !chip.isPicked else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        for other in chips { other.setPicked(other === chip, animated: true) }
+        onPick(chip.value)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
+private final class ChipButton: UIButton {
+    let value: String
+    private(set) var isPicked = false
+
+    init(value: String, title: String, face: UIFont, minimumHeight: CGFloat) {
+        self.value = value
+        super.init(frame: .zero)
+        var configuration = UIButton.Configuration.filled()
+        // A configured button draws its own title and ignores titleLabel?.font,
+        // which is what used to set every typeface chip in Lexend.
+        configuration.title(title, font: face)
+        configuration.titleAlignment = .center
+        configuration.titleLineBreakMode = .byWordWrapping
+        configuration.background.cornerRadius = 10
+        configuration.background.strokeWidth = 0
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5)
+        self.configuration = configuration
+        heightAnchor.constraint(greaterThanOrEqualToConstant: minimumHeight).isActive = true
+        isAccessibilityElement = true
+        accessibilityLabel = title
+        paint()
+    }
+
+    func setPicked(_ picked: Bool, animated: Bool) {
+        guard picked != isPicked else { return }
+        isPicked = picked
+        guard animated, Theme.motion else { paint(); return }
+        UIView.transition(with: self, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            self.paint()
+            self.layoutIfNeeded()
+        }
+    }
+
+    private func paint() {
+        guard var configuration else { return }
+        configuration.baseBackgroundColor = isPicked ? Theme.ink : Theme.hair
+        configuration.baseForegroundColor = isPicked ? Theme.paper : Theme.muted
+        self.configuration = configuration
+        accessibilityTraits = isPicked ? [.button, .selected] : .button
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
+/// A plan, chosen in place: the whole tile is the target, the chosen one fills
+/// its mark, and the foot commits it.
+private final class PlanPickControl: UIControl {
+    private let ring = UIView()
+    private let tick = UILabel.label("✓", font: Theme.ui(11, weight: .semibold), color: Theme.paper)
+    private(set) var isPicked: Bool
+    private let name: String
+
+    init(plan: CatalogPlan, selected: Bool) {
+        isPicked = selected
+        name = plan.name
+        super.init(frame: .zero)
         layer.cornerRadius = 12
-        let mark = UILabel.label(selected ? "✓" : "", font: Theme.ui(11, weight: .semibold), color: selected ? Theme.paper : Theme.faint)
-        mark.textAlignment = .center
-        mark.backgroundColor = selected ? Theme.ink : .clear
-        mark.layer.borderColor = (selected ? Theme.ink : Theme.field).cgColor
-        mark.layer.borderWidth = 1.5
-        mark.layer.cornerRadius = 10
-        mark.clipsToBounds = true
-        mark.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([mark.widthAnchor.constraint(equalToConstant: 20), mark.heightAnchor.constraint(equalToConstant: 20)])
-        let name = UILabel.label(plan.name, font: Theme.ui(16, weight: .semibold), lines: 2)
-        let top = UIStackView.horizontal([name, UIView(), mark], spacing: 12); top.alignment = .top
+        layer.cornerCurve = .continuous
+        // An empty ring that fills with a tick, rather than a tick that appears.
+        ring.layer.borderWidth = 1.5
+        ring.layer.cornerRadius = 10
+        ring.clipsToBounds = true
+        ring.translatesAutoresizingMaskIntoConstraints = false
+        tick.textAlignment = .center
+        ring.addSubview(tick)
+        tick.pin(to: ring)
+        NSLayoutConstraint.activate([ring.widthAnchor.constraint(equalToConstant: 20), ring.heightAnchor.constraint(equalToConstant: 20)])
+        let nameLabel = UILabel.label(plan.name, font: Theme.ui(16, weight: .semibold), lines: 2)
+        let top = UIStackView.horizontal([nameLabel, UIView(), ring], spacing: 12); top.alignment = .top
         let blurb = UILabel.label(plan.blurb, font: Theme.ui(13), color: Theme.muted, lines: 2)
         let facts = UILabel.label("\(plan.duration)   ·   \(plan.shape)", font: Theme.ui(11), color: Theme.faint, lines: 2)
         let stack = UIStackView.vertical([top, blurb, facts], spacing: 6)
+        stack.isUserInteractionEnabled = false
         addSubview(stack)
         stack.pin(to: self, insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (control: PlanPickControl, _: UITraitCollection) in
+            control.paint(animated: false)
+        }
+        paint(animated: false)
         isAccessibilityElement = true
-        accessibilityLabel = plan.name
-        accessibilityValue = selected ? "Selected" : nil
-        accessibilityTraits = selected ? [.button, .selected] : .button
+        syncAccessibility()
     }
+
+    func setPicked(_ picked: Bool, animated: Bool) {
+        guard picked != isPicked else { return }
+        isPicked = picked
+        paint(animated: animated)
+        syncAccessibility()
+    }
+
+    private func paint(animated: Bool) {
+        let apply = {
+            self.layer.borderColor = (self.isPicked ? Theme.ink : Theme.rule).resolvedColor(with: self.traitCollection).cgColor
+            self.layer.borderWidth = self.isPicked ? 2 : 1 / UIScreen.main.scale
+            self.ring.layer.borderColor = (self.isPicked ? Theme.ink : Theme.field).resolvedColor(with: self.traitCollection).cgColor
+            self.ring.backgroundColor = self.isPicked ? Theme.ink : .clear
+            self.tick.alpha = self.isPicked ? 1 : 0
+            self.tick.transform = self.isPicked ? .identity : CGAffineTransform(scaleX: 0.6, y: 0.6)
+        }
+        guard animated, Theme.motion else { apply(); return }
+        Theme.sheetAnimator(0.16, apply).startAnimation()
+    }
+
+    private func syncAccessibility() {
+        accessibilityLabel = name
+        accessibilityValue = isPicked ? "Selected" : nil
+        accessibilityTraits = isPicked ? [.button, .selected] : .button
+    }
+
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }

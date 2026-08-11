@@ -1,5 +1,46 @@
 import UIKit
 
+/// A tab in the header. Draws its own rule under the title from the title's
+/// actual frame, so it stays put when the type scales.
+private final class TabButton: UIButton {
+    let underline = CALayer()
+    var active = false {
+        didSet {
+            underline.isHidden = !active
+            accessibilityTraits = active ? [.button, .selected] : .button
+            setNeedsLayout()
+        }
+    }
+
+    init(_ title: String) {
+        super.init(frame: .zero)
+        var configuration = UIButton.Configuration.plain()
+        configuration.titleFont(Theme.ui(14))
+        configuration.title = title
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 9, bottom: 0, trailing: 9)
+        self.configuration = configuration
+        underline.isHidden = true
+        layer.addSublayer(underline)
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self, UITraitPreferredContentSizeCategory.self]) { (button: TabButton, _: UITraitCollection) in
+            button.setNeedsLayout()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let label = titleLabel else { return }
+        let box = label.convert(label.bounds, to: self)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        underline.frame = CGRect(x: box.minX, y: box.maxY + 5, width: box.width, height: 1.5)
+        underline.backgroundColor = Theme.ink.resolvedColor(with: traitCollection).cgColor
+        CATransaction.commit()
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
 final class AppContainerViewController: UIViewController {
     enum Tab: Int { case today, about, preferences }
 
@@ -9,7 +50,7 @@ final class AppContainerViewController: UIViewController {
     private let progress = UIView()
     private let headerRule = UIView()
     private var progressWidth: NSLayoutConstraint!
-    private let navButtons = [UIButton(type: .system), UIButton(type: .system), UIButton(type: .system)]
+    private let navButtons = [TabButton("Today"), TabButton("About"), TabButton("Preferences")]
     private var selected: Tab = .today
     private var current: UIViewController?
     private lazy var today = ReadingViewController()
@@ -17,6 +58,9 @@ final class AppContainerViewController: UIViewController {
     private lazy var preferences = PreferencesViewController()
     private let initialURL: URL?
     private var didBecomeActiveOnce = false
+    private var chromeHidden = false
+    private var chromeScrolled = false
+    private var paintedTab: Tab?
 
     init(initialURL: URL? = nil) {
         self.initialURL = initialURL
@@ -33,32 +77,28 @@ final class AppContainerViewController: UIViewController {
         else { show(.today) }
         NotificationCenter.default.addObserver(self, selector: #selector(refreshTheme), name: .themeChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshProfile), name: .profileChanged, object: nil)
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (container: AppContainerViewController, _: UITraitCollection) in
+            container.paintedTab = nil
+            container.updateHeader()
+        }
         Theme.applyAppearance()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        updateHeader()
     }
 
     private func configureHeader() {
         header.backgroundColor = Theme.paper
         view.addSubview(header)
         header.translatesAutoresizingMaskIntoConstraints = false
+        let preferredHeight = header.heightAnchor.constraint(equalToConstant: 54)
+        preferredHeight.priority = .defaultLow
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: 54),
+            header.heightAnchor.constraint(greaterThanOrEqualToConstant: 54),
+            preferredHeight,
         ])
 
-        let labels = ["Today", "About", "Preferences"]
         for (index, button) in navButtons.enumerated() {
-            button.configuration = .plain()
-            button.configuration?.title = labels[index]
-            button.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 9, bottom: 0, trailing: 9)
-            button.titleLabel?.font = Theme.ui(14)
-            button.heightAnchor.constraint(equalToConstant: 44).isActive = true
             button.tag = index
             button.addTarget(self, action: #selector(selectTab(_:)), for: .touchUpInside)
         }
@@ -113,34 +153,39 @@ final class AppContainerViewController: UIViewController {
         next.view.pin(to: content)
         next.didMove(toParent: self)
         current = next
+        // The reading line belongs to the reading. It used to follow the reader
+        // onto About and Preferences and sit there at whatever fraction it held.
+        progress.isHidden = tab != .today
+        if tab != .today { setChrome(hidden: false, scrolled: false) }
         updateHeader()
     }
 
     private func updateHeader() {
+        guard paintedTab != selected else { return }
+        paintedTab = selected
         for (index, button) in navButtons.enumerated() {
             let active = index == selected.rawValue
-            button.setTitleColor(active ? Theme.ink : Theme.faint, for: .normal)
-            button.accessibilityTraits = active ? [.button, .selected] : .button
-            button.layer.sublayers?.removeAll(where: { $0.name == "underline" })
-            if active {
-                let underline = CALayer()
-                underline.name = "underline"
-                underline.backgroundColor = Theme.ink.cgColor
-                underline.frame = CGRect(x: 9, y: 32, width: max(0, button.bounds.width - 18), height: 1.5)
-                button.layer.addSublayer(underline)
-            }
+            // Configured buttons ignore setTitleColor, so the inactive tabs
+            // never dimmed.
+            button.configuration?.baseForegroundColor = active ? Theme.ink : Theme.faint
+            button.active = active
         }
     }
 
     func setReadingProgress(_ fraction: CGFloat) {
-        progress.isHidden = false
+        progress.isHidden = selected != .today
         progressWidth.constant = view.bounds.width * min(1, max(0, fraction))
     }
 
     func setChrome(hidden: Bool, scrolled: Bool) {
-        headerRule.backgroundColor = scrolled ? Theme.rule : .clear
+        if scrolled != chromeScrolled {
+            chromeScrolled = scrolled
+            headerRule.backgroundColor = scrolled ? Theme.rule : .clear
+        }
+        guard hidden != chromeHidden else { return }
+        chromeHidden = hidden
         let changes = {
-            self.header.transform = hidden ? CGAffineTransform(translationX: 0, y: -58) : .identity
+            self.header.transform = hidden ? CGAffineTransform(translationX: 0, y: -(self.header.bounds.height + 4)) : .identity
         }
         if UIAccessibility.isReduceMotionEnabled { changes() }
         else { UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .curveEaseOut], animations: changes) }
@@ -194,7 +239,8 @@ final class AppContainerViewController: UIViewController {
         content.backgroundColor = Theme.paper
         wordmark.textColor = Theme.ink
         progress.backgroundColor = Theme.ink
-        headerRule.backgroundColor = .clear
+        headerRule.backgroundColor = chromeScrolled ? Theme.rule : .clear
+        paintedTab = nil
         updateHeader()
     }
 }

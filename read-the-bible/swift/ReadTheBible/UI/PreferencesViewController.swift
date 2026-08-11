@@ -13,6 +13,7 @@ final class PreferencesViewController: UIViewController {
     private let confirmedSwitch = UISwitch()
     private let notificationSwitch = UISwitch()
     private var emailContent = "link"
+    private var emailFieldWidth: NSLayoutConstraint?
     private let settingsStack = UIStackView.vertical(spacing: 30)
     private let status = UILabel.label(font: Theme.ui(12), color: Theme.muted, lines: 0)
     private let pageHeader = PageHeaderView(caption: "Preferences", title: "Preferences", lede: "How the reading reaches you, and what stays on this device.")
@@ -90,18 +91,16 @@ final class PreferencesViewController: UIViewController {
     private func scheduleBlock() -> UIView {
         let group = GroupView()
         let time = RowButton(name: "Send at", note: "Used by every enabled delivery method", value: hourLabel(deliveryHour))
+        time.setAccessory("chevron.down", tint: Theme.faint)
         time.addAction(UIAction { [weak self, weak time] _ in
             guard let self else { return }
             present(ChoiceSheetViewController(title: "Send at", choices: (0..<24).map { (String($0), self.hourLabel($0)) }, selected: String(deliveryHour)) { value in
-                self.deliveryHour = Int(value) ?? 5; time?.valueLabel.text = self.hourLabel(self.deliveryHour)
+                self.deliveryHour = Int(value) ?? 5; time?.valueLabel.text = self.hourLabel(self.deliveryHour); time?.accessibilityValue = self.hourLabel(self.deliveryHour)
             }, animated: false)
         }, for: .touchUpInside)
         let zone = RowButton(name: "Time zone", value: shortZone(timeZone))
-        zone.addAction(UIAction { [weak self, weak zone] _ in
-            guard let self else { return }
-            let zones = TimeZone.knownTimeZoneIdentifiers.map { ($0, self.shortZone($0)) }
-            self.present(ChoiceSheetViewController(title: "Time zone", choices: zones, selected: self.timeZone) { value in self.timeZone = value; zone?.valueLabel.text = self.shortZone(value) }, animated: false)
-        }, for: .touchUpInside)
+        zone.setAccessory("chevron.down", tint: Theme.faint)
+        zone.addAction(UIAction { [weak self, weak zone] _ in self?.pickTimeZone(zone) }, for: .touchUpInside)
         group.addRow(time); group.addRow(zone)
         let save = ActionButton("Save schedule")
         save.addAction(UIAction { [weak self, weak save] _ in self?.save(save, working: "Saving…") {
@@ -114,19 +113,51 @@ final class PreferencesViewController: UIViewController {
         return block(title: "Daily schedule", group: group, action: save)
     }
 
+    /// Six hundred identifiers is a list nobody reads. Ask for the part of the
+    /// world first, then the city in it; the saved value stays a full identifier.
+    private func pickTimeZone(_ row: RowButton?) {
+        let zonesByRegion = Dictionary(grouping: TimeZone.knownTimeZoneIdentifiers, by: zoneRegion)
+        let regions = zonesByRegion.keys.sorted().map { ($0, $0) }
+        present(ChoiceSheetViewController(title: "Time zone", choices: regions, selected: zoneRegion(timeZone)) { [weak self] region in
+            guard let self else { return }
+            let zones = (zonesByRegion[region] ?? []).map { ($0, self.zoneCity($0)) }.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
+            guard zones.count > 1 else { zones.first.map { self.applyTimeZone($0.0, to: row) }; return }
+            self.presentAfterCurrent(ChoiceSheetViewController(title: region, choices: zones, selected: self.timeZone) { identifier in
+                self.applyTimeZone(identifier, to: row)
+            })
+        }, animated: false)
+    }
+
+    private func applyTimeZone(_ identifier: String, to row: RowButton?) {
+        timeZone = identifier
+        row?.valueLabel.text = shortZone(identifier)
+        row?.accessibilityValue = shortZone(identifier)
+    }
+
+    /// A choice sheet runs its action and then closes itself, so a second sheet
+    /// has to wait for the first one to finish leaving before it can rise.
+    private func presentAfterCurrent(_ controller: UIViewController, attempt: Int = 0) {
+        guard presentedViewController != nil, attempt < 60 else { present(controller, animated: false); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1 / 60) { [weak self] in
+            self?.presentAfterCurrent(controller, attempt: attempt + 1)
+        }
+    }
+
     private func emailBlock(_ profile: Profile) -> UIView {
         emailField.text = profile.email
         emailSwitch.isOn = profile.emailsEnabled
         emailContent = profile.emailContentPreference
         let group = GroupView()
-        let emailRow = UIView(); let labels = UIStackView.vertical([UILabel.label("Your email", font: Theme.ui()), UILabel.label("Saves your place and delivery settings", font: Theme.ui(11), color: Theme.faint, lines: 0)], spacing: 1); let row = UIStackView.horizontal([labels, emailField], spacing: 12); row.alignment = .center; emailRow.addSubview(row); row.pin(to: emailRow, insets: UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)); emailRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
-        group.addRow(emailRow)
+        group.addRow(emailAddressRow())
         let emailToggle = SwitchRow(name: "Daily email", note: profile.emailsEnabled ? "Scheduled" : "Nothing scheduled"); emailToggle.toggle.isOn = profile.emailsEnabled; emailToggle.toggle.addAction(UIAction { [weak self] action in self?.emailSwitch.isOn = (action.sender as! UISwitch).isOn }, for: .valueChanged); group.addRow(emailToggle)
-        let contents = RowButton(name: "Contents", value: emailContent == "full" ? "Full text  ⌄" : "List and link  ⌄")
+        let contents = RowButton(name: "Contents", value: emailContentLabel(emailContent))
+        contents.setAccessory("chevron.down", tint: Theme.faint)
         contents.addAction(UIAction { [weak self, weak contents] _ in
             guard let self else { return }
             self.present(ChoiceSheetViewController(title: "Email contents", choices: [("link", "List and link"), ("full", "Full text")], selected: self.emailContent) { choice in
-                self.emailContent = choice; contents?.valueLabel.text = choice == "full" ? "Full text  ⌄" : "List and link  ⌄"
+                self.emailContent = choice
+                contents?.valueLabel.text = self.emailContentLabel(choice)
+                contents?.accessibilityValue = self.emailContentLabel(choice)
             }, animated: false)
         }, for: .touchUpInside)
         group.addRow(contents)
@@ -143,19 +174,46 @@ final class PreferencesViewController: UIViewController {
         return block(title: "Email", group: group, action: save)
     }
 
+    /// A tap anywhere on the row puts the caret in the field, and the field keeps
+    /// at least two fifths of the width so a real address has room to show.
+    private func emailAddressRow() -> UIView {
+        let row = UIControl()
+        let labels = UIStackView.vertical([
+            UILabel.label("Your email", font: Theme.ui()),
+            UILabel.label("Saves your place and delivery settings", font: Theme.ui(11), color: Theme.faint, lines: 0),
+        ], spacing: 1)
+        let content = UIStackView.horizontal([labels, emailField], spacing: 12)
+        content.alignment = .center
+        row.addSubview(content)
+        content.pin(to: row, insets: UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16))
+        emailFieldWidth?.isActive = false
+        let width = emailField.widthAnchor.constraint(greaterThanOrEqualTo: row.widthAnchor, multiplier: 0.4)
+        width.isActive = true
+        emailFieldWidth = width
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
+        row.addAction(UIAction { [weak self] _ in self?.emailField.becomeFirstResponder() }, for: .touchUpInside)
+        return row
+    }
+
+    private func emailContentLabel(_ value: String) -> String { value == "full" ? "Full text" : "List and link" }
+
     private func kindleBlock(_ profile: Profile) -> UIView {
         kindleSwitch.isOn = profile.kindleEnabled; confirmedSwitch.isOn = profile.kindleSenderConfirmed
         let group = GroupView()
         for address in kindleAddresses {
-            let row = RowButton(name: address, value: "Remove")
-            row.addAction(UIAction { [weak self] _ in self?.kindleAddresses.removeAll { $0 == address }; if let profile = self?.profile { self?.render(profile) } }, for: .touchUpInside)
+            let row = RowButton(name: address)
+            row.setAccessory("minus.circle", tint: Theme.muted)
+            row.accessibilityHint = "Removes this Kindle address"
+            row.addAction(UIAction { [weak self] _ in self?.confirmRemoveKindle(address) }, for: .touchUpInside)
             group.addRow(row)
         }
-        let add = RowButton(name: "Add a Kindle", note: "name_123@kindle.com", value: "+")
+        let add = RowButton(name: "Add a Kindle", note: "name_123@kindle.com")
+        add.setAccessory("plus", tint: Theme.muted)
         add.addAction(UIAction { [weak self] _ in self?.promptKindle() }, for: .touchUpInside); group.addRow(add)
         let enabled = SwitchRow(name: "Daily Kindle delivery", note: profile.kindleEnabled ? "Scheduled" : "Nothing scheduled"); enabled.toggle.isOn = kindleSwitch.isOn; enabled.toggle.addAction(UIAction { [weak self] action in self?.kindleSwitch.isOn = (action.sender as! UISwitch).isOn }, for: .valueChanged); group.addRow(enabled)
         let confirmed = SwitchRow(name: profile.kindleSender.map { "\($0) is approved" } ?? "Sending address approved"); confirmed.toggle.isOn = confirmedSwitch.isOn; confirmed.toggle.addAction(UIAction { [weak self] action in self?.confirmedSwitch.isOn = (action.sender as! UISwitch).isOn }, for: .valueChanged); group.addRow(confirmed)
-        let test = RowButton(name: "Send today’s reading to all", value: "→")
+        let test = RowButton(name: "Send today’s reading to all")
+        test.setAccessory("arrow.right", tint: Theme.muted)
         test.addAction(UIAction { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
@@ -184,7 +242,8 @@ final class PreferencesViewController: UIViewController {
             }
         }, for: .valueChanged)
         group.addRow(row)
-        let test = RowButton(name: "Send a test notification", value: "→")
+        let test = RowButton(name: "Send a test notification")
+        test.setAccessory("arrow.right", tint: Theme.muted)
         test.addAction(UIAction { [weak self] _ in
             Task { @MainActor in
                 do { try await NotificationManager.shared.sendTest(); self?.status.text = "Test notification sent." }
@@ -226,6 +285,7 @@ final class PreferencesViewController: UIViewController {
     private func readingBlock(_ profile: Profile) -> UIView {
         let group = GroupView()
         let version = RowButton(name: "Bible version", value: profile.translations.first { $0.id == profile.translationPreference }?.shortName ?? profile.translationPreference.uppercased())
+        version.setAccessory("chevron.down", tint: Theme.faint)
         version.addAction(UIAction { [weak self, weak version] _ in
             guard let self else { return }
             present(ChoiceSheetViewController(title: "Bible version", choices: profile.translations.map { ($0.id, "\($0.shortName) — \($0.name)") }, selected: profile.translationPreference) { choice in
@@ -236,6 +296,18 @@ final class PreferencesViewController: UIViewController {
         place.isEnabled = !profile.lists.isEmpty
         place.addAction(UIAction { [weak self] _ in self?.present(PositionsViewController(profile: profile), animated: false) }, for: .touchUpInside); group.addRow(place)
         return block(title: "What you read", group: group)
+    }
+
+    /// Removing a destination is a real decision, so the row asks first.
+    private func confirmRemoveKindle(_ address: String) {
+        let alert = UIAlertController(title: "Remove \(address)?", message: "It stops receiving the daily reading once you save.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Remove", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            kindleAddresses.removeAll { $0 == address }
+            if let profile { render(profile) }
+        })
+        present(alert, animated: true)
     }
 
     private func promptKindle() {
@@ -255,7 +327,7 @@ final class PreferencesViewController: UIViewController {
         Task { @MainActor in
             do {
                 let manifest = try await DownloadManager.shared.manifest()
-                for edition in manifest.editions {
+                for (index, edition) in manifest.editions.enumerated() {
                     let name = translations.first { $0.id == edition.id }?.name ?? edition.id.uppercased()
                     let row = RowButton(name: name, note: String(format: "%.1f MB", Double(edition.compressedBytes) / 1_000_000), value: DownloadManager.shared.isDownloaded(edition.id) ? "Remove" : "Download")
                     row.addAction(UIAction { [weak self, weak row] _ in
@@ -266,7 +338,8 @@ final class PreferencesViewController: UIViewController {
                             } catch { self?.showError(error); row?.valueLabel.text = "Try again" }
                         }
                     }, for: .touchUpInside)
-                    sheet.contentStack.addArrangedSubview(row); sheet.contentStack.addArrangedSubview(HairlineView())
+                    if index > 0 { sheet.contentStack.addArrangedSubview(HairlineView()) }
+                    sheet.contentStack.addArrangedSubview(row)
                 }
             } catch { sheet.contentStack.addArrangedSubview(UILabel.label(error.localizedDescription, font: Theme.ui(), color: Theme.muted, lines: 0)) }
         }
@@ -275,15 +348,20 @@ final class PreferencesViewController: UIViewController {
     }
 
     private func save(_ button: UIButton?, working: String, operation: @escaping () async throws -> String) {
-        button?.isEnabled = false; button?.configuration?.title = working; status.text = nil
+        button?.isEnabled = false; button?.setConfiguredTitle(working); status.text = nil
         Task { @MainActor in
-            do { status.text = try await operation(); button?.configuration?.title = "Saved"; reload() }
-            catch { showError(error); button?.configuration?.title = "Try again"; button?.isEnabled = true }
+            do { status.text = try await operation(); button?.setConfiguredTitle("Saved"); reload() }
+            catch { showError(error); button?.setConfiguredTitle("Try again"); button?.isEnabled = true }
         }
     }
 
     private func hourLabel(_ hour: Int) -> String { "\((hour + 11) % 12 + 1):00 \(hour < 12 ? "AM" : "PM")" }
     private func shortZone(_ zone: String) -> String { zone.split(separator: "/").dropFirst().joined(separator: " — ").replacingOccurrences(of: "_", with: " ") }
+    private func zoneRegion(_ zone: String) -> String { zone.split(separator: "/").first.map(String.init) ?? zone }
+    private func zoneCity(_ zone: String) -> String {
+        let city = shortZone(zone)
+        return city.isEmpty ? zone.replacingOccurrences(of: "_", with: " ") : city
+    }
 }
 
 final class PositionsViewController: SheetViewController {
@@ -295,16 +373,20 @@ final class PositionsViewController: SheetViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         contentStack.addArrangedSubview(UILabel.label("Choose today’s chapter for each list. Tomorrow continues from the place you save.", font: Theme.ui(), color: Theme.muted, lines: 0))
-        for list in profile.lists {
+        for (index, list) in profile.lists.enumerated() {
             positions[list.trackId] = list.position
             let row = RowButton(name: list.name, value: list.options.first { $0.position == list.position }?.reference)
+            row.setAccessory("chevron.down", tint: Theme.faint)
             row.addAction(UIAction { [weak self, weak row] _ in
                 guard let self else { return }
                 self.present(ChoiceSheetViewController(title: list.name, choices: list.options.map { (String($0.position), $0.reference) }, selected: String(self.positions[list.trackId] ?? list.position)) { choice in
-                    self.positions[list.trackId] = Int(choice) ?? list.position; row?.valueLabel.text = list.options.first { $0.position == Int(choice) }?.reference
+                    self.positions[list.trackId] = Int(choice) ?? list.position
+                    let reference = list.options.first { $0.position == Int(choice) }?.reference
+                    row?.valueLabel.text = reference; row?.accessibilityValue = reference
                 }, animated: false)
             }, for: .touchUpInside)
-            contentStack.addArrangedSubview(row); contentStack.addArrangedSubview(HairlineView())
+            if index > 0 { contentStack.addArrangedSubview(HairlineView()) }
+            contentStack.addArrangedSubview(row)
         }
         let save = ActionButton("Save starting chapters")
         save.addAction(UIAction { [weak self, weak save] _ in

@@ -1,20 +1,35 @@
 import UIKit
 
+/// Aa — everything that answers "is this screen comfortable right now."
+///
+/// Every control is inline and one tap from whatever it was: nothing here
+/// drills into a second sheet, because the scrim stays lifted and the reading
+/// behind it is the sample. A control that covered the page would be changing
+/// something nobody can see. The block rhythm is half the usual one — this is
+/// the densest panel in the app, and it is meant to sit on one screen.
 final class AppearanceViewController: SheetViewController {
     private let profile: BootstrapProfile?
     private let onChange: (String?) -> Void
     private var selectedTranslation: String?
+    private var selectedFont: ReadingFont
+    private let versionRow = RowButton(name: "Version", note: "Used for reading and delivery")
+    private let versionPicker = UIButton(type: .system)
+    private var fontChips: [(font: ReadingFont, chip: UIButton)] = []
+    private weak var sizeStepper: StepperView?
+    private let selection = UISelectionFeedbackGenerator()
 
     init(profile: BootstrapProfile?, onChange: @escaping (String?) -> Void) {
         self.profile = profile
         self.onChange = onChange
         selectedTranslation = profile?.translationPreference
-        super.init(title: "Reading appearance", heightRatio: 0.80)
+        selectedFont = ReadingFont(rawValue: UserDefaults.standard.string(forKey: "readingFont") ?? "crimson-pro") ?? .crimsonPro
+        super.init(title: "Reading appearance")
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         setLightDim(true)
+        contentStack.spacing = 12
         addTranslation()
         addSurface()
         addTypeface()
@@ -30,63 +45,167 @@ final class AppearanceViewController: SheetViewController {
         return label
     }
 
-    private func addTranslation() {
-        contentStack.addArrangedSubview(sectionLabel("Bible version"))
-        let row = RowButton(name: "Version", note: "Used for reading and delivery", value: selectedTranslation?.uppercased())
-        let group = GroupView(); group.addRow(row); contentStack.addArrangedSubview(group)
-        row.addAction(UIAction { [weak self, weak row] _ in
-            guard let self else { return }
-            let ids = ["bsb", "csb", "esv", "nasb", "niv", "nlt", "kjv", "asv", "web"]
-            let names = ["Berean Standard Bible", "Christian Standard Bible", "English Standard Version", "New American Standard Bible", "New International Version", "New Living Translation", "King James Version", "American Standard Version", "World English Bible"]
-            let sheet = ChoiceSheetViewController(title: "Bible version", choices: Array(zip(ids, names)), selected: self.selectedTranslation) { choice in
-                self.selectedTranslation = choice
-                row?.valueLabel.text = choice.uppercased()
-                self.onChange(choice)
-                Task { try? await APIClient.shared.savePreference(translation: choice) }
-            }
-            self.present(sheet, animated: false)
-        }, for: .touchUpInside)
+    /// A caption over its control, close enough that the two read as one block.
+    private func block(_ caption: String, _ control: UIView) -> UIStackView {
+        UIStackView.vertical([sectionLabel(caption), control], spacing: 6)
     }
 
+    // MARK: Bible version
+
+    private func addTranslation() {
+        let group = GroupView()
+        group.addRow(versionRow)
+        versionRow.setAccessory("chevron.down", tint: Theme.muted)
+        // A menu rather than a sheet: the nine are a list of names, and a sheet
+        // over them would hide the page the choice is about. RowButton is a
+        // UIControl and only a UIButton opens a menu on a single tap, so the
+        // row wears a clear one.
+        versionRow.isAccessibilityElement = false
+        versionRow.content.accessibilityElementsHidden = true
+        versionPicker.showsMenuAsPrimaryAction = true
+        versionPicker.accessibilityLabel = "Bible version"
+        versionPicker.accessibilityHint = "Used for reading and delivery"
+        versionRow.addSubview(versionPicker)
+        versionPicker.pin(to: versionRow)
+        syncVersion()
+        contentStack.addArrangedSubview(block("Bible version", group))
+    }
+
+    private func syncVersion() {
+        let current = TranslationCatalog.all.first { $0.id == selectedTranslation }
+        versionRow.valueLabel.text = current?.shortName ?? selectedTranslation?.uppercased()
+        versionPicker.accessibilityValue = current.map { "\($0.shortName), \($0.name)" }
+        versionPicker.menu = UIMenu(children: TranslationCatalog.all.map { translation in
+            UIAction(
+                title: "\(translation.shortName) — \(translation.name)",
+                state: translation.id == selectedTranslation ? .on : .off
+            ) { [weak self] _ in self?.choose(translation: translation) }
+        })
+    }
+
+    private func choose(translation: Translation) {
+        selection.selectionChanged()
+        guard translation.id != selectedTranslation else { return }
+        selectedTranslation = translation.id
+        syncVersion()
+        onChange(translation.id)
+        Task { try? await APIClient.shared.savePreference(translation: translation.id) }
+    }
+
+    // MARK: Surface
+
     private func addSurface() {
-        contentStack.addArrangedSubview(sectionLabel("Surface"))
         let control = PillSegmentedControl(items: ["System", "Paper", "Sepia", "Night"])
         control.selectedSegmentIndex = Surface.allCases.firstIndex(of: Theme.surface) ?? 0
         control.addAction(UIAction { sender in
             guard let control = sender.sender as? UISegmentedControl else { return }
             Theme.surface = Surface.allCases[control.selectedSegmentIndex]
         }, for: .valueChanged)
-        contentStack.addArrangedSubview(control)
+        contentStack.addArrangedSubview(block("Surface", control))
     }
+
+    // MARK: Typeface
 
     private func addTypeface() {
-        contentStack.addArrangedSubview(sectionLabel("Typeface"))
-        let current = ReadingFont(rawValue: UserDefaults.standard.string(forKey: "readingFont") ?? "crimson-pro") ?? .crimsonPro
-        let sheetButton = RowButton(name: current.title, note: "Tap to choose a reading face", value: "⌄")
-        let group = GroupView(); group.addRow(sheetButton); contentStack.addArrangedSubview(group)
-        sheetButton.nameLabel.font = UIFont(name: current.postScriptName, size: 18) ?? Theme.ui(18)
-        sheetButton.addAction(UIAction { [weak self, weak sheetButton] _ in
-            guard let self else { return }
-            let currentID = UserDefaults.standard.string(forKey: "readingFont")
-            let choices = ReadingFont.allCases.map { ($0.rawValue, $0.title) }
-            self.present(ChoiceSheetViewController(title: "Typeface", choices: choices, selected: currentID) { choice in
-                let font = ReadingFont(rawValue: choice) ?? .crimsonPro
-                UserDefaults.standard.set(choice, forKey: "readingFont")
-                sheetButton?.nameLabel.text = font.title
-                sheetButton?.nameLabel.font = UIFont(name: font.postScriptName, size: 18) ?? Theme.ui(18)
-                self.onChange(nil)
-                Task { try? await APIClient.shared.savePreference(font: font) }
-            }, animated: false)
-        }, for: .touchUpInside)
+        let card = UIView()
+        card.layer.cornerRadius = 16
+        card.layer.cornerCurve = .continuous
+        card.layer.borderWidth = 1 / UIScreen.main.scale
+        card.layer.borderColor = Theme.rule.cgColor
+        card.registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (card: UIView, _: UITraitCollection) in
+            card.layer.borderColor = Theme.rule.resolvedColor(with: card.traitCollection).cgColor
+        }
+        fontChips = ReadingFont.allCases.map { ($0, chip(for: $0)) }
+        let chips = fontChips.map(\.chip)
+        let top = UIStackView.horizontal(Array(chips.prefix(3)), spacing: 8)
+        top.distribution = .fillEqually
+        // Five faces over three columns: the odd one out widens to close the
+        // row rather than leaving a dead cell beside it.
+        let bottom = UIStackView.horizontal(Array(chips.dropFirst(3)), spacing: 8)
+        if let narrow = bottom.arrangedSubviews.first, let wide = bottom.arrangedSubviews.last, narrow !== wide {
+            wide.widthAnchor.constraint(equalTo: narrow.widthAnchor, multiplier: 2, constant: 8).isActive = true
+        } else {
+            bottom.distribution = .fillEqually
+        }
+        let rows = UIStackView.vertical([top, bottom], spacing: 8)
+        card.addSubview(rows)
+        rows.pin(to: card, insets: UIEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
+        contentStack.addArrangedSubview(block("Typeface", card))
     }
 
+    /// Each chip is its own specimen. The two families set smaller in the
+    /// reading are set smaller here too, so the five read as one row.
+    private func chip(for font: ReadingFont) -> UIButton {
+        let size: CGFloat = font.baseSize >= 19 ? 17 : 15
+        let button = UIButton(type: .system)
+        var configuration = UIButton.Configuration.filled()
+        configuration.title(font.title, font: UIFont(name: font.postScriptName, size: size) ?? Theme.ui(size))
+        configuration.titleLineBreakMode = .byTruncatingTail
+        configuration.background.cornerRadius = 10
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        button.configuration = configuration
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = 0.78
+        button.isSelected = font == selectedFont
+        button.configurationUpdateHandler = { button in
+            guard var configuration = button.configuration else { return }
+            let on = button.isSelected
+            configuration.baseBackgroundColor = on ? Theme.ink : Theme.hair
+            configuration.baseForegroundColor = on ? Theme.paper : Theme.muted
+            button.configuration = configuration
+        }
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 42).isActive = true
+        button.addAction(UIAction { [weak self] _ in self?.choose(font: font) }, for: .touchUpInside)
+        return button
+    }
+
+    private func choose(font: ReadingFont) {
+        selection.selectionChanged()
+        guard font != selectedFont else { return }
+        selectedFont = font
+        UserDefaults.standard.set(font.rawValue, forKey: "readingFont")
+        for (chipFont, chip) in fontChips where chip.isSelected != (chipFont == font) {
+            let on = chipFont == font
+            guard Theme.motion else { chip.isSelected = on; continue }
+            UIView.transition(with: chip, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                chip.isSelected = on
+                chip.layoutIfNeeded()
+            }
+        }
+        // The size readout names px in the chosen family's own base size.
+        sizeStepper?.reformat()
+        onChange(nil)
+        Task { try? await APIClient.shared.savePreference(font: font) }
+    }
+
+    // MARK: Size, weight, spacing
+
     private func addTextControls() {
-        let controls = UIStackView.horizontal(spacing: 14)
-        controls.distribution = .fillEqually
-        controls.addArrangedSubview(stepper(title: "Text size", key: "readingSize", min: -2, max: 6, step: 1) { value in "\(Int(Theme.reading().pointSize))px" })
-        controls.addArrangedSubview(stepper(title: "Weight", key: "readingWeight", min: 300, max: 600, step: 50) { "\($0)" })
-        contentStack.addArrangedSubview(controls)
-        contentStack.addArrangedSubview(sectionLabel("Line spacing"))
+        let size = StepperView(
+            value: number(forKey: "readingSize", fallback: 0), minimum: -2, maximum: 6, step: 1,
+            labels: ("Smaller text", "Larger text"),
+            // The stored value is an offset, but a reader is choosing a size,
+            // so the readout names the px the family is actually set at — the
+            // design size, not the Dynamic Type one it is drawn at.
+            format: { [weak self] offset in "\(Int(self?.selectedFont.baseSize ?? 19) + offset)px" }
+        ) { [weak self] value in
+            UserDefaults.standard.set(value, forKey: "readingSize")
+            self?.onChange(nil)
+        }
+        sizeStepper = size
+        let weight = StepperView(
+            value: number(forKey: "readingWeight", fallback: 400), minimum: 300, maximum: 600, step: 50,
+            labels: ("Lighter text", "Heavier text"), format: { "\($0)" }
+        ) { [weak self] value in
+            UserDefaults.standard.set(value, forKey: "readingWeight")
+            self?.onChange(nil)
+        }
+        // Two short controls that were each given a whole row: side by side,
+        // the sheet stays one screen.
+        let duo = UIStackView.horizontal([block("Text size", size), block("Weight", weight)], spacing: 16)
+        duo.distribution = .fillEqually
+        contentStack.addArrangedSubview(duo)
+
         let leading = PillSegmentedControl(items: ["Snug", "Normal", "Loose"])
         let current = UserDefaults.standard.object(forKey: "readingLeading") as? Int ?? 31
         leading.selectedSegmentIndex = [24, 28, 32].firstIndex(of: current) ?? 2
@@ -95,32 +214,141 @@ final class AppearanceViewController: SheetViewController {
             UserDefaults.standard.set([24, 28, 32][control.selectedSegmentIndex], forKey: "readingLeading")
             self?.onChange(nil)
         }, for: .valueChanged)
-        contentStack.addArrangedSubview(leading)
+        contentStack.addArrangedSubview(block("Line spacing", leading))
     }
 
-    private func stepper(title: String, key: String, min: Int, max: Int, step: Int, format: @escaping (Int) -> String) -> UIView {
-        let wrapper = UIStackView.vertical(spacing: 7)
-        wrapper.addArrangedSubview(sectionLabel(title))
-        let minus = UIButton(type: .system), plus = UIButton(type: .system)
-        minus.setTitle("−", for: .normal); plus.setTitle("+", for: .normal)
-        let value = UILabel.label(font: Theme.ui(13)); value.textAlignment = .center
-        var number = UserDefaults.standard.object(forKey: key) as? Int ?? (key == "readingWeight" ? 400 : 0)
-        value.text = format(number)
-        func apply(_ delta: Int) {
-            number = Swift.min(max, Swift.max(min, number + delta))
-            UserDefaults.standard.set(number, forKey: key)
-            value.text = format(number)
-            onChange(nil)
-        }
-        minus.addAction(UIAction { _ in apply(-step) }, for: .touchUpInside)
-        plus.addAction(UIAction { _ in apply(step) }, for: .touchUpInside)
-        let row = UIStackView.horizontal([minus, value, plus])
-        row.distribution = .fillEqually
-        row.layer.borderWidth = 1 / UIScreen.main.scale; row.layer.borderColor = Theme.rule.cgColor; row.layer.cornerRadius = 10
-        row.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        wrapper.addArrangedSubview(row)
-        return wrapper
+    private func number(forKey key: String, fallback: Int) -> Int {
+        UserDefaults.standard.object(forKey: key) as? Int ?? fallback
     }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
+/// The web's stepper: a hairline track, a value in the reader's own units, and
+/// −/+ that go faint at the ends of the range. Holding one repeats.
+///
+/// The ends stay tappable rather than `isEnabled = false`: a disabled control
+/// takes no touch, and a tap that lands on nothing is the thing this replaces.
+/// It answers with a wall — a firmer tap, no movement — and tells VoiceOver it
+/// is not enabled.
+private final class StepperView: UIView {
+    private let minimum: Int
+    private let maximum: Int
+    private let step: Int
+    private let format: (Int) -> String
+    private let onChange: (Int) -> Void
+    private let minus = UIButton(type: .system)
+    private let plus = UIButton(type: .system)
+    private let valueLabel = UILabel.label(font: Theme.ui(13), color: Theme.muted, lines: 1)
+    private let tick = UIImpactFeedbackGenerator(style: .light)
+    private let wall = UIImpactFeedbackGenerator(style: .rigid)
+    private var repeatTimer: Timer?
+    private var value: Int
+
+    init(value: Int, minimum: Int, maximum: Int, step: Int, labels: (String, String),
+         format: @escaping (Int) -> String, onChange: @escaping (Int) -> Void) {
+        self.value = min(maximum, max(minimum, value))
+        self.minimum = minimum
+        self.maximum = maximum
+        self.step = step
+        self.format = format
+        self.onChange = onChange
+        super.init(frame: .zero)
+        layer.cornerRadius = 13
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1 / UIScreen.main.scale
+        layer.borderColor = Theme.rule.cgColor
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, SurfaceTrait.self]) { (view: StepperView, _: UITraitCollection) in
+            view.layer.borderColor = Theme.rule.resolvedColor(with: view.traitCollection).cgColor
+        }
+        configure(minus, glyph: "−", label: labels.0)
+        configure(plus, glyph: "+", label: labels.1)
+        valueLabel.textAlignment = .center
+        valueLabel.adjustsFontSizeToFitWidth = true
+        valueLabel.minimumScaleFactor = 0.8
+        valueLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        valueLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let track = UIStackView.horizontal([minus, valueLabel, plus], spacing: 4)
+        addSubview(track)
+        track.pin(to: self, insets: UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4))
+        heightAnchor.constraint(equalToConstant: 44).isActive = true
+        sync()
+    }
+
+    /// Re-reads the value in whatever units it is named in now.
+    func reformat() { sync() }
+
+    private func configure(_ button: UIButton, glyph: String, label: String) {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title(glyph, font: Theme.ui(16))
+        configuration.contentInsets = .zero
+        configuration.background.cornerRadius = 10
+        button.configuration = configuration
+        button.accessibilityLabel = label
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.widthAnchor.constraint(equalToConstant: 42).isActive = true
+        button.configurationUpdateHandler = { [weak self] button in
+            guard let self, var configuration = button.configuration else { return }
+            let blocked = atBound(button)
+            configuration.baseForegroundColor = blocked ? Theme.faint : Theme.ink
+            configuration.background.backgroundColor = button.isHighlighted && !blocked ? Theme.hair : .clear
+            button.configuration = configuration
+        }
+        button.addTarget(self, action: #selector(pressDown(_:)), for: .touchDown)
+        button.addTarget(self, action: #selector(pressUp), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+    }
+
+    private func atBound(_ button: UIButton) -> Bool {
+        button === plus ? value >= maximum : value <= minimum
+    }
+
+    @objc private func pressDown(_ button: UIButton) {
+        tick.prepare()
+        stopRepeating()
+        guard apply(button) else { return }
+        repeatTimer = schedule(0.5, repeats: false) { [weak self, weak button] _ in
+            guard let self, let button else { return }
+            repeatTimer = schedule(1.0 / 6, repeats: true) { [weak self, weak button] timer in
+                guard let self, let button, apply(button) else { timer.invalidate(); return }
+            }
+        }
+    }
+
+    @objc private func pressUp() { stopRepeating() }
+
+    private func stopRepeating() {
+        repeatTimer?.invalidate()
+        repeatTimer = nil
+    }
+
+    /// Common modes, so a hold survives anything else the run loop is tracking.
+    private func schedule(_ interval: TimeInterval, repeats: Bool, _ fire: @escaping (Timer) -> Void) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: repeats, block: fire)
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+
+    @discardableResult
+    private func apply(_ button: UIButton) -> Bool {
+        let next = min(maximum, max(minimum, value + (button === plus ? step : -step)))
+        guard next != value else { wall.impactOccurred(); return false }
+        value = next
+        tick.impactOccurred()
+        sync()
+        onChange(next)
+        return true
+    }
+
+    private func sync() {
+        valueLabel.text = format(value)
+        for button in [minus, plus] {
+            button.setNeedsUpdateConfiguration()
+            button.accessibilityTraits = atBound(button) ? [.button, .notEnabled] : .button
+        }
+    }
+
+    deinit { repeatTimer?.invalidate() }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
