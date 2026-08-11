@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import decodeHeic from 'heic-decode'
 import { poll, Spectrum, type Message, type Space } from '@spectrum-ts/core'
 import { imessage } from '@spectrum-ts/imessage'
 
@@ -78,19 +79,7 @@ for await (const [space, message] of app.messages) {
 
   try {
     const source = await content.read()
-    if (source.byteLength > 25 * 1024 * 1024) throw new Error('Source photo is larger than 25 MB')
-    const image = await sharp(source, {
-      // Modern iPhone HEIC files can contain more auxiliary references than
-      // libheif's default safety cap. The sender and byte size are bounded;
-      // retain explicit pixel and channel limits while allowing those refs.
-      unlimited: true,
-      limitInputPixels: 50_000_000,
-      limitInputChannels: 5,
-    })
-      .rotate()
-      .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 84 })
-      .toBuffer()
+    const image = await preparePhoto(source, content.mimeType, content.name)
     if (image.byteLength > 4 * 1024 * 1024) throw new Error('Photo remains larger than 4 MB after conversion')
 
     const response = await fetch(`${workerUrl}/webhooks/photon/attachment`, {
@@ -114,6 +103,47 @@ for await (const [space, message] of app.messages) {
     console.error('Photon photo failed:', error instanceof Error ? error.message : error)
     await message.reply('I could not log that photo. Try another image or send a text description.')
   }
+}
+
+async function preparePhoto(source: Buffer, mimeType: string, name?: string): Promise<Buffer> {
+  if (source.byteLength > 25 * 1024 * 1024) throw new Error('Source photo is larger than 25 MB')
+  try {
+    return await compressPhoto(sharp(source, {
+      // Modern iPhone HEIC files can contain more auxiliary references than
+      // libheif's default safety cap. The sender and byte size are bounded;
+      // retain explicit pixel and channel limits while allowing those refs.
+      unlimited: true,
+      limitInputPixels: 50_000_000,
+      limitInputChannels: 5,
+    }))
+  } catch (error) {
+    if (!isHeic(mimeType, name)) throw error
+    console.warn('Sharp HEIC decode failed; using WASM fallback:', error instanceof Error ? error.message : error)
+    const decoded = await decodeHeic({ buffer: source })
+    const pixels = decoded.width * decoded.height
+    if (!Number.isSafeInteger(pixels) || pixels <= 0 || pixels > 50_000_000) {
+      throw new Error('Decoded HEIC dimensions are invalid or too large')
+    }
+    if (decoded.data.byteLength !== pixels * 4) throw new Error('Decoded HEIC pixel data is incomplete')
+    return compressPhoto(sharp(decoded.data, {
+      raw: { width: decoded.width, height: decoded.height, channels: 4 },
+    }))
+  }
+}
+
+function compressPhoto(image: ReturnType<typeof sharp>): Promise<Buffer> {
+  return image
+    .rotate()
+    .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 84 })
+    .toBuffer()
+}
+
+function isHeic(mimeType: string, name?: string): boolean {
+  const normalizedMime = mimeType.toLowerCase()
+  const normalizedName = name?.toLowerCase() ?? ''
+  return normalizedMime === 'image/heic' || normalizedMime === 'image/heif'
+    || normalizedName.endsWith('.heic') || normalizedName.endsWith('.heif')
 }
 
 async function sendMealConfirmation(space: Space, message: Message, result: WorkerResult): Promise<void> {
