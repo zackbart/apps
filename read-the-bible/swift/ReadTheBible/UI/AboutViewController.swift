@@ -274,198 +274,220 @@ private final class PlanLeadBlock: UIControl {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
-/// One plan on the change sheet. Closed it is a name, where the reader stands in
-/// it, and the sentence it describes itself with — enough to tell one plan from
-/// another. Opened, in place, it says what it asks of you and carries the button
-/// that takes it up, so a plan is changed from this list rather than from a
-/// second sheet stacked over it. The whole of it stays one tap further on.
-private final class PlanChoiceRow: UIView {
-    let plan: CatalogPlan
-    private(set) var isOpen = false
-    private let head = UIControl()
-    private let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: RowAccessory.symbol))
-    private let blurb: UILabel
-    private let detail = UIStackView.vertical(spacing: 14)
-
-    init(plan: CatalogPlan, toggle: @escaping (PlanChoiceRow) -> Void, details: @escaping () -> Void, take: @escaping () -> Void) {
-        self.plan = plan
-        blurb = PlanCopy.prose(plan.blurb, size: 15, color: Theme.muted)
+/// One plan on the change sheet: its name, where the reader stands in it, and
+/// the sentence it describes itself with — enough to tell one plan from another.
+/// Tapping it turns the sheet into that plan's own page, which is where the
+/// whole of it is read and where it is taken up.
+private final class PlanChoiceRow: UIControl {
+    init(plan: CatalogPlan) {
         super.init(frame: .zero)
-        blurb.numberOfLines = 3
         let name = UILabel.label(plan.name, font: Theme.ui(16, weight: .semibold), lines: 0)
         let note = PlanCopy.rowNote(plan)
         let noteLabel = UILabel.label(note, font: Theme.ui(11), color: Theme.faint, lines: 0)
+        let blurb = PlanCopy.prose(plan.blurb, size: 15, color: Theme.muted)
+        blurb.numberOfLines = 3
         let names = UIStackView.vertical([name, noteLabel, blurb], spacing: 0)
         names.setCustomSpacing(2, after: name)
         names.setCustomSpacing(8, after: noteLabel)
+        let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: RowAccessory.symbol))
         chevron.tintColor = Theme.faint
         chevron.contentMode = .center
         chevron.setContentHuggingPriority(.required, for: .horizontal)
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
         let content = UIStackView.horizontal([names, chevron], spacing: 12)
         content.alignment = .center
-        // The head is the control; what is drawn in it is not.
+        // The row is the control; what is drawn in it is not.
         content.isUserInteractionEnabled = false
-        head.addSubview(content)
-        content.pin(to: head, insets: UIEdgeInsets(top: 14, left: 0, bottom: 14, right: 0))
-        head.heightAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
-
-        // Where the reader already stands in this plan comes first: it is the
-        // one thing on the row that is about them rather than about the plan.
-        if let standing = PlanCopy.standing(plan) { detail.addArrangedSubview(StandingView(text: standing)) }
-        // Only what the closed row has not already said: the line under the name
-        // is the duration and the shape for a plan the reader has never met, and
-        // stating them twice, eight points apart, is noise rather than detail.
-        var facts: [(String, String)] = [("Reading", plan.dailyLoad), ("Duration", plan.duration), ("Shape", plan.shape)]
-        if plan.tracks.count > 1 { facts.append(("Lists", "\(PlanCopy.number(plan.tracks.count)) side by side")) }
-        let factStack = UIStackView.vertical(facts.filter { !note.contains($0.1) }.map(Self.fact), spacing: 5)
-        detail.addArrangedSubview(factStack)
-        // A taste of the method in the plan's own words — the first paragraph
-        // that is not already on the row. The rest of it, the lists, the ending,
-        // the attribution, is behind "Full details".
-        if let taste = plan.method.first(where: { $0 != plan.dailyLoad && $0 != plan.blurb }) {
-            detail.addArrangedSubview(PlanCopy.prose(taste, size: 15, color: Theme.muted))
-        }
-        let more = ActionButton("Full details", hollow: true)
-        more.addAction(UIAction { _ in details() }, for: .touchUpInside)
-        let start = ActionButton(PlanCopy.takeUpTitle(plan))
-        start.addAction(UIAction { _ in take() }, for: .touchUpInside)
-        let actions = UIStackView.horizontal([more, start], spacing: 10)
-        actions.distribution = .fillEqually
-        detail.addArrangedSubview(actions)
-        detail.isLayoutMarginsRelativeArrangement = true
-        detail.layoutMargins = UIEdgeInsets(top: 2, left: 0, bottom: 16, right: 0)
-        detail.isHidden = true
-        detail.alpha = 0
-
-        let stack = UIStackView.vertical([head, detail], spacing: 0)
-        addSubview(stack)
-        stack.pin(to: self)
-
-        head.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            toggle(self)
-        }, for: .touchUpInside)
-        head.addTarget(self, action: #selector(touchDown), for: [.touchDown, .touchDragEnter])
-        head.addTarget(self, action: #selector(touchUp), for: [.touchUpInside, .touchCancel, .touchDragExit])
-        head.isAccessibilityElement = true
-        head.accessibilityLabel = "\(plan.name). \(PlanCopy.rowNote(plan)). \(plan.blurb)"
-        head.accessibilityTraits = .button
-        syncAccessibility()
+        addSubview(content)
+        content.pin(to: self, insets: UIEdgeInsets(top: 14, left: 0, bottom: 14, right: 0))
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
+        isAccessibilityElement = true
+        accessibilityLabel = "\(plan.name). \(note). \(plan.blurb)"
+        accessibilityHint = "Opens everything about this plan"
+        accessibilityTraits = .button
+        addTarget(self, action: #selector(touchDown), for: [.touchDown, .touchDragEnter])
+        addTarget(self, action: #selector(touchUp), for: [.touchUpInside, .touchCancel, .touchDragExit])
     }
 
-    /// The one change the row makes. Everything in it moves together, inside
-    /// whatever animation the sheet is running: the detail arrives, the blurb
-    /// stops being clipped, the chevron turns down.
-    func setOpen(_ open: Bool) {
-        guard open != isOpen else { return }
-        isOpen = open
-        detail.isHidden = !open
-        detail.alpha = open ? 1 : 0
-        blurb.numberOfLines = open ? 0 : 3
-        chevron.transform = open ? CGAffineTransform(rotationAngle: .pi / 2) : .identity
-        syncAccessibility()
-    }
-
-    /// The whole row, in another view's coordinates, for scrolling an opened row
-    /// back onto the screen.
-    func box(in other: UIView) -> CGRect { convert(bounds, to: other) }
-
-    private func syncAccessibility() {
-        head.accessibilityHint = isOpen ? "Closes this plan" : "Shows what this plan asks of you"
-        head.accessibilityValue = isOpen ? "Open" : nil
-    }
-
-    /// One fact about the plan: its name in the margin, its value beside it.
-    private static func fact(_ fact: (name: String, value: String)) -> UIView {
-        let (name, value) = fact
-        let nameLabel = UILabel.label(name, font: Theme.ui(12), color: Theme.faint, lines: 1)
-        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
-        nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let width = nameLabel.widthAnchor.constraint(equalToConstant: UIFontMetrics.default.scaledValue(for: 72))
-        width.priority = .defaultHigh
-        width.isActive = true
-        let valueLabel = UILabel.label(value, font: Theme.ui(12), lines: 0)
-        let row = UIStackView.horizontal([nameLabel, valueLabel], spacing: 10)
-        row.alignment = .firstBaseline
-        row.isAccessibilityElement = true
-        row.accessibilityLabel = name
-        row.accessibilityValue = value
-        return row
-    }
-
-    @objc private func touchDown() { head.backgroundColor = Theme.hair }
-    @objc private func touchUp() { head.backgroundColor = .clear }
+    @objc private func touchDown() { backgroundColor = Theme.hair }
+    @objc private func touchUp() { backgroundColor = .clear }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
-/// The other plans, each said in enough words to tell them apart, and each
-/// opening in place into what it actually asks of the reader — including the
-/// button that takes it up, which names what it will do. One sheet does the
-/// whole change; the plan's own page is there for the curious, not for the
-/// switch.
+/// The way back out of a plan and into the list, at the head of the sheet: a
+/// chevron and a word, in the same quiet voice as the rest of the chrome.
+private final class BackButton: UIButton {
+    init(_ title: String) {
+        super.init(frame: .zero)
+        var configuration = UIButton.Configuration.plain()
+        configuration.title(title, font: Theme.ui(14, weight: .medium))
+        configuration.image = UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        configuration.imagePadding = 5
+        configuration.baseForegroundColor = Theme.muted
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 16)
+        self.configuration = configuration
+        setContentHuggingPriority(.required, for: .horizontal)
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
+    }
+
+    /// The same going-quiet as the other blocks of words that are tappable.
+    override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.5 : 1 } }
+
+    /// The drawn row is 34pt so the sheet's head stays tight; the finger gets
+    /// the full 44 anyway, reaching out past the sheet margin on the left.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let reach = max(0, (44 - bounds.height) / 2)
+        return bounds.insetBy(dx: -12, dy: -reach).contains(point)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
+/// The other plans, each said in enough words to tell them apart. Opening one
+/// turns this sheet into that plan's own page — the whole of it, with the way
+/// back at the head and the button that takes it up at the foot — so a plan is
+/// read and chosen in one sheet rather than in a stack of them.
 final class PlanChangeSheet: SheetViewController {
+    private static let listTitle = "Change plan"
+
     private let choose: (CatalogPlan) -> Void
-    private var rows: [PlanChoiceRow] = []
-    private var committing = false
+    /// The two pages of this sheet. Both are laid out at the top of `pages`;
+    /// which one it is as tall as, and which one is on the screen, is the whole
+    /// of the navigation.
+    private let pages = UIView()
+    private let listPage = UIStackView.vertical(spacing: 0)
+    private let detailPage = UIStackView.vertical(spacing: PlanDetailBody.spacing)
+    private var listHeight: NSLayoutConstraint?
+    private var detailHeight: NSLayoutConstraint?
+    private let back = BackButton("Back")
+    /// The one thing the foot of the sheet does, which is whatever the page
+    /// above it asks for.
+    private let action = ActionButton("Done")
+    /// The plan the detail page is showing, or nothing while the list is up.
+    private var opened: CatalogPlan?
+    private var moving = false
 
     init(plans: [CatalogPlan], choose: @escaping (CatalogPlan) -> Void) {
         self.choose = choose
-        super.init(title: "Change plan")
+        super.init(title: Self.listTitle)
         contentStack.spacing = 0
+
         let lede = UILabel.label(
-            "Open a plan to read what it asks of you. Nothing is lost by leaving one: the plan you leave freezes on its own day and waits there for you.",
+            "Open a plan to read what it asks of you, and start it from there. Nothing is lost by leaving one: the plan you leave freezes on its own day and waits there for you.",
             font: Theme.ui(), color: Theme.muted, lines: 0)
-        contentStack.addArrangedSubview(lede)
-        contentStack.setCustomSpacing(18, after: lede)
+        listPage.addArrangedSubview(lede)
+        listPage.setCustomSpacing(18, after: lede)
         for (index, plan) in plans.enumerated() {
-            if index == 0 { contentStack.addArrangedSubview(HairlineView()) }
-            let row = PlanChoiceRow(plan: plan) { [weak self] row in
-                self?.toggle(row)
-            } details: { [weak self] in
-                self?.open(plan)
-            } take: { [weak self] in
-                guard let self else { return }
-                committing = true
-                closeSheet { self.choose(plan) }
-            }
-            rows.append(row)
-            contentStack.addArrangedSubview(row)
-            contentStack.addArrangedSubview(HairlineView())
+            if index == 0 { listPage.addArrangedSubview(HairlineView()) }
+            let row = PlanChoiceRow(plan: plan)
+            row.addAction(UIAction { [weak self] _ in self?.open(plan) }, for: .touchUpInside)
+            listPage.addArrangedSubview(row)
+            listPage.addArrangedSubview(HairlineView())
         }
-        let done = ActionButton("Done")
-        done.addTarget(self, action: #selector(close), for: .touchUpInside)
-        footer.addArrangedSubview(done)
+
+        pages.clipsToBounds = true
+        detailPage.isHidden = true
+        for page in [listPage, detailPage] {
+            pages.addSubview(page)
+            page.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                page.topAnchor.constraint(equalTo: pages.topAnchor),
+                page.leadingAnchor.constraint(equalTo: pages.leadingAnchor),
+                page.trailingAnchor.constraint(equalTo: pages.trailingAnchor),
+            ])
+        }
+        listHeight = pages.heightAnchor.constraint(equalTo: listPage.heightAnchor)
+        detailHeight = pages.heightAnchor.constraint(equalTo: detailPage.heightAnchor)
+        listHeight?.isActive = true
+        contentStack.addArrangedSubview(pages)
+
+        back.accessibilityHint = "Goes back to the list of plans"
+        back.addAction(UIAction { [weak self] _ in self?.showList() }, for: .touchUpInside)
+        headAccessory.addArrangedSubview(back)
+        headAccessory.addArrangedSubview(UIView())
+        headAccessory.isHidden = true
+        headAccessory.alpha = 0
+
+        action.addAction(UIAction { [weak self] _ in self?.act() }, for: .touchUpInside)
+        footer.addArrangedSubview(action)
     }
 
-    /// One plan is open at a time, and opening one is one move: the row grows,
-    /// the sheet grows with it, and the row is brought back onto the screen.
-    private func toggle(_ row: PlanChoiceRow) {
-        let opening = !row.isOpen
-        let changes = { [weak self] in
-            guard let self else { return }
-            for other in rows where other !== row { other.setOpen(false) }
-            row.setOpen(opening)
-            view.layoutIfNeeded()
-            guard opening else { return }
-            bodyScroll.scrollRectToVisible(row.box(in: bodyScroll), animated: false)
-        }
-        guard isViewLoaded, view.window != nil, Theme.motion else { changes(); return }
-        Theme.sheetAnimator(0.34, changes).startAnimation()
-        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    /// The button at the foot, doing whichever of its two jobs the page it is
+    /// under has given it: be done with the list, or take this plan up.
+    private func act() {
+        guard let opened else { close(); return }
+        closeSheet { self.choose(opened) }
     }
 
-    /// The plan's own page rises over this list rather than in place of it, so a
-    /// reader who only wanted to read about it comes back to where they were.
-    /// Nothing is switched from there: the button that switches is on the row.
+    /// A plan asked for. The page is built from the plan's own words — the same
+    /// words its own sheet is made of — and the sheet becomes it.
     private func open(_ plan: CatalogPlan) {
-        let detail = PlanDetailViewController(plan: plan)
-        detail.afterClose = { [weak self] in
-            guard let self, !committing else { return }
-            setLightDim(false)
+        guard !moving, opened?.id != plan.id else { return }
+        opened = plan
+        detailPage.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for piece in PlanDetailBody.views(for: plan, openSource: { [weak self] url in self?.showSource(url) }) {
+            detailPage.addArrangedSubview(piece)
         }
-        setLightDim(true)
-        present(detail, animated: false)
+        // The page is laid out before it is asked to move — while the sheet is
+        // still the height of the list — so what slides in is a settled page
+        // rather than one assembling itself on the way.
+        view.layoutIfNeeded()
+        move(to: detailPage, from: listPage, forward: true, title: plan.name, verb: PlanCopy.takeUpTitle(plan))
+    }
+
+    private func showList() {
+        guard !moving, opened != nil else { return }
+        opened = nil
+        move(to: listPage, from: detailPage, forward: false, title: Self.listTitle, verb: "Done")
+    }
+
+    /// The one move this sheet makes: the page that is up leaves to one side,
+    /// the page asked for comes in from the other, the head and the foot change
+    /// what they say, and the sheet takes its new height — all of it in a single
+    /// animation, so nothing steps on anything else, and none of it at all when
+    /// the reader has asked for less motion.
+    private func move(to incoming: UIView, from outgoing: UIView, forward: Bool, title: String, verb: String) {
+        let live = isViewLoaded && view.window != nil && Theme.motion
+        let showBack = incoming === detailPage
+        listHeight?.isActive = !showBack
+        detailHeight?.isActive = showBack
+        incoming.isHidden = false
+        titleLabel.setText(title, animated: live)
+        action.setConfiguredTitle(verb, animated: live)
+        // A page always opens at its own beginning, not at the place the page
+        // before it had been scrolled to.
+        bodyScroll.setContentOffset(CGPoint(x: 0, y: -bodyScroll.adjustedContentInset.top), animated: false)
+        let settle = {
+            incoming.transform = .identity
+            outgoing.transform = .identity
+            outgoing.alpha = 1
+            outgoing.isHidden = true
+        }
+        guard live else {
+            headAccessory.isHidden = !showBack
+            headAccessory.alpha = showBack ? 1 : 0
+            settle()
+            view.layoutIfNeeded()
+            UIAccessibility.post(notification: .screenChanged, argument: incoming)
+            return
+        }
+        moving = true
+        let travel = max(pages.bounds.width, 1)
+        incoming.transform = CGAffineTransform(translationX: forward ? travel : -travel, y: 0)
+        let animator = Theme.sheetAnimator(0.34) {
+            incoming.transform = .identity
+            outgoing.transform = CGAffineTransform(translationX: forward ? -travel : travel, y: 0)
+            outgoing.alpha = 0
+            self.headAccessory.isHidden = !showBack
+            self.headAccessory.alpha = showBack ? 1 : 0
+            self.view.layoutIfNeeded()
+        }
+        animator.addCompletion { [weak self] _ in
+            settle()
+            self?.moving = false
+            UIAccessibility.post(notification: .screenChanged, argument: incoming)
+        }
+        animator.startAnimation()
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -712,29 +734,20 @@ enum PlanCopy {
     }()
 }
 
-/// Everything the catalog knows about one plan: where the reader stands in it,
-/// what it is, how it is built, who published it, and where their own guide can
-/// be read. The web edition's plan detail, set on a sheet.
+/// Everything the catalog knows about one plan, as a column of views: where the
+/// reader stands in it, what it is, how it is built, who published it, and where
+/// their own guide can be read. The web edition's plan detail.
 ///
-/// Given a `choose` action it is also where a plan is taken up: the decision is
-/// made on the page that has the whole plan on it, and the button says what it
-/// will do — start it, take it back up, or begin it again.
-final class PlanDetailViewController: SheetViewController {
-    private let plan: CatalogPlan
-    private let choose: ((CatalogPlan) -> Void)?
-    private let source: URL?
+/// It is written once here and set either on the plan's own sheet or inside the
+/// change sheet, so the two cannot come to say different things about a plan.
+private enum PlanDetailBody {
+    /// The air between its sections, wherever the column is set.
+    static let spacing: CGFloat = 22
 
-    init(plan: CatalogPlan, choose: ((CatalogPlan) -> Void)? = nil) {
-        self.plan = plan
-        self.choose = choose
-        source = plan.source.flatMap { URL(string: $0) }
-        super.init(title: plan.name)
-        contentStack.spacing = 22
-
-        if let standing = PlanCopy.standing(plan) {
-            contentStack.addArrangedSubview(StandingView(text: standing))
-        }
-        contentStack.addArrangedSubview(PlanCopy.prose(plan.blurb, size: 18))
+    static func views(for plan: CatalogPlan, openSource: @escaping (URL) -> Void) -> [UIView] {
+        var column: [UIView] = []
+        if let standing = PlanCopy.standing(plan) { column.append(StandingView(text: standing)) }
+        column.append(PlanCopy.prose(plan.blurb, size: 18))
 
         let facts = GroupView()
         facts.addRow(FactRow(name: "Reading", value: plan.dailyLoad))
@@ -745,10 +758,10 @@ final class PlanDetailViewController: SheetViewController {
             let chapters = plan.tracks.reduce(0) { $0 + $1.length }
             facts.addRow(FactRow(name: "In all", value: "\(PlanCopy.number(chapters)) chapters"))
         }
-        contentStack.addArrangedSubview(facts)
+        column.append(facts)
 
         if !plan.method.isEmpty {
-            contentStack.addArrangedSubview(PlanCopy.block("How it works", plan.method.map {
+            column.append(PlanCopy.block("How it works", plan.method.map {
                 PlanCopy.prose($0, size: 16, color: Theme.muted)
             }, spacing: 12))
         }
@@ -761,16 +774,16 @@ final class PlanDetailViewController: SheetViewController {
             let footnote = UILabel.label(
                 "One chapter from each list a day. A list that runs out begins again on its own length, so today’s ten will not come back around together for years.",
                 font: Theme.ui(11), color: Theme.faint, lines: 0)
-            contentStack.addArrangedSubview(PlanCopy.block("The lists", [PlanCopy.ruled(rows), footnote]))
+            column.append(PlanCopy.block("The lists", [PlanCopy.ruled(rows), footnote]))
         } else if let track = plan.tracks.first, !track.summary.isEmpty {
-            contentStack.addArrangedSubview(PlanCopy.block("The schedule", [
+            column.append(PlanCopy.block("The schedule", [
                 PlanCopy.ruled([PlanTrackRow(index: nil, name: track.name, summary: track.summary,
                                              length: "\(PlanCopy.number(track.length)) days")]),
             ]))
         }
 
         if let total = plan.totalDays {
-            contentStack.addArrangedSubview(PlanCopy.block("When it ends", [PlanCopy.prose(
+            column.append(PlanCopy.block("When it ends", [PlanCopy.prose(
                 "Day \(PlanCopy.number(total)) is the last reading. After the completion note, daily delivery pauses until you choose another plan.",
                 size: 16, color: Theme.muted)]))
         }
@@ -781,7 +794,7 @@ final class PlanDetailViewController: SheetViewController {
             if controls.startingPositions { abilities.append(("Set where each list starts", "Every list can begin at a chapter of your own choosing.")) }
             if controls.restart { abilities.append(("Start it again", "Once it is finished, day one is waiting whenever you want it.")) }
             if !abilities.isEmpty {
-                contentStack.addArrangedSubview(PlanCopy.block("What you can change", abilities.map { AbilityRow(name: $0.0, note: $0.1) }, spacing: 14))
+                column.append(PlanCopy.block("What you can change", abilities.map { AbilityRow(name: $0.0, note: $0.1) }, spacing: 14))
             }
         }
 
@@ -791,19 +804,51 @@ final class PlanDetailViewController: SheetViewController {
                 UILabel.label("The schedule in this app follows their published plan. Any difference from it is noted above.",
                               font: Theme.ui(11), color: Theme.faint, lines: 0),
             ]
-            if let source, let host = source.host()?.replacingOccurrences(of: "www.", with: "") {
+            if let source = plan.source.flatMap({ URL(string: $0) }),
+               let host = source.host()?.replacingOccurrences(of: "www.", with: "") {
                 let group = GroupView()
                 let row = RowButton(name: "Read the original guide", note: host, accessory: "arrow.up.right")
-                row.addTarget(self, action: #selector(openSource), for: .touchUpInside)
+                row.addAction(UIAction { _ in openSource(source) }, for: .touchUpInside)
                 group.addRow(row)
                 credit.append(group)
             }
-            contentStack.addArrangedSubview(PlanCopy.block("Attribution", credit, spacing: 8))
+            column.append(PlanCopy.block("Attribution", credit, spacing: 8))
         }
 
-        contentStack.addArrangedSubview(UILabel.label(
+        column.append(UILabel.label(
             "Switching plans loses nothing: the plan you leave freezes on its own day and waits there for you.",
             font: Theme.ui(11), color: Theme.faint, lines: 0))
+        return column
+    }
+}
+
+private extension UIViewController {
+    /// A plan's own guide, read where it was published.
+    func showSource(_ url: URL) {
+        let browser = SFSafariViewController(url: url)
+        browser.preferredControlTintColor = Theme.ink
+        present(browser, animated: Theme.motion)
+    }
+}
+
+/// The whole of one plan, set on a sheet of its own. This is the way in from the
+/// head of About, where the plan the reader is on is itself the button.
+///
+/// Given a `choose` action it is also where that plan is taken up: the decision
+/// is made on the page that has the whole plan on it, and the button says what
+/// it will do — start it, take it back up, or begin it again.
+final class PlanDetailViewController: SheetViewController {
+    private let plan: CatalogPlan
+    private let choose: ((CatalogPlan) -> Void)?
+
+    init(plan: CatalogPlan, choose: ((CatalogPlan) -> Void)? = nil) {
+        self.plan = plan
+        self.choose = choose
+        super.init(title: plan.name)
+        contentStack.spacing = PlanDetailBody.spacing
+        for view in PlanDetailBody.views(for: plan, openSource: { [weak self] url in self?.showSource(url) }) {
+            contentStack.addArrangedSubview(view)
+        }
 
         let done = ActionButton("Done", hollow: choose != nil)
         done.addTarget(self, action: #selector(close), for: .touchUpInside)
@@ -818,13 +863,6 @@ final class PlanDetailViewController: SheetViewController {
     @objc private func takeUp() {
         guard let choose else { return }
         closeSheet { choose(self.plan) }
-    }
-
-    @objc private func openSource() {
-        guard let source else { return }
-        let browser = SFSafariViewController(url: source)
-        browser.preferredControlTintColor = Theme.ink
-        present(browser, animated: Theme.motion)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }

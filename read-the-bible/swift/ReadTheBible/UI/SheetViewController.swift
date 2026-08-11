@@ -19,6 +19,10 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
     let sheet = UIView()
     let contentStack = SheetContentStack(spacing: 18)
     let titleLabel = UILabel.label(font: Theme.ui(22, weight: .semibold), lines: 0)
+    /// The room above the title, for a sheet with more than one page in it to
+    /// put its way back. Empty it takes no room at all, which is what every
+    /// one-page sheet leaves it as.
+    let headAccessory = UIStackView.horizontal(spacing: 0)
     let bodyScroll = UIScrollView()
     let footer = SheetContentStack(spacing: 2)
 
@@ -97,9 +101,9 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
             handle.widthAnchor.constraint(equalToConstant: 36), handle.heightAnchor.constraint(equalToConstant: 5),
         ])
 
-        let head = UIView()
-        head.addSubview(titleLabel)
-        titleLabel.pin(to: head, insets: UIEdgeInsets(top: 20, left: 20, bottom: 14, right: 20))
+        let head = UIStackView.vertical([headAccessory, titleLabel])
+        head.isLayoutMarginsRelativeArrangement = true
+        head.layoutMargins = UIEdgeInsets(top: 20, left: 20, bottom: 14, right: 20)
         let shell = UIStackView.vertical([head, bodyScroll, footRule, footer])
         sheet.addSubview(shell)
         shell.translatesAutoresizingMaskIntoConstraints = false
