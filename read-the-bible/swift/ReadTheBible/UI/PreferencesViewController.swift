@@ -30,7 +30,12 @@ final class PreferencesViewController: UIViewController {
     private var restoreNote: String?
     /// What the three sections on screen are already saying.
     private var renderedKey: String?
-    private let pageHeader = PageHeaderView(caption: "Preferences", title: "Preferences", lede: "How the reading reaches you, and what stays on this device.")
+    /// No page title: the tab in the header already says which page this is.
+    /// What is left is the one line that tells a reader with no email on file
+    /// what an email would get them — and it goes when it has been answered.
+    private let lede = UILabel.label("Add an email if you want the reading delivered to your inbox, and your place kept across devices.",
+                                     font: Theme.ui(15), color: Theme.muted, lines: 0)
+    private let ledeRow = UIStackView.vertical(spacing: 0)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -55,8 +60,11 @@ final class PreferencesViewController: UIViewController {
             column.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -22),
             column.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -56),
         ])
-        column.addArrangedSubview(pageHeader)
-        column.setCustomSpacing(30, after: column.arrangedSubviews.last!)
+        ledeRow.addArrangedSubview(lede)
+        ledeRow.isLayoutMarginsRelativeArrangement = true
+        ledeRow.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 26, right: 0)
+        ledeRow.isHidden = true
+        column.addArrangedSubview(ledeRow)
         column.addArrangedSubview(settingsStack)
         column.setCustomSpacing(20, after: settingsStack)
         column.addArrangedSubview(status)
@@ -108,9 +116,7 @@ final class PreferencesViewController: UIViewController {
         let build = {
             self.settingsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
             self.translations = profile.translations
-            self.pageHeader.ledeLabel?.setText(profile.email == nil
-                ? "Add an email if you want the reading delivered to your inbox."
-                : "How the reading reaches you, and what stays on this device.")
+            self.ledeRow.isHidden = profile.email != nil
             self.settingsStack.addArrangedSubview(self.section("Delivery", blocks: [self.scheduleBlock(), self.emailBlock(profile), self.kindleBlock(profile), self.notificationBlock()]))
             self.settingsStack.addArrangedSubview(self.section("Downloads", blocks: [self.bibleDownloadBlock(profile), self.audioDownloadBlock(), self.storageBlock()]))
             self.settingsStack.addArrangedSubview(self.section("Reading", blocks: [self.readingBlock(profile)]))

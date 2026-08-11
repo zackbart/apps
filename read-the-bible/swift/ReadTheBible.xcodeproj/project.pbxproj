@@ -39,6 +39,7 @@
 		D3F62F5E76855D83D5D0F6B7 /* LICENSE-Crimson-Pro.txt in Resources */ = {isa = PBXBuildFile; fileRef = CFFC3340F9B5E0CA20C1AC59 /* LICENSE-Crimson-Pro.txt */; };
 		DE3E26DBE8495A2D4A20B5B4 /* SheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6031BE0529704FE3B7773A39 /* SheetViewController.swift */; };
 		F36726F8BC1B575F3B168DDD /* cardo-latin-400-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CB0783E212DBED0E47BBECA6 /* cardo-latin-400-normal.ttf */; };
+		A4EC515394306381FF1F4431 /* cardo-latin-700-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = DF6CE8AE55555C1C4BEBADD9 /* cardo-latin-700-normal.ttf */; };
 		F5F60EB5404433CF1A3F3E0E /* lora-latin-wght-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1732DA2DCE096E658362C821 /* lora-latin-wght-normal.ttf */; };
 		FABB4F568D39AC1DBD99C768 /* AppContainerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5F307E92567FF550C6C9F5 /* AppContainerViewController.swift */; };
 		FCA869657C1FF8FC674BAE8A /* LICENSE-Cardo.txt in Resources */ = {isa = PBXBuildFile; fileRef = A6BF6E1F768E9DCE1012239F /* LICENSE-Cardo.txt */; };
@@ -91,6 +92,7 @@
 		C83AD9847BAE8027C64B8AA5 /* AudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayer.swift; sourceTree = "<group>"; };
 		C8EFC7C1B9E8443A4D25BA45 /* PreferencesViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesViewController.swift; sourceTree = "<group>"; };
 		CB0783E212DBED0E47BBECA6 /* cardo-latin-400-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "cardo-latin-400-normal.ttf"; sourceTree = "<group>"; };
+		DF6CE8AE55555C1C4BEBADD9 /* cardo-latin-700-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "cardo-latin-700-normal.ttf"; sourceTree = "<group>"; };
 		CE6807F3DA469938CDC0ABAE /* LICENSE-Lora.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Lora.txt"; sourceTree = "<group>"; };
 		CFFC3340F9B5E0CA20C1AC59 /* LICENSE-Crimson-Pro.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Crimson-Pro.txt"; sourceTree = "<group>"; };
 		D073FD5CAD9F4D74E265CAB5 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
@@ -146,6 +148,7 @@
 			isa = PBXGroup;
 			children = (
 				CB0783E212DBED0E47BBECA6 /* cardo-latin-400-normal.ttf */,
+				DF6CE8AE55555C1C4BEBADD9 /* cardo-latin-700-normal.ttf */,
 				D510BE55446BF709F87ECFDE /* crimson-pro-latin-wght-normal.ttf */,
 				D93A3E4C597B564120D7A9F9 /* eb-garamond-latin-wght-normal.ttf */,
 				D0AD6680CF47E4198A9580B4 /* lexend-latin-wght-normal.ttf */,
@@ -343,6 +346,7 @@
 				7D598C07A4D336EA08435589 /* LICENSE-Lexend.txt in Resources */,
 				C417F0E611E8BBE0BC27EEFB /* LICENSE-Lora.txt in Resources */,
 				F36726F8BC1B575F3B168DDD /* cardo-latin-400-normal.ttf in Resources */,
+				A4EC515394306381FF1F4431 /* cardo-latin-700-normal.ttf in Resources */,
 				3B39BE11F6ECD0E1BFD194CB /* crimson-pro-latin-wght-normal.ttf in Resources */,
 				759398D318E89CFBCB13234F /* eb-garamond-latin-wght-normal.ttf in Resources */,
 				03FC3279AA6D76E3F80A6EF0 /* lexend-latin-wght-normal.ttf in Resources */,

@@ -54,6 +54,27 @@ enum ReadingFont: String, CaseIterable, Codable {
     }
 
     var baseSize: CGFloat { self == .lora || self == .lexend ? 17 : 19 }
+
+    /// The face to load before any weight axis is set.
+    ///
+    /// Four of the five families are one variable file each, and the axis in
+    /// the file carries the whole range the web declares. Cardo has no axis —
+    /// it is two static faces, the same pair the web serves — so its bold
+    /// companion stands in above 500, which is where CSS's own matching gives
+    /// up on the regular and takes the next face up.
+    func postScriptName(at weight: Int) -> String {
+        self == .cardo && weight > 500 ? "Cardo-Bold" : postScriptName
+    }
+
+    /// This family at a CSS weight, at its design size — unscaled, so a caller
+    /// that wants Dynamic Type still runs it through `UIFontMetrics`.
+    ///
+    /// The control offers 300–600 whatever the family, exactly as the web's
+    /// does; a weight past the ends of the file's axis is clamped into it, so
+    /// Lora and EB Garamond stand still under 400 rather than hiding a step.
+    func font(size: CGFloat, weight: Int) -> UIFont {
+        Theme.face(postScriptName(at: weight), size: size, weight: weight)
+    }
 }
 
 enum Theme {
@@ -61,6 +82,15 @@ enum Theme {
     /// per resolution — several hundred times a paint. The defaults read and the
     /// string parse behind it are held here and dropped whenever it is set.
     nonisolated(unsafe) private static var surfaceCache: Surface?
+
+    /// `wght`, the OpenType weight axis, as CoreText reports its tag: the four
+    /// characters read as one integer, 2003265652.
+    private static let weightAxisIdentifier = 0x77676874
+
+    /// Each bundled face's `wght` range, or `nil` where it has no axis. The
+    /// answer is a property of the file, so it is read once: reading paints
+    /// this font on every run of every verse.
+    nonisolated(unsafe) private static var weightAxisCache: [String: ClosedRange<CGFloat>?] = [:]
 
     static var surface: Surface {
         get {
@@ -124,8 +154,7 @@ enum Theme {
     /// (DESIGN.md): a numeric readout that changes every half second must not
     /// re-flow the label around it.
     static func ui(_ size: CGFloat = 15, weight: UIFont.Weight = .regular, tabular: Bool = false) -> UIFont {
-        let name = weight >= .semibold ? "Lexend-SemiBold" : "Lexend-Regular"
-        var font = UIFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: weight)
+        var font = face("Lexend-Regular", size: size, weight: weight >= .semibold ? 600 : 400)
         if tabular {
             let settings: [[UIFontDescriptor.FeatureKey: Int]] = [
                 [.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector],
@@ -135,22 +164,55 @@ enum Theme {
         return UIFontMetrics.default.scaledFont(for: font)
     }
 
+    /// A bundled face set to a CSS weight.
+    ///
+    /// The weight is written to the OpenType `wght` variation axis, not to a
+    /// descriptor's weight trait. A weight trait asks the font system to *match*
+    /// a different face in the family, and a descriptor that already names one
+    /// (`Lexend-Regular`) has nothing left to match: the trait is dropped and
+    /// the Regular comes back at every setting. That is what the reading went
+    /// through, which is why the weight control moved a number and changed
+    /// nothing on screen, in all five families rather than only in Lexend.
+    static func face(_ postScriptName: String, size: CGFloat, weight: Int) -> UIFont {
+        guard let base = UIFont(name: postScriptName, size: size) else {
+            return .systemFont(ofSize: size, weight: weight > 500 ? .semibold : .regular)
+        }
+        guard let axis = weightAxis(of: base) else { return base }
+        let value = min(axis.upperBound, max(axis.lowerBound, CGFloat(weight)))
+        let variation = [weightAxisIdentifier: value]
+        let descriptor = base.fontDescriptor.addingAttributes([
+            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): variation,
+        ])
+        return UIFont(descriptor: descriptor, size: size)
+    }
+
+    /// The `wght` axis of a bundled face, read from the file once and kept.
+    /// A static face (Cardo) has none, and is returned as it was loaded.
+    private static func weightAxis(of font: UIFont) -> ClosedRange<CGFloat>? {
+        if let cached = weightAxisCache[font.fontName] { return cached }
+        let axes = CTFontCopyVariationAxes(font) as? [[CFString: Any]] ?? []
+        let axis = axes.first { ($0[kCTFontVariationAxisIdentifierKey] as? Int) == weightAxisIdentifier }
+        var range: ClosedRange<CGFloat>?
+        if let axis,
+           let low = axis[kCTFontVariationAxisMinimumValueKey] as? CGFloat,
+           let high = axis[kCTFontVariationAxisMaximumValueKey] as? CGFloat, low <= high {
+            range = low...high
+        }
+        weightAxisCache[font.fontName] = range
+        return range
+    }
+
     static func reading() -> UIFont {
         let saved = ReadingFont(rawValue: UserDefaults.standard.string(forKey: "readingFont") ?? "crimson-pro") ?? .crimsonPro
         let offset = CGFloat(UserDefaults.standard.integer(forKey: "readingSize"))
-        let size = saved.baseSize + offset
-        let descriptor = UIFont(name: saved.postScriptName, size: size)?.fontDescriptor ?? UIFont.systemFont(ofSize: size).fontDescriptor
-        let weight = UserDefaults.standard.object(forKey: "readingWeight") as? Int ?? 400
-        let nativeWeight: CGFloat = switch weight {
-        case ...300: UIFont.Weight.light.rawValue
-        case 301...400: UIFont.Weight.regular.rawValue
-        case 401...500: UIFont.Weight.medium.rawValue
-        case 501...550: UIFont.Weight.semibold.rawValue
-        default: UIFont.Weight.bold.rawValue
-        }
-        let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: nativeWeight]
-        let font = UIFont(descriptor: descriptor.addingAttributes([.traits: traits]), size: size)
+        let font = saved.font(size: saved.baseSize + offset, weight: readingWeight)
         return UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
+    }
+
+    /// The reader's chosen weight, clamped to what the control offers so a
+    /// stale or hand-written default cannot ask for something absurd.
+    static var readingWeight: Int {
+        min(600, max(300, UserDefaults.standard.object(forKey: "readingWeight") as? Int ?? 400))
     }
 
     static var readingLeading: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "readingLeading") as? Int ?? 31) }

@@ -1,3 +1,5 @@
+import CoreText
+import UIKit
 import XCTest
 @testable import ReadTheBible
 
@@ -37,5 +39,48 @@ final class ModelTests: XCTestCase {
 
     func testOfflineDayAdvance() {
         XCTAssertEqual(OfflineStore.days(from: "2026-08-10", to: "2026-08-13"), 3)
+    }
+
+    /// Every reading face used to come back as its Regular at every setting:
+    /// the weight went onto a descriptor that already named a face, where it
+    /// matched nothing. Weight now rides the `wght` axis, so the same string
+    /// has to measure wider as the reader asks for more of it.
+    func testReadingWeightChangesEveryFace() {
+        let sample = "Hallowed be thy name" as NSString
+        defer {
+            UserDefaults.standard.removeObject(forKey: "readingFont")
+            UserDefaults.standard.removeObject(forKey: "readingWeight")
+        }
+        for font in ReadingFont.allCases {
+            UserDefaults.standard.set(font.rawValue, forKey: "readingFont")
+            var widths: [Int: CGFloat] = [:]
+            for weight in stride(from: 300, through: 600, by: 50) {
+                UserDefaults.standard.set(weight, forKey: "readingWeight")
+                let resolved = Theme.reading()
+                widths[weight] = sample.size(withAttributes: [.font: resolved]).width
+                let axes = CTFontCopyVariation(resolved) as? [CFNumber: Any] ?? [:]
+                print(String(format: "PROBE %@ w=%d name=%@ var=%@ width=%.3f",
+                             font.rawValue, weight, resolved.fontName, "\(axes)", widths[weight] ?? 0))
+            }
+            // Every family's range covers 400 to 600, so every family has to
+            // move across it. Below 400 two of the five are clamped, which is
+            // what the web does too and is checked separately.
+            XCTAssertLessThan(widths[400]!, widths[600]!, "\(font.rawValue) ignores weight")
+            XCTAssertLessThanOrEqual(widths[400]!, widths[450]!, "\(font.rawValue) is not monotonic")
+            XCTAssertLessThanOrEqual(widths[450]!, widths[500]!, "\(font.rawValue) is not monotonic")
+        }
+    }
+
+    func testWeightClampsToWhatTheFaceCanDo() {
+        // Lora's axis starts at 400, so the web's 300 and its 400 are one face.
+        XCTAssertEqual(ReadingFont.lora.font(size: 17, weight: 300),
+                       ReadingFont.lora.font(size: 17, weight: 400))
+        // Cardo has no axis: it is two static faces, switching where CSS does.
+        XCTAssertEqual(ReadingFont.cardo.postScriptName(at: 500), "Cardo-Regular")
+        XCTAssertEqual(ReadingFont.cardo.postScriptName(at: 550), "Cardo-Bold")
+        XCTAssertEqual(ReadingFont.cardo.font(size: 19, weight: 550).fontName, "Cardo-Bold")
+        // The interface face is the same mechanism, not a named instance.
+        XCTAssertLessThan(("Read the Bible" as NSString).size(withAttributes: [.font: Theme.ui(15)]).width,
+                          ("Read the Bible" as NSString).size(withAttributes: [.font: Theme.ui(15, weight: .semibold)]).width)
     }
 }

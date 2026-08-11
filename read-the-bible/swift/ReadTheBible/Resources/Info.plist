@@ -27,6 +27,7 @@
     <string>eb-garamond-latin-wght-normal.ttf</string>
     <string>lora-latin-wght-normal.ttf</string>
     <string>cardo-latin-400-normal.ttf</string>
+    <string>cardo-latin-700-normal.ttf</string>
   </array>
   <key>UISupportedInterfaceOrientations</key>
   <array><string>UIInterfaceOrientationPortrait</string></array>

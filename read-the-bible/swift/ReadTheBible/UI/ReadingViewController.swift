@@ -1,15 +1,23 @@
 import UIKit
 
 final class ReadingViewController: UIViewController, UIScrollViewDelegate {
-    // The scroll rules are the web's, to the pixel (src/client/chrome.ts): the
-    // chrome only leaves after the reader has really committed to going down, it
-    // always comes back near the top, jitter is ignored, and the last screen
-    // keeps the dock because the room is already being held for it. One rule
-    // moves both ends of the screen — the dock and the header's tab row — so
-    // they leave and return together.
-    private static let hideAfter: CGFloat = 140
-    private static let alwaysShowAbove: CGFloat = 80
-    private static let jitter: CGFloat = 6
+    // Two ends of the screen, two rules. Both work the same way — leave on the
+    // way down, come back on the way up, always come back near the top, ignore
+    // jitter — but they answer different questions.
+    //
+    // The tab row is asked for as soon as the reader has committed to the page,
+    // which is barely any of it: a couple of lines down and the words should
+    // have the screen. So it goes at 40pt, comes back inside the first 24, and
+    // keeps a small guard so a resting thumb cannot flicker it.
+    private static let headerHideAfter: CGFloat = 40
+    private static let headerAlwaysShowAbove: CGFloat = 24
+    private static let headerJitter: CGFloat = 4
+    // The dock is a tool the reader reaches for, not chrome in the way, and it
+    // keeps the web's own numbers (src/client/chrome.ts): it only leaves once
+    // the reader is really going down the page.
+    private static let dockHideAfter: CGFloat = 140
+    private static let dockAlwaysShowAbove: CGFloat = 80
+    private static let dockJitter: CGFloat = 6
     private static let endReveal: CGFloat = 24
     /// The rise the listening screen enters on — cubic-bezier(.2,.9,.3,1).
     private static let audioEase = UICubicTimingParameters(
@@ -73,9 +81,11 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private var loadTask: Task<Void, Never>?
     private var finishRequestID: String?
     private var lastScrollY: CGFloat = 0
-    /// What the scroll asks of the chrome, before the end-of-page reveal has its
-    /// say; `dockHidden` is what the dock was actually left in.
-    private var chromeRetracted = false
+    /// What the scroll asks of each end of the screen. `dockRetracted` is what
+    /// the scroll asked for, before the end-of-page reveal has its say;
+    /// `dockHidden` is what the dock was actually left in.
+    private var headerRetracted = false
+    private var dockRetracted = false
     private var dockHidden = false
     private var dockAvailable = false
     private var audioMode = false
@@ -706,7 +716,8 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         // scroll, and no chrome to take away by dragging it.
         scroll.alwaysBounceVertical = false
         scroll.contentInset.bottom = 0
-        chromeRetracted = false
+        headerRetracted = false
+        dockRetracted = false
         let swap = {
             self.readingContent.isHidden = true
             self.readingHeaderViews.forEach { $0.isHidden = true }
@@ -873,11 +884,16 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         // One decision per event. The retract rule and the end-of-page reveal
         // used to be two rules answering the same frame, each starting its own
         // animation on the dock in the opposite direction.
-        var retracted = chromeRetracted
-        if y > lastScrollY + Self.jitter, y > Self.hideAfter { retracted = true }
-        else if y < lastScrollY - Self.jitter || y < Self.alwaysShowAbove { retracted = false }
+        let travelled = y - lastScrollY
+        var header = headerRetracted
+        if travelled > Self.headerJitter, y > Self.headerHideAfter { header = true }
+        else if travelled < -Self.headerJitter || y < Self.headerAlwaysShowAbove { header = false }
+        var dock = dockRetracted
+        if travelled > Self.dockJitter, y > Self.dockHideAfter { dock = true }
+        else if travelled < -Self.dockJitter || y < Self.dockAlwaysShowAbove { dock = false }
         lastScrollY = y
-        chromeRetracted = retracted
+        headerRetracted = header
+        dockRetracted = dock
         paintChrome()
     }
 
@@ -894,13 +910,14 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         // The dock is given back the last screen of the page, where the room for
         // it is already being held. The tab row is not: there is nothing under
         // the header that needs it, and the reading keeps the screen.
-        setDock(hidden: chromeRetracted && maximum - y > Self.endReveal)
-        container?.setChrome(collapsed: chromeRetracted)
+        setDock(hidden: dockRetracted && maximum - y > Self.endReveal)
+        container?.setChrome(collapsed: headerRetracted)
         container?.setChrome(scrolled: y > 2)
     }
 
     private func revealChrome() {
-        chromeRetracted = false
+        headerRetracted = false
+        dockRetracted = false
         setDock(hidden: false)
         let container = parent as? AppContainerViewController
         container?.setChrome(collapsed: false)

@@ -6,7 +6,12 @@ private final class TabButton: UIButton {
     let underline = CALayer()
     var active = false {
         didSet {
+            // The underline is a bare layer, so hiding it would otherwise pick up
+            // CALayer's implicit fade. The selected state is a state, not a move.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             underline.isHidden = !active
+            CATransaction.commit()
             accessibilityTraits = active ? [.button, .selected] : .button
             setNeedsLayout()
         }
@@ -207,7 +212,7 @@ final class AppContainerViewController: UIViewController {
             setChrome(scrolled: false)
             setChrome(collapsed: false)
         }
-        updateHeader(animated: view.window != nil)
+        updateHeader()
 
         let detach = { [weak self] in
             guard let previous, previous !== self?.current else { return }
@@ -227,26 +232,17 @@ final class AppContainerViewController: UIViewController {
         } completion: { _ in detach() }
     }
 
-    /// The tabs answer the change of subject the same way the pages under them
-    /// do: the ink and the rule under the chosen one dissolve rather than snap
-    /// while the two pages cross.
-    private func updateHeader(animated: Bool = false) {
+    /// The chosen tab is a state, not a move: the ink and the rule under it are
+    /// repainted on the touch, with nothing to sit through.
+    private func updateHeader() {
         guard paintedTab != selected else { return }
         paintedTab = selected
         for (index, button) in navButtons.enumerated() {
             let active = index == selected.rawValue
-            let paint = {
-                // Configured buttons ignore setTitleColor, so the inactive tabs
-                // never dimmed.
-                button.configuration?.baseForegroundColor = active ? Theme.ink : Theme.faint
-                button.active = active
-            }
-            // Only the two that are actually swapping have anything to dissolve.
-            guard animated, Theme.motion, button.active != active else { paint(); continue }
-            UIView.transition(with: button, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) {
-                paint()
-                button.layoutIfNeeded()
-            }
+            // Configured buttons ignore setTitleColor, so the inactive tabs
+            // never dimmed.
+            button.configuration?.baseForegroundColor = active ? Theme.ink : Theme.faint
+            button.active = active
         }
     }
 

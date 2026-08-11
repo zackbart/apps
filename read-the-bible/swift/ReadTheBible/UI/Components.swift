@@ -612,27 +612,6 @@ final class SegmentedPicker: UIControl {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
-final class PageHeaderView: UIView {
-    private(set) var ledeLabel: UILabel?
-    init(caption: String, title: String, lede: String? = nil) {
-        super.init(frame: .zero)
-        let captionLabel = UILabel.label(caption.uppercased(), font: Theme.ui(11), color: Theme.faint)
-        captionLabel.letterSpacing(0.12)
-        let titleLabel = UILabel.label(title, font: Theme.ui(26, weight: .semibold))
-        var views: [UIView] = [captionLabel, titleLabel]
-        if let lede {
-            let ledeLabel = UILabel.label(lede, font: Theme.ui(15), color: Theme.muted, lines: 0)
-            self.ledeLabel = ledeLabel
-            views.append(ledeLabel)
-        }
-        let stack = UIStackView.vertical(views, spacing: 8)
-        stack.setCustomSpacing(18, after: captionLabel)
-        addSubview(stack)
-        stack.pin(to: self)
-    }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-}
-
 extension UIView {
     /// A view joining or leaving the page — a pill for a chapter that has audio,
     /// a line that only some days have — fades as its room opens or closes,

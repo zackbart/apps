@@ -137,10 +137,9 @@ final class AppearanceViewController: SheetViewController {
     /// Each chip is its own specimen. The two families set smaller in the
     /// reading are set smaller here too, so the five read as one row.
     private func chip(for font: ReadingFont) -> UIButton {
-        let size: CGFloat = font.baseSize >= 19 ? 17 : 15
         let button = UIButton(type: .system)
         var configuration = UIButton.Configuration.filled()
-        configuration.title(font.title, font: UIFont(name: font.postScriptName, size: size) ?? Theme.ui(size))
+        configuration.title(font.title, font: chipFont(for: font))
         configuration.titleLineBreakMode = .byTruncatingTail
         configuration.background.cornerRadius = 10
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
@@ -158,6 +157,23 @@ final class AppearanceViewController: SheetViewController {
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 42).isActive = true
         button.addAction(UIAction { [weak self] _ in self?.choose(font: font) }, for: .touchUpInside)
         return button
+    }
+
+    /// A specimen is only a specimen if it is set the way the reading is: the
+    /// chips carry the reader's weight, so the weight control has something
+    /// visible to move inside this sheet as well as behind it.
+    private func chipFont(for font: ReadingFont) -> UIFont {
+        font.font(size: font.baseSize >= 19 ? 17 : 15, weight: Theme.readingWeight)
+    }
+
+    /// Re-sets the five specimens after the weight moves. Configuration is the
+    /// only place the title's font lives, so it is rewritten rather than nudged.
+    private func refreshChips() {
+        for (font, chip) in fontChips {
+            guard var configuration = chip.configuration else { continue }
+            configuration.title(font.title, font: chipFont(for: font))
+            chip.configuration = configuration
+        }
     }
 
     private func choose(font: ReadingFont) {
@@ -199,6 +215,7 @@ final class AppearanceViewController: SheetViewController {
             labels: ("Lighter text", "Heavier text"), format: { "\($0)" }
         ) { [weak self] value in
             UserDefaults.standard.set(value, forKey: "readingWeight")
+            self?.refreshChips()
             self?.scheduleChange()
         }
         // Two short controls that were each given a whole row: side by side,
