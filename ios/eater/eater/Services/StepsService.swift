@@ -7,16 +7,35 @@ final class StepsService {
     var isLoading = false
     var error: String?
 
-    func loadSteps(userId: String) async {
-        isLoading = true
-        do {
-            let value = try await APIClient.get("/settings/steps", as: StepSettings?.self)
-            dailySteps = value?.steps ?? 0
-            dailyStepCalories = value?.calories ?? 0
-        } catch {
-            print("Load steps error: \(error)")
-            self.error = "Unable to load your step goal. Please try again."
+    @ObservationIgnored private let gate = RefreshGate()
+
+    /// Reads the stored step goal. Skipped while the cached value is fresh unless
+    /// `force` is set (pull-to-refresh).
+    func loadSteps(userId: String, force: Bool = false) async {
+        await gate.perform(force: force) { [weak self] isCurrent in
+            self?.isLoading = true
+            defer { self?.isLoading = false }
+            do {
+                let value = try await APIClient.get("/settings/steps", as: StepSettings?.self)
+                guard let self, isCurrent() else { return false }
+                self.dailySteps = value?.steps ?? 0
+                self.dailyStepCalories = value?.calories ?? 0
+                return true
+            } catch {
+                guard let self, isCurrent() else { return false }
+                print("Load steps error: \(error)")
+                self.error = "Unable to load your step goal. Please try again."
+                return false
+            }
         }
+    }
+
+    /// Clear cached state on sign-out / account switch.
+    func reset() {
+        gate.invalidate()
+        dailySteps = 0
+        dailyStepCalories = 0
+        error = nil
         isLoading = false
     }
 

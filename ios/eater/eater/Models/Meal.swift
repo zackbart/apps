@@ -35,7 +35,13 @@ struct MealItem: Codable {
 struct Meal: Identifiable, Codable {
     var id: String?
     var userId: String
+    /// When the meal was logged.
     var createdAt: String
+    /// When the meal was eaten. Editable; nil for rows logged before the time model.
+    var consumedAt: String?
+    /// Server-assigned local calendar day ("yyyy-MM-dd") — the canonical day bucket.
+    var consumedDate: String?
+    var updatedAt: String?
     var name: String
     var description: String?
     var calories: Int
@@ -48,16 +54,29 @@ struct Meal: Identifiable, Codable {
     var items: [MealItem]?
     var mealType: String?
 
+    /// Timestamp used for display and ordering — when it was eaten, else when it was logged.
+    var timestamp: String { consumedAt ?? createdAt }
+
     var date: Date {
-        DayBoundary.parseDate(from: createdAt)
+        DayBoundary.parseDate(from: timestamp)
+    }
+
+    /// The local calendar day this meal belongs to. Prefers the server-assigned
+    /// `consumedDate` so the app and the backend always agree on the bucket.
+    var day: Date {
+        DayBoundary.localDay(fromDateKey: consumedDate) ?? DayBoundary.logicalDay(for: timestamp)
     }
 
     init(id: String? = nil, userId: String, createdAt: String, name: String, description: String? = nil,
          calories: Int, proteinG: Int, carbsG: Int, fatG: Int, fiberG: Int = 0, confidence: String,
-         portionNotes: String? = nil, items: [MealItem]? = nil, mealType: String? = nil) {
+         portionNotes: String? = nil, items: [MealItem]? = nil, mealType: String? = nil,
+         consumedAt: String? = nil, consumedDate: String? = nil, updatedAt: String? = nil) {
         self.id = id
         self.userId = userId
         self.createdAt = createdAt
+        self.consumedAt = consumedAt
+        self.consumedDate = consumedDate
+        self.updatedAt = updatedAt
         self.name = name
         self.description = description
         self.calories = calories
@@ -76,6 +95,10 @@ struct Meal: Identifiable, Codable {
         id = try container.decodeIfPresent(String.self, forKey: .id)
         userId = try container.decode(String.self, forKey: .userId)
         createdAt = try container.decode(String.self, forKey: .createdAt)
+        // Decode-optional: rows logged before the time model have none of these.
+        consumedAt = try container.decodeIfPresent(String.self, forKey: .consumedAt)
+        consumedDate = try container.decodeIfPresent(String.self, forKey: .consumedDate)
+        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
         name = try container.decode(String.self, forKey: .name)
         description = try container.decodeIfPresent(String.self, forKey: .description)
         calories = Int(try container.decode(Double.self, forKey: .calories).rounded())

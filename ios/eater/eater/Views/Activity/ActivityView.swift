@@ -9,6 +9,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var displayName = ""
+    /// Freshness/single-flight guard for the display-name read.
+    @State private var nameGate = RefreshGate()
     @State private var stepsInput = ""
     @State private var isSavingName = false
     @State private var savedName = false
@@ -48,14 +50,14 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .task {
                 guard let userId = auth.userId else { return }
-                await stepsService.loadSteps(userId: userId)
-                await macroGoals.loadGoals(userId: userId)
-                await loadName()
+                // All four reads are independent, and each service skips the request
+                // when its cached value is still fresh.
+                async let steps: Void = stepsService.loadSteps(userId: userId)
+                async let goals: Void = macroGoals.loadGoals(userId: userId)
+                async let name: Void = loadName()
+                async let health: Void = refreshHealthSummary()
+                _ = await (steps, goals, name, health)
                 loadMacroGoalInputs()
-                if healthKit.isAvailable {
-                    await healthKit.refreshAuthorizationState()
-                    await healthKit.fetchTodaySummary()
-                }
             }
             .alert("Sign Out", isPresented: $showSignOutConfirmation) {
                 Button("Sign Out", role: .destructive) {
@@ -547,13 +549,24 @@ struct SettingsView: View {
 
     // MARK: - Actions
 
+    private func refreshHealthSummary() async {
+        guard healthKit.isAvailable else { return }
+        await healthKit.refreshAuthorizationState()
+        await healthKit.fetchTodaySummary()
+    }
+
     private func loadName() async {
         guard auth.userId != nil else { return }
-        if let settings = try? await APIClient.get("/settings", as: SettingsNameResponse.self),
-           let name = settings.displayName {
-            displayName = name
-        } else {
-            displayName = auth.displayName
+        // The name doesn't change behind our back, so a fetch inside the freshness
+        // window is skipped — re-opening Settings costs nothing.
+        await nameGate.perform { isCurrent in
+            guard let settings = try? await APIClient.get("/settings", as: SettingsNameResponse.self) else {
+                if isCurrent(), displayName.isEmpty { displayName = auth.displayName }
+                return false
+            }
+            guard isCurrent() else { return false }
+            displayName = settings.displayName ?? auth.displayName
+            return true
         }
     }
 

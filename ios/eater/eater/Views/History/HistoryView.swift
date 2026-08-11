@@ -7,17 +7,24 @@ struct HistoryView: View {
     @Environment(NavigationState.self) private var navigationState
 
     @State private var isHistoryExpanded = false
+    /// Day groups are rebuilt when the underlying data changes, not on every body
+    /// evaluation — grouping walks the whole history and parses timestamps.
+    @State private var todayGroup = DayGroup(date: Calendar.current.startOfDay(for: Date()))
+    @State private var priorGroups: [DayGroup] = []
+    @State private var hasData = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if mealService.allMeals.isEmpty && budgetService.dailyBudgets.isEmpty {
+                if !hasData {
                     emptyState
                 } else {
                     dayList
                 }
             }
             .navigationTitle("Meals")
+            .onChange(of: mealService.revision, initial: true) { _, _ in rebuildGroups() }
+            .onChange(of: budgetService.dailyBudgets) { _, _ in rebuildGroups() }
             .alert("Delete Error", isPresented: Binding(
                 get: { mealService.deleteError != nil },
                 set: { if !$0 { mealService.deleteError = nil } }
@@ -38,16 +45,7 @@ struct HistoryView: View {
     }
 
     private var dayList: some View {
-        let groups = groupedByDay()
-        let today = Calendar.current.startOfDay(for: Date())
-        // Prefer the real today group so today's meals are never dropped; synthesize
-        // an empty one only as a fallback so the today section always renders.
-        let todayGroup = groups.first { $0.date == today }
-            ?? DayGroup(date: today, budget: budgetService.budget(for: today))
-        // Everything that isn't today (uses != so future/clock-skew rows still show).
-        let priorGroups = groups.filter { $0.date != today }
-
-        return ScrollView {
+        ScrollView {
             LazyVStack(spacing: Spacing.lg) {
                 todaySection(todayGroup)
 
@@ -59,7 +57,14 @@ struct HistoryView: View {
             }
             .padding(.vertical, Spacing.md)
         }
-        .animation(.smooth, value: mealService.allMeals.count)
+        .refreshable { await refresh() }
+        .animation(.smooth, value: mealService.revision)
+    }
+
+    private func refresh() async {
+        async let meals: Void = mealService.refreshMeals(force: true)
+        async let budgets: Void = budgetService.refresh(force: true)
+        _ = await (meals, budgets)
     }
 
     // MARK: - Today
@@ -160,9 +165,11 @@ struct HistoryView: View {
         DaySection(
             group: group,
             hideDayLabel: hideDayLabel,
-            onEditMeal: { mealId, prompt in
+            onApplyMealEdits: { mealId, consumedAt, prompt in
                 guard let token = try? await auth.getIDToken() else { return }
-                try await mealService.editMeal(mealId: mealId, prompt: prompt, idToken: token)
+                try await mealService.applyEdits(
+                    mealId: mealId, consumedAt: consumedAt, prompt: prompt, idToken: token
+                )
             },
             onDeleteMeal: { mealId in
                 Task {
@@ -184,58 +191,83 @@ struct HistoryView: View {
 
     // MARK: - Grouping Logic
 
-    private func groupedByDay() -> [DayGroup] {
-        var dayMap: [Date: DayGroup] = [:]
+    /// Only reads the "yyyy-MM-dd" budget keys — kept static so grouping doesn't
+    /// allocate a DateFormatter per rebuild.
+    private static let budgetKeyFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
+    private func rebuildGroups() {
+        hasData = !mealService.allMeals.isEmpty || !budgetService.dailyBudgets.isEmpty
+
+        var mealsByDay: [Date: [Meal]] = [:]
         for meal in mealService.allMeals {
-            let day = DayBoundary.logicalDay(for: meal.createdAt)
-            if dayMap[day] == nil {
-                dayMap[day] = DayGroup(date: day)
-            }
-            dayMap[day]!.meals.append(meal)
+            mealsByDay[meal.day, default: []].append(meal)
         }
 
         // Seed days from budget data (e.g. days with only health activity, no meals)
-        let budgetFormatter = DateFormatter()
-        budgetFormatter.dateFormat = "yyyy-MM-dd"
-        budgetFormatter.timeZone = .current
+        let formatter = Self.budgetKeyFormatter
+        formatter.timeZone = .current
         for dateKey in budgetService.dailyBudgets.keys {
-            if let date = budgetFormatter.date(from: dateKey) {
-                let day = Calendar.current.startOfDay(for: date)
-                if dayMap[day] == nil {
-                    dayMap[day] = DayGroup(date: day)
-                }
-            }
+            guard let date = formatter.date(from: dateKey) else { continue }
+            let day = Calendar.current.startOfDay(for: date)
+            if mealsByDay[day] == nil { mealsByDay[day] = [] }
         }
 
-        // Attach budget data from stored snapshots
-        for key in dayMap.keys {
-            dayMap[key]!.budget = budgetService.budget(for: key)
-        }
+        let groups = mealsByDay
+            .map { DayGroup(date: $0.key, meals: $0.value, budget: budgetService.budget(for: $0.key)) }
+            .sorted { $0.date > $1.date }
 
-        return dayMap.values.sorted { $0.date > $1.date }
+        let today = Calendar.current.startOfDay(for: Date())
+        // Prefer the real today group so today's meals are never dropped; synthesize
+        // an empty one only as a fallback so the today section always renders.
+        todayGroup = groups.first { $0.date == today }
+            ?? DayGroup(date: today, budget: budgetService.budget(for: today))
+        // Everything that isn't today (uses != so future/clock-skew rows still show).
+        priorGroups = groups.filter { $0.date != today }
     }
 }
 
+/// One day's meals with its totals and display order resolved up front — the values
+/// are read several times per row, so they're computed once at construction.
 struct DayGroup {
     let date: Date
-    var meals: [Meal] = []
-    var budget: Int? = nil
+    let meals: [Meal]
+    let budget: Int?
+    /// Sorted by when the meal was eaten, newest first
+    let entries: [DayEntry]
+    let consumedCalories: Int
+    let totalProtein: Int
+    let totalCarbs: Int
+    let totalFat: Int
 
-    var consumedCalories: Int { meals.reduce(0) { $0 + $1.calories } }
-    var totalProtein: Int { meals.reduce(0) { $0 + $1.proteinG } }
-    var totalCarbs: Int { meals.reduce(0) { $0 + $1.carbsG } }
-    var totalFat: Int { meals.reduce(0) { $0 + $1.fatG } }
+    init(date: Date, meals: [Meal] = [], budget: Int? = nil) {
+        self.date = date
+        self.meals = meals
+        self.budget = budget
+        self.entries = meals.map { DayEntry.meal($0) }.sorted { $0.timestamp > $1.timestamp }
+
+        var calories = 0, protein = 0, carbs = 0, fat = 0
+        for meal in meals {
+            calories += meal.calories
+            protein += meal.proteinG
+            carbs += meal.carbsG
+            fat += meal.fatG
+        }
+        self.consumedCalories = calories
+        self.totalProtein = protein
+        self.totalCarbs = carbs
+        self.totalFat = fat
+    }
 
     /// Remaining calories if budget is known
     var remaining: Int? {
         guard let budget else { return nil }
         return budget - consumedCalories
-    }
-
-    /// Sorted by time, newest first
-    var entries: [DayEntry] {
-        meals.map { DayEntry.meal($0) }.sorted { $0.createdAt > $1.createdAt }
     }
 }
 
@@ -255,15 +287,16 @@ struct DayGroup {
 enum DayEntry {
     case meal(Meal)
 
-    var createdAt: String {
+    /// When the meal was eaten (falls back to when it was logged).
+    var timestamp: String {
         switch self {
-        case .meal(let m): m.createdAt
+        case .meal(let m): m.timestamp
         }
     }
 
     var id: String {
         switch self {
-        case .meal(let m): "meal-\(m.id ?? m.createdAt)"
+        case .meal(let m): "meal-\(m.id ?? m.timestamp)"
         }
     }
 }

@@ -106,10 +106,10 @@ struct TodayView: View {
             .onChange(of: selectedPhoto) { _, newValue in
                 guard let newValue else { return }
                 Task {
-                    if let data = try? await newValue.loadTransferable(type: Data.self),
-                       let image = UIImage(data: data) {
-                        imageData = ImageUtils.resizeForAnalysis(image)
-                    }
+                    // Only the encoded bytes touch the main actor; decode/resize/encode
+                    // run detached (see ImageUtils).
+                    guard let data = try? await newValue.loadTransferable(type: Data.self) else { return }
+                    imageData = await ImageUtils.prepareForAnalysis(data)
                 }
             }
             .alert("Delete Failed", isPresented: .init(
@@ -148,16 +148,16 @@ struct TodayView: View {
                 if pendingResultAfterClarification {
                     pendingResultAfterClarification = false
                     showingResult = true
+                } else if let draftId = mealService.latestDraft?.draftId {
+                    // Cancelled out of clarification — drop the server-side draft.
+                    discardDraft(draftId)
                 }
             }) {
-                if let analysis = mealService.latestAnalysis {
+                if let draft = mealService.latestDraft {
                     ClarificationSheet(
-                        analysis: analysis,
-                        onPreview: { answers, mealType in
-                            await previewMeal(answers: answers, mealType: mealType)
-                        },
-                        onConfirm: { refined, mealType in
-                            Task { await saveMeal(refined: refined, mealType: mealType) }
+                        draft: draft,
+                        onSubmit: { answers, mealType in
+                            Task { await resolveDraft(draft: draft, answers: answers, mealType: mealType) }
                         },
                         isConfirming: mealService.isConfirming
                     )
@@ -254,7 +254,7 @@ struct TodayView: View {
                         selectedPhoto = nil
                         description = ""
                         mealService.latestResult = nil
-                        mealService.latestAnalysis = nil
+                        mealService.latestDraft = nil
                         mealService.error = nil
                     } label: {
                         Label("Clear", systemImage: "xmark")
@@ -426,7 +426,7 @@ struct TodayView: View {
     private func analyzeMeal() async {
         guard let token = try? await auth.getIDToken() else { return }
         let mime = detectMimeType(imageData)
-        await mealService.analyzeMeal(
+        await mealService.createDraft(
             imageData: imageData,
             mimeType: mime,
             description: description,
@@ -436,40 +436,26 @@ struct TodayView: View {
             clearInputs()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             showingResult = true
-        } else if mealService.latestAnalysis != nil {
+        } else if mealService.latestDraft != nil {
+            // The draft holds the analysis server-side and clarification never re-uploads
+            // the photo, so nothing needs the multi-megabyte buffer any more. Release it
+            // now rather than pinning it for as long as the sheet is open.
+            imageData = nil
+            selectedPhoto = nil
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             showingClarification = true
         }
     }
 
-    /// Dry-run: recompute with the user's answers without saving, so the review step
-    /// can show the exact values a save will persist. Returns nil on failure.
-    private func previewMeal(answers: [String: String], mealType: String?) async -> AnalysisResult? {
+    /// Resolve the draft server-side. Changed answers refine the estimate; none means
+    /// the model's assumptions are accepted as-is. The photo is not re-sent — the server
+    /// refines from the analysis it already stored on the draft.
+    private func resolveDraft(draft: MealDraftResponse, answers: [String: String], mealType: String?) async {
         guard let token = try? await auth.getIDToken(),
-              let analysis = mealService.latestAnalysis else { return nil }
-        let mime = detectMimeType(imageData)
-        return await mealService.previewMeal(
-            imageData: imageData,
-            mimeType: mime,
-            description: description,
-            analysis: analysis,
+              let draftId = draft.draftId else { return }
+        await mealService.resolveDraft(
+            draftId: draftId,
             answers: answers,
-            mealType: mealType,
-            idToken: token
-        )
-    }
-
-    /// Commit the reviewed analysis verbatim. Sending empty answers routes the server to
-    /// its save-as-is path (no second Claude call), so history matches what was shown.
-    private func saveMeal(refined: AnalysisResult, mealType: String?) async {
-        guard let token = try? await auth.getIDToken() else { return }
-        let mime = detectMimeType(imageData)
-        await mealService.confirmMeal(
-            imageData: imageData,
-            mimeType: mime,
-            description: description,
-            analysis: refined,
-            answers: [:],
             mealType: mealType,
             idToken: token
         )
@@ -478,6 +464,13 @@ struct TodayView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             pendingResultAfterClarification = true
             showingClarification = false
+        }
+    }
+
+    private func discardDraft(_ draftId: String) {
+        Task {
+            guard let token = try? await auth.getIDToken() else { return }
+            await mealService.discardDraft(draftId: draftId, idToken: token)
         }
     }
 
@@ -502,21 +495,27 @@ struct TodayView: View {
     private func onAppear() async {
         guard let userId = auth.userId else { return }
         await healthKit.refreshAuthorizationState()
-        async let stepsLoad: () = stepsService.loadSteps(userId: userId)
-        async let goalsLoad: () = macroGoals.loadGoals(userId: userId)
-        async let healthLoad: () = healthKit.fetchTodaySummary()
-        _ = await (stepsLoad, goalsLoad, healthLoad)
-
-        await budgetService.saveTodayBudget(budget, userId: userId)
+        // Cached values inside their freshness window are reused, so re-entering the
+        // tab costs nothing.
+        await loadData(userId: userId, force: false)
         await healthKit.syncConnectionStatus(userId: userId)
     }
 
+    /// Pull-to-refresh — the user asked for current numbers, so bypass the caches.
     private func refresh() async {
         guard let userId = auth.userId else { return }
-        async let stepsLoad: () = stepsService.loadSteps(userId: userId)
-        async let goalsLoad: () = macroGoals.loadGoals(userId: userId)
+        await loadData(userId: userId, force: true)
+    }
+
+    private func loadData(userId: String, force: Bool) async {
+        async let stepsLoad: () = stepsService.loadSteps(userId: userId, force: force)
+        async let goalsLoad: () = macroGoals.loadGoals(userId: userId, force: force)
         async let healthLoad: () = healthKit.fetchTodaySummary()
-        _ = await (stepsLoad, goalsLoad, healthLoad)
+        async let mealsLoad: () = mealService.refreshMeals(force: force)
+        async let burnsLoad: () = burnService.refresh(force: force)
+        async let budgetsLoad: () = budgetService.refresh(force: force)
+        _ = await (stepsLoad, goalsLoad, healthLoad, mealsLoad, burnsLoad, budgetsLoad)
+
         await budgetService.saveTodayBudget(budget, userId: userId)
     }
 }

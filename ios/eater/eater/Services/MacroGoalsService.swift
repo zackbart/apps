@@ -22,33 +22,61 @@ final class MacroGoalsService {
         goalMode != .none
     }
 
-    func loadGoals(userId: String) async {
-        isLoading = true
-        do {
-            let data = try await APIClient.get("/settings", as: MacroSettings.self)
-            proteinGoalG = data.proteinGoalG
-            carbsGoalG = data.carbsGoalG
-            fatGoalG = data.fatGoalG
-            proteinRatio = data.proteinRatio
-            carbsRatio = data.carbsRatio
-            fatRatio = data.fatRatio
+    @ObservationIgnored private let gate = RefreshGate()
 
-            let normalizedMode = data.macroGoalMode == "ratio" ? "ratios" : data.macroGoalMode
-            if let modeStr = normalizedMode,
-               let mode = MacroGoalMode(rawValue: modeStr) {
-                goalMode = mode
-            } else {
-                // Backward compat: infer mode from existing gram goals
-                if proteinGoalG != nil || carbsGoalG != nil || fatGoalG != nil {
-                    goalMode = .grams
-                } else {
-                    goalMode = .none
-                }
+    /// Reads the stored macro goals. Skipped while the cached values are fresh unless
+    /// `force` is set (pull-to-refresh).
+    func loadGoals(userId: String, force: Bool = false) async {
+        await gate.perform(force: force) { [weak self] isCurrent in
+            self?.isLoading = true
+            defer { self?.isLoading = false }
+            do {
+                let data = try await APIClient.get("/settings", as: MacroSettings.self)
+                guard let self, isCurrent() else { return false }
+                self.apply(data)
+                return true
+            } catch {
+                guard let self, isCurrent() else { return false }
+                print("Load macro goals error: \(error)")
+                self.error = "Unable to load your macro goals. Please try again."
+                return false
             }
-        } catch {
-            print("Load macro goals error: \(error)")
-            self.error = "Unable to load your macro goals. Please try again."
         }
+    }
+
+    private func apply(_ data: MacroSettings) {
+        proteinGoalG = data.proteinGoalG
+        carbsGoalG = data.carbsGoalG
+        fatGoalG = data.fatGoalG
+        proteinRatio = data.proteinRatio
+        carbsRatio = data.carbsRatio
+        fatRatio = data.fatRatio
+
+        let normalizedMode = data.macroGoalMode == "ratio" ? "ratios" : data.macroGoalMode
+        if let modeStr = normalizedMode,
+           let mode = MacroGoalMode(rawValue: modeStr) {
+            goalMode = mode
+        } else {
+            // Backward compat: infer mode from existing gram goals
+            if proteinGoalG != nil || carbsGoalG != nil || fatGoalG != nil {
+                goalMode = .grams
+            } else {
+                goalMode = .none
+            }
+        }
+    }
+
+    /// Clear cached state on sign-out / account switch.
+    func reset() {
+        gate.invalidate()
+        goalMode = .none
+        proteinGoalG = nil
+        carbsGoalG = nil
+        fatGoalG = nil
+        proteinRatio = nil
+        carbsRatio = nil
+        fatRatio = nil
+        error = nil
         isLoading = false
     }
 

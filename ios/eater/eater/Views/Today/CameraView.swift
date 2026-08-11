@@ -56,8 +56,12 @@ private struct CameraRepresentable: UIViewControllerRepresentable {
         }
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            // Resize/encode runs detached (see ImageUtils) so the delegate doesn't hold
+            // the main thread while a full-resolution capture is re-rendered. The task
+            // suspends immediately, so the dismiss below still happens right away.
             if let image = info[.originalImage] as? UIImage {
-                parent.imageData = ImageUtils.resizeForAnalysis(image)
+                let binding = parent
+                Task { binding.imageData = await ImageUtils.prepareForAnalysis(image) }
             }
             parent.dismiss()
         }

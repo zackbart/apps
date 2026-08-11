@@ -12,10 +12,6 @@ struct eaterApp: App {
     @State private var budgetService = BudgetService()
     @State private var macroGoalsService = MacroGoalsService()
     @State private var onboardingService = OnboardingService()
-    @State private var challengeService = ChallengeService()
-    @State private var crewService = CrewService()
-    @State private var plannedWorkoutService = PlannedWorkoutService()
-    @State private var strengthSessionService = StrengthSessionService()
     @State private var navigationState = NavigationState()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -60,10 +56,6 @@ struct eaterApp: App {
             .environment(budgetService)
             .environment(macroGoalsService)
             .environment(onboardingService)
-            .environment(challengeService)
-            .environment(crewService)
-            .environment(plannedWorkoutService)
-            .environment(strengthSessionService)
             .environment(navigationState)
             .onOpenURL { url in
                 GIDSignIn.sharedInstance.handle(url)
@@ -72,49 +64,52 @@ struct eaterApp: App {
                 if let userId = newUserId {
                     Task { await onboardingService.loadOnboardingStatus(userId: userId) }
                 } else {
+                    // Sign-out: drop every cached row so the next account can't see it.
                     onboardingService.reset()
-                    crewService.reset()
+                    mealService.reset()
+                    burnService.reset()
+                    budgetService.reset()
+                    stepsService.reset()
+                    macroGoalsService.reset()
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
-                    Task {
-                        // Refresh HealthKit data every time the app comes to foreground
-                        await healthKitService.refreshAuthorizationState()
-                        await healthKitService.fetchTodaySummary()
-                        if let userId = authService.userId {
-                            await budgetService.saveTodayBudget(
-                                healthKitService.todayTotalCalories > 0
-                                    ? healthKitService.todayTotalCalories
-                                    : stepsService.totalBudget(activityCalories: burnService.todayActivityCalories),
-                                userId: userId
-                            )
-                            if healthKitService.isAuthorized {
-                                await healthKitService.syncDailyHealth(userId: userId, lastNDays: 7)
-                                await healthKitService.syncBodyMetrics(userId: userId, lastNDays: 14)
-                            }
-                        }
-                    }
+                    Task { await handleActivation() }
                 } else if newPhase == .background {
                     BackgroundRefreshManager.scheduleRefresh()
                 }
             }
-            .onChange(of: mealService.todayCalories) { _, _ in
-                updateWidget()
-            }
-            .onChange(of: mealService.todayProtein) { _, _ in
-                updateWidget()
-            }
-            .onChange(of: budgetService.dailyBudgets) { _, _ in
-                updateWidget()
-            }
-            .onChange(of: macroGoalsService.goalMode) { _, _ in
-                updateWidget()
+            // One observer over everything the widget draws. Per-value observers missed
+            // carbs/fat changes, and the manager itself skips the write when the
+            // snapshot is unchanged.
+            .onChange(of: widgetSnapshot) { _, snapshot in
+                WidgetDataManager.update(snapshot)
             }
             .onAppear {
-                updateWidget()
+                WidgetDataManager.update(widgetSnapshot)
             }
         }
+    }
+
+    /// Foreground activation refreshes **today** only.
+    ///
+    /// The multi-day rollup and body-metric backfill are ~11 HealthKit queries per day
+    /// plus eight body-metric streams and their uploads — far too much to repeat every
+    /// time the app comes forward. `syncFullHistoryIfDue` runs them at most once a day
+    /// (and right after Health access is granted).
+    private func handleActivation() async {
+        await healthKitService.refreshAuthorizationState()
+        await healthKitService.fetchTodaySummary()
+
+        guard let userId = authService.userId else { return }
+        await budgetService.saveTodayBudget(
+            healthKitService.todayTotalCalories > 0
+                ? healthKitService.todayTotalCalories
+                : stepsService.totalBudget(activityCalories: burnService.todayActivityCalories),
+            userId: userId
+        )
+        await healthKitService.syncFullHistoryIfDue(userId: userId, dailyDays: 7, bodyDays: 14)
     }
 
     private static let dateFormatter: DateFormatter = {
@@ -124,14 +119,14 @@ struct eaterApp: App {
         return f
     }()
 
-    private func updateWidget() {
-        let consumed = mealService.todayCalories
+    /// Current widget contents. Reading it inside `body` registers observation on every
+    /// value it touches, so any one of them changing re-evaluates the snapshot.
+    private var widgetSnapshot: WidgetSnapshot {
         let dateKey = Self.dateFormatter.string(from: Date())
-        let budget = budgetService.dailyBudgets[dateKey] ?? 0
         let goals = macroGoalsService
-        WidgetDataManager.update(
-            consumed: consumed,
-            budget: budget,
+        return WidgetSnapshot(
+            consumed: mealService.todayCalories,
+            budget: budgetService.dailyBudgets[dateKey] ?? 0,
             proteinG: mealService.todayProtein,
             carbsG: mealService.todayCarbs,
             fatG: mealService.todayFat,

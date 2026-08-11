@@ -6,19 +6,28 @@ final class OnboardingService {
     var isLoading = true  // CRITICAL: starts TRUE to prevent flash of OnboardingView for returning users
     var error: String?
 
-    /// Load the onboarding flag from the Worker.
-    func loadOnboardingStatus(userId: String) async {
-        isLoading = true
-        do {
-            let value = try await APIClient.get("/settings", as: OnboardingSettings.self)
-            hasSeenOnboarding = value.hasSeenOnboarding ?? false
-        } catch {
-            // On error, default to not showing onboarding (don't block the user)
-            hasSeenOnboarding = true
-            print("Load onboarding error: \(error)")
-            self.error = "Something went wrong. Please try again."
+    @ObservationIgnored private let gate = RefreshGate()
+
+    /// Load the onboarding flag from the Worker. Skipped while the cached flag is
+    /// fresh — the value only changes when this app writes it.
+    func loadOnboardingStatus(userId: String, force: Bool = false) async {
+        await gate.perform(force: force) { [weak self] isCurrent in
+            self?.isLoading = true
+            defer { self?.isLoading = false }
+            do {
+                let value = try await APIClient.get("/settings", as: OnboardingSettings.self)
+                guard let self, isCurrent() else { return false }
+                self.hasSeenOnboarding = value.hasSeenOnboarding ?? false
+                return true
+            } catch {
+                guard let self, isCurrent() else { return false }
+                // On error, default to not showing onboarding (don't block the user)
+                self.hasSeenOnboarding = true
+                print("Load onboarding error: \(error)")
+                self.error = "Something went wrong. Please try again."
+                return false
+            }
         }
-        isLoading = false
     }
 
     /// Mark onboarding as complete through the Worker.
@@ -37,6 +46,7 @@ final class OnboardingService {
 
     /// Reset state when user signs out
     func reset() {
+        gate.invalidate()
         hasSeenOnboarding = false
         isLoading = true
         error = nil

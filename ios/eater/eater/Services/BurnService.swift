@@ -2,40 +2,37 @@ import Foundation
 
 @Observable @MainActor
 final class BurnService {
-    var todayBurns: [Burn] = []
-    var allBurns: [Burn] = []
+    private(set) var todayBurns: [Burn] = []
+    private(set) var allBurns: [Burn] = []
 
-    private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private let gate = RefreshGate()
 
-    func listenToBurns(userId: String) {
-        refreshTask?.cancel()
-        refreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh()
-                try? await Task.sleep(for: .seconds(30))
+    /// Full download of the burn history. Skipped while the cache is fresh unless
+    /// `force` is set (pull-to-refresh, post-sync reconciliation).
+    func refresh(force: Bool = false) async {
+        await gate.perform(force: force) { [weak self] isCurrent in
+            do {
+                let burns = try await APIClient.get("/burns?limit=5000", as: [Burn].self)
+                guard let self, isCurrent() else { return false }
+                self.replaceAll(burns)
+                return true
+            } catch {
+                print("BurnService refresh error: \(error.localizedDescription)")
+                return false
             }
         }
     }
 
-    func stopListening() {
-        refreshTask?.cancel()
-        refreshTask = nil
+    /// Clear cached state on sign-out / account switch.
+    func reset() {
+        gate.invalidate()
+        replaceAll([])
     }
 
-    func refresh() async {
-        do {
-            allBurns = try await APIClient.get("/burns?limit=5000", as: [Burn].self)
-            updateTodayBurns()
-        } catch {
-            print("BurnService refresh error: \(error.localizedDescription)")
-        }
-    }
-
-    private func updateTodayBurns() {
+    func replaceAll(_ burns: [Burn]) {
+        allBurns = burns
         let (start, end) = DayBoundary.todayQueryRange()
-        todayBurns = allBurns.filter { burn in
-            burn.createdAt >= start && burn.createdAt < end
-        }
+        todayBurns = burns.filter { $0.createdAt >= start && $0.createdAt < end }
     }
 
     var todayActivityCalories: Int {

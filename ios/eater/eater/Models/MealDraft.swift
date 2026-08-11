@@ -8,7 +8,21 @@ struct ClarificationQuestion: Identifiable, Codable {
     var itemIndex: Int?
 }
 
-struct AnalysisResult: Codable {
+/// Reply from the draft endpoints (`POST /meals/drafts`, `.../answers`, `.../confirm`).
+///
+/// One type, two shapes, discriminated by `status`:
+/// - `.saved` — the meal is persisted; `id`, `createdAt`, `consumedAt`, `consumedDate` are set.
+/// - `.needsClarification` — the server parked the analysis as a draft; `draftId` and
+///   `questions` are set. The client only holds the opaque `draftId`; the analysis state
+///   stays server-side.
+struct MealDraftResponse: Codable {
+    enum Status: String, Codable {
+        case saved
+        case needsClarification = "needs_clarification"
+    }
+
+    var status: Status
+    var draftId: String?
     var name: String
     var items: [MealItem]
     var calories: Int
@@ -18,14 +32,17 @@ struct AnalysisResult: Codable {
     var fiberG: Int? = nil
     var confidence: String
     var questions: [ClarificationQuestion]
-    var saved: Bool
+    var mealType: String? = nil
     var id: String?
     var createdAt: String?
-    var mealType: String? = nil
+    var consumedAt: String?
+    var consumedDate: String?
 
-    /// Convert to a Meal when saved
+    var needsClarification: Bool { status == .needsClarification }
+
+    /// Convert to a Meal once saved.
     func toMeal() -> Meal? {
-        guard saved, let id, let createdAt else { return nil }
+        guard status == .saved, let id, let createdAt else { return nil }
         return Meal(
             id: id,
             userId: "",
@@ -38,11 +55,9 @@ struct AnalysisResult: Codable {
             fiberG: fiberG ?? 0,
             confidence: confidence,
             items: items,
-            mealType: mealType
+            mealType: mealType,
+            consumedAt: consumedAt,
+            consumedDate: consumedDate
         )
-    }
-
-    var needsClarification: Bool {
-        !saved && !questions.isEmpty
     }
 }

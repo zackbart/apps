@@ -5,7 +5,9 @@ struct DaySection: View {
     /// When true, omit the day-label header text (e.g. today's card, where a
     /// "TODAY" eyebrow already labels the section). The calorie/macro readout stays.
     var hideDayLabel: Bool = false
-    var onEditMeal: ((String, String) async throws -> Void)?
+    /// Apply the edit sheet's changes to a meal: `(mealId, newConsumedAt?, aiPrompt?)`.
+    /// Both parts travel together so the service reconciles state once.
+    var onApplyMealEdits: ((String, Date?, String?) async throws -> Void)?
     var onDeleteMeal: ((String) -> Void)?
     var onLogAgainMeal: ((String) -> Void)?
 
@@ -72,11 +74,7 @@ struct DaySection: View {
                     ForEach(group.entries, id: \.id) { entry in
                         switch entry {
                         case .meal(let meal):
-                            MealRow(meal: meal, onEdit: { prompt in
-                                if let id = meal.id {
-                                    try await onEditMeal?(id, prompt)
-                                }
-                            }, onDelete: {
+                            MealRow(meal: meal, onApplyEdits: editHandler(for: meal), onDelete: {
                                 if let id = meal.id {
                                     onDeleteMeal?(id)
                                 }
@@ -96,6 +94,15 @@ struct DaySection: View {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.md))
                 .padding(.horizontal)
             }
+        }
+    }
+
+    /// Nil when this section has no edit handler (or the row has no id), which is what
+    /// hides the row's edit affordances.
+    private func editHandler(for meal: Meal) -> ((Date?, String?) async throws -> Void)? {
+        guard let onApplyMealEdits, let id = meal.id else { return nil }
+        return { consumedAt, prompt in
+            try await onApplyMealEdits(id, consumedAt, prompt)
         }
     }
 

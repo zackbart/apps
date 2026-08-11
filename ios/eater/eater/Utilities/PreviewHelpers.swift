@@ -118,8 +118,7 @@ extension AuthService {
 extension MealService {
     static var preview: MealService {
         let service = MealService()
-        service.todayMeals = Array(PreviewData.meals.prefix(2))
-        service.allMeals = PreviewData.meals
+        service.replaceAll(PreviewData.meals)
         return service
     }
 
@@ -131,8 +130,7 @@ extension MealService {
 extension BurnService {
     static var preview: BurnService {
         let service = BurnService()
-        service.todayBurns = Array(PreviewData.burns.prefix(1))
-        service.allBurns = PreviewData.burns
+        service.replaceAll(PreviewData.burns)
         return service
     }
 }
@@ -186,78 +184,6 @@ extension MacroGoalsService {
     }
 }
 
-extension ChallengeService {
-    static var preview: ChallengeService {
-        let service = ChallengeService()
-        service.challenges = [
-            Challenge(
-                id: "challenge-1",
-                name: "April Protein Push",
-                description: "Hit 100g+ protein for 5 out of 7 days",
-                criteria: ChallengeCriteria(type: "protein_target", targetDays: 5, totalDays: 7, targetG: 100),
-                startDate: "2026-04-01",
-                endDate: "2026-04-07",
-                createdAt: "2026-04-01T00:00:00Z",
-                joined: true,
-                completed: false
-            ),
-            Challenge(
-                id: "challenge-2",
-                name: "7-Day Logging Streak",
-                description: "Log at least one meal every day for a week",
-                criteria: ChallengeCriteria(type: "logging_streak", targetDays: 7),
-                startDate: "2026-04-07",
-                endDate: "2026-04-13",
-                createdAt: "2026-04-01T00:00:00Z",
-                joined: false,
-                completed: false
-            ),
-        ]
-        return service
-    }
-}
-
-extension PlannedWorkoutService {
-    static var preview: PlannedWorkoutService {
-        let service = PlannedWorkoutService()
-        let today = ISO8601DateFormatter().string(from: Date())
-        let dayFmt = DateFormatter()
-        dayFmt.dateFormat = "yyyy-MM-dd"
-        dayFmt.timeZone = .current
-        let todayKey = dayFmt.string(from: Date())
-        let tomorrowKey = dayFmt.string(from: Date().addingTimeInterval(86400))
-        service.planned = [
-            PlannedWorkout(
-                id: "planned-1",
-                userId: "preview-user",
-                date: todayKey,
-                type: WorkoutType.run.rawValue,
-                estimatedDurationMin: 30,
-                note: "Easy 5k",
-                status: PlannedWorkoutStatus.planned.rawValue,
-                matchedBurnId: nil,
-                suggestedBurnId: "burn-1",
-                createdAt: today,
-                completedAt: nil
-            ),
-            PlannedWorkout(
-                id: "planned-2",
-                userId: "preview-user",
-                date: tomorrowKey,
-                type: WorkoutType.strength.rawValue,
-                estimatedDurationMin: 45,
-                note: nil,
-                status: PlannedWorkoutStatus.planned.rawValue,
-                matchedBurnId: nil,
-                suggestedBurnId: nil,
-                createdAt: today,
-                completedAt: nil
-            ),
-        ]
-        return service
-    }
-}
-
 extension NavigationState {
     static var preview: NavigationState { NavigationState() }
 }
@@ -292,9 +218,6 @@ extension View {
             .environment(BudgetService.preview)
             .environment(MacroGoalsService.preview)
             .environment(OnboardingService.preview)
-            .environment(ChallengeService.preview)
-            .environment(CrewService.preview)
-            .environment(PlannedWorkoutService.preview)
             .environment(NavigationState.preview)
     }
 }

@@ -2,7 +2,9 @@ import SwiftUI
 
 struct MealRow: View {
     let meal: Meal
-    var onEdit: ((String) async throws -> Void)?
+    /// Apply the edit sheet's changes: a new eaten-at time and/or a free-text AI edit.
+    /// Nil hides the edit affordances.
+    var onApplyEdits: ((Date?, String?) async throws -> Void)?
     var onDelete: (() -> Void)?
     var onLogAgain: (() -> Void)?
 
@@ -87,7 +89,7 @@ struct MealRow: View {
                     }
 
                     HStack {
-                        if onEdit != nil {
+                        if onApplyEdits != nil {
                             Button {
                                 showEditSheet = true
                             } label: {
@@ -134,7 +136,7 @@ struct MealRow: View {
                     Label("Log Again", systemImage: "arrow.clockwise")
                 }
             }
-            if onEdit != nil {
+            if onApplyEdits != nil {
                 Button {
                     showEditSheet = true
                 } label: {
@@ -150,9 +152,10 @@ struct MealRow: View {
             }
         }
         .sheet(isPresented: $showEditSheet) {
-            EditMealSheet(meal: meal) { prompt in
-                try await onEdit?(prompt)
-            }
+            EditMealSheet(
+                meal: meal,
+                onApply: { consumedAt, prompt in try await onApplyEdits?(consumedAt, prompt) }
+            )
         }
         .confirmationDialog(
             "Delete \"\(meal.name)\"?",

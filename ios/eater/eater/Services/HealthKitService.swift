@@ -45,8 +45,19 @@ final class HealthKitService {
 
     private static let authorizationRequestedKey = "eater.healthkit.authorization-requested"
     private static let explicitlyDisconnectedKey = "eater.healthkit.explicitly-disconnected"
+    /// Per-user timestamp of the last *successful* multi-day backfill.
+    /// Keyed by user so switching accounts doesn't inherit the other one's stamp.
+    private static func lastFullSyncKey(userId: String) -> String {
+        "eater.healthkit.last-full-sync.\(userId)"
+    }
 
     private let store = HKHealthStore()
+
+    // Launch triggers the same HealthKit work from the scene-phase handler and from
+    // TodayView. These collapse the duplicate runs (see `SingleFlight`).
+    @ObservationIgnored private let authStateFlight = SingleFlight()
+    @ObservationIgnored private let todaySummaryFlight = SingleFlight()
+    @ObservationIgnored private let fullSyncFlight = SingleFlight()
 
     init() {
         let defaults = UserDefaults.standard
@@ -80,6 +91,8 @@ final class HealthKitService {
             isAuthorized = true
             UserDefaults.standard.set(true, forKey: Self.authorizationRequestedKey)
             UserDefaults.standard.set(false, forKey: Self.explicitlyDisconnectedKey)
+            // Access just changed — the once-a-day backfill should run now, not tomorrow.
+            clearFullSyncStamps()
             checkAuthorizationStatus()
         } catch {
             print("HealthKit authorization error: \(error)")
@@ -137,6 +150,12 @@ final class HealthKitService {
     /// HealthKit only tells us whether another authorization prompt is needed,
     /// not which read types the user enabled.
     func refreshAuthorizationState() async {
+        await authStateFlight.run { [weak self] in
+            await self?.performAuthorizationStateRefresh()
+        }
+    }
+
+    private func performAuthorizationStateRefresh() async {
         guard isAvailable else {
             isAuthorized = false
             return
@@ -147,6 +166,7 @@ final class HealthKitService {
             return
         }
 
+        let wasAuthorized = isAuthorized
         do {
             let status = try await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes)
             if status == .unnecessary {
@@ -159,6 +179,10 @@ final class HealthKitService {
         } catch {
             checkAuthorizationStatus()
         }
+
+        // Access granted since the last check (e.g. enabled in the Health app while we
+        // were backgrounded) — let the once-a-day backfill run again.
+        if !wasAuthorized && isAuthorized { clearFullSyncStamps() }
     }
 
     // MARK: - Sync Status
@@ -177,7 +201,15 @@ final class HealthKitService {
 
     // MARK: - Read Today's Summary
 
+    /// Reads today's HealthKit numbers. Roughly a dozen queries, so concurrent callers
+    /// (the app's activation handler and TodayView both ask on launch) share one run.
     func fetchTodaySummary() async {
+        await todaySummaryFlight.run { [weak self] in
+            await self?.performTodaySummary()
+        }
+    }
+
+    private func performTodaySummary() async {
         let calendar = Calendar.current
         let startOfDay = calendar.startOfDay(for: Date())
         let now = Date()
@@ -404,14 +436,61 @@ final class HealthKitService {
         let awake: Int
     }
 
+    // MARK: - Multi-Day Backfill Scheduling
+
+    /// True when the multi-day rollup + body-metric backfill hasn't succeeded yet today.
+    ///
+    /// That backfill is ~11 HealthKit queries per day plus eight body-metric streams and
+    /// several uploads — far too heavy for every foreground activation. Today's live
+    /// numbers come from `fetchTodaySummary()`; the history only needs a daily pass.
+    func isFullSyncDue(userId: String) -> Bool {
+        guard let last = UserDefaults.standard.object(forKey: Self.lastFullSyncKey(userId: userId)) as? Date else {
+            return true
+        }
+        return !Calendar.current.isDateInToday(last)
+    }
+
+    /// Runs the multi-day rollup + body-metric backfill at most once per calendar day.
+    /// Granting (or re-granting) Health access clears the stamp so a fresh connection
+    /// backfills immediately. Concurrent callers share one run.
+    func syncFullHistoryIfDue(userId: String, dailyDays: Int = 7, bodyDays: Int = 14) async {
+        guard isAuthorized, isFullSyncDue(userId: userId) else { return }
+
+        await fullSyncFlight.run { [weak self] in
+            guard let self else { return }
+            // Re-check inside the flight: a run that finished while we waited for the
+            // slot already stamped today.
+            guard self.isFullSyncDue(userId: userId) else { return }
+
+            let daily = await self.syncDailyHealth(userId: userId, lastNDays: dailyDays)
+            let body = await self.syncBodyMetrics(userId: userId, lastNDays: bodyDays)
+            // Only stamp a *successful* pass, so a failed upload retries on the next
+            // activation instead of waiting for tomorrow.
+            if daily && body {
+                UserDefaults.standard.set(Date(), forKey: Self.lastFullSyncKey(userId: userId))
+            }
+        }
+    }
+
+    /// Forget every stored backfill stamp (access granted, or Health disconnected).
+    private func clearFullSyncStamps() {
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix("eater.healthkit.last-full-sync") {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     // MARK: - Daily Health Sync
 
     /// Syncs per-day health rollups for the last `lastNDays` days into `daily_health`.
-    func syncDailyHealth(userId: String, lastNDays: Int = 30) async {
+    /// Returns false only when the upload failed (nothing to send counts as success).
+    @discardableResult
+    func syncDailyHealth(userId: String, lastNDays: Int = 30) async -> Bool {
         let calendar = Calendar.current
         let now = Date()
         guard let oldestStart = calendar.date(byAdding: .day, value: -(lastNDays - 1), to: calendar.startOfDay(for: now)) else {
-            return
+            return false
         }
 
         var cursor = oldestStart
@@ -472,11 +551,13 @@ final class HealthKitService {
             cursor = next
         }
 
-        guard !days.isEmpty else { return }
+        guard !days.isEmpty else { return true }
         do {
             let _: HealthSyncResponse = try await APIClient.sendJSON("/health/sync", body: ["dailyHealth": days], as: HealthSyncResponse.self, timeout: 60)
+            return true
         } catch {
             print("Failed to sync daily health: \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -486,9 +567,12 @@ final class HealthKitService {
     /// dedupes via the HealthKit sample UUID, writes to `body_metrics`, and updates the
     /// snapshot fields on `user_settings` (the latest value of each, plus age + biological
     /// sex) that the server reads to derive BMR.
-    func syncBodyMetrics(userId: String, lastNDays: Int = 90) async {
-        guard let startDate = Calendar.current.date(byAdding: .day, value: -lastNDays, to: Date()) else { return }
+    /// Returns false when any upload failed.
+    @discardableResult
+    func syncBodyMetrics(userId: String, lastNDays: Int = 90) async -> Bool {
+        guard let startDate = Calendar.current.date(byAdding: .day, value: -lastNDays, to: Date()) else { return false }
         let now = Date()
+        var succeeded = true
 
         // Time-series backfill (windowed): write recent samples into body_metrics.
         async let weights = fetchQuantitySamples(type: .bodyMass, from: startDate, to: now)
@@ -513,6 +597,7 @@ final class HealthKitService {
                 )
             } catch {
                 print("Body metric sync error: \(error.localizedDescription)")
+                succeeded = false
             }
         }
 
@@ -565,8 +650,11 @@ final class HealthKitService {
                 let _: HealthSettingsResponse = try await APIClient.sendJSON("/settings", method: "PATCH", body: snapshot, as: HealthSettingsResponse.self)
             } catch {
                 print("Failed to update user_settings body snapshot: \(error.localizedDescription)")
+                succeeded = false
             }
         }
+
+        return succeeded
     }
 
     private func bodyMetricPayloads(
@@ -937,28 +1025,6 @@ final class HealthKitService {
         return Int((totalSteps / durationMinutes).rounded())
     }
 
-    // MARK: - Suggest-Match (planned workouts)
-
-    /// Maps a synced HealthKit workout to a curated `WorkoutType` for plan matching.
-    /// Returns nil for types we don't let users schedule (no suggestion offered).
-    nonisolated static func plannedType(for type: HKWorkoutActivityType) -> WorkoutType? {
-        switch type {
-        case .running: return .run
-        case .walking: return .walk
-        case .hiking: return .hike
-        case .cycling: return .cycle
-        case .swimming: return .swim
-        case .functionalStrengthTraining, .traditionalStrengthTraining: return .strength
-        case .highIntensityIntervalTraining: return .hiit
-        case .yoga: return .yoga
-        case .pilates: return .pilates
-        case .rowing: return .rowing
-        case .elliptical: return .elliptical
-        case .dance: return .dance
-        default: return nil
-        }
-    }
-
     // MARK: - Disconnect (remove HealthKit-sourced data)
 
     func disconnect(userId: String) async {
@@ -969,6 +1035,9 @@ final class HealthKitService {
             isAuthorized = false
             UserDefaults.standard.set(false, forKey: Self.authorizationRequestedKey)
             UserDefaults.standard.set(true, forKey: Self.explicitlyDisconnectedKey)
+            // A later reconnect must backfill again rather than see today's stamp.
+            clearFullSyncStamps()
+            fullSyncFlight.cancel()
             todaySteps = 0
             todayActiveCalories = 0
             todayBasalCalories = 0

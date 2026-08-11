@@ -1,12 +1,11 @@
 import SwiftUI
 
 struct ClarificationSheet: View {
-    let analysis: AnalysisResult
-    /// Dry-run: given the user's changed answers, recompute the estimate WITHOUT saving.
-    /// Returns the refined analysis to display on the review step, or nil on failure.
-    let onPreview: ([String: String], String?) async -> AnalysisResult?
-    /// Commit the reviewed analysis verbatim (the exact values shown).
-    let onConfirm: (AnalysisResult, String?) -> Void
+    /// The parked draft. Only `draftId` travels back to the server — the analysis
+    /// state stays there.
+    let draft: MealDraftResponse
+    /// Resolve the draft with the answers the user changed (empty = accept as-is).
+    let onSubmit: ([String: String], String?) -> Void
     let isConfirming: Bool
 
     @Environment(\.dismiss) private var dismiss
@@ -15,15 +14,6 @@ struct ClarificationSheet: View {
     @State private var showingCustom: Set<String> = []
     @State private var mealType: String?
     @State private var currentStep = 0
-
-    /// The analysis shown on the review step — the values that WILL be saved.
-    /// Populated by the dry-run preview (or the original analysis when nothing changed).
-    @State private var reviewAnalysis: AnalysisResult?
-    /// The reviewKey that produced `reviewAnalysis`. Only render/save it when this still
-    /// matches the current reviewKey, so a stale preview can never be shown or committed.
-    @State private var reviewAnalysisKey: String?
-    @State private var isPreviewing = false
-    @State private var previewFailed = false
 
     private static let mealTypes = ["breakfast", "lunch", "dinner", "snack"]
 
@@ -39,19 +29,15 @@ struct ClarificationSheet: View {
 
     /// Total steps: questions + meal type + review
     private var totalSteps: Int {
-        analysis.questions.count + 2
+        draft.questions.count + 2
     }
 
     private var isOnQuestion: Bool {
-        currentStep < analysis.questions.count
+        currentStep < draft.questions.count
     }
 
     private var isOnMealType: Bool {
-        currentStep == analysis.questions.count
-    }
-
-    private var isOnReview: Bool {
-        currentStep == analysis.questions.count + 1
+        currentStep == draft.questions.count
     }
 
     private var progress: CGFloat {
@@ -80,18 +66,18 @@ struct ClarificationSheet: View {
                 // Step content
                 TabView(selection: $currentStep) {
                     // Question steps
-                    ForEach(Array(analysis.questions.enumerated()), id: \.element.id) { index, question in
+                    ForEach(Array(draft.questions.enumerated()), id: \.element.id) { index, question in
                         questionStep(question: question, index: index)
                             .tag(index)
                     }
 
                     // Meal type step
                     mealTypeStep
-                        .tag(analysis.questions.count)
+                        .tag(draft.questions.count)
 
                     // Review step
                     reviewStep
-                        .tag(analysis.questions.count + 1)
+                        .tag(draft.questions.count + 1)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(.smooth(duration: 0.3), value: currentStep)
@@ -126,15 +112,15 @@ struct ClarificationSheet: View {
             // Assumed values are still sent if the user skips
             mealType = Self.suggestMealType()
             // Skip questions if none
-            if analysis.questions.isEmpty {
-                currentStep = analysis.questions.count // meal type step
+            if draft.questions.isEmpty {
+                currentStep = draft.questions.count // meal type step
             }
         }
     }
 
     private var stepTitle: String {
         if isOnQuestion {
-            return "Question \(currentStep + 1) of \(analysis.questions.count)"
+            return "Question \(currentStep + 1) of \(draft.questions.count)"
         } else if isOnMealType {
             return "Meal Type"
         } else {
@@ -149,8 +135,8 @@ struct ClarificationSheet: View {
             VStack(spacing: Spacing.lg) {
                 // Related item context
                 if let itemIndex = question.itemIndex,
-                   itemIndex < analysis.items.count {
-                    let item = analysis.items[itemIndex]
+                   itemIndex < draft.items.count {
+                    let item = draft.items[itemIndex]
                     HStack(spacing: Spacing.sm) {
                         Image(systemName: "fork.knife")
                             .font(.caption)
@@ -344,102 +330,74 @@ struct ClarificationSheet: View {
     private var reviewStep: some View {
         ScrollView {
             VStack(spacing: Spacing.lg) {
-                if isPreviewing || reviewAnalysisKey != reviewKey {
-                    // Spinner until the preview for the CURRENT answers resolves — covers
-                    // the gap before .task fires and prevents showing/saving a stale result.
-                    VStack(spacing: Spacing.md) {
-                        ProgressView()
-                        Text("Refining with your answers…")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
+                // Meal name
+                Text(draft.name)
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, Spacing.xl)
-                } else if let shown = reviewAnalysis {
-                    // Meal name
-                    Text(shown.name)
-                        .font(.title2)
-                        .fontWeight(.bold)
+
+                // Meal type badge
+                if let mealType {
+                    Text(mealType.capitalized)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .padding(.horizontal, Spacing.md)
+                        .padding(.vertical, Spacing.sm)
+                        .background(.fill.quaternary, in: Capsule())
+                        .foregroundStyle(.secondary)
+                }
+
+                // The server re-analyzes with the answers as it saves, so the totals
+                // below are the current estimate, not the final one.
+                if hasChanges {
+                    Text("Your answers are applied when you save.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
-
-                    // Meal type badge
-                    if let mealType {
-                        Text(mealType.capitalized)
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .padding(.horizontal, Spacing.md)
-                            .padding(.vertical, Spacing.sm)
-                            .background(.fill.quaternary, in: Capsule())
-                            .foregroundStyle(.secondary)
-                    }
-
-                    // Honest notice when the refinement call failed
-                    if previewFailed {
-                        Text("Couldn't refine with your answers — showing the original estimate.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                    }
-
-                    // Macro totals — the exact values that will be saved
-                    MacroGrid(
-                        calories: shown.calories,
-                        protein: shown.proteinG,
-                        carbs: shown.carbsG,
-                        fat: shown.fatG
-                    )
-
-                    // Item breakdown
-                    if !shown.items.isEmpty {
-                        ItemBreakdownView(items: shown.items)
-                    }
-
-                    // Confirm button — saves the reviewed analysis verbatim
-                    Button {
-                        onConfirm(shown, mealType)
-                    } label: {
-                        Group {
-                            if isConfirming {
-                                HStack(spacing: Spacing.sm) {
-                                    ProgressView()
-                                        .tint(.white)
-                                    Text("Saving...")
-                                }
-                            } else if previewFailed {
-                                Text("Save original estimate")
-                            } else if hasChanges {
-                                Text("Update & Save")
-                            } else {
-                                Label("Looks Good", systemImage: "checkmark")
-                            }
-                        }
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.brand)
-                    .disabled(isConfirming)
-
-                    // Retry the refinement after a failure
-                    if previewFailed {
-                        Button {
-                            Task { await runPreview() }
-                        } label: {
-                            Text("Retry")
-                                .font(.callout)
-                                .foregroundStyle(.brand)
-                        }
-                        .disabled(isConfirming)
-                    }
                 }
+
+                MacroGrid(
+                    calories: draft.calories,
+                    protein: draft.proteinG,
+                    carbs: draft.carbsG,
+                    fat: draft.fatG
+                )
+
+                // Item breakdown
+                if !draft.items.isEmpty {
+                    ItemBreakdownView(items: draft.items)
+                }
+
+                // Resolves the draft: changed answers → refine + save, none → save as-is
+                Button {
+                    onSubmit(changedAnswers(), mealType)
+                } label: {
+                    Group {
+                        if isConfirming {
+                            HStack(spacing: Spacing.sm) {
+                                ProgressView()
+                                    .tint(.white)
+                                Text("Saving...")
+                            }
+                        } else if hasChanges {
+                            Text("Update & Save")
+                        } else {
+                            Label("Looks Good", systemImage: "checkmark")
+                        }
+                    }
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.brand)
+                .disabled(isConfirming)
             }
             .padding(Spacing.lg)
             .padding(.top, Spacing.sm)
         }
-        .task(id: reviewKey) { await runPreview() }
     }
 
     // MARK: - Helpers
@@ -475,63 +433,12 @@ struct ClarificationSheet: View {
         !changedAnswers().isEmpty
     }
 
-    /// Answers the user explicitly changed from the assumed defaults.
+    /// Answers the user explicitly changed from the assumed defaults. An empty result
+    /// means "accept as-is", which the service routes to the draft's confirm endpoint.
     private func changedAnswers() -> [String: String] {
         answers.filter { key, value in
-            analysis.questions.first(where: { $0.id == key })?.assumed != value
+            draft.questions.first(where: { $0.id == key })?.assumed != value
         }
-    }
-
-    /// Identity for the review preview task. Changes when the user enters the review
-    /// step or edits an answer, so the dry-run re-fires; goes "idle" off-review so it
-    /// doesn't. Leaving/dismissing review cancels any in-flight preview task.
-    private var reviewKey: String {
-        guard isOnReview else { return "idle" }
-        let sig = changedAnswers()
-            .sorted { $0.key < $1.key }
-            .map { "\($0.key)=\($0.value)" }
-            .joined(separator: "&")
-        return "review-\(sig)"
-    }
-
-    /// Fetch the values that a save would persist and show them on the review step.
-    /// No changed answers → the original analysis is what saves. Otherwise dry-run to
-    /// recompute; on failure fall back to the original estimate (never strand the user).
-    private func runPreview() async {
-        guard isOnReview else {
-            isPreviewing = false
-            return
-        }
-        let key = reviewKey
-        let changed = changedAnswers()
-        if changed.isEmpty {
-            // Nothing to refine — the original analysis is exactly what a save persists.
-            reviewAnalysis = analysis
-            reviewAnalysisKey = key
-            previewFailed = false
-            isPreviewing = false
-            return
-        }
-        // Reuse a successful preview for the same answers — don't burn another Claude call
-        // (image previews use Sonnet) just because the user stepped back into review.
-        if reviewAnalysisKey == key, reviewAnalysis != nil, !previewFailed {
-            isPreviewing = false
-            return
-        }
-        isPreviewing = true
-        previewFailed = false
-        let refined = await onPreview(changed, mealType)
-        // Discard if cancelled or the inputs changed while awaiting — a stale preview must
-        // never be shown or committed. (Covers the manual Retry task too, which isn't keyed.)
-        guard !Task.isCancelled, reviewKey == key else { return }
-        if let refined {
-            reviewAnalysis = refined
-        } else {
-            reviewAnalysis = analysis
-            previewFailed = true
-        }
-        reviewAnalysisKey = key
-        isPreviewing = false
     }
 }
 
@@ -642,7 +549,9 @@ struct FlowLayout: Layout {
 
 #Preview {
     ClarificationSheet(
-        analysis: AnalysisResult(
+        draft: MealDraftResponse(
+            status: .needsClarification,
+            draftId: "draft-1",
             name: "Chicken Rice Bowl",
             items: [
                 MealItem(name: "Grilled chicken breast", quantity: "~6 oz", calories: 280, proteinG: 42, carbsG: 0, fatG: 12),
@@ -657,11 +566,9 @@ struct FlowLayout: Layout {
             questions: [
                 ClarificationQuestion(id: "q1", question: "How much rice?", options: ["~1 cup", "~1.5 cups", "~2 cups"], assumed: "~1.5 cups", itemIndex: 1),
                 ClarificationQuestion(id: "q2", question: "How was the chicken prepared?", options: ["Grilled", "Fried", "Baked"], assumed: "Grilled", itemIndex: 0),
-            ],
-            saved: false
+            ]
         ),
-        onPreview: { _, _ in nil },
-        onConfirm: { _, _ in },
+        onSubmit: { _, _ in },
         isConfirming: false
     )
 }

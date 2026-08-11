@@ -13,7 +13,7 @@ struct OnboardingView: View {
     @State private var healthConnected = false
     @State private var healthConnecting = false
 
-    private let totalPages = 5
+    private let totalPages = 4
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -22,8 +22,7 @@ struct OnboardingView: View {
                     snapMealPage.tag(0)
                     trackDayPage.tag(1)
                     reviewHistoryPage.tag(2)
-                    crewPage.tag(3)
-                    healthPage.tag(4)
+                    healthPage.tag(3)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .always))
                 .tint(.brand)
@@ -263,95 +262,7 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: - Page 4: Join Your Crew
-
-    private var crewPage: some View {
-        VStack(spacing: Spacing.lg) {
-            Spacer()
-
-            Image(systemName: "person.2.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(.brand)
-
-            Text("Join Your Crew")
-                .font(.title.bold())
-                .foregroundStyle(.primary)
-
-            Text("See what your friends and family are\neating and training — and cheer\neach other on.")
-                .font(.body)
-                .foregroundStyle(.primary.opacity(0.7))
-                .multilineTextAlignment(.center)
-
-            // Mock crew avatar strip
-            HStack(spacing: Spacing.lg) {
-                ForEach(["Zack", "Mom", "Sarah", "Dad"], id: \.self) { name in
-                    VStack(spacing: Spacing.xs) {
-                        initialsCircle(name)
-                        Text(name)
-                            .font(.caption2)
-                            .fontWeight(.medium)
-                            .foregroundStyle(.primary.opacity(0.7))
-                    }
-                }
-            }
-            .padding(.top, Spacing.xs)
-
-            // Mock feed card (matches the Crew tab's feed style)
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                HStack(spacing: Spacing.sm) {
-                    initialsCircle("Mom", size: 32)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Mom")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                        Text("Lunch · 540 kcal")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-
-                HStack(spacing: 6) {
-                    macroChip("P 38g", .protein)
-                    macroChip("C 52g", .carbs)
-                    macroChip("F 14g", .fat)
-                    Spacer()
-                    Text("🔥 3")
-                        .font(.caption)
-                        .padding(.horizontal, Spacing.sm)
-                        .padding(.vertical, 4)
-                        .background(.brand.opacity(0.12), in: Capsule())
-                }
-            }
-            .padding(Spacing.md)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.lg))
-            .padding(.horizontal, Spacing.md)
-            .allowsHitTesting(false)
-
-            Spacer()
-            Spacer()
-        }
-    }
-
-    private func initialsCircle(_ name: String, size: CGFloat = 48) -> some View {
-        Text(String(name.prefix(1)))
-            .font(.system(size: size * 0.4, weight: .semibold))
-            .foregroundStyle(.brand)
-            .frame(width: size, height: size)
-            .background(.brand.opacity(0.15), in: Circle())
-    }
-
-    private func macroChip(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.caption2)
-            .fontWeight(.semibold)
-            .foregroundStyle(color)
-            .padding(.horizontal, Spacing.sm)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.12), in: Capsule())
-    }
-
-    // MARK: - Page 5: Apple Health
+    // MARK: - Page 4: Apple Health
 
     private var healthPage: some View {
         VStack(spacing: Spacing.lg) {

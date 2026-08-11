@@ -5,7 +5,11 @@ final class BudgetService {
     /// Cached daily budgets keyed by date string "yyyy-MM-dd"
     var dailyBudgets: [String: Int] = [:]
 
-    private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private let gate = RefreshGate()
+    /// `saveTodayBudget` is driven from both scene activation and `TodayView.loadData`,
+    /// which fire within milliseconds of each other on launch. Without this, two callers
+    /// both miss the `dailyBudgets` cache and POST the same budget twice.
+    @ObservationIgnored private let saveFlight = SingleFlight()
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -25,6 +29,18 @@ final class BudgetService {
         // Skip write if we already have this value cached
         if dailyBudgets[dateKey] == budget { return }
 
+        await saveFlight.run { [weak self] in
+            guard let self else { return }
+            // A caller parked behind an in-flight save re-checks here: if that save
+            // already stored our value there is nothing to send. If it stored a
+            // *different* one, this call yields to it and the next refresh (activation,
+            // HealthKit update, pull-to-refresh) writes the newer number.
+            guard self.dailyBudgets[dateKey] != budget else { return }
+            await self.writeTodayBudget(budget, dateKey: dateKey)
+        }
+    }
+
+    private func writeTodayBudget(_ budget: Int, dateKey: String) async {
         do {
             let _: SyncResponse = try await APIClient.sendJSON("/health/sync", body: [
                 "dailyBudgets": [[
@@ -43,28 +59,27 @@ final class BudgetService {
 
     // MARK: - Refresh Budgets
 
-    func listenToBudgets(userId: String) {
-        refreshTask?.cancel()
-        refreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh()
-                try? await Task.sleep(for: .seconds(60))
+    /// Full download of the stored budget snapshots. Skipped while the cache is fresh
+    /// unless `force` is set (pull-to-refresh).
+    func refresh(force: Bool = false) async {
+        await gate.perform(force: force) { [weak self] isCurrent in
+            do {
+                let values = try await APIClient.get("/budgets?limit=5000", as: [DailyBudgetResponse].self)
+                guard let self, isCurrent() else { return false }
+                self.dailyBudgets = Dictionary(uniqueKeysWithValues: values.map { ($0.date, $0.budget) })
+                return true
+            } catch {
+                print("Budget refresh error: \(error.localizedDescription)")
+                return false
             }
         }
     }
 
-    func stopListening() {
-        refreshTask?.cancel()
-        refreshTask = nil
-    }
-
-    func refresh() async {
-        do {
-            let values = try await APIClient.get("/budgets?limit=5000", as: [DailyBudgetResponse].self)
-            dailyBudgets = Dictionary(uniqueKeysWithValues: values.map { ($0.date, $0.budget) })
-        } catch {
-            print("Budget refresh error: \(error.localizedDescription)")
-        }
+    /// Clear cached state on sign-out / account switch.
+    func reset() {
+        gate.invalidate()
+        saveFlight.cancel()
+        dailyBudgets = [:]
     }
 
     // MARK: - Lookup
