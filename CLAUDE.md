@@ -69,7 +69,7 @@ Key route files (all mounted in `index.ts`):
 **The standalone `web/` service has been removed.** There is no consent page or other user-facing web surface. The installable PWA idea was rejected because it cannot read HealthKit.
 
 ### iOS (SwiftUI)
-Uses Firebase iOS SDK for auth and sends Firebase ID tokens to the Worker for all app data. HealthKit reads stay native, then sync through `/health/sync`. Meal analysis, meals, activity, settings, workouts, crews, and challenges all use Worker routes backed by D1. Services are `@Observable @MainActor` classes injected via SwiftUI `.environment()`. Config values come from xcconfig → Info.plist → `Config.swift`.
+Uses Firebase iOS SDK for auth and sends Firebase ID tokens to the Worker for all app data. HealthKit reads stay native, then sync through `/health/sync`. Meal analysis, meals, activity, and settings use Worker routes backed by D1. Workouts and the crew/challenge social features are cut from the preview scope (tables dropped in migration 0005; iOS screens pending removal). Services are `@Observable @MainActor` classes injected via SwiftUI `.environment()`. Config values come from xcconfig → Info.plist → `Config.swift`.
 
 ### Legacy Railway logging (evlog)
 Both Node services use the [`evlog`](https://www.npmjs.com/package/evlog) library for structured **wide-event** logging — one event per HTTP request. `initLogger(...)` is called once at the top of each `index.ts` (service/version pulled from Railway's `RAILWAY_SERVICE_NAME` / `RAILWAY_GIT_COMMIT_SHA`, env from `NODE_ENV`). The per-request middleware is mounted early — `evlog({ exclude: ['/health'], redact: true })` — via the framework adapters (`evlog/hono` in `api/`, `evlog/express` in `mcp/`):
@@ -80,11 +80,15 @@ Both Node services use the [`evlog`](https://www.npmjs.com/package/evlog) librar
 
 ## Key Business Logic
 
-**Day boundary:** Days run midnight to midnight in the user's local timezone. The Worker accepts an `X-Timezone` header and implements boundaries in `worker/src/lib/time.ts`; iOS uses `DayBoundary.swift`.
+**Day boundary:** Days run midnight to midnight in the user's local timezone. The Worker accepts an `X-Timezone` header and implements boundaries in `worker/src/lib/time.ts`; iOS uses `DayBoundary.swift`. Timezone resolution is header → `user_settings.timezone` (refreshed from valid headers) → `DEFAULT_TIMEZONE`, so header-less channels (SMS/MCP) share the app's timezone.
+
+**Meal time model (Worker/D1):** meals store `consumed_at` (when eaten, editable via `PATCH /meals/:id`), `created_at` (when logged), `updated_at` (last edit) — all UTC ISO strings — plus `consumed_date`, the local calendar day assigned from `consumed_at` at write time. `consumed_date` is a stored business fact; day queries never recompute it. Day totals are aggregated from `meals` on read (`GROUP BY consumed_date`); there is no `daily_summaries` rollup table.
 
 **Calorie budget:** `budget = basal (BMR) + active energy`, computed in `api/src/lib/calories.ts` (`computeBudget`). Basal is a real BMR derived from body stats when available — Katch-McArdle (`370 + 21.6·LBM`) when body composition is known, else Mifflin-St Jeor — falling back to a flat `FLAT_BMR = 1500` proxy when no body stats exist. Active energy comes from steps and/or Apple Health workout burns, de-duplicated so a day with both steps and a separate workout burn isn't double-counted. The crude legacy `round(1500 + dailySteps × 0.035)` survives only as the `/settings/steps` display contract (`dailyStepCalories`), not as the budget itself. Step settings still live in `user_settings/{userId}` (`dailySteps`, `dailyStepCalories`).
 
-**Meal analysis:** `api/src/routes/meals.ts`. Sends an optional image (base64) + description to Claude with a nutritionist system prompt (the prompt — including the USDA per-100g reference table and gram-based calculation instructions — is built in `api/src/lib/prompts.ts`). Base model is chosen by input: **`claude-sonnet-4-6`** when an image is present, **`claude-haiku-4-5-20251001`** for text-only. The model returns a per-component breakdown, not a single total — JSON shape: `{ name, items: [{ name, quantity, calories, protein_g, carbs_g, fat_g, fiber_g }], confidence, questions: [...], user_provided_values? }`. Totals are summed from `items`.
+**Meal analysis (Worker):** one camelCase `MealAnalysis` shape end-to-end (snake_case only at the model-output and SQLite boundaries). The composable loop is the draft flow in `worker/src/routes/meals.ts`: `POST /meals/drafts` analyzes and saves when confidence is high, else parks a `meal_drafts` row with questions; `POST /meals/drafts/:id/answers` refines server-side and saves atomically (meal insert + draft delete in one batch); `/confirm` accepts the assumed answers; `POST /meals/:id/edit` refines a saved meal with a free-text prompt. Any channel drives this with an opaque draft id — clients never round-trip the analysis. `/meals/analyze` + `/meals/confirm` are legacy iOS wrappers, deleted once the app moves to drafts.
+
+**Meal analysis (legacy api/):** `api/src/routes/meals.ts`. Sends an optional image (base64) + description to Claude with a nutritionist system prompt (the prompt — including the USDA per-100g reference table and gram-based calculation instructions — is built in `api/src/lib/prompts.ts`). Base model is chosen by input: **`claude-sonnet-4-6`** when an image is present, **`claude-haiku-4-5-20251001`** for text-only. The model returns a per-component breakdown, not a single total — JSON shape: `{ name, items: [{ name, quantity, calories, protein_g, carbs_g, fat_g, fiber_g }], confidence, questions: [...], user_provided_values? }`. Totals are summed from `items`.
 
 The accuracy pipeline (added in the calorie-accuracy work — see `docs/calorie-accuracy*.md`):
 - **Two-phase / clarification:** analysis can return `questions`; the meal is not saved unless confidence is high. iOS answers, then re-analyzes (`buildClarifyPrompt`) before confirming.
@@ -135,11 +139,6 @@ Project-level skills in `.agents/skills/` — always invoke when working in a sk
 | Firestore | `firebase-firestore-standard` | Collections, queries, security rules |
 
 Global skills (available in all projects): `use-railway`, `sentry-fix-issues`, `deslop`, `code-review-excellence`, `defuddle`, `agent-browser`, `ui-design-ethos`, `emil-design-eng`.
-
-## Project Ethos
-
-Read `ethos.md` for the project's purpose, scope, personas, principles,
-and non-goals. Consult it before making architectural or UX decisions.
 
 ## Deployment
 

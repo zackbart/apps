@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { AppBindings } from '../types'
-import { getDayRange, getLogicalDate, getTimezone } from '../lib/time'
+import { getDayRange, resolveTimezone } from '../lib/time'
 import { parseJson } from '../lib/db'
 
 const routes = new Hono<AppBindings>()
@@ -69,17 +69,6 @@ routes.post('/health/sync', async (c) => {
 
   if (statements.length > 500) return c.json({ error: 'Sync batch is too large' }, 400)
   if (statements.length > 0) await c.env.DB.batch(statements)
-
-  const timezone = getTimezone(c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE)
-  for (const raw of Array.isArray(body.burns) ? body.burns : []) {
-    if (!raw || typeof raw !== 'object') continue
-    const item = raw as Record<string, unknown>
-    const externalId = text(item.externalId)
-    if (!externalId) continue
-    const burn = await c.env.DB.prepare('SELECT id,activity_name,created_at,duration_minutes FROM burns WHERE user_id=? AND external_id=?')
-      .bind(userId,externalId).first<{id:string;activity_name:string;created_at:string;duration_minutes:number|null}>()
-    if (burn) await attachWorkoutMatches(c.env.DB,userId,burn,timezone)
-  }
   return c.json({ synced: statements.length })
 })
 
@@ -104,7 +93,7 @@ routes.get('/burns', async (c) => {
 })
 
 routes.get('/burns/today', async (c) => {
-  const range = getDayRange(getTimezone(c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE))
+  const range = getDayRange(await resolveTimezone(c.env.DB, c.get('user').uid, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE))
   const row = await c.env.DB.prepare('SELECT COALESCE(SUM(calories),0) calories,COUNT(*) burn_count FROM burns WHERE user_id=? AND created_at>=? AND created_at<?').bind(c.get('user').uid,range.start,range.end).first<{calories:number;burn_count:number}>()
   const budget = await c.env.DB.prepare('SELECT budget FROM daily_budgets WHERE user_id=? AND date=?').bind(c.get('user').uid,range.date).first<{budget:number}>()
   return c.json({ calories: row?.calories ?? 0, burnCount: row?.burn_count ?? 0, budget: budget?.budget ?? null, budgetSource: budget ? 'healthkit' : 'none' })
@@ -124,51 +113,6 @@ routes.get('/body-metrics', async (c) => {
 
 function burnResponse(row: Record<string,unknown>): Record<string,unknown> {
   return { ...parseJson(row.data_json, {}), id: row.id,userId:row.user_id,source:row.source,activityName:row.activity_name,calories:row.calories,durationMinutes:row.duration_minutes,durationSec:row.duration_sec,createdAt:row.created_at,externalId:row.external_id,distanceMeters:row.distance_meters,elevationGainMeters:row.elevation_gain_meters,avgHeartRate:row.avg_heart_rate,maxHeartRate:row.max_heart_rate,activeKcal:row.active_kcal,totalKcal:row.total_kcal,avgCadenceSpm:row.avg_cadence_spm }
-}
-
-const workoutType = (name: string): string | null => ({
-  Running:'run',Walking:'walk',Hiking:'hike',Cycling:'cycle',Swimming:'swim',
-  'Strength Training':'strength',HIIT:'hiit',Yoga:'yoga',Pilates:'pilates',Rowing:'rowing',Elliptical:'elliptical',Dance:'dance',
-}[name] ?? null)
-
-async function attachWorkoutMatches(
-  db: D1Database,
-  userId: string,
-  burn: {id:string;activity_name:string;created_at:string;duration_minutes:number|null},
-  timezone: string,
-): Promise<void> {
-  const type = workoutType(burn.activity_name)
-  if (type) {
-    const date = getLogicalDate(burn.created_at,timezone)
-    const plans = await db.prepare(
-      `SELECT id,planned_time,estimated_duration_min FROM planned_workouts
-       WHERE user_id=? AND date=? AND type=? AND status='planned'
-        AND COALESCE(matched_burn_id,'')='' AND COALESCE(suggested_burn_id,'')=''`,
-    ).bind(userId,date,type).all<{id:string;planned_time:string|null;estimated_duration_min:number|null}>()
-    if (plans.results.length > 0) {
-      const localTime = new Intl.DateTimeFormat('en-US',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(burn.created_at))
-      const [hour,minute] = localTime.split(':').map(Number)
-      const actualMinute = (hour ?? 0)*60+(minute ?? 0)
-      const timed = plans.results.flatMap((plan) => {
-        const match = plan.planned_time?.match(/^(\d{2}):(\d{2})$/)
-        if (!match) return []
-        const plannedMinute = Number(match[1])*60+Number(match[2])
-        const raw = Math.abs(plannedMinute-actualMinute)
-        return [{plan,distance:Math.min(raw,1440-raw)}]
-      })
-      const chosen = timed.length > 0
-        ? timed.sort((a,b) => a.distance-b.distance)[0]?.plan
-        : plans.results.sort((a,b) => Math.abs((a.estimated_duration_min??0)-(burn.duration_minutes??0))-Math.abs((b.estimated_duration_min??0)-(burn.duration_minutes??0)))[0]
-      if (chosen) await db.prepare('UPDATE planned_workouts SET suggested_burn_id=? WHERE id=? AND user_id=?').bind(burn.id,chosen.id,userId).run()
-    }
-  }
-  if (burn.activity_name === 'Strength Training') {
-    const session = await db.prepare(
-      `SELECT id FROM strength_sessions WHERE user_id=? AND COALESCE(apple_burn_id,'')=''
-       AND ABS((julianday(created_at)-julianday(?))*86400)<=14400 ORDER BY ABS(julianday(created_at)-julianday(?)) LIMIT 1`,
-    ).bind(userId,burn.created_at,burn.created_at).first<{id:string}>()
-    if (session) await db.prepare('UPDATE strength_sessions SET apple_burn_id=? WHERE id=? AND user_id=?').bind(burn.id,session.id,userId).run()
-  }
 }
 
 export default routes

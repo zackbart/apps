@@ -5,7 +5,6 @@ export interface Env {
   DEFAULT_TIMEZONE: string
   AI_PRIMARY_MODEL: string
   AI_ESCALATION_MODEL: string
-  ADMIN_UIDS?: string
   PHOTON_SIGNING_SECRET?: string
   PHOTON_ALLOWED_SENDER?: string
   PHOTON_BRIDGE_SECRET?: string
@@ -30,27 +29,31 @@ export type AppBindings = { Bindings: Env; Variables: Variables }
 
 export type Confidence = 'low' | 'medium' | 'high'
 
+// Canonical camelCase shapes, used everywhere in the Worker and in API
+// responses. snake_case exists only at two boundaries: the model's JSON
+// output (converted right after validation in lib/ai.ts) and SQLite columns.
 export interface MealItem {
   name: string
   quantity: string
   calories: number
-  protein_g: number
-  carbs_g: number
-  fat_g: number
-  fiber_g: number
+  proteinG: number
+  carbsG: number
+  fatG: number
+  fiberG: number
+}
+
+export interface MealQuestion {
+  id: string
+  question: string
+  options: string[]
+  assumed: string
+  itemIndex?: number | undefined
 }
 
 export interface MealAnalysis {
   name: string
   items: MealItem[]
   confidence: Confidence
-  questions: Array<{
-    id: string
-    question: string
-    options: string[]
-    assumed: string
-    item_index?: number | undefined
-  }>
-  portion_notes?: string | undefined
-  user_provided_values?: boolean
+  questions: MealQuestion[]
+  userProvidedValues?: boolean
 }

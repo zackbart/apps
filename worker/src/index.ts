@@ -7,8 +7,6 @@ import type { AppBindings } from './types'
 import meals from './routes/meals'
 import account from './routes/account'
 import health from './routes/health'
-import workouts from './routes/workouts'
-import social from './routes/social'
 import { photonAttachment, photonResult, photonWebhook } from './routes/photon'
 
 const app = new Hono<AppBindings>()
@@ -37,8 +35,6 @@ app.use('*', (c, next) => c.req.path.startsWith('/webhooks/photon') ? next() : a
 app.route('/meals', meals)
 app.route('/', account)
 app.route('/', health)
-app.route('/', workouts)
-app.route('/', social)
 app.post('/api/analyze-meal', (c) => meals.fetch(new Request(new URL('/analyze', c.req.url), c.req.raw), c.env, c.executionCtx))
 app.post('/api/confirm-meal', (c) => meals.fetch(new Request(new URL('/confirm', c.req.url), c.req.raw), c.env, c.executionCtx))
 

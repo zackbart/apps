@@ -27,7 +27,10 @@ export function mealRow(row: Record<string, unknown>, items: unknown[] = []): Re
     confidence: row.confidence,
     portionNotes: row.portion_notes,
     mealType: row.meal_type,
+    consumedAt: row.consumed_at,
+    consumedDate: row.consumed_date,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
     items,
   }
 }

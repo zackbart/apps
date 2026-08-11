@@ -158,13 +158,16 @@ export async function analyzeMeal(
     gateway: { id: 'default', skipCache: true, collectLog: false },
   })
   const parsed = analysisSchema.parse(JSON.parse(outputText(result)))
+  // The snake_case boundary ends here: convert the model's output to the
+  // canonical camelCase shape immediately after validation.
   const rounded = parsed.items.map((item): MealItem => ({
-    ...item,
+    name: item.name,
+    quantity: item.quantity,
     calories: Math.round(item.calories),
-    protein_g: Math.round(item.protein_g),
-    carbs_g: Math.round(item.carbs_g),
-    fat_g: Math.round(item.fat_g),
-    fiber_g: Math.round(item.fiber_g),
+    proteinG: Math.round(item.protein_g),
+    carbsG: Math.round(item.carbs_g),
+    fatG: Math.round(item.fat_g),
+    fiberG: Math.round(item.fiber_g),
   }))
   const items = await groundItems(env.DB, rounded, parsed.user_provided_values)
   const totals = totalsFor(items)
@@ -173,9 +176,17 @@ export async function analyzeMeal(
   return {
     model,
     analysis: {
-      ...parsed,
+      name: parsed.name,
       items,
       confidence: inconsistent ? 'low' : parsed.confidence,
+      questions: parsed.questions.map((question) => ({
+        id: question.id,
+        question: question.question,
+        options: question.options,
+        assumed: question.assumed,
+        itemIndex: question.item_index,
+      })),
+      userProvidedValues: parsed.user_provided_values,
     },
   }
 }
@@ -184,10 +195,10 @@ export function totalsFor(items: MealItem[]): { calories: number; proteinG: numb
   return items.reduce(
     (sum, item) => ({
       calories: sum.calories + item.calories,
-      proteinG: sum.proteinG + item.protein_g,
-      carbsG: sum.carbsG + item.carbs_g,
-      fatG: sum.fatG + item.fat_g,
-      fiberG: sum.fiberG + item.fiber_g,
+      proteinG: sum.proteinG + item.proteinG,
+      carbsG: sum.carbsG + item.carbsG,
+      fatG: sum.fatG + item.fatG,
+      fiberG: sum.fiberG + item.fiberG,
     }),
     { calories: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0 },
   )

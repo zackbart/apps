@@ -1,11 +1,41 @@
-export function getTimezone(value: string | undefined, fallback: string): string {
-  const timezone = value?.trim() || fallback
+export function validTimezone(value: string | null | undefined): string | null {
+  const timezone = value?.trim()
+  if (!timezone) return null
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format()
     return timezone
   } catch {
-    return fallback
+    return null
   }
+}
+
+export function getTimezone(value: string | undefined, fallback: string): string {
+  return validTimezone(value) ?? fallback
+}
+
+// Resolution order: X-Timezone header > stored user timezone > DEFAULT_TIMEZONE.
+// A valid header also refreshes the stored value, so header-less channels
+// (SMS, MCP) inherit the timezone the app last reported.
+export async function resolveTimezone(
+  db: D1Database,
+  userId: string,
+  header: string | undefined,
+  fallback: string,
+): Promise<string> {
+  const row = await db.prepare('SELECT timezone FROM user_settings WHERE user_id = ?')
+    .bind(userId).first<{ timezone: string | null }>()
+  const stored = validTimezone(row?.timezone)
+  const fromHeader = validTimezone(header)
+  if (fromHeader) {
+    if (fromHeader !== stored) {
+      await db.prepare(
+        `INSERT INTO user_settings (user_id, timezone, updated_at, data_json) VALUES (?, ?, ?, '{}')
+         ON CONFLICT(user_id) DO UPDATE SET timezone = excluded.timezone, updated_at = excluded.updated_at`,
+      ).bind(userId, fromHeader, new Date().toISOString()).run()
+    }
+    return fromHeader
+  }
+  return stored ?? fallback
 }
 
 export function getLogicalDate(isoTimestamp: string, timezone: string): string {

@@ -1,8 +1,9 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { analyzeMeal } from '../lib/ai'
+import { resolveTimezone } from '../lib/time'
 import type { AppBindings, Confidence } from '../types'
-import { saveMeal } from './meals'
+import { saveMeal } from '../lib/meals'
 
 const TOLERANCE_SECONDS = 5 * 60
 const encoder = new TextEncoder()
@@ -84,7 +85,7 @@ export async function photonWebhook(c: Context<AppBindings>) {
   ).bind(payload.message.id, userId, 'photon-imessage', senderHash, 'processing', description, payload.message.timestamp).run()
   if (Number(inserted.meta.changes ?? 0) === 0) return c.text('ok')
 
-  c.executionCtx.waitUntil(processText(c.env, payload.message.id, userId, description))
+  c.executionCtx.waitUntil(processText(c.env, payload.message.id, userId, description, payload.message.timestamp))
   return c.text('ok')
 }
 
@@ -139,8 +140,8 @@ export async function photonAttachment(c: Context<AppBindings>) {
       description: parsed.data.description ?? null,
       items: result.analysis.items,
       confidence: result.analysis.confidence as Confidence,
-      createdAt: receivedAt,
-    }, c.env.DEFAULT_TIMEZONE)
+      consumedAt: receivedAt,
+    }, await resolveTimezone(c.env.DB, userId, undefined, c.env.DEFAULT_TIMEZONE))
     const calories = result.analysis.items.reduce((sum, item) => sum + item.calories, 0)
     await c.env.DB.prepare(
       'UPDATE inbound_messages SET status=?,meal_id=?,processed_at=? WHERE id=?',
@@ -187,6 +188,7 @@ async function processText(
   messageId: string,
   userId: string,
   description: string,
+  receivedAt: string,
 ): Promise<void> {
   try {
     const result = await analyzeMeal(env, { description })
@@ -195,7 +197,8 @@ async function processText(
       description,
       items: result.analysis.items,
       confidence: result.analysis.confidence as Confidence,
-    }, env.DEFAULT_TIMEZONE)
+      ...(Number.isNaN(Date.parse(receivedAt)) ? {} : { consumedAt: new Date(receivedAt).toISOString() }),
+    }, await resolveTimezone(env.DB, userId, undefined, env.DEFAULT_TIMEZONE))
     await env.DB.prepare(
       'UPDATE inbound_messages SET status=?,meal_id=?,processed_at=? WHERE id=?',
     ).bind('saved', saved.id, new Date().toISOString(), messageId).run()

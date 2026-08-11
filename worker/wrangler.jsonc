@@ -16,7 +16,6 @@
     "DEFAULT_TIMEZONE": "America/New_York",
     "AI_PRIMARY_MODEL": "openai/gpt-5.6-luna",
     "AI_ESCALATION_MODEL": "openai/gpt-5.6-terra",
-    "ADMIN_UIDS": "dWnwu4P5Tfb9Bu0P66HBTQoxz762",
     "PHOTON_EATER_USER_ID": "dWnwu4P5Tfb9Bu0P66HBTQoxz762"
   },
   "ai": {

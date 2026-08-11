@@ -13,6 +13,7 @@
     "db:build-import": "tsx scripts/build-d1-import.ts",
     "db:build-nutrition": "tsx scripts/build-nutrition-seed.ts",
     "db:import:remote": "wrangler d1 execute DB --remote --file=.data/d1-import.sql",
+    "db:backfill-dates": "tsx scripts/backfill-meal-dates.ts",
     "audit:user-contracts": "tsx scripts/audit-user-contracts.ts",
     "smoke:production": "tsx scripts/smoke-production.ts",
     "test": "node --import tsx --test src/**/*.test.ts"

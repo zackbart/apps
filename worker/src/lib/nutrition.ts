@@ -69,10 +69,10 @@ export async function groundItems(db: D1Database, items: MealItem[], skip: boole
     return {
       ...item,
       calories: expectedCalories,
-      protein_g: Math.round(food.protein_g_per_100g * factor),
-      carbs_g: Math.round(food.carbs_g_per_100g * factor),
-      fat_g: Math.round(food.fat_g_per_100g * factor),
-      fiber_g: Math.round(food.fiber_g_per_100g * factor),
+      proteinG: Math.round(food.protein_g_per_100g * factor),
+      carbsG: Math.round(food.carbs_g_per_100g * factor),
+      fatG: Math.round(food.fat_g_per_100g * factor),
+      fiberG: Math.round(food.fiber_g_per_100g * factor),
     }
   })
 }
