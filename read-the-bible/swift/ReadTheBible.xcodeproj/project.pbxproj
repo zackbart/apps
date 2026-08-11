@@ -64,7 +64,7 @@
 /* Begin PBXFileReference section */
 		0E3500F96B1360482527793C /* ReadTheBible-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "ReadTheBible-Bridging-Header.h"; sourceTree = "<group>"; };
 		0E89C2C8E28839880B3B080E /* SmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
-		102E7150293B0112382989A8 /* ReadTheBible.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ReadTheBible.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		102E7150293B0112382989A8 /* ReadTheBible.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ReadTheBible.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1593501C68DDF200E8D8E36A /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		1732DA2DCE096E658362C821 /* lora-latin-wght-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "lora-latin-wght-normal.ttf"; sourceTree = "<group>"; };
 		1E5AD853A5B283CC004B6814 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
@@ -305,9 +305,6 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2600;
 				TargetAttributes = {
-					1220331480942250EB57544B = {
-						DevelopmentTeam = 65TGF62L37;
-					};
 					5A772EA46A5EB5A4BD563A69 = {
 						TestTargetID = 1220331480942250EB57544B;
 					};
@@ -596,14 +593,19 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = ReadTheBible/Resources/ReadTheBible.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = 65TGF62L37;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
 				INFOPLIST_FILE = ReadTheBible/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				OTHER_LDFLAGS = "$(inherited) -lz";
+				MARKETING_VERSION = 0.0.1;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lz",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart;
 				PRODUCT_NAME = ReadTheBible;
 				SDKROOT = iphoneos;
@@ -638,14 +640,19 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = ReadTheBible/Resources/ReadTheBible.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = 65TGF62L37;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
 				INFOPLIST_FILE = ReadTheBible/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				OTHER_LDFLAGS = "$(inherited) -lz";
+				MARKETING_VERSION = 0.0.1;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lz",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart;
 				PRODUCT_NAME = ReadTheBible;
 				SDKROOT = iphoneos;
