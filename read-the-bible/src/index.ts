@@ -220,6 +220,22 @@ export async function serveHashedAsset(request: Request, assets: Fetcher): Promi
   });
 }
 
+export async function serveAppleAssociation(request: Request, assets: Fetcher): Promise<Response> {
+  const response = await assets.fetch(request);
+  const headers = new Headers(response.headers);
+  if (response.ok) {
+    headers.set("content-type", "application/json; charset=utf-8");
+    headers.set("cache-control", "public, max-age=3600");
+  } else {
+    headers.set("cache-control", "no-store");
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 const json = (body: unknown, init: ResponseInit = {}): Response => {
   const headers = new Headers(init.headers);
   headers.set("cache-control", "private, no-store");
@@ -3278,6 +3294,12 @@ export default {
       url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/offline/corpora/")
     )) {
       return serveHashedAsset(request, env.ASSETS);
+    }
+    if ((request.method === "GET" || request.method === "HEAD") && (
+      url.pathname === "/.well-known/apple-app-site-association" ||
+      url.pathname === "/apple-app-site-association"
+    )) {
+      return serveAppleAssociation(request, env.ASSETS);
     }
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
     if (url.pathname.startsWith("/api/debug/")) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { serveHashedAsset } from "../src/index";
+import { serveAppleAssociation, serveHashedAsset } from "../src/index";
 
 const request = new Request("https://readthebible.test/_astro/app.hash.js");
 const corpusRequest = new Request("https://readthebible.test/offline/corpora/esv.hash.json.gz");
@@ -93,5 +93,33 @@ describe("hashed asset cache gateway", () => {
     expect(response.headers.get("cdn-cache-control")).toBe("no-store");
     expect(response.headers.has("retry-after")).toBe(false);
     expect(await response.text()).toBe("upstream failure");
+  });
+});
+
+describe("Apple association asset gateway", () => {
+  test("serves the extensionless association file as JSON", async () => {
+    const response = await serveAppleAssociation(
+      new Request("https://readthebible.nyc/.well-known/apple-app-site-association"),
+      {
+        fetch: async () => new Response('{"applinks":{}}', {
+          headers: { "content-type": "application/octet-stream" },
+        }),
+      } as Fetcher,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(await response.json()).toEqual({ applinks: {} });
+  });
+
+  test("does not cache a missing association file", async () => {
+    const response = await serveAppleAssociation(
+      new Request("https://readthebible.nyc/apple-app-site-association"),
+      { fetch: async () => new Response(null, { status: 404 }) } as Fetcher,
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 });

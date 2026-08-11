@@ -69,7 +69,7 @@ final class OnboardingViewController: SheetViewController {
         let points = [
             ("It keeps your place", "The plan moves forward a day at a time, the same on every device."),
             ("Read it or listen", "Nine translations, five typefaces, and audio for several of them."),
-            ("It comes to you", "Home Screen, email, or Kindle — and it still works with no signal."),
+            ("It comes to you", "A daily reminder, email, or Kindle — and it still works with no signal."),
         ]
         for (title, copy) in points {
             contentStack.addArrangedSubview(HairlineView())

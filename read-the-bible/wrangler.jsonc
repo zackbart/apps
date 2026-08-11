@@ -7,7 +7,7 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/_astro/*", "/offline/corpora/*", "/api/*", "/r/*", "/health", "/reset", "/email-preview", "/kindle-preview"]
+    "run_worker_first": ["/_astro/*", "/offline/corpora/*", "/api/*", "/r/*", "/health", "/reset", "/email-preview", "/kindle-preview", "/.well-known/apple-app-site-association", "/apple-app-site-association"]
   },
   "routes": [
     { "pattern": "readthebible.nyc", "custom_domain": true },

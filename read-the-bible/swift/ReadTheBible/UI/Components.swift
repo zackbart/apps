@@ -41,6 +41,9 @@ final class GroupView: UIView {
         clipsToBounds = true
         addSubview(stack)
         stack.pin(to: self)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: GroupView, _: UITraitCollection) in
+            view.updateBorderColor()
+        }
     }
 
     func addRow(_ row: UIView) {
@@ -49,8 +52,7 @@ final class GroupView: UIView {
         hasRows = true
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
+    private func updateBorderColor() {
         layer.borderColor = Theme.rule.resolvedColor(with: traitCollection).cgColor
     }
 

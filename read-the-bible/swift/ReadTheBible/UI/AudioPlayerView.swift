@@ -22,18 +22,32 @@ final class AudioPlayerView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         let listening = UILabel.label("Listening", font: Theme.ui(13, weight: .semibold))
-        let close = outlineButton(title: "▣  Read")
+        let close = outlineButton(title: "Read")
+        close.configuration?.image = UIImage(systemName: "book.closed")
+        close.configuration?.imagePadding = 7
         close.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
         let head = UIStackView.horizontal([listening, UIView(), close])
         head.alignment = .center
+        let headContainer = UIView()
+        headContainer.addSubview(head)
+        head.pin(to: headContainer)
+        let headRule = HairlineView()
+        headContainer.addSubview(headRule)
+        headRule.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            headContainer.heightAnchor.constraint(equalToConstant: 64),
+            headRule.leadingAnchor.constraint(equalTo: headContainer.leadingAnchor),
+            headRule.trailingAnchor.constraint(equalTo: headContainer.trailingAnchor),
+            headRule.bottomAnchor.constraint(equalTo: headContainer.bottomAnchor),
+        ])
 
         reference.adjustsFontSizeToFitWidth = true
         reference.minimumScaleFactor = 0.72
         reference.textAlignment = .center
         count.textAlignment = .center
         context.textAlignment = .center
-        let now = UIStackView.vertical([count, reference, context], spacing: 4)
-        now.alignment = .fill
+        let chapter = UIStackView.vertical([count, reference, context], spacing: 4)
+        chapter.alignment = .fill
 
         slider.minimumTrackTintColor = Theme.ink
         slider.maximumTrackTintColor = Theme.rule
@@ -43,6 +57,18 @@ final class AudioPlayerView: UIView {
         slider.addTarget(self, action: #selector(sliderUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         let times = UIStackView.horizontal([elapsed, UIView(), remaining])
         let timeline = UIStackView.vertical([slider, times], spacing: 0)
+        let now = UIStackView.vertical([chapter, timeline], spacing: 0)
+        now.setCustomSpacing(40, after: chapter)
+        let nowContainer = UIView()
+        nowContainer.addSubview(now)
+        now.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            now.leadingAnchor.constraint(equalTo: nowContainer.leadingAnchor),
+            now.trailingAnchor.constraint(equalTo: nowContainer.trailingAnchor),
+            now.centerYAnchor.constraint(equalTo: nowContainer.centerYAnchor),
+            now.topAnchor.constraint(greaterThanOrEqualTo: nowContainer.topAnchor, constant: 24),
+            now.bottomAnchor.constraint(lessThanOrEqualTo: nowContainer.bottomAnchor, constant: -24),
+        ])
 
         previous.setImage(UIImage(systemName: "backward.end.fill"), for: .normal)
         nextButton.setImage(UIImage(systemName: "forward.end.fill"), for: .normal)
@@ -52,6 +78,13 @@ final class AudioPlayerView: UIView {
         configureTransport(nextButton, size: 22)
         configureTransport(play, size: 31)
         play.setImage(UIImage(systemName: "pause.fill"), for: .normal)
+        play.backgroundColor = Theme.ink
+        play.tintColor = Theme.paper
+        play.layer.cornerRadius = 39
+        NSLayoutConstraint.activate([
+            play.widthAnchor.constraint(equalToConstant: 78),
+            play.heightAnchor.constraint(equalToConstant: 78),
+        ])
         previous.addAction(UIAction { _ in AudioPlayer.shared.previousChapter() }, for: .touchUpInside)
         nextButton.addAction(UIAction { _ in AudioPlayer.shared.nextChapter() }, for: .touchUpInside)
         back.addAction(UIAction { _ in AudioPlayer.shared.seek(by: -15) }, for: .touchUpInside)
@@ -60,6 +93,7 @@ final class AudioPlayerView: UIView {
         let transport = UIStackView.horizontal([previous, back, play, forward, nextButton], spacing: 10)
         transport.distribution = .equalCentering
         transport.alignment = .center
+        transport.heightAnchor.constraint(equalToConstant: 78).isActive = true
 
         rate.setTitle("1× speed", for: .normal)
         rate.setTitleColor(Theme.muted, for: .normal)
@@ -67,16 +101,17 @@ final class AudioPlayerView: UIView {
         rate.addAction(UIAction { [weak self] _ in self?.cycleRate() }, for: .touchUpInside)
         let options = UIStackView.horizontal([credit, UIView(), rate], spacing: 12)
         options.alignment = .center
+        options.heightAnchor.constraint(equalToConstant: 42).isActive = true
 
-        let chapters = outlineButton(title: "☷  Choose chapter")
+        let chapters = outlineButton(title: "Choose chapter")
+        chapters.configuration?.image = UIImage(systemName: "music.note.list")
+        chapters.configuration?.imagePadding = 8
+        chapters.configuration?.background.cornerRadius = 11
+        chapters.heightAnchor.constraint(equalToConstant: 52).isActive = true
         chapters.addAction(UIAction { [weak self] _ in self?.onChooseChapter?() }, for: .touchUpInside)
 
-        let stack = UIStackView.vertical([head, now, timeline, transport, options, chapters], spacing: 0)
-        stack.setCustomSpacing(42, after: head)
-        stack.setCustomSpacing(30, after: now)
-        stack.setCustomSpacing(23, after: timeline)
-        stack.setCustomSpacing(22, after: transport)
-        stack.setCustomSpacing(24, after: options)
+        let stack = UIStackView.vertical([headContainer, nowContainer, transport, options, chapters], spacing: 0)
+        stack.setCustomSpacing(24, after: transport)
         addSubview(stack)
         stack.pin(to: self)
 

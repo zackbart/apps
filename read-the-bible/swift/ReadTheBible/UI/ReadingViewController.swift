@@ -17,6 +17,8 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private let finishButton = ActionButton("Finish this plan")
     private let readingContent = UIStackView.vertical(spacing: 0)
     private let audioPlayerView = AudioPlayerView()
+    private var readingHeaderViews: [UIView] = []
+    private var columnTopConstraint: NSLayoutConstraint!
     private let emptyState = UIStackView.vertical(spacing: 14)
     private let dock = UIView()
     private let previous = UIButton(type: .system)
@@ -48,8 +50,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         scroll.pin(to: view)
         scroll.addSubview(column)
         column.translatesAutoresizingMaskIntoConstraints = false
+        columnTopConstraint = column.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20)
         NSLayoutConstraint.activate([
-            column.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
+            columnTopConstraint,
             column.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 22),
             column.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -22),
             column.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -60),
@@ -63,14 +66,17 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         dateButton.addTarget(self, action: #selector(openPlace), for: .touchUpInside)
         let top = UIStackView.horizontal([todayCaption, UIView(), dateButton])
         top.alignment = .center
+        readingHeaderViews.append(top)
         column.addArrangedSubview(top)
         column.setCustomSpacing(17, after: top)
 
         let ledger = UIStackView.horizontal([planName, UIView(), planPlace])
         ledger.alignment = .center
+        readingHeaderViews.append(ledger)
         column.addArrangedSubview(ledger)
         column.setCustomSpacing(16, after: ledger)
         ledgerRule.backgroundColor = Theme.rule
+        readingHeaderViews.append(ledgerRule)
         ledgerRule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
         ledgerRule.addSubview(ledgerFill)
         ledgerFill.backgroundColor = Theme.ink
@@ -87,6 +93,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
 
         listen.configuration = .plain()
         listen.configuration?.title = "▶  Listen"
+        listen.accessibilityLabel = "Listen"
         listen.configuration?.baseForegroundColor = Theme.ink
         listen.configuration?.background.strokeColor = Theme.rule
         listen.configuration?.background.strokeWidth = 1
@@ -113,9 +120,13 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         column.addArrangedSubview(readingContent)
 
         audioPlayerView.isHidden = true
+        column.addArrangedSubview(audioPlayerView)
+        audioPlayerView.heightAnchor.constraint(
+            greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor,
+            constant: -22
+        ).isActive = true
         audioPlayerView.onClose = { [weak self] in self?.closeAudio() }
         audioPlayerView.onChooseChapter = { [weak self] in self?.openAudioChapterList() }
-        column.addArrangedSubview(audioPlayerView)
         emptyState.alignment = .fill
         emptyState.isHidden = true
         column.addArrangedSubview(emptyState)
@@ -360,18 +371,24 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     @objc private func playAudio() {
         guard let readings = payload?.readings, let reading = readings[safe: chapterIndex], reading.audio != nil else { return }
         readingContent.isHidden = true
+        readingHeaderViews.forEach { $0.isHidden = true }
+        columnTopConstraint.constant = 0
         audioPlayerView.isHidden = false
         audioPlayerView.configure(readings: readings, startingAt: chapterIndex)
         AudioPlayer.shared.play(readings, startingAt: chapterIndex)
         dock.isHidden = true
+        scroll.contentInset.bottom = 0
         scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: false)
     }
 
     private func closeAudio() {
         AudioPlayer.shared.stop()
         audioPlayerView.isHidden = true
+        readingHeaderViews.forEach { $0.isHidden = false }
+        columnTopConstraint.constant = 20
         readingContent.isHidden = false
         dock.isHidden = payload?.readings.isEmpty ?? true
+        scroll.contentInset.bottom = 100
     }
 
     private func openAudioChapterList() {
