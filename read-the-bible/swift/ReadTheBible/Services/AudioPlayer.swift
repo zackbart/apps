@@ -49,8 +49,10 @@ final class AudioPlayer: NSObject {
 
     private func start(_ chapter: AudioChapter, localURL: URL?) {
         guard let url = localURL ?? APIClient.shared.absoluteURL(for: chapter.assetUrl ?? chapter.url) else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        Self.sessionQueue.async {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         clearPlayer()
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
@@ -135,9 +137,18 @@ final class AudioPlayer: NSObject {
         chapters = []
         chapterIndex = 0
         clearPlayer()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // On hardware, deactivating a live session stalls the calling thread
+        // for as long as the route takes to wind down — hundreds of
+        // milliseconds the reader would spend staring at a frozen Read tap.
+        // The simulator hides this entirely. One serial queue keeps the
+        // deactivate/activate order intact across a fast Read–Listen toggle.
+        Self.sessionQueue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
         publishState()
     }
+
+    private static let sessionQueue = DispatchQueue(label: "nyc.readthebible.audio-session")
 
     private func clearPlayer() {
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: player?.currentItem)
@@ -212,7 +223,7 @@ final class AudioPlayer: NSObject {
             case .ended:
                 let raw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
                 guard AVAudioSession.InterruptionOptions(rawValue: raw).contains(.shouldResume) else { return }
-                try? AVAudioSession.sharedInstance().setActive(true)
+                Self.sessionQueue.async { try? AVAudioSession.sharedInstance().setActive(true) }
                 player.play()
             @unknown default:
                 break
