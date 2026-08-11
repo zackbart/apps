@@ -11,13 +11,6 @@ final class BudgetService {
     /// both miss the `dailyBudgets` cache and POST the same budget twice.
     @ObservationIgnored private let saveFlight = SingleFlight()
 
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = .current
-        return f
-    }()
-
     // MARK: - Save Today's Budget
 
     /// Saves the current day's calorie budget through the Worker.
@@ -25,7 +18,9 @@ final class BudgetService {
     func saveTodayBudget(_ budget: Int, userId: String) async {
         guard budget > 0 else { return }
 
-        let dateKey = Self.dateFormatter.string(from: Date())
+        // Via DayBoundary so a mid-session timezone change re-keys the day instead of
+        // writing against a formatter that captured the old zone.
+        let dateKey = DayBoundary.localDateKey(for: Date())
         // Skip write if we already have this value cached
         if dailyBudgets[dateKey] == budget { return }
 
@@ -86,8 +81,7 @@ final class BudgetService {
 
     /// Get the budget for a specific logical day date.
     func budget(for date: Date) -> Int? {
-        let dateKey = Self.dateFormatter.string(from: date)
-        return dailyBudgets[dateKey]
+        dailyBudgets[DayBoundary.localDateKey(for: date)]
     }
 }
 

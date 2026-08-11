@@ -159,7 +159,8 @@ struct TodayView: View {
                         onSubmit: { answers, mealType in
                             Task { await resolveDraft(draft: draft, answers: answers, mealType: mealType) }
                         },
-                        isConfirming: mealService.isConfirming
+                        isConfirming: mealService.isConfirming,
+                        error: mealService.error
                     )
                 }
             }
@@ -368,6 +369,9 @@ struct TodayView: View {
                 if showFrequentMeals {
                     VStack(spacing: 0) {
                         ForEach(frequent) { meal in
+                            // A second tap would log a second copy, so the row goes
+                            // inert until its request comes back.
+                            let isRelogging = meal.id.map { mealService.isRelogging($0) } ?? false
                             Button {
                                 Task { await relogMeal(meal) }
                             } label: {
@@ -377,16 +381,23 @@ struct TodayView: View {
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
                                     Spacer()
-                                    Text("\(meal.calories) kcal")
-                                        .font(.subheadline)
-                                        .fontWeight(.semibold)
-                                        .foregroundStyle(.brand)
+                                    if isRelogging {
+                                        ProgressView()
+                                            .tint(.brand)
+                                    } else {
+                                        Text("\(meal.calories) kcal")
+                                            .font(.subheadline)
+                                            .fontWeight(.semibold)
+                                            .foregroundStyle(.brand)
+                                    }
                                 }
                                 .padding(.horizontal, Spacing.md)
                                 .padding(.vertical, Spacing.md)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .disabled(isRelogging)
+                            .opacity(isRelogging ? 0.6 : 1)
 
                             if meal.id != frequent.last?.id {
                                 Divider()
@@ -424,13 +435,11 @@ struct TodayView: View {
     }
 
     private func analyzeMeal() async {
-        guard let token = try? await auth.getIDToken() else { return }
         let mime = detectMimeType(imageData)
         await mealService.createDraft(
             imageData: imageData,
             mimeType: mime,
-            description: description,
-            idToken: token
+            description: description
         )
         if mealService.latestResult != nil {
             clearInputs()
@@ -451,27 +460,29 @@ struct TodayView: View {
     /// the model's assumptions are accepted as-is. The photo is not re-sent — the server
     /// refines from the analysis it already stored on the draft.
     private func resolveDraft(draft: MealDraftResponse, answers: [String: String], mealType: String?) async {
-        guard let token = try? await auth.getIDToken(),
-              let draftId = draft.draftId else { return }
-        await mealService.resolveDraft(
-            draftId: draftId,
-            answers: answers,
-            mealType: mealType,
-            idToken: token
-        )
-        if mealService.latestResult != nil {
+        guard let draftId = draft.draftId else {
+            // Nothing to resolve against — say so rather than leaving a dead button.
+            mealService.error = "Something went wrong. Please try again."
+            return
+        }
+        switch await mealService.resolveDraft(draftId: draftId, answers: answers, mealType: mealType) {
+        case .saved:
             clearInputs()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             pendingResultAfterClarification = true
             showingClarification = false
+        case .unavailable:
+            // The draft is gone and nothing came of it. Close — there's nothing to
+            // resolve any more — but keep the photo and text so the user can just send
+            // again; the reason is left on screen underneath.
+            showingClarification = false
+        case .failed:
+            break // the sheet renders mealService.error
         }
     }
 
     private func discardDraft(_ draftId: String) {
-        Task {
-            guard let token = try? await auth.getIDToken() else { return }
-            await mealService.discardDraft(draftId: draftId, idToken: token)
-        }
+        Task { await mealService.discardDraft(draftId: draftId) }
     }
 
     private func clearInputs() {
@@ -481,9 +492,8 @@ struct TodayView: View {
     }
 
     private func relogMeal(_ meal: Meal) async {
-        guard let token = try? await auth.getIDToken(),
-              let mealId = meal.id else { return }
-        let success = await mealService.relogMeal(mealId: mealId, idToken: token)
+        guard let mealId = meal.id else { return }
+        let success = await mealService.relogMeal(mealId: mealId)
         if success {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             withAnimation { showRelogSuccess = true }

@@ -52,9 +52,15 @@ final class RefreshGate {
         force: Bool = false,
         _ work: @escaping @MainActor (_ isCurrent: @MainActor () -> Bool) async -> Bool
     ) async {
-        if let inFlight {
-            await inFlight.value
-            return
+        // Coalesce with a fetch already running — but only for a non-forced caller. A
+        // forced refresh is triggered by something that invalidated whatever that fetch
+        // is returning (a day rollover, a mutation), so it waits its turn and then runs
+        // its own instead of adopting a result from before the event.
+        while let current = inFlight {
+            await current.value
+            if !force { return }
+            // A newer fetch claimed the slot while we waited; wait for that one too.
+            if inFlight == nil || inFlight == current { break }
         }
         if !force && isFresh { return }
 

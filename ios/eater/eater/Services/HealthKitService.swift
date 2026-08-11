@@ -3,7 +3,18 @@ import HealthKit
 
 @Observable @MainActor
 final class HealthKitService {
+    /// Whether we *assume* Health access: the prompt was answered and the user hasn't
+    /// disconnected. HealthKit never reveals per-type read authorization, so this can't
+    /// be proof — but it is the right gate for sync work, which must not be blocked
+    /// because a probe of three types happened to find no samples.
     var isAuthorized = false
+    /// A Health read actually returned data. The only positive proof of access, so it
+    /// is what the UI claims a connection on. Never cleared by a failed query — only by
+    /// disconnecting or signing out. Set through `recordDataRead()`, never directly
+    /// (previews aside).
+    var hasReadData = false
+    /// What the user is shown as "connected": assumed access *and* data flowing.
+    var isConnected: Bool { isAuthorized && hasReadData }
     var isSyncing = false
     var error: String?
     var syncedCount: Int?
@@ -45,6 +56,9 @@ final class HealthKitService {
 
     private static let authorizationRequestedKey = "eater.healthkit.authorization-requested"
     private static let explicitlyDisconnectedKey = "eater.healthkit.explicitly-disconnected"
+    /// Persisted so a relaunch doesn't flash "not connected" at a user we have already
+    /// read data for, while we wait for the first query to come back.
+    private static let hasReadDataKey = "eater.healthkit.has-read-data"
     /// Per-user timestamp of the last *successful* multi-day backfill.
     /// Keyed by user so switching accounts doesn't inherit the other one's stamp.
     private static func lastFullSyncKey(userId: String) -> String {
@@ -59,19 +73,30 @@ final class HealthKitService {
     @ObservationIgnored private let todaySummaryFlight = SingleFlight()
     @ObservationIgnored private let fullSyncFlight = SingleFlight()
 
+    /// Bumped by `reset()`. HealthKit queries run through `withCheckedContinuation` and
+    /// so ignore task cancellation; a read started before a sign-out would otherwise
+    /// land afterwards and repopulate the previous account's numbers. Every write of
+    /// observable state checks the generation it started under.
+    @ObservationIgnored private var stateGeneration = 0
+
     init() {
         let defaults = UserDefaults.standard
         hasRequestedAccess = defaults.bool(forKey: Self.authorizationRequestedKey)
         isAuthorized = hasRequestedAccess && !defaults.bool(forKey: Self.explicitlyDisconnectedKey)
+        hasReadData = isAuthorized && defaults.bool(forKey: Self.hasReadDataKey)
+    }
+
+    /// True while the work that started at `generation` still owns the state it writes.
+    private func isCurrent(_ generation: Int) -> Bool { generation == stateGeneration }
+
+    /// Records that a read came back with data — the one signal that proves access.
+    private func recordDataRead() {
+        hasReadData = true
+        isAuthorized = true
+        UserDefaults.standard.set(true, forKey: Self.hasReadDataKey)
     }
 
     private static let isoFormatter = ISO8601DateFormatter()
-    private static let dayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = .current
-        return f
-    }()
 
     var isAvailable: Bool {
         HKHealthStore.isHealthDataAvailable()
@@ -93,7 +118,9 @@ final class HealthKitService {
             UserDefaults.standard.set(false, forKey: Self.explicitlyDisconnectedKey)
             // Access just changed — the once-a-day backfill should run now, not tomorrow.
             clearFullSyncStamps()
-            checkAuthorizationStatus()
+            // `requestAuthorization` returns cleanly whether the user granted or denied,
+            // so the flag above is only an assumption until a read confirms it.
+            await checkAuthorizationStatus()
         } catch {
             print("HealthKit authorization error: \(error)")
             self.error = "Unable to connect to Health. Please try again."
@@ -128,21 +155,37 @@ final class HealthKitService {
         return types
     }
 
-    /// HealthKit never reveals read-authorization status for privacy.
-    /// We probe by running a tiny query — if it returns data, we're authorized.
-    /// If the user denied access, the query succeeds but returns nothing,
-    /// which is indistinguishable from "no data yet." We track a flag
-    /// (`hasRequestedAccess`) so we know the user already went through the prompt.
+    /// HealthKit never reveals read-authorization status for privacy — it only tells us
+    /// whether another prompt is needed, which is the same answer whether the user
+    /// granted or denied. We track `hasRequestedAccess` so we know the prompt was shown.
     var hasRequestedAccess = false
 
-    func checkAuthorizationStatus() {
-        Task { @MainActor in
-            let result = await fetchSum(type: .stepCount, from: Calendar.current.startOfDay(for: Date()), to: Date())
-            if result > 0 {
-                isAuthorized = true
-            } else if hasRequestedAccess {
-                isAuthorized = true
-            }
+    /// Probes the three streams nearly every iPhone user has. Data back proves a read
+    /// was granted, so it promotes the connection to "confirmed".
+    ///
+    /// Nothing back is *not* proof of denial — the same silence covers a user who
+    /// granted only sleep or body metrics, and one who simply has no samples. So an
+    /// empty probe leaves the assumption alone rather than tearing a working connection
+    /// down; only a user who never answered the prompt is marked unauthorized.
+    func checkAuthorizationStatus() async {
+        guard isAvailable else {
+            isAuthorized = false
+            return
+        }
+        let generation = stateGeneration
+        let now = Date()
+        let start = Calendar.current.date(byAdding: .day, value: -7, to: now)
+            ?? Calendar.current.startOfDay(for: now)
+        async let steps = fetchSum(type: .stepCount, from: start, to: now)
+        async let active = fetchSum(type: .activeEnergyBurned, from: start, to: now)
+        async let basal = fetchSum(type: .basalEnergyBurned, from: start, to: now)
+        let (s, a, b) = await (steps, active, basal)
+        guard isCurrent(generation) else { return }
+
+        if s > 0 || a > 0 || b > 0 {
+            recordDataRead()
+        } else if !hasRequestedAccess {
+            isAuthorized = false
         }
     }
 
@@ -166,10 +209,15 @@ final class HealthKitService {
             return
         }
 
+        let generation = stateGeneration
         let wasAuthorized = isAuthorized
         do {
             let status = try await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes)
+            guard isCurrent(generation) else { return }
             if status == .unnecessary {
+                // `.unnecessary` only says the prompt has been answered — it reads the
+                // same for a denial, so it establishes the assumption, not a connection.
+                // `fetchTodaySummary` (which runs alongside this) confirms it with data.
                 hasRequestedAccess = true
                 isAuthorized = true
                 UserDefaults.standard.set(true, forKey: Self.authorizationRequestedKey)
@@ -177,8 +225,11 @@ final class HealthKitService {
                 isAuthorized = false
             }
         } catch {
-            checkAuthorizationStatus()
+            // A failed status request says nothing about access — probe, and leave an
+            // established connection standing.
+            await checkAuthorizationStatus()
         }
+        guard isCurrent(generation) else { return }
 
         // Access granted since the last check (e.g. enabled in the Health app while we
         // were backgrounded) — let the once-a-day backfill run again.
@@ -210,6 +261,7 @@ final class HealthKitService {
     }
 
     private func performTodaySummary() async {
+        let generation = stateGeneration
         let calendar = Calendar.current
         let startOfDay = calendar.startOfDay(for: Date())
         let now = Date()
@@ -227,6 +279,9 @@ final class HealthKitService {
         async let sleep = fetchSleep(from: sleepWindowStart, to: now)
 
         let (s, a, b, ex, st, d, f, rhr, h, sl) = await (steps, active, basal, exercise, stand, distance, flights, restingHr, hrv, sleep)
+        // A sign-out landed while these were in flight — the values belong to an account
+        // that is no longer on screen.
+        guard isCurrent(generation) else { return }
 
         todaySteps = s.isFinite ? Int(s) : 0
         todayActiveCalories = a.isFinite ? Int(a) : 0
@@ -240,7 +295,7 @@ final class HealthKitService {
         todayHeartRateVariabilityMs = h
 
         if s > 0 || a > 0 || b > 0 {
-            isAuthorized = true
+            recordDataRead()
         }
 
         // Derive a BMR only when Health doesn't already measure basal energy.
@@ -260,7 +315,9 @@ final class HealthKitService {
     /// falls back to the crude steps formula, so nothing breaks and there's no
     /// required onboarding wall.
     func refreshDerivedBMR() async {
+        let generation = stateGeneration
         let stats = await currentBodyStats()
+        guard isCurrent(generation) else { return }
         if let bmr = CalorieCalculator.bestBMR(stats) {
             derivedBasalCalories = bmr
         } else {
@@ -499,7 +556,7 @@ final class HealthKitService {
             let startOfDay = calendar.startOfDay(for: cursor)
             let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now
             let queryEnd = min(endOfDay, now)
-            let dateKey = Self.dayFormatter.string(from: startOfDay)
+            let dateKey = DayBoundary.localDateKey(for: startOfDay)
 
             let sleepWindowStart = calendar.date(byAdding: .hour, value: -18, to: endOfDay) ?? startOfDay
             let sleepEnd = min(endOfDay, now)
@@ -712,6 +769,7 @@ final class HealthKitService {
     // MARK: - Sync Workouts
 
     func syncWorkouts(userId: String) async {
+        let generation = stateGeneration
         isSyncing = true
         error = nil
         syncedCount = nil
@@ -782,7 +840,9 @@ final class HealthKitService {
             }
 
             if burns.isEmpty {
+                guard isCurrent(generation) else { return }
                 syncedCount = 0
+                isAuthorized = true
             } else {
                 let response: HealthSyncResponse = try await APIClient.sendJSON(
                     "/health/sync",
@@ -790,9 +850,11 @@ final class HealthKitService {
                     as: HealthSyncResponse.self,
                     timeout: 60
                 )
+                guard isCurrent(generation) else { return }
                 syncedCount = response.synced
+                // Workouts came back, so a read was granted.
+                recordDataRead()
             }
-            isAuthorized = true
         } catch {
             print("Workout sync error: \(error)")
             self.error = "Unable to sync your workouts. Please try again."
@@ -1038,21 +1100,45 @@ final class HealthKitService {
             // A later reconnect must backfill again rather than see today's stamp.
             clearFullSyncStamps()
             fullSyncFlight.cancel()
-            todaySteps = 0
-            todayActiveCalories = 0
-            todayBasalCalories = 0
-            derivedBasalCalories = 0
-            todayExerciseMinutes = 0
-            todayStandHours = 0
-            todayDistanceMeters = 0
-            todayFlightsClimbed = 0
-            todaySleepMinutes = 0
-            todayRestingHeartRate = nil
-            todayHeartRateVariabilityMs = nil
+            clearTodayValues()
         } catch {
             print("HealthKit disconnect error: \(error)")
             self.error = "Unable to disconnect Health. Please try again."
         }
+    }
+
+    /// Drop today's readings on sign-out / account switch. Authorization belongs to the
+    /// device rather than the account, so it is left alone — but the numbers on screen
+    /// must not survive into the next session.
+    ///
+    /// Bumping the generation first is what makes that stick: the in-flight reads are
+    /// cancelled, but HealthKit's continuations still resume, so their results are
+    /// discarded on the way out rather than landing after this.
+    func reset() {
+        stateGeneration &+= 1
+        todaySummaryFlight.cancel()
+        authStateFlight.cancel()
+        fullSyncFlight.cancel()
+        clearTodayValues()
+        error = nil
+        syncedCount = nil
+        isSyncing = false
+    }
+
+    private func clearTodayValues() {
+        hasReadData = false
+        UserDefaults.standard.set(false, forKey: Self.hasReadDataKey)
+        todaySteps = 0
+        todayActiveCalories = 0
+        todayBasalCalories = 0
+        derivedBasalCalories = 0
+        todayExerciseMinutes = 0
+        todayStandHours = 0
+        todayDistanceMeters = 0
+        todayFlightsClimbed = 0
+        todaySleepMinutes = 0
+        todayRestingHeartRate = nil
+        todayHeartRateVariabilityMs = nil
     }
 }
 

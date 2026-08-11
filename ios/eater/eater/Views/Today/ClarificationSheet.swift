@@ -7,6 +7,9 @@ struct ClarificationSheet: View {
     /// Resolve the draft with the answers the user changed (empty = accept as-is).
     let onSubmit: ([String: String], String?) -> Void
     let isConfirming: Bool
+    /// Why the last save attempt failed. Rendered here because this sheet covers the
+    /// view that would otherwise show it.
+    var error: String?
 
     @Environment(\.dismiss) private var dismiss
     @State private var answers: [String: String] = [:]
@@ -191,11 +194,14 @@ struct ClarificationSheet: View {
                     Button {
                         if showingCustom.contains(question.id) {
                             showingCustom.remove(question.id)
+                            // Closing "Other" retracts what was typed. Leaving it would
+                            // submit an answer with nothing selected on screen.
+                            answers.removeValue(forKey: question.id)
                         } else {
                             showingCustom.insert(question.id)
-                            if let custom = customInputs[question.id], !custom.isEmpty {
-                                answers[question.id] = custom
-                            }
+                            // Switching to "Other" drops whichever pill was picked; the
+                            // typed text (if any) becomes the answer.
+                            setCustomAnswer(customInputs[question.id], for: question.id)
                         }
                     } label: {
                         Text("Other...")
@@ -219,7 +225,7 @@ struct ClarificationSheet: View {
                                 get: { customInputs[question.id] ?? "" },
                                 set: { newValue in
                                     customInputs[question.id] = newValue
-                                    answers[question.id] = newValue
+                                    setCustomAnswer(newValue, for: question.id)
                                 }
                             ))
                             .textFieldStyle(.roundedBorder)
@@ -370,6 +376,14 @@ struct ClarificationSheet: View {
                     ItemBreakdownView(items: draft.items)
                 }
 
+                if let error {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.error)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                }
+
                 // Resolves the draft: changed answers → refine + save, none → save as-is
                 Button {
                     onSubmit(changedAnswers(), mealType)
@@ -433,11 +447,24 @@ struct ClarificationSheet: View {
         !changedAnswers().isEmpty
     }
 
+    /// Record (or clear) a free-text "Other" answer. Blank text is not an answer — left
+    /// in place it would count as a change and trigger a re-analysis for nothing, so the
+    /// question falls back to its assumed value instead.
+    private func setCustomAnswer(_ text: String?, for questionId: String) {
+        let trimmed = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            answers.removeValue(forKey: questionId)
+        } else {
+            answers[questionId] = trimmed
+        }
+    }
+
     /// Answers the user explicitly changed from the assumed defaults. An empty result
     /// means "accept as-is", which the service routes to the draft's confirm endpoint.
     private func changedAnswers() -> [String: String] {
         answers.filter { key, value in
-            draft.questions.first(where: { $0.id == key })?.assumed != value
+            !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && draft.questions.first(where: { $0.id == key })?.assumed != value
         }
     }
 }

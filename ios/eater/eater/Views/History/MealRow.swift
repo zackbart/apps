@@ -7,6 +7,9 @@ struct MealRow: View {
     var onApplyEdits: ((Date?, String?) async throws -> Void)?
     var onDelete: (() -> Void)?
     var onLogAgain: (() -> Void)?
+    /// True while this meal's re-log request is open — the row is disabled so a second
+    /// "Log Again" can't create a second copy.
+    var isRelogging: Bool = false
 
     @State private var isExpanded = false
     @State private var showDeleteConfirmation = false
@@ -169,6 +172,8 @@ struct MealRow: View {
         } message: {
             Text("This meal will be permanently removed.")
         }
+        .disabled(isRelogging)
+        .opacity(isRelogging ? 0.6 : 1)
     }
 }
 

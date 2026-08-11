@@ -5,6 +5,9 @@ struct DaySection: View {
     /// When true, omit the day-label header text (e.g. today's card, where a
     /// "TODAY" eyebrow already labels the section). The calorie/macro readout stays.
     var hideDayLabel: Bool = false
+    /// Meals with a re-log request open — those rows are held inert so a second tap
+    /// can't log a second copy.
+    var relogInFlight: Set<String> = []
     /// Apply the edit sheet's changes to a meal: `(mealId, newConsumedAt?, aiPrompt?)`.
     /// Both parts travel together so the service reconciles state once.
     var onApplyMealEdits: ((String, Date?, String?) async throws -> Void)?
@@ -82,7 +85,7 @@ struct DaySection: View {
                                 if let id = meal.id {
                                     onLogAgainMeal?(id)
                                 }
-                            })
+                            }, isRelogging: meal.id.map { relogInFlight.contains($0) } ?? false)
                         }
 
                         if entry.id != group.entries.last?.id {

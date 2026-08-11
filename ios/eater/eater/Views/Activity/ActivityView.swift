@@ -117,7 +117,7 @@ struct SettingsView: View {
             Text("Calorie Budget")
                 .font(.headline)
 
-            if healthKit.isAuthorized {
+            if healthKit.isConnected {
                 HStack(spacing: Spacing.sm) {
                     Image(systemName: "heart.circle.fill")
                         .foregroundStyle(.error)
@@ -379,7 +379,7 @@ struct SettingsView: View {
 
                 Spacer()
 
-                if healthKit.isAuthorized {
+                if healthKit.isConnected {
                     Text("Connected")
                         .font(.caption2)
                         .fontWeight(.semibold)
@@ -390,7 +390,7 @@ struct SettingsView: View {
                 }
             }
 
-            if healthKit.isAuthorized {
+            if healthKit.isConnected {
                 HStack(spacing: Spacing.sm) {
                     Button {
                         Task {

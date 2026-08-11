@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct HistoryView: View {
-    @Environment(AuthService.self) private var auth
     @Environment(MealService.self) private var mealService
     @Environment(BudgetService.self) private var budgetService
     @Environment(NavigationState.self) private var navigationState
@@ -165,23 +164,16 @@ struct HistoryView: View {
         DaySection(
             group: group,
             hideDayLabel: hideDayLabel,
+            relogInFlight: mealService.reloggingMealIds,
             onApplyMealEdits: { mealId, consumedAt, prompt in
-                guard let token = try? await auth.getIDToken() else { return }
-                try await mealService.applyEdits(
-                    mealId: mealId, consumedAt: consumedAt, prompt: prompt, idToken: token
-                )
+                try await mealService.applyEdits(mealId: mealId, consumedAt: consumedAt, prompt: prompt)
             },
             onDeleteMeal: { mealId in
-                Task {
-                    guard let token = try? await auth.getIDToken() else { return }
-                    await mealService.deleteMeal(mealId: mealId, idToken: token)
-                }
+                Task { await mealService.deleteMeal(mealId: mealId) }
             },
             onLogAgainMeal: { mealId in
                 Task {
-                    guard let token = try? await auth.getIDToken() else { return }
-                    let success = await mealService.relogMeal(mealId: mealId, idToken: token)
-                    if success {
+                    if await mealService.relogMeal(mealId: mealId) {
                         navigationState.selectedTab = "today"
                     }
                 }

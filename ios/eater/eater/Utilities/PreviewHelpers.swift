@@ -148,6 +148,7 @@ extension HealthKitService {
     static var preview: HealthKitService {
         let service = HealthKitService()
         service.isAuthorized = true
+        service.hasReadData = true
         service.todaySteps = 8432
         service.todayActiveCalories = 280
         service.todayBasalCalories = 1520

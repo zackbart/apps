@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import Combine
 import FirebaseCore
 import GoogleSignIn
 
@@ -65,12 +67,14 @@ struct eaterApp: App {
                     Task { await onboardingService.loadOnboardingStatus(userId: userId) }
                 } else {
                     // Sign-out: drop every cached row so the next account can't see it.
+                    APIClient.clearCache()
                     onboardingService.reset()
                     mealService.reset()
                     burnService.reset()
                     budgetService.reset()
                     stepsService.reset()
                     macroGoalsService.reset()
+                    healthKitService.reset()
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in
@@ -79,6 +83,13 @@ struct eaterApp: App {
                 } else if newPhase == .background {
                     BackgroundRefreshManager.scheduleRefresh()
                 }
+            }
+            // An app left open across midnight (or moved to another timezone) keeps
+            // drawing yesterday: "today" is derived from the clock, and RefreshGate
+            // suppresses ordinary refreshes for five minutes. Both notifications force
+            // the day-scoped state to be rebuilt.
+            .onReceive(Self.dayChangePublisher) { _ in
+                Task { await handleDayRollover() }
             }
             // One observer over everything the widget draws. Per-value observers missed
             // carbs/fat changes, and the manager itself skips the write when the
@@ -92,6 +103,43 @@ struct eaterApp: App {
         }
     }
 
+    /// Midnight in the device's calendar, plus the system's catch-all for clock and
+    /// timezone jumps. Merged into one stream because the response is identical, and
+    /// built once so a body re-evaluation doesn't churn the subscription.
+    private static let dayChangePublisher: AnyPublisher<Notification, Never> = {
+        let center = NotificationCenter.default
+        return center.publisher(for: .NSCalendarDayChanged)
+            .merge(with: center.publisher(for: UIApplication.significantTimeChangeNotification))
+            .receive(on: RunLoop.main)
+            .eraseToAnyPublisher()
+    }()
+
+    /// The calendar day changed under a running app. Everything keyed on "today" — the
+    /// meal buckets, the budget row, the widget snapshot — is now pointing at yesterday,
+    /// so this bypasses the freshness windows rather than waiting them out.
+    private func handleDayRollover() async {
+        guard let userId = authService.userId else { return }
+
+        async let meals: () = mealService.refreshForDayChange()
+        async let burns: () = burnService.refresh(force: true)
+        async let budgets: () = budgetService.refresh(force: true)
+        async let health: () = healthKitService.fetchTodaySummary()
+        _ = await (meals, burns, budgets, health)
+
+        await budgetService.saveTodayBudget(currentBudget, userId: userId)
+        // The snapshot's own values may be unchanged (a fresh day starts at zero
+        // consumed), so the write is nudged rather than left to `onChange`.
+        WidgetDataManager.update(widgetSnapshot)
+    }
+
+    /// Today's calorie budget: measured Health energy when we have it, else the
+    /// step-derived estimate.
+    private var currentBudget: Int {
+        healthKitService.todayTotalCalories > 0
+            ? healthKitService.todayTotalCalories
+            : stepsService.totalBudget(activityCalories: burnService.todayActivityCalories)
+    }
+
     /// Foreground activation refreshes **today** only.
     ///
     /// The multi-day rollup and body-metric backfill are ~11 HealthKit queries per day
@@ -103,26 +151,16 @@ struct eaterApp: App {
         await healthKitService.fetchTodaySummary()
 
         guard let userId = authService.userId else { return }
-        await budgetService.saveTodayBudget(
-            healthKitService.todayTotalCalories > 0
-                ? healthKitService.todayTotalCalories
-                : stepsService.totalBudget(activityCalories: burnService.todayActivityCalories),
-            userId: userId
-        )
+        await budgetService.saveTodayBudget(currentBudget, userId: userId)
         await healthKitService.syncFullHistoryIfDue(userId: userId, dailyDays: 7, bodyDays: 14)
     }
-
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = .current
-        return f
-    }()
 
     /// Current widget contents. Reading it inside `body` registers observation on every
     /// value it touches, so any one of them changing re-evaluates the snapshot.
     private var widgetSnapshot: WidgetSnapshot {
-        let dateKey = Self.dateFormatter.string(from: Date())
+        // Keyed through DayBoundary so the lookup follows the device timezone instead
+        // of one captured when the formatter was built.
+        let dateKey = DayBoundary.localDateKey(for: Date())
         let goals = macroGoalsService
         return WidgetSnapshot(
             consumed: mealService.todayCalories,
