@@ -1,4 +1,5 @@
 import type { MealItem } from '../types'
+import { parseJson } from './db'
 
 interface FoodRow {
   id: number
@@ -34,7 +35,7 @@ function parseGrams(quantity: string): number | null {
 function matchFood(itemName: string, rows: FoodRow[]): FoodRow | null {
   const item = normalize(itemName)
   const candidates = rows.flatMap((row) => {
-    const aliases = JSON.parse(row.aliases_json) as string[]
+    const aliases = parseJson<string[]>(row.aliases_json, [])
     return [row.name, ...aliases].map((alias) => ({ key: normalize(alias), row }))
   })
   const exact = candidates.find(({ key }) => key === item)

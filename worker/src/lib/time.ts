@@ -50,17 +50,34 @@ export function getDayRange(timezone: string, now = new Date()): { date: string;
   return { date, start: localMidnightToUtc(date, timezone), end: localMidnightToUtc(nextDate, timezone) }
 }
 
-function localMidnightToUtc(date: string, timezone: string): string {
-  const noonUtc = new Date(`${date}T12:00:00.000Z`)
+// Zone offset at a specific instant: local wall clock read as UTC, minus the
+// instant itself.
+function offsetMsAt(instant: number, timezone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,
     hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-  }).formatToParts(noonUtc)
+  }).formatToParts(new Date(instant))
   const value = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value ?? 0)
-  const localAtNoon = value('hour') * 60 + value('minute') + value('second') / 60
-  const offsetMs = (12 * 60 - localAtNoon) * 60_000
-  return new Date(noonUtc.getTime() - 12 * 60 * 60_000 + offsetMs).toISOString()
+  const wallClock = Date.UTC(value('year'), value('month') - 1, value('day'), value('hour') % 24, value('minute'), value('second'))
+  return wallClock - instant
+}
+
+// The offset is re-derived at the candidate instant, not at local noon, so a
+// DST-transition day lands on the right hour. Two passes converge for real
+// zones because midnight and its candidate never straddle two transitions.
+// Where the zone springs forward at midnight (Havana, Santiago) local midnight
+// does not exist: the candidate still reads as the previous day, so the day
+// starts at the first local time that does exist.
+function localMidnightToUtc(date: string, timezone: string): string {
+  const wallClock = Date.parse(`${date}T00:00:00.000Z`)
+  const firstPass = wallClock - offsetMsAt(wallClock, timezone)
+  const candidate = wallClock - offsetMsAt(firstPass, timezone)
+  const skipped = wallClock - (candidate + offsetMsAt(candidate, timezone))
+  return new Date(skipped > 0 ? candidate + skipped : candidate).toISOString()
 }

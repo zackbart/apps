@@ -73,6 +73,15 @@ export function mealStatements(
   return { saved: { id, createdAt, consumedAt, consumedDate }, statements }
 }
 
+// A batch that inserts a meal with a known id fails this way when a
+// concurrent request already saved it, which is how draft resolution stays
+// idempotent instead of minting a second meal.
+export function isUniqueViolation(error: unknown): boolean {
+  const messages = [error, error instanceof Error ? error.cause : undefined]
+    .map((value) => (value instanceof Error ? value.message : typeof value === 'string' ? value : ''))
+  return messages.some((message) => /UNIQUE constraint failed|SQLITE_CONSTRAINT/i.test(message))
+}
+
 export async function saveMeal(
   db: D1Database,
   userId: string,

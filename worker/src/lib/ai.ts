@@ -5,7 +5,7 @@ import { groundItems, nutritionReference } from './nutrition'
 const questionSchema = z.object({
   id: z.string().min(1),
   question: z.string().min(1),
-  options: z.array(z.string()).min(2).max(4),
+  options: z.array(z.string().min(1)).min(2).max(4),
   assumed: z.string(),
   item_index: z.number().int().nonnegative(),
 })
@@ -26,24 +26,28 @@ const analysisSchema = z.object({
   user_provided_values: z.boolean(),
 })
 
+// Mirrors analysisSchema above: the wire contract and the validator must
+// agree, or the model is free to return output that fails validation.
 const jsonSchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    name: { type: 'string' },
+    name: { type: 'string', minLength: 1 },
     items: {
       type: 'array',
+      minItems: 1,
+      maxItems: 30,
       items: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          name: { type: 'string' },
-          quantity: { type: 'string' },
-          calories: { type: 'number' },
-          protein_g: { type: 'number' },
-          carbs_g: { type: 'number' },
-          fat_g: { type: 'number' },
-          fiber_g: { type: 'number' },
+          name: { type: 'string', minLength: 1 },
+          quantity: { type: 'string', minLength: 1 },
+          calories: { type: 'number', minimum: 0, maximum: 5000 },
+          protein_g: { type: 'number', minimum: 0, maximum: 1000 },
+          carbs_g: { type: 'number', minimum: 0, maximum: 1000 },
+          fat_g: { type: 'number', minimum: 0, maximum: 1000 },
+          fiber_g: { type: 'number', minimum: 0, maximum: 500 },
         },
         required: ['name', 'quantity', 'calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g'],
       },
@@ -51,13 +55,14 @@ const jsonSchema = {
     confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
     questions: {
       type: 'array',
+      maxItems: 3,
       items: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'string' },
-          question: { type: 'string' },
-          options: { type: 'array', items: { type: 'string' } },
+          id: { type: 'string', minLength: 1 },
+          question: { type: 'string', minLength: 1 },
+          options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', minLength: 1 } },
           assumed: { type: 'string' },
           item_index: { type: 'integer', minimum: 0 },
         },
@@ -68,6 +73,18 @@ const jsonSchema = {
   },
   required: ['name', 'items', 'confidence', 'questions', 'user_provided_values'],
 } as const
+
+// The model call, its JSON, and its shape are one failure domain: a bad
+// response is an upstream problem (502), not an unexplained 500.
+export class AnalysisError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause))
+    this.name = 'AnalysisError'
+    this.cause = cause
+  }
+}
+
+export const ANALYSIS_ERROR_MESSAGE = 'The analysis service had trouble with this meal. Please try again.'
 
 function systemPrompt(reference: string, final: boolean): string {
   return `You estimate calories and macronutrients for a warm, low-friction food tracker. Identify each visible or described component and estimate its cooked gram weight. Include grams in every quantity string. Count cooking oil, butter, dressing, cheese, and sauces as separate items when likely. Treat readable nutrition labels and values stated by the user as authoritative and set user_provided_values=true.
@@ -154,10 +171,15 @@ export async function analyzeMeal(
   const ai = env.AI as unknown as {
     run(model: string, input: unknown, options: unknown): Promise<unknown>
   }
-  const result = await ai.run(model, request, {
-    gateway: { id: 'default', skipCache: true, collectLog: false },
-  })
-  const parsed = analysisSchema.parse(JSON.parse(outputText(result)))
+  let parsed: z.infer<typeof analysisSchema>
+  try {
+    const result = await ai.run(model, request, {
+      gateway: { id: 'default', skipCache: true, collectLog: false },
+    })
+    parsed = analysisSchema.parse(JSON.parse(outputText(result)))
+  } catch (error) {
+    throw new AnalysisError(error)
+  }
   // The snake_case boundary ends here: convert the model's output to the
   // canonical camelCase shape immediately after validation.
   const rounded = parsed.items.map((item): MealItem => ({
@@ -172,7 +194,11 @@ export async function analyzeMeal(
   const items = await groundItems(env.DB, rounded, parsed.user_provided_values)
   const totals = totalsFor(items)
   const atwater = totals.proteinG * 4 + totals.carbsG * 4 + totals.fatG * 9 - totals.fiberG * 2
-  const inconsistent = totals.calories > 0 && atwater - totals.calories > totals.calories * 0.15
+  // Macro/calorie disagreement in either direction means the estimate is
+  // shaky. With no calories at all, material macros are the disagreement.
+  const inconsistent = totals.calories > 0
+    ? Math.abs(atwater - totals.calories) > totals.calories * 0.15
+    : atwater > 50
   return {
     model,
     analysis: {

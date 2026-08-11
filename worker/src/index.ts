@@ -3,6 +3,7 @@ import { cors } from 'hono/cors'
 import { secureHeaders } from 'hono/secure-headers'
 import { bodyLimit } from 'hono/body-limit'
 import { authMiddleware } from './lib/auth'
+import { ANALYSIS_ERROR_MESSAGE, AnalysisError } from './lib/ai'
 import type { AppBindings } from './types'
 import meals from './routes/meals'
 import account from './routes/account'
@@ -35,12 +36,12 @@ app.use('*', (c, next) => c.req.path.startsWith('/webhooks/photon') ? next() : a
 app.route('/meals', meals)
 app.route('/', account)
 app.route('/', health)
-app.post('/api/analyze-meal', (c) => meals.fetch(new Request(new URL('/analyze', c.req.url), c.req.raw), c.env, c.executionCtx))
-app.post('/api/confirm-meal', (c) => meals.fetch(new Request(new URL('/confirm', c.req.url), c.req.raw), c.env, c.executionCtx))
 
 app.notFound((c) => c.json({ error: 'Not found' },404))
 app.onError((error,c) => {
   console.error(JSON.stringify({ event:'request_error',requestId:c.get('requestId'),message:error.message,stack:error.stack }))
+  // An unusable model response is an upstream failure, not an app bug.
+  if (error instanceof AnalysisError) return c.json({ error: ANALYSIS_ERROR_MESSAGE },502)
   return c.json({ error: 'Something went wrong. Please try again.' },500)
 })
 

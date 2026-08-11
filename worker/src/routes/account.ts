@@ -4,8 +4,17 @@ import { computeBudget, stepsToCalories } from '../lib/calories'
 import { getDayRange, getLogicalDate, resolveTimezone, validTimezone } from '../lib/time'
 import { parseJson } from '../lib/db'
 import { jsonWithETag } from '../lib/etag'
+import { INVALID_JSON, jsonBody, parseLimit } from '../lib/http'
 
 const routes = new Hono<AppBindings>()
+
+// The only client-writable settings keys. Anything else stays out of
+// data_json, which is otherwise an unbounded write surface.
+const ALLOWED_SETTINGS = new Set([
+  'dailySteps','dailyStepCalories','budgetSource','macroGoalMode','proteinGoalG','carbsGoalG','fatGoalG',
+  'proteinRatio','carbsRatio','fatRatio','timezone','displayName','hasSeenOnboarding','age','biologicalSex','heightCm',
+  'latestBodyFatPct','latestLeanMassKg','latestWeightKg','bodyMetricsUpdatedAt','healthKitAuthorized','healthKitLastSyncAt',
+])
 
 function normalizeMacroGoalMode(value: unknown, fallback: string | null = null): string | null {
   if (value === 'ratio' || value === 'ratios') return 'ratios'
@@ -13,11 +22,23 @@ function normalizeMacroGoalMode(value: unknown, fallback: string | null = null):
   return fallback
 }
 
+function allowedOnly(current: Record<string, unknown>, body: Record<string, unknown>): Record<string, unknown> {
+  const merged = { ...current }
+  for (const [key, value] of Object.entries(body)) if (ALLOWED_SETTINGS.has(key)) merged[key] = value
+  return merged
+}
+
+// display_name lives on users, not user_settings, and a user may have no
+// settings row yet — so the read starts from users and joins settings in.
 async function settings(db: D1Database, userId: string): Promise<Record<string, unknown> | null> {
-  const row = await db.prepare('SELECT * FROM user_settings WHERE user_id = ?').bind(userId).first<Record<string, unknown>>()
+  const row = await db.prepare(
+    'SELECT user_settings.*, users.display_name FROM users LEFT JOIN user_settings ON user_settings.user_id = users.id WHERE users.id = ?',
+  ).bind(userId).first<Record<string, unknown>>()
   if (!row) return null
+  const data = parseJson<Record<string, unknown>>(row.data_json, {})
   return {
-    ...parseJson<Record<string, unknown>>(row.data_json, {}),
+    ...data,
+    displayName: row.display_name ?? data.displayName ?? null,
     dailySteps: row.daily_steps,
     dailyStepCalories: row.daily_step_calories,
     budgetSource: row.budget_source,
@@ -52,7 +73,8 @@ routes.get('/profile', async (c) => {
 })
 
 routes.post('/profile', async (c) => {
-  const body = (await c.req.json()) as Record<string, unknown>
+  const body = await jsonBody(c)
+  if (!body) return c.json({ error: INVALID_JSON }, 400)
   const userId = c.get('user').uid
   const now = new Date().toISOString()
   if (typeof body.displayName === 'string') {
@@ -62,7 +84,7 @@ routes.post('/profile', async (c) => {
   const goals = body.macroGoals && typeof body.macroGoals === 'object' ? (body.macroGoals as Record<string, unknown>) : {}
   const number = (value: unknown, fallback: number | null, max: number): number | null =>
     typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(max, Math.round(value))) : fallback
-  const data = { ...current, ...body, macroGoals: undefined }
+  const data = { ...allowedOnly(current, body), macroGoals: undefined }
   await c.env.DB.prepare(
     `INSERT INTO user_settings
       (user_id, daily_steps, daily_step_calories, budget_source, macro_goal_mode, protein_goal_g, carbs_goal_g, fat_goal_g, protein_ratio, carbs_ratio, fat_ratio, updated_at, data_json)
@@ -106,7 +128,8 @@ routes.get('/settings/steps', async (c) => {
 })
 
 routes.post('/settings/steps', async (c) => {
-  const body = (await c.req.json()) as { steps?: unknown }
+  const body = await jsonBody(c)
+  if (!body) return c.json({ error: INVALID_JSON }, 400)
   if (typeof body.steps !== 'number' || !Number.isFinite(body.steps) || body.steps < 0 || body.steps > 200_000) {
     return c.json({ error: 'Steps must be between 0 and 200000' }, 400)
   }
@@ -127,18 +150,20 @@ routes.get('/settings', async (c) => {
 })
 
 routes.patch('/settings', async (c) => {
-  const body = (await c.req.json()) as Record<string, unknown>
+  const body = await jsonBody(c)
+  if (!body) return c.json({ error: INVALID_JSON }, 400)
   const userId = c.get('user').uid
   const current = (await settings(c.env.DB, userId)) ?? {}
-  const allowed = new Set([
-    'dailySteps','dailyStepCalories','budgetSource','macroGoalMode','proteinGoalG','carbsGoalG','fatGoalG',
-    'proteinRatio','carbsRatio','fatRatio','timezone','displayName','hasSeenOnboarding','age','biologicalSex','heightCm',
-    'latestBodyFatPct','latestLeanMassKg','latestWeightKg','bodyMetricsUpdatedAt','healthKitAuthorized','healthKitLastSyncAt',
-  ])
-  const merged = { ...current }
-  for (const [key, value] of Object.entries(body)) if (allowed.has(key)) merged[key] = value
+  const merged = allowedOnly(current, body)
   merged.macroGoalMode = normalizeMacroGoalMode(merged.macroGoalMode)
-  merged.timezone = validTimezone(typeof merged.timezone === 'string' ? merged.timezone : null)
+  // A bad timezone is a client error, not a reason to drop the stored one.
+  if (body.timezone !== undefined) {
+    const timezone = validTimezone(typeof body.timezone === 'string' ? body.timezone : null)
+    if (!timezone) return c.json({ error: 'timezone must be a valid IANA timezone' }, 400)
+    merged.timezone = timezone
+  } else {
+    merged.timezone = validTimezone(typeof current.timezone === 'string' ? current.timezone : null)
+  }
   const nullableNumber = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null
   await c.env.DB.prepare(
     `INSERT INTO user_settings (user_id,daily_steps,daily_step_calories,budget_source,macro_goal_mode,protein_goal_g,carbs_goal_g,fat_goal_g,protein_ratio,carbs_ratio,fat_ratio,timezone,updated_at,data_json)
@@ -154,21 +179,32 @@ routes.patch('/settings', async (c) => {
   return c.json(merged)
 })
 
+// Budgets are looked up by the dates actually returned; an independent
+// ORDER BY date DESC LIMIT could miss the rows these summaries need.
+async function budgetsFor(db: D1Database, userId: string, dates: string[]): Promise<Map<string, number>> {
+  const budgets = new Map<string, number>()
+  for (let offset = 0; offset < dates.length; offset += 80) {
+    const chunk = dates.slice(offset, offset + 80)
+    const rows = await db
+      .prepare(`SELECT date, budget FROM daily_budgets WHERE user_id = ? AND date IN (${chunk.map(() => '?').join(',')})`)
+      .bind(userId, ...chunk)
+      .all<{ date: string; budget: number }>()
+    for (const row of rows.results) budgets.set(row.date, row.budget)
+  }
+  return budgets
+}
+
 // Day totals are aggregated from meals on read; budgets merge in from
 // daily_budgets. There is no rollup table to drift.
 routes.get('/daily-summaries', async (c) => {
-  const limit = Math.min(5000, Math.max(1, Number(c.req.query('limit') ?? 30)))
+  const limit = parseLimit(c.req.query('limit'), 30)
   const userId = c.get('user').uid
-  const [rows, budgets] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT consumed_date date, SUM(calories) calories, SUM(protein_g) protein_g, SUM(carbs_g) carbs_g,
-        SUM(fat_g) fat_g, SUM(fiber_g) fiber_g, COUNT(*) meal_count, MAX(COALESCE(updated_at, created_at)) updated_at
-       FROM meals WHERE user_id = ? GROUP BY consumed_date ORDER BY consumed_date DESC LIMIT ?`,
-    ).bind(userId, limit).all<Record<string, unknown>>(),
-    c.env.DB.prepare('SELECT date, budget FROM daily_budgets WHERE user_id = ? ORDER BY date DESC LIMIT ?')
-      .bind(userId, limit).all<{ date: string; budget: number }>(),
-  ])
-  const budgetMap = new Map(budgets.results.map((row) => [row.date, row.budget]))
+  const rows = await c.env.DB.prepare(
+    `SELECT consumed_date date, SUM(calories) calories, SUM(protein_g) protein_g, SUM(carbs_g) carbs_g,
+      SUM(fat_g) fat_g, SUM(fiber_g) fiber_g, COUNT(*) meal_count, MAX(COALESCE(updated_at, created_at)) updated_at
+     FROM meals WHERE user_id = ? GROUP BY consumed_date ORDER BY consumed_date DESC LIMIT ?`,
+  ).bind(userId, limit).all<Record<string, unknown>>()
+  const budgetMap = await budgetsFor(c.env.DB, userId, rows.results.map((row) => String(row.date)))
   return jsonWithETag(c, rows.results.map((row) => ({
     id: `${userId}_${row.date}`, userId, date: row.date,
     calories: row.calories, proteinG: row.protein_g, carbsG: row.carbs_g, fatG: row.fat_g, fiberG: row.fiber_g,
@@ -196,7 +232,7 @@ routes.get('/budget/today', async (c) => {
 })
 
 routes.get('/budgets', async (c) => {
-  const limit = Math.min(5000, Math.max(1, Number(c.req.query('limit') ?? 120)))
+  const limit = parseLimit(c.req.query('limit'), 120)
   const rows = await c.env.DB.prepare('SELECT date,budget FROM daily_budgets WHERE user_id=? ORDER BY date DESC LIMIT ?')
     .bind(c.get('user').uid, limit).all<{ date: string; budget: number }>()
   return jsonWithETag(c, rows.results)

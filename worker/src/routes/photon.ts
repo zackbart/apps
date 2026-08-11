@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { analyzeMeal } from '../lib/ai'
+import { ANALYSIS_ERROR_MESSAGE, AnalysisError, analyzeMeal } from '../lib/ai'
 import { resolveTimezone } from '../lib/time'
 import type { AppBindings, Confidence } from '../types'
 import { saveMeal } from '../lib/meals'
@@ -152,6 +152,7 @@ export async function photonAttachment(c: Context<AppBindings>) {
     await c.env.DB.prepare(
       'UPDATE inbound_messages SET status=?,processed_at=?,error=? WHERE id=?',
     ).bind('failed', new Date().toISOString(), message, parsed.data.messageId).run()
+    if (error instanceof AnalysisError) return c.json({ error: ANALYSIS_ERROR_MESSAGE }, 502)
     return c.json({ error: 'The meal photo could not be analyzed' }, 500)
   }
 }

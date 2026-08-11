@@ -1,34 +1,16 @@
 import { Hono } from 'hono'
+import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AppBindings, Confidence, MealAnalysis, MealItem } from '../types'
 import { analyzeMeal, totalsFor } from '../lib/ai'
 import { getLogicalDate, resolveTimezone } from '../lib/time'
 import { mealItemRow, mealRow } from '../lib/db'
-import { createDraft, deleteDraftStatement, getDraft, mealStatements, saveMeal } from '../lib/meals'
+import { createDraft, deleteDraftStatement, getDraft, isUniqueViolation, mealStatements, saveMeal } from '../lib/meals'
 import { jsonWithETag } from '../lib/etag'
+import { INVALID_JSON, jsonBody, parseLimit } from '../lib/http'
 
 const routes = new Hono<AppBindings>()
 const mealTypeSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']).nullable().optional()
-const clientItemSchema = z.object({
-  name: z.string(),
-  quantity: z.string(),
-  calories: z.number().nonnegative(),
-  proteinG: z.number().nonnegative(),
-  carbsG: z.number().nonnegative(),
-  fatG: z.number().nonnegative(),
-  fiberG: z.number().nonnegative().optional().default(0),
-})
-const clientAnalysisSchema = z.object({
-  name: z.string(),
-  items: z.array(clientItemSchema),
-  calories: z.number().nonnegative(),
-  proteinG: z.number().nonnegative(),
-  carbsG: z.number().nonnegative(),
-  fatG: z.number().nonnegative(),
-  fiberG: z.number().nonnegative().optional().default(0),
-  confidence: z.enum(['low', 'medium', 'high']),
-  questions: z.array(z.unknown()).optional().default([]),
-})
 
 // Accepts any parseable timestamp and normalizes to a UTC ISO string.
 function parseInstant(value: unknown): string | null {
@@ -56,7 +38,9 @@ type IntakeInput = {
   mealType: string | null
 }
 
-function parseIntake(body: Record<string, unknown>): IntakeInput | { error: string } {
+function parseIntake(raw: unknown): IntakeInput | { error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: INVALID_JSON }
+  const body = raw as Record<string, unknown>
   const description = typeof body.description === 'string' ? body.description.trim() : ''
   const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64 : undefined
   if (!imageBase64 && !description) return { error: 'Provide an image or a description' }
@@ -83,8 +67,55 @@ function parseIntake(body: Record<string, unknown>): IntakeInput | { error: stri
 // Any channel (app, SMS, MCP) drives this with an opaque draft id — the
 // server holds the analysis state.
 
+// A resolved draft becomes a meal under the draft's own id, so the draft id
+// stays a stable handle on the result: any repeat of the same resolve can
+// answer with the meal that already exists.
+async function savedMealResponse(
+  c: Context<AppBindings>,
+  userId: string,
+  mealId: string,
+): Promise<Record<string, unknown> | null> {
+  const row = await c.env.DB.prepare('SELECT * FROM meals WHERE id = ? AND user_id = ?')
+    .bind(mealId, userId).first<Record<string, unknown>>()
+  if (!row) return null
+  const items = (await loadItems(c.env.DB, [mealId])).get(mealId) ?? []
+  return {
+    status: 'saved', name: row.name, items,
+    calories: row.calories, proteinG: row.protein_g, carbsG: row.carbs_g, fatG: row.fat_g, fiberG: row.fiber_g,
+    confidence: row.confidence, questions: [], mealType: row.meal_type,
+    id: row.id, createdAt: row.created_at, consumedAt: row.consumed_at, consumedDate: row.consumed_date,
+  }
+}
+
+// Resolving a draft is check-then-write, so two concurrent resolves could
+// mint two meals. The loser's insert hits the meals primary key, the batch
+// rolls back, and the winner's meal is returned instead.
+async function resolveDraft(
+  c: Context<AppBindings>,
+  userId: string,
+  draftId: string,
+  statements: D1PreparedStatement[],
+): Promise<Record<string, unknown> | null> {
+  try {
+    await c.env.DB.batch([...statements, deleteDraftStatement(c.env.DB, userId, draftId)])
+    return null
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error
+    const existing = await savedMealResponse(c, userId, draftId)
+    if (!existing) throw error
+    return existing
+  }
+}
+
+// The draft is gone: either it never existed, or an earlier resolve saved it
+// and the client never saw the response. A retry gets the meal, not a 404.
+async function missingDraft(c: Context<AppBindings>, userId: string, draftId: string) {
+  const existing = await savedMealResponse(c, userId, draftId)
+  return existing ? c.json(existing) : c.json({ error: 'Draft not found' }, 404)
+}
+
 routes.post('/drafts', async (c) => {
-  const intake = parseIntake((await c.req.json()) as Record<string, unknown>)
+  const intake = parseIntake(await jsonBody(c))
   if ('error' in intake) return c.json({ error: intake.error }, 400)
   const userId = c.get('user').uid
   const timezone = await resolveTimezone(c.env.DB, userId, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE)
@@ -120,12 +151,13 @@ routes.post('/drafts', async (c) => {
 })
 
 routes.post('/drafts/:id/answers', async (c) => {
-  const body = (await c.req.json()) as Record<string, unknown>
+  const body = await jsonBody(c)
+  if (!body) return c.json({ error: INVALID_JSON }, 400)
   const answers = body.answers && typeof body.answers === 'object' ? (body.answers as Record<string, string>) : {}
   if (Object.keys(answers).length === 0) return c.json({ error: 'Provide answers' }, 400)
   const userId = c.get('user').uid
   const draft = await getDraft(c.env.DB, userId, c.req.param('id'))
-  if (!draft) return c.json({ error: 'Draft not found' }, 404)
+  if (!draft) return missingDraft(c, userId, c.req.param('id'))
 
   const refined = await analyzeMeal(c.env, {
     ...(typeof body.imageBase64 === 'string' ? { imageBase64: body.imageBase64 } : {}),
@@ -143,15 +175,17 @@ routes.post('/drafts/:id/answers', async (c) => {
     mealType: draft.mealType,
     consumedAt: draft.consumedAt,
     consumedDate: draft.consumedDate,
+    id: draft.id,
   }, timezone)
-  await c.env.DB.batch([...statements, deleteDraftStatement(c.env.DB, userId, draft.id)])
+  const existing = await resolveDraft(c, userId, draft.id, statements)
+  if (existing) return c.json(existing)
   return c.json({ status: 'saved', ...analysisBody(refined.analysis), questions: [], mealType: draft.mealType, ...saved })
 })
 
 routes.post('/drafts/:id/confirm', async (c) => {
   const userId = c.get('user').uid
   const draft = await getDraft(c.env.DB, userId, c.req.param('id'))
-  if (!draft) return c.json({ error: 'Draft not found' }, 404)
+  if (!draft) return missingDraft(c, userId, c.req.param('id'))
   const timezone = await resolveTimezone(c.env.DB, userId, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE)
   const { saved, statements } = mealStatements(c.env.DB, userId, {
     name: draft.analysis.name,
@@ -161,8 +195,10 @@ routes.post('/drafts/:id/confirm', async (c) => {
     mealType: draft.mealType,
     consumedAt: draft.consumedAt,
     consumedDate: draft.consumedDate,
+    id: draft.id,
   }, timezone)
-  await c.env.DB.batch([...statements, deleteDraftStatement(c.env.DB, userId, draft.id)])
+  const existing = await resolveDraft(c, userId, draft.id, statements)
+  if (existing) return c.json(existing)
   return c.json({ status: 'saved', ...analysisBody(draft.analysis), questions: [], mealType: draft.mealType, ...saved })
 })
 
@@ -185,7 +221,8 @@ routes.delete('/drafts/:id', async (c) => {
 // ---- Prompt edit: refine a saved meal with a free-text instruction ---------
 
 routes.post('/:id/edit', async (c) => {
-  const body = (await c.req.json()) as { prompt?: unknown }
+  const body = await jsonBody(c)
+  if (!body) return c.json({ error: INVALID_JSON }, 400)
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
   if (!prompt) return c.json({ error: 'Provide an edit prompt' }, 400)
   if (prompt.length > 1000) return c.json({ error: 'Edit prompt is too long' }, 400)
@@ -255,7 +292,7 @@ async function loadItems(db: D1Database, mealIds: string[]): Promise<Map<string,
 }
 
 routes.get('/', async (c) => {
-  const limit = Math.min(5000, Math.max(1, Number(c.req.query('limit') ?? 100)))
+  const limit = parseLimit(c.req.query('limit'), 100)
   const rows = await c.env.DB.prepare('SELECT * FROM meals WHERE user_id = ? ORDER BY consumed_at DESC LIMIT ?')
     .bind(c.get('user').uid, limit)
     .all<Record<string, unknown>>()
@@ -283,7 +320,8 @@ routes.get('/today', async (c) => {
 })
 
 routes.patch('/:id', async (c) => {
-  const body = (await c.req.json()) as Record<string, unknown>
+  const body = await jsonBody(c)
+  if (!body) return c.json({ error: INVALID_JSON }, 400)
   const userId = c.get('user').uid
   const mealId = c.req.param('id')
   const row = await c.env.DB.prepare('SELECT * FROM meals WHERE id = ? AND user_id = ?').bind(mealId, userId).first<Record<string, unknown>>()
@@ -342,90 +380,6 @@ routes.post('/relog/:id', async (c) => {
     }, items),
     ...saved,
   })
-})
-
-// ---- Legacy iOS contract: /analyze + /confirm ------------------------------
-// Thin wrappers kept only until the app moves to the draft flow. /confirm
-// still trusts the client-sent analysis; the draft flow removes that.
-
-routes.post('/analyze', async (c) => {
-  const intake = parseIntake((await c.req.json()) as Record<string, unknown>)
-  if ('error' in intake) return c.json({ error: intake.error }, 400)
-  const result = await analyzeMeal(c.env, {
-    ...(intake.imageBase64 ? { imageBase64: intake.imageBase64 } : {}),
-    ...(intake.mimeType ? { mimeType: intake.mimeType } : {}),
-    description: intake.description,
-  })
-  const analysis = result.analysis
-  const response = { ...analysisBody(analysis), saved: false }
-  if (analysis.confidence === 'high' && analysis.questions.length === 0) {
-    const userId = c.get('user').uid
-    const timezone = await resolveTimezone(c.env.DB, userId, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE)
-    const saved = await saveMeal(c.env.DB, userId, {
-      name: analysis.name,
-      description: intake.description || null,
-      items: analysis.items,
-      confidence: analysis.confidence,
-      ...(intake.consumedAt ? { consumedAt: intake.consumedAt } : {}),
-    }, timezone)
-    return c.json({ ...response, ...saved, saved: true })
-  }
-  return c.json(response)
-})
-
-routes.post('/confirm', async (c) => {
-  const body = (await c.req.json()) as Record<string, unknown>
-  const parsed = clientAnalysisSchema.safeParse(body.analysis)
-  if (!parsed.success) return c.json({ error: 'Missing or invalid analysis data' }, 400)
-  const mealType = mealTypeSchema.parse(body.mealType)
-  const answers = body.answers && typeof body.answers === 'object' ? (body.answers as Record<string, string>) : {}
-  const dryRun = body.dryRun === true
-  const description = typeof body.description === 'string' ? body.description : ''
-  const consumedAt = parseInstant(body.consumedAt)
-  if (body.consumedAt !== undefined && !consumedAt) return c.json({ error: 'consumedAt must be a valid timestamp' }, 400)
-  const userId = c.get('user').uid
-
-  if (Object.keys(answers).length === 0) {
-    const response = { ...parsed.data, questions: [], mealType: mealType ?? null, saved: false }
-    if (dryRun) return c.json(response)
-    const items: MealItem[] = parsed.data.items.map((item) => ({
-      name: item.name,
-      quantity: item.quantity,
-      calories: Math.round(item.calories),
-      proteinG: Math.round(item.proteinG),
-      carbsG: Math.round(item.carbsG),
-      fatG: Math.round(item.fatG),
-      fiberG: Math.round(item.fiberG),
-    }))
-    const saved = await saveMeal(c.env.DB, userId, {
-      name: parsed.data.name,
-      description: description || null,
-      items,
-      confidence: parsed.data.confidence,
-      mealType: mealType ?? null,
-      ...(consumedAt ? { consumedAt } : {}),
-    }, await resolveTimezone(c.env.DB, userId, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE))
-    return c.json({ ...response, ...saved, saved: true })
-  }
-
-  const refined = await analyzeMeal(c.env, {
-    ...(typeof body.imageBase64 === 'string' ? { imageBase64: body.imageBase64 } : {}),
-    ...(typeof body.mimeType === 'string' ? { mimeType: body.mimeType } : {}),
-    description,
-    prior: parsed.data,
-    answers,
-  })
-  const response = { ...analysisBody(refined.analysis), questions: [], mealType: mealType ?? null, saved: false }
-  if (dryRun) return c.json(response)
-  const saved = await saveMeal(c.env.DB, userId, {
-    name: refined.analysis.name,
-    description: description || null,
-    items: refined.analysis.items,
-    confidence: refined.analysis.confidence,
-    mealType: mealType ?? null,
-    ...(consumedAt ? { consumedAt } : {}),
-  }, await resolveTimezone(c.env.DB, userId, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE))
-  return c.json({ ...response, ...saved, saved: true })
 })
 
 export default routes
