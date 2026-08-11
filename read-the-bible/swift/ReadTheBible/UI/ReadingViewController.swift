@@ -2,9 +2,11 @@ import UIKit
 
 final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     // The scroll rules are the web's, to the pixel (src/client/chrome.ts): the
-    // chrome only leaves after the reader has really committed to going down,
-    // it always comes back near the top, jitter is ignored, and the last screen
-    // keeps the dock because the room is already being held for it.
+    // dock only leaves after the reader has really committed to going down, it
+    // always comes back near the top, jitter is ignored, and the last screen
+    // keeps the dock because the room is already being held for it. The header
+    // does not travel — paper has to stay under the island — so the rules now
+    // decide the dock alone.
     private static let hideAfter: CGFloat = 140
     private static let alwaysShowAbove: CGFloat = 80
     private static let jitter: CGFloat = 6
@@ -58,6 +60,8 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private var payload: ReadingsPayload?
     private var profile: BootstrapProfile?
     private var chapterIndex = 0
+    /// Set by the last `renderChapter` when it put different words on the page.
+    private var scriptureChanged = false
     private var renderedDate: String?
     /// What is on the screen. A network answer that matches it is not redrawn,
     /// so the reader's place survives a refresh that changed nothing.
@@ -68,7 +72,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private var loadTask: Task<Void, Never>?
     private var finishRequestID: String?
     private var lastScrollY: CGFloat = 0
-    private var chromeHidden = false
+    /// What the scroll asks for, before the end-of-page reveal has its say;
+    /// `dockHidden` is what the dock was actually left in.
+    private var dockRetracted = false
     private var dockHidden = false
     private var dockAvailable = false
     private var audioMode = false
@@ -317,8 +323,8 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             renderedDate = nil
         }
         if renderedBootstrap == nil {
-            reference.text = "Today’s reading"
-            chapterMeta.text = "Loading today’s reading…"
+            reference.setText("Today’s reading")
+            chapterMeta.setText("Loading today’s reading…")
             scripture.text = nil
             listen.isEnabled = false
         }
@@ -340,7 +346,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             } catch {
                 if error is CancellationError { return }
                 guard self.renderedBootstrap == nil else { return }
-                self.chapterMeta.text = "Today’s reading could not be loaded. Check your connection and try again."
+                self.chapterMeta.setText("Today’s reading could not be loaded. Check your connection and try again.")
             }
         }
     }
@@ -384,21 +390,23 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         renderedDate = payload.date
         self.payload = payload
         chapterIndex = min(max(0, chapterIndex), max(0, payload.readings.count - 1))
-        dateLabel.text = payload.dateLabel.uppercased()
+        dateLabel.setText(payload.dateLabel.uppercased())
         let canPlace = payload.plan != nil && (payload.plan?.controls?.shiftDays ?? true)
         placeControl.isEnabled = canPlace
         dateChevron.isHidden = !canPlace
         placeControl.accessibilityLabel = canPlace ? "Today, \(payload.dateLabel). Change the day." : "Today, \(payload.dateLabel)"
+        let wasFraction = planFraction
         if let plan = payload.plan {
-            planName.text = plan.name
-            planPlace.text = plan.kind == "finite" ? "Day \(plan.day) · \(plan.totalDays ?? plan.day)" : "Day \(plan.day) · cycling"
+            planName.setText(plan.name)
+            planPlace.setText(plan.kind == "finite" ? "Day \(plan.day) · \(plan.totalDays ?? plan.day)" : "Day \(plan.day) · cycling")
             planFraction = plan.kind == "finite" ? min(1, CGFloat(plan.day) / CGFloat(max(1, plan.totalDays ?? plan.day))) : 0
         } else {
-            planName.text = "Reading plan"
-            planPlace.text = nil
+            planName.setText("Reading plan")
+            planPlace.setText(nil)
             planFraction = 0
         }
-        updateLedger()
+        // A day gained is a day the ledger walks, not one it jumps.
+        updateLedger(animated: wasFraction != planFraction && wasFraction > 0)
         if payload.readings.isEmpty {
             exitAudio(animated: false)
             renderEmpty(payload)
@@ -419,37 +427,50 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         } else {
             paintChrome()
         }
+        settleReading()
     }
 
-    private func updateLedger() {
-        ledgerFillWidth.constant = max(0, view.bounds.width - 44) * planFraction
+    private func updateLedger(animated: Bool = false) {
+        let width = max(0, view.bounds.width - 44) * planFraction
+        guard ledgerFillWidth.constant != width else { return }
+        ledgerFillWidth.constant = width
+        guard animated, Theme.motion, view.window != nil else { return }
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+            self.ledgerRule.layoutIfNeeded()
+        }
     }
 
     private func renderChapter() {
         guard let payload, payload.readings.indices.contains(chapterIndex) else {
-            reference.text = payload?.finale == nil ? "Choose a reading plan" : "Plan complete"
-            chapterMeta.text = "Open About to choose what you’ll read next."
+            reference.setText(payload?.finale == nil ? "Choose a reading plan" : "Plan complete")
+            chapterMeta.setText("Open About to choose what you’ll read next.")
+            scriptureChanged = scripture.attributedText?.length ?? 0 > 0
             scripture.text = nil
             setDockAvailable(false)
             return
         }
         let chapter = payload.readings[chapterIndex]
-        reference.text = chapter.reference
+        reference.setText(chapter.reference)
         let track = chapter.trackName ?? chapter.listName
-        chapterMeta.text = "Chapter \(chapterIndex + 1) of \(payload.readings.count) · \(track) · \(payload.translation.name)"
-        scripture.attributedText = attributedVerses(chapter.verses)
+        chapterMeta.setText("Chapter \(chapterIndex + 1) of \(payload.readings.count) · \(track) · \(payload.translation.name)")
+        // Whether the words themselves moved, or the same ones are only being
+        // drawn again in another face. The face is a redraw; the words are a
+        // page turn, and only a page turn is worth animating.
+        let verses = attributedVerses(chapter.verses)
+        scriptureChanged = scripture.attributedText?.string != verses.string
+        scripture.attributedText = verses
         let planCredit: String
         if let plan = payload.plan, let attribution = plan.attribution {
             planCredit = "\n\n\(plan.name) · \(attribution)."
         } else { planCredit = "" }
-        colophon.text = "Scripture from the \(payload.translation.name). \(payload.translation.note)\(planCredit)"
+        colophon.setText("Scripture from the \(payload.translation.name). \(payload.translation.note)\(planCredit)")
         dockReference.setAttributedTitle(dockTitle(chapter, at: chapterIndex, of: payload.readings.count), for: .normal)
         dockReference.accessibilityLabel = "\(chapter.reference), chapter \(chapterIndex + 1) of \(payload.readings.count). Choose a chapter."
         previous.isEnabled = chapterIndex > 0
         nextButton.isEnabled = chapterIndex + 1 < payload.readings.count
-        listen.isHidden = chapter.audio == nil
+        listen.setHidden(chapter.audio == nil)
         listen.isEnabled = chapter.audio != nil
-        finishButton.isHidden = !(payload.plan?.isFinalDay == true && chapterIndex == payload.readings.count - 1)
+        finishButton.setHidden(!(payload.plan?.isFinalDay == true && chapterIndex == payload.readings.count - 1))
     }
 
     private func showChapter(_ index: Int) {
@@ -457,6 +478,21 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         renderChapter()
         resetScroll()
         revealChrome()
+        settleReading()
+    }
+
+    /// New words settle onto the page rather than replacing the old ones between
+    /// two frames. Only the body of the reading is faded: the reference and the
+    /// line under it dissolve on their own as they are set, and by the time this
+    /// runs the page is already back at its top.
+    private func settleReading() {
+        guard scriptureChanged else { return }
+        scriptureChanged = false
+        guard Theme.motion, !audioMode, view.window != nil else { scripture.alpha = 1; return }
+        scripture.alpha = 0
+        UIView.animate(withDuration: 0.24, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+            self.scripture.alpha = 1
+        }
     }
 
     private func resetScroll() {
@@ -520,6 +556,15 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         emptyState.insertArrangedSubview(heading, at: min(1, emptyState.arrangedSubviews.count))
         emptyState.insertArrangedSubview(message, at: min(2, emptyState.arrangedSubviews.count))
         emptyState.addArrangedSubview(choose)
+        // The end of a plan arrives where the reading was. It comes up into the
+        // room the reading left rather than being printed into it.
+        guard Theme.motion, view.window != nil else { emptyState.alpha = 1; emptyState.transform = .identity; return }
+        emptyState.alpha = 0
+        emptyState.transform = CGAffineTransform(translationX: 0, y: 8)
+        UIView.animate(withDuration: 0.32, delay: 0.04, options: [.beginFromCurrentState, .curveEaseOut]) {
+            self.emptyState.alpha = 1
+            self.emptyState.transform = .identity
+        }
     }
 
     /// One paragraph style, on every run, with the line height nailed to the
@@ -638,13 +683,13 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         audioPlayerView.configure(readings: readings, startingAt: chapterIndex)
         AudioPlayer.shared.play(readings, startingAt: chapterIndex)
         setDock(hidden: true)
-        (parent as? AppContainerViewController)?.setChrome(hidden: false, scrolled: false)
+        (parent as? AppContainerViewController)?.setChrome(scrolled: false)
         (parent as? AppContainerViewController)?.setReadingProgress(0)
         // Listening is a screen, not a document: nothing to bounce, nothing to
         // scroll, and no chrome to take away by dragging it.
         scroll.alwaysBounceVertical = false
         scroll.contentInset.bottom = 0
-        chromeHidden = false
+        dockRetracted = false
         let swap = {
             self.readingContent.isHidden = true
             self.readingHeaderViews.forEach { $0.isHidden = true }
@@ -764,7 +809,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     @objc private func finishPlan() {
         guard let payload, let plan = payload.plan else { return }
         finishButton.isEnabled = false
-        finishButton.configuration?.title = "Finishing…"
+        finishButton.setConfiguredTitle("Finishing…")
         let requestID = finishRequestID ?? UUID().uuidString.lowercased()
         finishRequestID = requestID
         Task { @MainActor in
@@ -775,7 +820,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             } catch {
                 self.showError(error)
                 self.finishButton.isEnabled = true
-                self.finishButton.configuration?.title = "Finish this plan"
+                self.finishButton.setConfiguredTitle("Finish this plan")
                 if case APIError.conflict = error { self.reload() }
             }
         }
@@ -807,14 +852,14 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         // The listening screen is not a document being read through.
         guard !audioMode else { return }
         let y = max(0, scrollView.contentOffset.y + scrollView.adjustedContentInset.top)
-        // One decision per event. The hide rule and the end-of-page reveal used
-        // to be two rules answering the same frame, each starting its own
+        // One decision per event. The retract rule and the end-of-page reveal
+        // used to be two rules answering the same frame, each starting its own
         // animation on the dock in the opposite direction.
-        var hidden = chromeHidden
-        if y > lastScrollY + Self.jitter, y > Self.hideAfter { hidden = true }
-        else if y < lastScrollY - Self.jitter || y < Self.alwaysShowAbove { hidden = false }
+        var retracted = dockRetracted
+        if y > lastScrollY + Self.jitter, y > Self.hideAfter { retracted = true }
+        else if y < lastScrollY - Self.jitter || y < Self.alwaysShowAbove { retracted = false }
         lastScrollY = y
-        chromeHidden = hidden
+        dockRetracted = retracted
         paintChrome()
     }
 
@@ -828,14 +873,14 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         let maximum = max(0, scroll.contentSize.height + scroll.adjustedContentInset.top + scroll.adjustedContentInset.bottom - scroll.bounds.height)
         let container = parent as? AppContainerViewController
         container?.setReadingProgress(maximum > 0 ? y / maximum : 0)
-        setDock(hidden: chromeHidden && maximum - y > Self.endReveal)
-        container?.setChrome(hidden: chromeHidden, scrolled: y > 2)
+        setDock(hidden: dockRetracted && maximum - y > Self.endReveal)
+        container?.setChrome(scrolled: y > 2)
     }
 
     private func revealChrome() {
-        chromeHidden = false
+        dockRetracted = false
         setDock(hidden: false)
-        (parent as? AppContainerViewController)?.setChrome(hidden: false, scrolled: false)
+        (parent as? AppContainerViewController)?.setChrome(scrolled: false)
     }
 
     /// Whether there is a dock to show at all — a day with no readings, or the
@@ -844,13 +889,29 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private func setDockAvailable(_ available: Bool) {
         guard dockAvailable != available else { return }
         dockAvailable = available
-        dock.isHidden = !available
-        guard available else { return }
+        dock.isUserInteractionEnabled = available
+        dock.accessibilityElementsHidden = !available
+        let live = Theme.motion && view.window != nil
+        guard available else {
+            // A day with nothing to turn through takes its dock away quietly.
+            guard live else { dock.isHidden = true; dock.alpha = 1; return }
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .curveEaseIn]) {
+                self.dock.alpha = 0
+            } completion: { _ in
+                guard !self.dockAvailable else { return }
+                self.dock.isHidden = true
+                self.dock.alpha = 1
+            }
+            return
+        }
         dockHidden = false
         dock.transform = .identity
-        dock.alpha = 1
-        dock.isUserInteractionEnabled = true
-        dock.accessibilityElementsHidden = false
+        dock.isHidden = false
+        guard live else { dock.alpha = 1; return }
+        dock.alpha = 0
+        UIView.animate(withDuration: 0.26, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+            self.dock.alpha = 1
+        }
     }
 
     private func setDock(hidden: Bool) {

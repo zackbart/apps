@@ -22,6 +22,9 @@ final class AudioPlayerView: UIView {
     private var duration: Double = 0
     private var dragging = false
     private var pulsing = false
+    /// Which glyph the transport is wearing. A UIImage does not compare, and the
+    /// state arrives many times over a chapter with nothing to change.
+    private var showsPlayGlyph: Bool?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -93,6 +96,7 @@ final class AudioPlayerView: UIView {
         configureTransport(nextButton, size: 22)
         configureTransport(play, size: 31)
         play.setImage(UIImage(systemName: "pause.fill"), for: .normal)
+        showsPlayGlyph = false
         play.accessibilityLabel = "Pause"
         play.backgroundColor = Theme.ink
         play.tintColor = Theme.paper
@@ -162,21 +166,32 @@ final class AudioPlayerView: UIView {
     // The panel is told which chapter is playing, never asked to guess: the
     // index comes from the queue that started it or from the player itself.
     private func show(_ chapter: Reading, at index: Int) {
-        reference.text = chapter.reference
-        count.text = "\(index + 1) OF \(readings.count)"
-        context.text = chapter.trackName ?? chapter.listName
-        credit.text = chapter.audio.map { audio in
+        // The chapter turning under a listener is the one thing on this screen
+        // that changes on its own, so it changes the way words do elsewhere.
+        reference.setText(chapter.reference)
+        count.setText("\(index + 1) OF \(readings.count)")
+        context.setText(chapter.trackName ?? chapter.listName)
+        credit.setText(chapter.audio.map { audio in
             [audio.translationName, audio.reader.map { "Read by \($0)" }].compactMap { $0 }.joined(separator: " · ")
-        }
+        })
         previous.isEnabled = readings[..<max(0, min(index, readings.count))].contains { $0.audio != nil }
         nextButton.isEnabled = readings[min(index + 1, readings.count)...].contains { $0.audio != nil }
     }
 
     private func render(_ state: AudioPlayer.State) {
         let stopped = state == .paused
-        play.setImage(UIImage(systemName: stopped ? "play.fill" : "pause.fill"), for: .normal)
-        play.accessibilityLabel = stopped ? "Play" : "Pause"
+        // The pulse first: stopping it takes every animation off this button,
+        // which would take the glyph's own dissolve with it.
         if state == .buffering { startPulse() } else { stopPulse() }
+        guard showsPlayGlyph != stopped else { return }
+        showsPlayGlyph = stopped
+        let apply = { self.play.setImage(UIImage(systemName: stopped ? "play.fill" : "pause.fill"), for: .normal) }
+        if Theme.motion, !pulsing, window != nil {
+            UIView.transition(with: play, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction], animations: apply)
+        } else {
+            apply()
+        }
+        play.accessibilityLabel = stopped ? "Play" : "Pause"
     }
 
     // Buffering is the same glyph, dimmed and breathing: the chapter has not

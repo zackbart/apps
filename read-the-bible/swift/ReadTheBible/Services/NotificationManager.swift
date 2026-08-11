@@ -9,6 +9,12 @@ final class NotificationManager {
             center.removePendingNotificationRequests(withIdentifiers: ["daily-reading"])
             return false
         }
+        // A reader who said no once is never asked again: requestAuthorization
+        // returns false without a prompt, and the switch would slide back with
+        // nothing said. Say where the answer can be changed.
+        if await center.notificationSettings().authorizationStatus == .denied {
+            throw APIError.server("Notifications are turned off for Read the Bible. Turn them on in iOS Settings › Notifications.")
+        }
         let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
         guard granted else { return false }
         let content = UNMutableNotificationContent()
@@ -48,14 +54,23 @@ final class NotificationManager {
     func sendTest() async throws {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
-        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            break
+        case .denied:
+            throw APIError.server("Notifications are turned off for Read the Bible. Turn them on in iOS Settings › Notifications.")
+        default:
             throw APIError.server("Turn on daily notifications before sending a test.")
         }
         let content = UNMutableNotificationContent()
         content.title = "Test notification"
         content.body = "Read the Bible notifications are working on this device."
         content.sound = .default
-        let request = UNNotificationRequest(identifier: "test-notification", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
+        // Two seconds: long enough for the tap to settle and the row to finish
+        // its animation, short enough to still read as an answer to the tap.
+        // The identifier is unique so a second tap is a second banner rather
+        // than a replacement of the first, still-pending one.
+        let request = UNNotificationRequest(identifier: "test-notification-\(UUID().uuidString)", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false))
         try await center.add(request)
     }
 }

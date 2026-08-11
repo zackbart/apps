@@ -72,7 +72,9 @@ enum Theme {
         set {
             surfaceCache = newValue
             UserDefaults.standard.set(newValue.rawValue, forKey: "surface")
-            applyAppearance()
+            // A reader choosing a surface is watching the page it is about to
+            // change, so the change is dissolved rather than thrown.
+            applyAppearance(crossfading: true)
         }
     }
 
@@ -153,20 +155,37 @@ enum Theme {
 
     static var readingLeading: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "readingLeading") as? Int ?? 31) }
 
-    static func applyAppearance() {
+    /// Repaints every window in the chosen surface. `crossfading` holds the page
+    /// the reader is looking at over the change for a moment and fades it off:
+    /// every colour in the app moves at once, and a hard cut between two of them
+    /// reads as a flash rather than as an answer.
+    static func applyAppearance(crossfading: Bool = false) {
         // Anything that reaches the defaults behind our back — a reset, a
         // restore — is picked up here, on the one path that repaints.
         surfaceCache = nil
         let surface = surface
         let style: UIUserInterfaceStyle = surface == .night ? .dark : (surface == .paper || surface == .sepia ? .light : .unspecified)
+        var veils: [UIView] = []
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {
+                if crossfading, motion, !window.bounds.isEmpty, let veil = window.snapshotView(afterScreenUpdates: false) {
+                    veil.isUserInteractionEnabled = false
+                    veil.frame = window.bounds
+                    window.addSubview(veil)
+                    veils.append(veil)
+                }
                 window.overrideUserInterfaceStyle = style
                 window.traitOverrides.surfaceOverride = surface == .system ? nil : surface
                 window.tintColor = ink
             }
         }
         NotificationCenter.default.post(name: .themeChanged, object: nil)
+        guard !veils.isEmpty else { return }
+        UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            veils.forEach { $0.alpha = 0 }
+        } completion: { _ in
+            veils.forEach { $0.removeFromSuperview() }
+        }
     }
 
     private static func dynamic(paper: UIColor, sepia: Int, night: Int) -> UIColor {

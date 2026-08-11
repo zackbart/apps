@@ -83,8 +83,12 @@ private final class TurnerArrow: UIControl {
     }
 
     private func restyle() {
-        glyph.textColor = atBound ? Theme.hair : Theme.ink
+        let paint = { self.glyph.textColor = self.atBound ? Theme.hair : Theme.ink }
         accessibilityTraits = atBound ? [.button, .notEnabled] : .button
+        // An arrow reaching the end of what it can do goes faint rather than
+        // switching off between two frames.
+        guard Theme.motion, window != nil else { paint(); return }
+        UIView.transition(with: glyph, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction], animations: paint)
     }
 
     override func willMove(toWindow window: UIWindow?) {
@@ -258,8 +262,8 @@ final class PlaceViewController: SheetViewController {
         let boundary = boundaryText(limits)
         let title = saving ? "Saving…" : (shift == 0 ? "No change" : "Save \(amountLabel)")
         let resized = boundary != boundaryLabel.text || title != saveButton.configuration?.title
-        boundaryLabel.text = boundary
-        saveButton.setConfiguredTitle(title)
+        boundaryLabel.setText(boundary, animated: animated)
+        saveButton.setConfiguredTitle(title, animated: animated)
         showFolio(shift == 0 ? "Today" : amountLabel, context: contextText(), direction: direction, animated: animated)
         if resized { updateSheetHeight(animated: animated) }
     }
@@ -339,7 +343,7 @@ final class PlaceViewController: SheetViewController {
         guard let plan = payload.plan, shift != 0, !saving, limits.allowed else { return }
         let days = shift
         saving = true
-        render()
+        render(animated: true)
         Task { @MainActor in
             do {
                 let result = try await APIClient.shared.adjustProgress(days: days, planID: plan.id, revision: self.payload.planRevision)
@@ -354,7 +358,7 @@ final class PlaceViewController: SheetViewController {
                     return
                 }
                 self.saving = false
-                self.render()
+                self.render(animated: true)
                 self.showError(error)
             }
         }

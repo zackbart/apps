@@ -74,7 +74,7 @@ final class AppearanceViewController: SheetViewController {
 
     private func syncVersion() {
         let current = TranslationCatalog.all.first { $0.id == selectedTranslation }
-        versionRow.valueLabel.text = current?.shortName ?? selectedTranslation?.uppercased()
+        versionRow.valueLabel.setText(current?.shortName ?? selectedTranslation?.uppercased())
         versionPicker.accessibilityValue = current.map { "\($0.shortName), \($0.name)" }
         versionPicker.menu = UIMenu(children: TranslationCatalog.all.map { translation in
             UIAction(

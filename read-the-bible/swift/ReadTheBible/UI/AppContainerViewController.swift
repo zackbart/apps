@@ -58,7 +58,6 @@ final class AppContainerViewController: UIViewController {
     private lazy var preferences = PreferencesViewController()
     private let initialURL: URL?
     private var didBecomeActiveOnce = false
-    private var chromeHidden = false
     private var chromeScrolled = false
     private var paintedTab: Tab?
     private var readingFraction: CGFloat = 0
@@ -78,7 +77,7 @@ final class AppContainerViewController: UIViewController {
         if let initialURL { handle(url: initialURL) }
         else { show(.today) }
         NotificationCenter.default.addObserver(self, selector: #selector(refreshTheme), name: .themeChanged, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshProfile), name: .profileChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshProfile(_:)), name: .profileChanged, object: nil)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (container: AppContainerViewController, _: UITraitCollection) in
             container.paintedTab = nil
             container.updateHeader()
@@ -118,8 +117,9 @@ final class AppContainerViewController: UIViewController {
         row.alignment = .center
         header.addSubview(row)
         // The band is the status bar plus the 54pt row, the way .topbar is
-        // env(safe-area-inset-top) plus --head. Hiding it then clears the screen
-        // rather than parking the row over the clock.
+        // env(safe-area-inset-top) plus --head. It stays: paper has to be under
+        // the clock and the island at every scroll position, or the reading is
+        // seen running around them. What answers the scroll is the rule.
         row.translatesAutoresizingMaskIntoConstraints = false
         let preferredHeight = row.heightAnchor.constraint(equalToConstant: 54)
         preferredHeight.priority = .defaultLow
@@ -132,20 +132,8 @@ final class AppContainerViewController: UIViewController {
             preferredHeight,
         ])
 
-        progress.backgroundColor = Theme.ink
-        progress.isHidden = true
-        view.addSubview(progress)
-        progress.translatesAutoresizingMaskIntoConstraints = false
-        progressWidth = progress.widthAnchor.constraint(equalToConstant: 0)
-        NSLayoutConstraint.activate([
-            // Not the top of the screen: the display's corner radius and the
-            // island crop it there.
-            progress.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            progress.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            progress.heightAnchor.constraint(equalToConstant: 2), progressWidth,
-        ])
-
-        headerRule.backgroundColor = .clear
+        headerRule.backgroundColor = Theme.rule
+        headerRule.alpha = 0
         header.addSubview(headerRule)
         headerRule.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -153,6 +141,20 @@ final class AppContainerViewController: UIViewController {
             headerRule.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             headerRule.bottomAnchor.constraint(equalTo: header.bottomAnchor),
             headerRule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+        ])
+
+        progress.backgroundColor = Theme.ink
+        progress.isHidden = true
+        view.addSubview(progress)
+        progress.translatesAutoresizingMaskIntoConstraints = false
+        progressWidth = progress.widthAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            // The bottom edge of the band, over the hairline, the way the plan's
+            // ledger fills its own rule. At the top of the screen it was cropped
+            // by the display's corner radius and parked against the island.
+            progress.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+            progress.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            progress.heightAnchor.constraint(equalToConstant: 2), progressWidth,
         ])
 
         content.backgroundColor = Theme.paper
@@ -182,8 +184,8 @@ final class AppContainerViewController: UIViewController {
         // The reading line belongs to the reading. It used to follow the reader
         // onto About and Preferences and sit there at whatever fraction it held.
         progress.isHidden = tab != .today
-        if tab != .today { setChrome(hidden: false, scrolled: false) }
-        updateHeader()
+        if tab != .today { setChrome(scrolled: false) }
+        updateHeader(animated: view.window != nil)
 
         let detach = { [weak self] in
             guard let previous, previous !== self?.current else { return }
@@ -203,15 +205,26 @@ final class AppContainerViewController: UIViewController {
         } completion: { _ in detach() }
     }
 
-    private func updateHeader() {
+    /// The tabs answer the change of subject the same way the pages under them
+    /// do: the ink and the rule under the chosen one dissolve rather than snap
+    /// while the two pages cross.
+    private func updateHeader(animated: Bool = false) {
         guard paintedTab != selected else { return }
         paintedTab = selected
         for (index, button) in navButtons.enumerated() {
             let active = index == selected.rawValue
-            // Configured buttons ignore setTitleColor, so the inactive tabs
-            // never dimmed.
-            button.configuration?.baseForegroundColor = active ? Theme.ink : Theme.faint
-            button.active = active
+            let paint = {
+                // Configured buttons ignore setTitleColor, so the inactive tabs
+                // never dimmed.
+                button.configuration?.baseForegroundColor = active ? Theme.ink : Theme.faint
+                button.active = active
+            }
+            // Only the two that are actually swapping have anything to dissolve.
+            guard animated, Theme.motion, button.active != active else { paint(); continue }
+            UIView.transition(with: button, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                paint()
+                button.layoutIfNeeded()
+            }
         }
     }
 
@@ -227,21 +240,15 @@ final class AppContainerViewController: UIViewController {
         }
     }
 
-    func setChrome(hidden: Bool, scrolled: Bool) {
-        if scrolled != chromeScrolled {
-            chromeScrolled = scrolled
-            headerRule.backgroundColor = scrolled ? Theme.rule : .clear
-        }
-        guard hidden != chromeHidden else { return }
-        chromeHidden = hidden
-        // Before the first layout the header has no height of its own, and the
-        // band it has to clear is the status bar plus the row.
-        let travel = max(header.bounds.height, 54 + view.safeAreaInsets.top) + 4
-        let changes = {
-            self.header.transform = hidden ? CGAffineTransform(translationX: 0, y: -travel) : .identity
-        }
-        if UIAccessibility.isReduceMotionEnabled { changes() }
-        else { UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .curveEaseOut], animations: changes) }
+    /// The band holds still; what tells the reader they have left the top of the
+    /// page is the rule under it arriving. Swapping the colour read as a flick,
+    /// so it is an alpha the eye can follow instead.
+    func setChrome(scrolled: Bool) {
+        guard scrolled != chromeScrolled else { return }
+        chromeScrolled = scrolled
+        let changes = { self.headerRule.alpha = scrolled ? 1 : 0 }
+        guard Theme.motion, view.window != nil else { changes(); return }
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut], animations: changes)
     }
 
     func handle(activity: NSUserActivity) {
@@ -288,8 +295,13 @@ final class AppContainerViewController: UIViewController {
         today.reload()
     }
 
-    @objc private func refreshProfile() {
-        today.reload()
+    /// Something about the profile changed under the reader — a plan, a
+    /// preference. A note carrying `reset` means the *reader* changed: an
+    /// address that was already taken restores that account onto this device,
+    /// and the page on screen belongs to whoever held the cookie a moment ago,
+    /// so it is thrown away rather than compared against the new one.
+    @objc private func refreshProfile(_ note: Notification) {
+        today.reload(reset: note.userInfo?["reset"] as? Bool ?? false)
         about.reload()
         preferences.reload()
     }
@@ -300,7 +312,7 @@ final class AppContainerViewController: UIViewController {
         content.backgroundColor = Theme.paper
         wordmark.textColor = Theme.ink
         progress.backgroundColor = Theme.ink
-        headerRule.backgroundColor = chromeScrolled ? Theme.rule : .clear
+        headerRule.backgroundColor = Theme.rule
         paintedTab = nil
         updateHeader()
     }

@@ -19,6 +19,10 @@ final class OnboardingViewController: SheetViewController {
     private weak var chosenPlanCard: PlanPickControl?
     private weak var outgoing: UIView?
     private var hour = 5
+    /// The account an already-taken address restored onto this device. Once it
+    /// is here it is the truth, and the last step reports it rather than asking
+    /// for anything else.
+    private var restored: Bootstrap?
 
     private static let stepCount = 5
     private static let dotWidth: CGFloat = 7
@@ -96,8 +100,9 @@ final class OnboardingViewController: SheetViewController {
 
     /// The step that leaves goes the way the reader came from and fades; the one
     /// that arrives comes from the other side. `direction` is 1 going on, -1
-    /// going back.
-    private func renderStep(direction: CGFloat = 1, animated: Bool = true) {
+    /// going back. `rise` is for the one step that is an answer rather than a
+    /// question: it comes up from under itself instead of in from the side.
+    private func renderStep(direction: CGFloat = 1, animated: Bool = true, rise: Bool = false) {
         let moving = animated && Theme.motion && isViewLoaded && view.window != nil
         if moving { lift(direction) }
         setLightDim(step == 2)
@@ -105,12 +110,13 @@ final class OnboardingViewController: SheetViewController {
         contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         chosenPlanCard = nil
         emailField = nil
+        showSecondary(step != Self.stepCount - 1 || restored == nil)
         switch step {
         case 0: intro()
         case 1: plans()
         case 2: scriptureOptions()
         case 3: email()
-        default: delivery()
+        default: if let restored { welcomeBack(restored) } else { delivery() }
         }
         view.layoutIfNeeded()
         // Each step arrives at its own top, whatever the last one was left at.
@@ -118,7 +124,9 @@ final class OnboardingViewController: SheetViewController {
         if step == 1 { revealChosenPlan() }
         guard moving else { return }
         contentStack.alpha = 0
-        contentStack.transform = CGAffineTransform(translationX: Self.handover * direction, y: 0)
+        contentStack.transform = rise
+            ? CGAffineTransform(translationX: 0, y: 12)
+            : CGAffineTransform(translationX: Self.handover * direction, y: 0)
         let fade = UIViewPropertyAnimator(duration: 0.24, curve: .easeInOut) { self.contentStack.alpha = 1 }
         fade.startAnimation(afterDelay: 0.07)
         Theme.sheetAnimator(0.4) { self.contentStack.transform = .identity }.startAnimation(afterDelay: 0.04)
@@ -159,7 +167,7 @@ final class OnboardingViewController: SheetViewController {
 
     private func intro() {
         contentStack.spacing = 0
-        titleLabel.text = "A few chapters, every morning."
+        titleLabel.setText("A few chapters, every morning.")
         let introduction = body("Pick a plan. From then on it tells you what to read — open it tomorrow and today’s chapters are waiting.")
         contentStack.addArrangedSubview(introduction)
         contentStack.setCustomSpacing(12, after: introduction)
@@ -176,12 +184,12 @@ final class OnboardingViewController: SheetViewController {
             contentStack.addArrangedSubview(stack)
         }
         primary.setConfiguredTitle("Get started")
-        secondary.setTitle("Skip — just read", for: .normal)
+        secondary.setConfiguredTitle("Skip — just read")
     }
 
     private func plans() {
         contentStack.spacing = 10
-        titleLabel.text = "Choose how you’ll read"
+        titleLabel.setText("Choose how you’ll read")
         contentStack.addArrangedSubview(body("Today becomes day one. You can change plans whenever you like, and the one you leave waits where you left it."))
         let plans = bootstrap.planStates ?? PlanCatalogFallback.plans
         for plan in plans {
@@ -201,12 +209,12 @@ final class OnboardingViewController: SheetViewController {
             contentStack.addArrangedSubview(card)
         }
         primary.setConfiguredTitle("Continue")
-        secondary.setTitle("Back", for: .normal)
+        secondary.setConfiguredTitle("Back")
     }
 
     private func scriptureOptions() {
         contentStack.spacing = 14
-        titleLabel.text = "Make it yours"
+        titleLabel.setText("Make it yours")
         contentStack.addArrangedSubview(body("The reading behind this changes as you tap."))
         contentStack.addArrangedSubview(caption("Translation"))
         let translations = TranslationCatalog.all.map { (value: $0.id, title: $0.shortName, face: Theme.ui(13)) }
@@ -234,12 +242,12 @@ final class OnboardingViewController: SheetViewController {
             NotificationCenter.default.post(name: .readingPreferencesChanged, object: nil)
         })
         primary.setConfiguredTitle("Continue")
-        secondary.setTitle("Back", for: .normal)
+        secondary.setConfiguredTitle("Back")
     }
 
     private func email() {
         contentStack.spacing = 18
-        titleLabel.text = "Save your choices"
+        titleLabel.setText("Save your choices")
         contentStack.addArrangedSubview(body("Add your email to save your plan, your place, and your reading choices."))
         contentStack.addArrangedSubview(body("You can open your reading on any device with everything just as you left it. No password needed."))
         let field = UITextField()
@@ -266,26 +274,95 @@ final class OnboardingViewController: SheetViewController {
         emailField = field
         contentStack.addArrangedSubview(field)
         primary.setConfiguredTitle("Save and continue")
-        secondary.setTitle("Not now", for: .normal)
+        secondary.setConfiguredTitle("Not now")
     }
 
     private func delivery() {
         contentStack.spacing = 18
-        titleLabel.text = "Choose a time"
+        titleLabel.setText("Choose a time")
         contentStack.addArrangedSubview(body("You can receive each day’s reading by email, on your Kindle, or as a notification. Choose a time now — nothing turns on yet."))
         let row = RowButton(name: "Time", note: "Used by every enabled delivery method", value: hourLabel(hour))
         row.addAction(UIAction { [weak self, weak row] _ in
             guard let self else { return }
             let choices = (0..<24).map { (String($0), self.hourLabel($0)) }
             self.present(ChoiceSheetViewController(title: "Delivery time", choices: choices, selected: String(self.hour)) { value in
-                self.hour = Int(value) ?? 5; row?.valueLabel.text = self.hourLabel(self.hour)
+                self.hour = Int(value) ?? 5; row?.valueLabel.setText(self.hourLabel(self.hour))
             }, animated: false)
         }, for: .touchUpInside)
         let zone = RowButton(name: "Time zone", value: TimeZone.current.identifier.replacingOccurrences(of: "_", with: " "))
         let group = GroupView(); group.addRow(row); group.addRow(zone); contentStack.addArrangedSubview(group)
         contentStack.addArrangedSubview(UILabel.label("Your plan rides along. Nothing is sent until you choose a method in Preferences.", font: Theme.ui(12), color: Theme.faint, lines: 0))
         primary.setConfiguredTitle("Continue")
-        secondary.setTitle("Back", for: .normal)
+        secondary.setConfiguredTitle("Back")
+    }
+
+    /// The last step for a reader who turned out to have been here before. It
+    /// asks nothing: their time, their methods, and their place are already
+    /// set, and a second "choose a time" would be a question they answered
+    /// months ago. So the step reports instead — this is what came back, and
+    /// none of it was written over.
+    private func welcomeBack(_ account: Bootstrap) {
+        contentStack.spacing = 16
+        titleLabel.setText("Welcome back")
+        contentStack.addArrangedSubview(body("We found your reading. Your plan, your place, and your choices came back with it — nothing you tapped on the way here was written over them."))
+        let group = GroupView()
+        if let plan = account.plan { group.addRow(factRow(plan.name, value: dayLabel(plan))) }
+        let chapters = account.readings.count
+        group.addRow(factRow("Today", value: "\(chapters) chapter\(chapters == 1 ? "" : "s")"))
+        group.addRow(factRow("Reading", value: "\(account.translation.shortName)  ·  \(account.profile.fontPreference.title)"))
+        group.addRow(factRow("Delivery", value: deliveryLabel(account)))
+        contentStack.addArrangedSubview(group)
+        contentStack.addArrangedSubview(UILabel.label("All of it is in Preferences whenever you want to change it.", font: Theme.ui(12), color: Theme.faint, lines: 0))
+        primary.setConfiguredTitle("Start reading")
+    }
+
+    /// The foot loses its second line on the last step for a restored reader —
+    /// there is nothing to go back to, since the step behind it asked for an
+    /// address that has already been answered. It leaves on the same curve the
+    /// step arrives on rather than blinking out from under the finger that just
+    /// tapped, which would drop the primary button 19 points.
+    private func showSecondary(_ shown: Bool) {
+        guard secondary.isHidden == shown else { return }
+        let apply = { self.secondary.isHidden = !shown; self.secondary.alpha = shown ? 1 : 0 }
+        guard Theme.motion, isViewLoaded, view.window != nil else { apply(); return }
+        if shown { secondary.alpha = 0 }
+        Theme.sheetAnimator(0.3) { apply(); self.view.layoutIfNeeded() }.startAnimation()
+    }
+
+    /// A row that states rather than offers: no highlight, no chevron, and one
+    /// accessibility element saying the pair.
+    private func factRow(_ name: String, value: String) -> UIView {
+        let nameLabel = UILabel.label(name, font: Theme.ui(), lines: 2)
+        let valueLabel = UILabel.label(value, font: Theme.ui(14), color: Theme.muted, lines: 2)
+        valueLabel.textAlignment = .right
+        valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        valueLabel.setContentHuggingPriority(.required, for: .horizontal)
+        let row = UIStackView.horizontal([nameLabel, valueLabel], spacing: 12)
+        row.alignment = .center
+        row.isLayoutMarginsRelativeArrangement = true
+        row.layoutMargins = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
+        row.isAccessibilityElement = true
+        row.accessibilityLabel = name
+        row.accessibilityValue = value
+        return row
+    }
+
+    private func dayLabel(_ plan: ActivePlan) -> String {
+        guard let total = plan.totalDays else { return "Day \(plan.day)" }
+        return "Day \(plan.day) of \(total)"
+    }
+
+    /// Only what this device can honestly claim: email and Kindle are the
+    /// account's and travel with it. Web push belongs to a browser somewhere
+    /// else, and the daily notification here is set on the device in
+    /// Preferences, so neither is promised by a line about a restored profile.
+    private func deliveryLabel(_ account: Bootstrap) -> String {
+        guard let delivery = account.delivery else { return "Nothing scheduled" }
+        var methods: [String] = []
+        if delivery.email { methods.append("Email") }
+        if delivery.kindle { methods.append("Kindle") }
+        guard !methods.isEmpty else { return "Nothing scheduled" }
+        return "\(methods.joined(separator: " and ")) at \(hourLabel(delivery.hour))"
     }
 
     // MARK: The way through
@@ -316,16 +393,9 @@ final class OnboardingViewController: SheetViewController {
             primary.isEnabled = false
             Task { @MainActor in
                 do {
-                    let identity = try await APIClient.shared.saveIdentity(email: address, timeZone: TimeZone.current.identifier)
-                    if identity.existing == true {
-                        let restored = try await APIClient.shared.bootstrap()
-                        if restored.plan?.id != selectedPlan {
-                            try await APIClient.shared.switchPlan(to: selectedPlan, current: restored.plan?.id, revision: restored.planRevision)
-                        }
-                        try await APIClient.shared.savePreference(font: selectedFont, translation: selectedTranslation)
-                    }
-                    step += 1
-                    renderStep()
+                    let identity = try await APIClient.shared.adoptIdentity(email: address, timeZone: TimeZone.current.identifier)
+                    if identity.existing, let account = identity.account { adopt(account) }
+                    else { step += 1; renderStep() }
                 }
                 catch { showError(error) }
                 primary.isEnabled = true
@@ -333,6 +403,9 @@ final class OnboardingViewController: SheetViewController {
             return
         }
         if step == 4 {
+            // A restored account has a time and methods already. Nothing here
+            // is theirs to save.
+            if restored != nil { finish("completed"); return }
             primary.isEnabled = false
             Task { @MainActor in
                 do {
@@ -346,9 +419,29 @@ final class OnboardingViewController: SheetViewController {
         renderStep()
     }
 
+    /// The address was already somebody's, so this device is now that reader.
+    /// Everything picked on the way here stays picked only where the account
+    /// agrees: the plan, the translation, and the face come off the restored
+    /// profile, and nothing is written back over it. The screens behind the
+    /// sheet are told to start again from scratch, because the page they are
+    /// holding belongs to the reader who was here a minute ago.
+    private func adopt(_ account: Bootstrap) {
+        restored = account
+        selectedPlan = account.plan?.id ?? selectedPlan
+        selectedTranslation = account.profile.translationPreference
+        selectedFont = account.profile.fontPreference
+        hour = account.delivery?.hour ?? account.profile.deliveryHour
+        UserDefaults.standard.set(account.profile.fontPreference.rawValue, forKey: "readingFont")
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        NotificationCenter.default.post(name: .profileChanged, object: nil, userInfo: ["reset": true])
+        step = Self.stepCount - 1
+        renderStep(direction: 0, rise: true)
+    }
+
     @objc private func skip() {
         if step == 0 { finish("skipped") }
         else if step == 3 { step += 1; renderStep() }
+        else if step == 4, restored != nil { finish("completed") }
         else { step -= 1; renderStep(direction: -1) }
     }
 

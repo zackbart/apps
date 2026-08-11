@@ -103,8 +103,26 @@ final class APIClient {
         OfflineStore.shared.clear()
     }
 
-    func saveIdentity(email: String, timeZone: String) async throws -> APIMessage {
-        try await send("/api/profile", method: "POST", body: ["email": email, "timeZone": timeZone])
+    /// What `/api/profile` did with an address. `existing` means the address
+    /// already belonged to a reader: the server answered by setting this
+    /// device's cookie to *that* reader and merged nothing — their plan, their
+    /// place, and every preference are the state from here on, and whatever was
+    /// on this device a moment ago is another reader's. `account` is that
+    /// reader, read back fresh so the app can say what it loaded.
+    struct AdoptedIdentity {
+        let existing: Bool
+        let account: Bootstrap?
+    }
+
+    /// Saves the address, and follows the identity wherever it lands. The
+    /// device snapshot goes either way: on the taken-address branch it belongs
+    /// to somebody else, and on the new-address branch the server has just
+    /// rebased the reader's time zone under it.
+    func adoptIdentity(email: String, timeZone: String) async throws -> AdoptedIdentity {
+        let message: APIMessage = try await send("/api/profile", method: "POST", body: ["email": email, "timeZone": timeZone])
+        OfflineStore.shared.clear()
+        guard message.existing == true else { return AdoptedIdentity(existing: false, account: nil) }
+        return AdoptedIdentity(existing: true, account: try await freshBootstrap())
     }
 
     func savePreference(font: ReadingFont? = nil, translation: String? = nil) async throws {

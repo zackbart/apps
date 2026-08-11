@@ -228,13 +228,92 @@ struct APIMessage: Codable {
     let planRevision: Int?
 }
 
+/// The catalog as the server publishes it, carried on the device so a reader
+/// with no signal still gets a plan's whole story — its method, its lists, and
+/// the credit for it — rather than a name and a duration. Kept word for word
+/// with `src/plan.ts`; when a plan changes there, it changes here.
 enum PlanCatalogFallback {
     static let plans: [CatalogPlan] = [
-        .init(id: "horner", name: "Grant Horner’s Ten Lists", shortName: "Ten Lists", kind: "repeat", dailyLoad: "10 chapters", duration: "Never ends", shape: "10 lists, cycling", blurb: "Ten chapters a day, one from each of ten lists. Every list is a different length, so the ten never land together the same way twice.", method: [], attribution: "Professor Grant Horner", source: nil, totalDays: nil, controls: .init(shiftDays: true, startingPositions: true, restart: false), tracks: [], state: "new", day: nil, completedOn: nil),
-        .init(id: "bible-in-a-year", name: "Bible in a Year", shortName: "Bible in a Year", kind: "finite", dailyLoad: "3–4 chapters", duration: "365 days", shape: "Genesis to Revelation, once", blurb: "Read the whole Bible once in 365 days, from Genesis to Revelation.", method: [], attribution: nil, source: nil, totalDays: 365, controls: .init(shiftDays: true, startingPositions: false, restart: true), tracks: [], state: "new", day: nil, completedOn: nil),
-        .init(id: "chronological", name: "Chronological Plan", shortName: "Chronological", kind: "finite", dailyLoad: "3–4 chapters", duration: "365 days", shape: "A historical arrangement, once", blurb: "Follow a chronological arrangement of Scripture and watch the timeline of biblical history unfold.", method: [], attribution: nil, source: nil, totalDays: 365, controls: .init(shiftDays: true, startingPositions: false, restart: true), tracks: [], state: "new", day: nil, completedOn: nil),
-        .init(id: "ninety-day", name: "90 Day Shred", shortName: "90 Day Shred", kind: "finite", dailyLoad: "12–16 chapters", duration: "88 reading days", shape: "Genesis to Revelation, fast", blurb: "Read the whole Bible at an immersive pace, cover to cover, with two flexible grace days for catching up.", method: [], attribution: nil, source: nil, totalDays: 88, controls: .init(shiftDays: true, startingPositions: false, restart: true), tracks: [], state: "new", day: nil, completedOn: nil),
-        .init(id: "life-journal", name: "Life Journal Reading Plan", shortName: "Life Journal", kind: "finite", dailyLoad: "3–5 chapters", duration: "365 days", shape: "Old Testament once, New Testament twice", blurb: "Read the Old Testament once and the New Testament twice, with daily passages chosen for reflection and journaling.", method: [], attribution: nil, source: nil, totalDays: 365, controls: .init(shiftDays: true, startingPositions: false, restart: true), tracks: [], state: "new", day: nil, completedOn: nil),
+        .init(
+            id: "horner", name: "Grant Horner’s Ten Lists", shortName: "Ten Lists", kind: "repeat",
+            dailyLoad: "10 chapters", duration: "Never ends", shape: "10 lists, cycling",
+            blurb: "Ten chapters a day, one from each of ten lists. Every list is a different length, so the ten never land together the same way twice.",
+            method: [
+                "Ten lists run side by side — the Gospels, the Law, Paul’s letters, the Psalms, the Prophets, and five more. Each day you read one chapter from each.",
+                "When a list runs out you begin it again. Because no two lists are the same length, the combination you read today will not come back around for years.",
+            ],
+            attribution: "Professor Grant Horner",
+            source: "https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf",
+            totalDays: nil,
+            controls: .init(shiftDays: true, startingPositions: true, restart: false),
+            tracks: [
+                .init(id: "gospels", name: "Gospels", summary: "Matthew, Mark, Luke, John", kind: "repeat", length: 89),
+                .init(id: "law", name: "The Law", summary: "Genesis through Deuteronomy", kind: "repeat", length: 187),
+                .init(id: "paul-hebrews", name: "Paul & Hebrews", summary: "Romans through Hebrews", kind: "repeat", length: 78),
+                .init(id: "letters", name: "Letters", summary: "1 Thessalonians through Revelation", kind: "repeat", length: 65),
+                .init(id: "wisdom", name: "Wisdom", summary: "Job, Ecclesiastes, Song of Solomon", kind: "repeat", length: 62),
+                .init(id: "psalms", name: "Psalms", summary: "Psalms", kind: "repeat", length: 150),
+                .init(id: "proverbs", name: "Proverbs", summary: "Proverbs", kind: "repeat", length: 31),
+                .init(id: "history", name: "History", summary: "Joshua through Esther", kind: "repeat", length: 249),
+                .init(id: "prophets", name: "Prophets", summary: "Isaiah through Malachi", kind: "repeat", length: 250),
+                .init(id: "acts", name: "Acts", summary: "Acts", kind: "repeat", length: 28),
+            ],
+            state: "new", day: nil, completedOn: nil),
+        .init(
+            id: "bible-in-a-year", name: "Bible in a Year", shortName: "Bible in a Year", kind: "finite",
+            dailyLoad: "Three or four whole chapters each day, in canonical order.",
+            duration: "365 days", shape: "Genesis to Revelation, once",
+            blurb: "Read the whole Bible once in 365 days, from Genesis to Revelation.",
+            method: ["Three or four whole chapters each day, in canonical order."],
+            attribution: nil, source: nil, totalDays: 365,
+            controls: .init(shiftDays: true, startingPositions: false, restart: true),
+            tracks: [.init(id: "canonical", name: "Bible", summary: "Genesis through Revelation", kind: "finite", length: 365)],
+            state: "new", day: nil, completedOn: nil),
+        .init(
+            id: "chronological", name: "Chronological Plan", shortName: "Chronological", kind: "finite",
+            dailyLoad: "Usually three or four chapters a day.",
+            duration: "365 days", shape: "A historical arrangement, once",
+            blurb: "Follow a chronological arrangement of Scripture and watch the timeline of biblical history unfold.",
+            method: [
+                "This plan follows Blue Letter Bible’s chronological arrangement, placing Job with the patriarchs, Psalms with David’s life, and the Prophets alongside the kings they addressed.",
+                "Biblical chronology involves editorial judgment. This schedule offers one researched arrangement rather than claiming every passage can be dated exactly.",
+            ],
+            attribution: "Blue Letter Bible",
+            source: "https://www.blueletterbible.org/assets-v3/pdf/dbrp/1Yr_ChronologicalPlan.pdf",
+            totalDays: 365,
+            controls: .init(shiftDays: true, startingPositions: false, restart: true),
+            tracks: [.init(id: "chronological", name: "Bible", summary: "The whole Bible in a chronological arrangement", kind: "finite", length: 365)],
+            state: "new", day: nil, completedOn: nil),
+        .init(
+            id: "ninety-day", name: "90 Day Shred", shortName: "90 Day Shred", kind: "finite",
+            dailyLoad: "About fourteen chapters a day, with some days up to twenty-six.",
+            duration: "88 reading days", shape: "Genesis to Revelation, fast",
+            blurb: "Read the whole Bible at an immersive pace, cover to cover, with two flexible grace days for catching up.",
+            method: [
+                "The published schedule contains 88 reading days followed by two grace days. In the app, take those grace days whenever you need them by adjusting your place.",
+                "The source divides some days inside a chapter. This chapter-based edition assigns every chapter once, beginning each day at the source schedule’s starting chapter.",
+            ],
+            attribution: "Christian Standard Bible",
+            source: "https://csbible.com/wp-content/uploads/2018/01/CSB90-DayReadingPlan.pdf",
+            totalDays: 88,
+            controls: .init(shiftDays: true, startingPositions: false, restart: true),
+            tracks: [.init(id: "canonical", name: "Bible", summary: "Genesis through Revelation", kind: "finite", length: 88)],
+            state: "new", day: nil, completedOn: nil),
+        .init(
+            id: "life-journal", name: "Life Journal Reading Plan", shortName: "Life Journal", kind: "finite",
+            dailyLoad: "Usually three to five chapters a day.",
+            duration: "365 days", shape: "Old Testament once, New Testament twice",
+            blurb: "Read the Old Testament once and the New Testament twice, with daily passages chosen for reflection and journaling.",
+            method: [
+                "Developed for the Life Journal and SOAP practice: Scripture, Observation, Application, and Prayer.",
+                "The source divides Psalm 119 across two dates. Because this reader is chapter-based, Psalm 119 appears in full on both dates.",
+            ],
+            attribution: "Wayne Cordeiro",
+            source: "https://www.bible.com/reading-plans/3-life-journal-reading-plan",
+            totalDays: 365,
+            controls: .init(shiftDays: true, startingPositions: false, restart: true),
+            tracks: [.init(id: "life-journal", name: "Life Journal", summary: "A daily Old and New Testament journal rhythm", kind: "finite", length: 365)],
+            state: "new", day: nil, completedOn: nil),
     ]
 }
 

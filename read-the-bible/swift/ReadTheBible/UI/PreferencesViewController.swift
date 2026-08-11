@@ -16,12 +16,31 @@ final class PreferencesViewController: UIViewController {
     private var emailFieldWidth: NSLayoutConstraint?
     private let settingsStack = UIStackView.vertical(spacing: 30)
     private let status = UILabel.label(font: Theme.ui(12), color: Theme.muted, lines: 0)
+    private var translations: [Translation] = []
+    private weak var bibleRow: RowButton?
+    private weak var audioRow: DownloadRow?
+    private weak var audioBlock: UIView?
+    private var todayReadings: [Reading]?
+    private let storageNote = UILabel.label(font: Theme.ui(12), color: Theme.faint, lines: 0)
+    private var lastDownloadPaint = Date.distantPast
+    private var downloadPaintPending = false
+    /// One quiet line under the address, left there by an email that turned out
+    /// to belong to somebody already. It lives until the reader touches the
+    /// field again or leaves the screen — it is a moment, not a state.
+    private var restoreNote: String?
+    /// What the three sections on screen are already saying.
+    private var renderedKey: String?
     private let pageHeader = PageHeaderView(caption: "Preferences", title: "Preferences", lede: "How the reading reaches you, and what stays on this device.")
 
     override func viewDidLoad() {
         super.viewDidLoad()
         configure()
         reload()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        restoreNote = nil
     }
 
     private func configure() {
@@ -48,30 +67,59 @@ final class PreferencesViewController: UIViewController {
         emailField.attributedPlaceholder = NSAttributedString(
             string: "you@example.com", attributes: [.foregroundColor: Theme.faint, .font: Theme.ui(13)]
         )
+        emailField.addAction(UIAction { [weak self] _ in self?.restoreNote = nil }, for: .editingChanged)
         for toggle in [emailSwitch, kindleSwitch, confirmedSwitch, notificationSwitch] { toggle.onTintColor = Theme.ink }
+        // A download outlives the sheet that started it, so every screen that
+        // shows one listens rather than polls.
+        NotificationCenter.default.addObserver(self, selector: #selector(downloadsChanged), name: .downloadsChanged, object: nil)
     }
 
-    func reload() {
-        status.text = "Loading…"
+    /// `keeping` is the word a save left behind. Rendering used to clear the
+    /// status outright, so every "Saved." was wiped by the reload that followed
+    /// it a fraction of a second later.
+    func reload(keeping message: String? = nil) {
+        status.setText(message ?? "Loading…", animated: false)
         Task { @MainActor in
             do {
                 let profile = try await APIClient.shared.profile()
                 self.profile = profile
                 deliveryHour = profile.deliveryHour; timeZone = profile.timeZone; kindleAddresses = profile.kindleAddresses
                 render(profile)
-            } catch { status.text = "Delivery settings could not be loaded. Check your connection and try again." }
+                status.setText(message, animated: false)
+            } catch { status.setText("Delivery settings could not be loaded. Check your connection and try again.") }
         }
     }
 
+    /// Every save reloads and every reload rebuilds all three sections, so the
+    /// screen is only allowed to move when what it says has moved: a settings
+    /// change dissolves, and a reload that answers with the same profile — which
+    /// is most of them — does not show at all.
     private func render(_ profile: Profile) {
-        settingsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        status.text = nil
-        pageHeader.ledeLabel?.text = profile.email == nil
-            ? "Add an email if you want the reading delivered to your inbox."
-            : "How the reading reaches you, and what stays on this device."
-        settingsStack.addArrangedSubview(section("Delivery", blocks: [scheduleBlock(), emailBlock(profile), kindleBlock(profile), notificationBlock()]))
-        settingsStack.addArrangedSubview(section("Downloads", blocks: [bibleDownloadBlock(profile), audioDownloadBlock()]))
-        settingsStack.addArrangedSubview(section("Reading", blocks: [readingBlock(profile)]))
+        let key = [
+            profile.email ?? "", String(profile.emailsEnabled), profile.emailContentPreference,
+            kindleAddresses.joined(separator: ","), String(profile.kindleEnabled),
+            String(profile.kindleSenderConfirmed), profile.kindleSender ?? "",
+            String(deliveryHour), timeZone, profile.translationPreference,
+            profile.plan?.name ?? "", String(profile.lists.isEmpty), restoreNote ?? "",
+            profile.translations.map(\.id).joined(separator: ","),
+        ].joined(separator: "|")
+        let changed = renderedKey != nil && renderedKey != key
+        renderedKey = key
+        let build = {
+            self.settingsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            self.translations = profile.translations
+            self.pageHeader.ledeLabel?.setText(profile.email == nil
+                ? "Add an email if you want the reading delivered to your inbox."
+                : "How the reading reaches you, and what stays on this device.")
+            self.settingsStack.addArrangedSubview(self.section("Delivery", blocks: [self.scheduleBlock(), self.emailBlock(profile), self.kindleBlock(profile), self.notificationBlock()]))
+            self.settingsStack.addArrangedSubview(self.section("Downloads", blocks: [self.bibleDownloadBlock(profile), self.audioDownloadBlock(), self.storageBlock()]))
+            self.settingsStack.addArrangedSubview(self.section("Reading", blocks: [self.readingBlock(profile)]))
+        }
+        guard changed, Theme.motion, view.window != nil else { build(); return }
+        UIView.transition(with: settingsStack, duration: 0.22, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            build()
+            self.settingsStack.layoutIfNeeded()
+        }
     }
 
     private func section(_ title: String, blocks: [UIView]) -> UIView {
@@ -82,10 +130,11 @@ final class PreferencesViewController: UIViewController {
         return stack
     }
 
-    private func block(title: String, group: GroupView, action: ActionButton? = nil) -> UIView {
+    private func block(title: String, group: GroupView, note: UIView? = nil, action: ActionButton? = nil) -> UIView {
         let stack = UIStackView.vertical(spacing: 10)
         stack.addArrangedSubview(UILabel.label(title, font: Theme.ui(13, weight: .semibold), color: Theme.muted))
         stack.addArrangedSubview(group)
+        if let note { stack.addArrangedSubview(note) }
         if let action {
             let actions = UIStackView.horizontal([UIView(), action])
             stack.addArrangedSubview(actions)
@@ -100,7 +149,7 @@ final class PreferencesViewController: UIViewController {
         time.addAction(UIAction { [weak self, weak time] _ in
             guard let self else { return }
             present(ChoiceSheetViewController(title: "Send at", choices: (0..<24).map { (String($0), self.hourLabel($0)) }, selected: String(deliveryHour)) { value in
-                self.deliveryHour = Int(value) ?? 5; time?.valueLabel.text = self.hourLabel(self.deliveryHour); time?.accessibilityValue = self.hourLabel(self.deliveryHour)
+                self.deliveryHour = Int(value) ?? 5; time?.valueLabel.setText(self.hourLabel(self.deliveryHour)); time?.accessibilityValue = self.hourLabel(self.deliveryHour)
             }, animated: false)
         }, for: .touchUpInside)
         let zone = RowButton(name: "Time zone", value: shortZone(timeZone))
@@ -135,7 +184,7 @@ final class PreferencesViewController: UIViewController {
 
     private func applyTimeZone(_ identifier: String, to row: RowButton?) {
         timeZone = identifier
-        row?.valueLabel.text = shortZone(identifier)
+        row?.valueLabel.setText(shortZone(identifier))
         row?.accessibilityValue = shortZone(identifier)
     }
 
@@ -163,22 +212,84 @@ final class PreferencesViewController: UIViewController {
             guard let self else { return }
             self.present(ChoiceSheetViewController(title: "Email contents", choices: [("link", "List and link"), ("full", "Full text")], selected: self.emailContent) { choice in
                 self.emailContent = choice
-                contents?.valueLabel.text = self.emailContentLabel(choice)
+                contents?.valueLabel.setText(self.emailContentLabel(choice))
                 contents?.accessibilityValue = self.emailContentLabel(choice)
             }, animated: false)
         }, for: .touchUpInside)
         group.addRow(contents)
         let save = ActionButton("Save email")
-        save.addAction(UIAction { [weak self, weak save] _ in
-            self?.save(save, working: "Saving…") {
-                guard let self else { return "" }
-                let address = self.emailField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if self.profile?.email == nil || self.profile?.email != address { _ = try await APIClient.shared.saveIdentity(email: address, timeZone: self.timeZone) }
-                try await APIClient.shared.saveEmail(enabled: emailToggle.toggle.isOn, content: self.emailContent)
-                return emailToggle.toggle.isOn ? "Daily email saved." : "Daily email is off."
-            }
+        save.addAction(UIAction { [weak self, weak save, weak emailToggle] _ in
+            self?.saveEmailSettings(save, enabled: emailToggle?.toggle.isOn ?? false)
         }, for: .touchUpInside)
-        return block(title: "Email", group: group, action: save)
+        return block(title: "Email", group: group, note: restoreNote.map(noteLabel), action: save)
+    }
+
+    /// The address is saved first, because it decides who the rest of the form
+    /// is being saved for. An address that already belongs to a reader is not a
+    /// change to this profile — it is a different profile, restored onto this
+    /// device — so the toggles on screen are not written over it. They are
+    /// thrown away and the screen is rebuilt from the account that answered.
+    private func saveEmailSettings(_ button: ActionButton?, enabled: Bool) {
+        let address = emailField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let content = emailContent
+        let known = profile?.email
+        button?.isEnabled = false
+        button?.setConfiguredTitle("Saving…")
+        status.setText(nil, animated: false)
+        Task { @MainActor in
+            do {
+                if !address.isEmpty, address.caseInsensitiveCompare(known ?? "") != .orderedSame {
+                    let identity = try await APIClient.shared.adoptIdentity(email: address, timeZone: timeZone)
+                    if identity.existing {
+                        button?.setConfiguredTitle("Welcome back")
+                        button?.isEnabled = true
+                        adopt(identity.account)
+                        return
+                    }
+                }
+                try await APIClient.shared.saveEmail(enabled: enabled, content: content)
+                button?.setConfiguredTitle("Saved")
+                reload(keeping: enabled ? "Daily email saved." : "Daily email is off.")
+            } catch {
+                showError(error)
+                button?.setConfiguredTitle("Try again")
+                button?.isEnabled = true
+            }
+        }
+    }
+
+    /// A whole reader arrived. Everything held on this screen — the toggles,
+    /// the Kindle list, today's chapters behind the audio row — was another
+    /// account's, so none of it is kept, and the reload that repaints this
+    /// screen repaints Today and About with it.
+    private func adopt(_ account: Bootstrap?) {
+        restoreNote = restoreLine(account)
+        todayReadings = nil
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        NotificationCenter.default.post(name: .profileChanged, object: nil, userInfo: ["reset": true])
+    }
+
+    private func restoreLine(_ account: Bootstrap?) -> String {
+        guard let plan = account?.plan else { return "Welcome back — your place and preferences are loaded." }
+        return "Welcome back — \(plan.name), day \(plan.day), and your preferences are loaded."
+    }
+
+    /// The confirmation belongs beside the field that earned it, not at the
+    /// foot of a screen the reader would have to scroll to. It rises rather
+    /// than appears.
+    private func noteLabel(_ text: String) -> UIView {
+        let label = UILabel.label(text, font: Theme.ui(12), color: Theme.muted, lines: 0)
+        guard Theme.motion else { return label }
+        label.alpha = 0
+        label.transform = CGAffineTransform(translationX: 0, y: 4)
+        DispatchQueue.main.async { [weak label] in
+            guard let label, label.window != nil else { label?.alpha = 1; label?.transform = .identity; return }
+            UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut]) {
+                label.alpha = 1
+                label.transform = .identity
+            }
+        }
+        return label
     }
 
     /// A tap anywhere on the row puts the caret in the field, and the field keeps
@@ -221,13 +332,13 @@ final class PreferencesViewController: UIViewController {
         let confirmed = SwitchRow(name: profile.kindleSender.map { "\($0) is approved" } ?? "Sending address approved"); confirmed.toggle.isOn = confirmedSwitch.isOn; confirmed.toggle.addAction(UIAction { [weak self] action in self?.confirmedSwitch.isOn = (action.sender as! UISwitch).isOn }, for: .valueChanged); group.addRow(confirmed)
         let test = RowButton(name: "Send today’s reading to all")
         test.setAccessory("arrow.right", tint: Theme.muted)
-        test.addAction(UIAction { [weak self] _ in
+        test.addAction(UIAction { [weak self, weak test] _ in
             Task { @MainActor in
                 guard let self else { return }
                 do {
                     try await APIClient.shared.saveKindle(addresses: self.kindleAddresses, enabled: self.kindleSwitch.isOn, confirmed: self.confirmedSwitch.isOn)
                     let result = try await APIClient.shared.sendKindleTest()
-                    self.status.text = "Sent to \(result.sent ?? self.kindleAddresses.count) Kindle devices."
+                    self.setNote(test, "Sent to \(result.sent ?? self.kindleAddresses.count) Kindle devices.")
                 } catch { self.showError(error) }
             }
         }, for: .touchUpInside)
@@ -241,52 +352,220 @@ final class PreferencesViewController: UIViewController {
         let group = GroupView()
         let row = SwitchRow(name: "Daily notification", note: "Every device is set separately.")
         Task { row.toggle.isOn = await NotificationManager.shared.isEnabled(); self.notificationSwitch.isOn = row.toggle.isOn }
-        row.toggle.addAction(UIAction { [weak self] action in
+        row.toggle.addAction(UIAction { [weak self, weak row] action in
             let toggle = action.sender as! UISwitch
+            let wanted = toggle.isOn
             Task { @MainActor in
-                do { toggle.isOn = try await NotificationManager.shared.setEnabled(toggle.isOn, hour: self?.deliveryHour ?? 5, timeZone: self?.timeZone ?? TimeZone.current.identifier); self?.status.text = toggle.isOn ? "On. Your reading will find you each morning." : "Off. This device will not be notified." }
-                catch { toggle.isOn = false; self?.showError(error) }
+                do {
+                    let on = try await NotificationManager.shared.setEnabled(wanted, hour: self?.deliveryHour ?? 5, timeZone: self?.timeZone ?? TimeZone.current.identifier)
+                    toggle.isOn = on
+                    self?.notificationSwitch.isOn = on
+                    // The system prompt is offered once. A reader who declines
+                    // it gets `false` back and no error, and a switch sliding
+                    // itself off with nothing said reads as a bug rather than
+                    // as an answer — so say where the answer now lives.
+                    self?.setNote(row, wanted && !on
+                        ? "Notifications were declined for Read the Bible. Turn them on in iOS Settings › Notifications."
+                        : on ? "On. Your reading will find you each morning." : "Off. This device will not be notified.")
+                } catch {
+                    toggle.isOn = false
+                    self?.notificationSwitch.isOn = false
+                    self?.setNote(row, error.localizedDescription)
+                }
             }
         }, for: .valueChanged)
         group.addRow(row)
-        let test = RowButton(name: "Send a test notification")
+        let test = RowButton(name: "Send a test notification", note: "Arrives a moment after you tap")
         test.setAccessory("arrow.right", tint: Theme.muted)
-        test.addAction(UIAction { [weak self] _ in
+        test.addAction(UIAction { [weak self, weak test] _ in
             Task { @MainActor in
-                do { try await NotificationManager.shared.sendTest(); self?.status.text = "Test notification sent." }
-                catch { self?.showError(error) }
+                do {
+                    try await NotificationManager.shared.sendTest()
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    // The banner is two seconds behind the tap. The row says so
+                    // itself rather than leaving the answer at the foot of the
+                    // screen, where a reader up here would never see it.
+                    self?.setNote(test, "Sent — it will arrive in a moment.")
+                }
+                catch { self?.setNote(test, error.localizedDescription) }
             }
         }, for: .touchUpInside)
         group.addRow(test)
         return block(title: "Notifications", group: group)
     }
 
+    private func setNote(_ row: RowButton?, _ text: String) {
+        reveal(note: row?.noteLabel, text)
+        row?.accessibilityValue = text
+    }
+
+    private func setNote(_ row: SwitchRow?, _ text: String) {
+        reveal(note: row?.noteLabel, text)
+        row?.accessibilityHint = text
+    }
+
+    /// A row answering for itself, in the place the reader is already looking.
+    /// The line may not have been there at all, so the row grows into it.
+    private func reveal(note label: UILabel?, _ text: String) {
+        guard let label else { return }
+        label.numberOfLines = 0
+        UIAccessibility.post(notification: .announcement, argument: text)
+        guard label.isHidden || label.text == nil else { label.setText(text); return }
+        label.text = text
+        guard Theme.motion, label.window != nil else { label.isHidden = false; return }
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+            label.isHidden = false
+            self.view.layoutIfNeeded()
+        }
+    }
+
     private func bibleDownloadBlock(_ profile: Profile) -> UIView {
         let group = GroupView()
-        let row = RowButton(name: "Bible text", note: "Nine complete editions", value: "Manage")
-        row.addAction(UIAction { [weak self] _ in self?.openBibleDownloads(profile.translations) }, for: .touchUpInside); group.addRow(row)
+        let row = RowButton(name: "Bible text", note: bibleSummary())
+        row.setAccessory("chevron.right", tint: Theme.faint)
+        row.accessibilityHint = "Opens the list of editions you can keep on this device"
+        row.addAction(UIAction { [weak self] _ in
+            self?.present(BibleDownloadsSheet(translations: profile.translations, current: profile.translationPreference), animated: false)
+        }, for: .touchUpInside)
+        bibleRow = row
+        group.addRow(row)
         return block(title: "Read without a connection", group: group)
     }
 
+    /// What the closed row has to say for itself: what is on the device, or what
+    /// is arriving right now.
+    private func bibleSummary() -> String {
+        if let stage = DownloadManager.shared.running.first(where: { $0.key.hasPrefix("bible:") })?.value { return stage.note }
+        let installed = DownloadManager.shared.installedEditions()
+        guard !installed.isEmpty else { return "Nothing downloaded yet" }
+        let bytes = installed.reduce(0) { $0 + $1.compressedBytes }
+        let names = installed.count > 3
+            ? "\(installed.count) versions"
+            : installed.map { shortName($0.id) }.sorted().joined(separator: ", ")
+        return "\(names) · \(DownloadManager.megabytes(bytes))"
+    }
+
+    private func shortName(_ id: String) -> String {
+        translations.first { $0.id == id }?.shortName ?? id.uppercased()
+    }
+
+    /// Today's audio is one row with five states of its own. It stays out of
+    /// sight until we know today has audio at all — a version without it says
+    /// nothing rather than apologising.
     private func audioDownloadBlock() -> UIView {
-        let group = GroupView(); let row = RowButton(name: "Today’s audio", note: "Today’s chapters stay on this device", value: "Manage"); group.addRow(row)
-        row.addAction(UIAction { [weak self, weak row] _ in
-            row?.valueLabel.text = "Downloading…"
-            Task { @MainActor in
-                do {
-                    let payload = try await APIClient.shared.readings()
-                    if DownloadManager.shared.hasAudio(payload.readings) {
-                        try DownloadManager.shared.removeAudio(payload.readings)
-                        row?.valueLabel.text = "Download"
-                    } else {
-                        try await DownloadManager.shared.downloadAudio(payload.readings)
-                        row?.valueLabel.text = "Remove"
-                    }
-                }
-                catch { row?.valueLabel.text = "Try again"; self?.showError(error) }
-            }
-        }, for: .touchUpInside)
-        return block(title: "Today’s audio", group: group)
+        let group = GroupView()
+        let row = DownloadRow(name: "Today’s chapters")
+        row.addAction(UIAction { [weak self] _ in self?.tapAudio() }, for: .touchUpInside)
+        audioRow = row
+        group.addRow(row)
+        let wrapper = block(title: "Today’s audio", group: group)
+        wrapper.isHidden = true
+        wrapper.alpha = 0
+        audioBlock = wrapper
+        loadAudio()
+        return wrapper
+    }
+
+    private func loadAudio() {
+        if todayReadings != nil { refreshAudio(animated: false); return }
+        Task { @MainActor in
+            guard let payload = try? await APIClient.shared.readings() else { return }
+            todayReadings = payload.readings
+            refreshAudio(animated: true)
+        }
+    }
+
+    private func refreshAudio(animated: Bool) {
+        guard let row = audioRow, let readings = todayReadings else { return }
+        let status = DownloadManager.shared.audioStatus(readings)
+        guard status.total > 0 else { return }
+        reveal(audioBlock, animated: animated)
+        let key = DownloadManager.audioKey
+        if let stage = DownloadManager.shared.stage(for: key) {
+            row.set(.working(stage.note, stage.fraction), animated: animated)
+        } else if let failure = DownloadManager.shared.failure(for: key) {
+            row.set(.failed(failure), animated: animated)
+        } else if status.held == status.total {
+            row.set(.installed("On this device · \(DownloadManager.megabytes(status.bytes))"), animated: animated)
+        } else if status.held > 0 {
+            row.set(.available("\(status.held) of \(status.total) chapters are here"), animated: animated)
+        } else {
+            row.set(.available("\(status.total) chapters, ready to listen offline"), animated: animated)
+        }
+    }
+
+    private func reveal(_ view: UIView?, animated: Bool) {
+        guard let view, view.isHidden else { return }
+        guard animated, Theme.motion, view.window != nil else { view.isHidden = false; view.alpha = 1; return }
+        UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseInOut]) {
+            view.isHidden = false
+            view.alpha = 1
+            view.superview?.layoutIfNeeded()
+        }
+    }
+
+    private func tapAudio() {
+        guard let readings = todayReadings, let row = audioRow else { return }
+        switch row.phase {
+        case .waiting: break
+        case .working: DownloadManager.shared.cancel(DownloadManager.audioKey)
+        case .installed: confirmRemoveAudio(readings)
+        case .available, .update, .failed:
+            DownloadManager.shared.clearFailure(DownloadManager.audioKey)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            DownloadManager.shared.startAudio(readings)
+        }
+    }
+
+    /// Taking a day of audio off the device is a decision, not the same tap that
+    /// put it there.
+    private func confirmRemoveAudio(_ readings: [Reading]) {
+        let bytes = DownloadManager.shared.audioStatus(readings).bytes
+        let alert = UIAlertController(
+            title: "Remove today’s audio?",
+            message: "\(DownloadManager.megabytes(bytes)) leaves this device. You can download it again while you have a connection.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Keep", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Remove", style: .destructive) { [weak self] _ in
+            do { try DownloadManager.shared.removeAudio(readings); UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            catch { self?.showError(error) }
+            NotificationCenter.default.post(name: .downloadsChanged, object: nil)
+        })
+        present(alert, animated: true)
+    }
+
+    private func storageBlock() -> UIView {
+        storageNote.setText(storageLine(), animated: false)
+        return storageNote
+    }
+
+    private func storageLine() -> String {
+        let bytes = DownloadManager.shared.storageUsed()
+        return bytes == 0
+            ? "Nothing is stored on this device yet."
+            : "Downloads use \(DownloadManager.megabytes(bytes)) on this device."
+    }
+
+    /// Progress arrives many times a second and both summaries here are read off
+    /// the file system, so the screen is repainted four times a second at most.
+    /// The bar in the row eases between those, and looks continuous anyway.
+    @objc private func downloadsChanged() {
+        let since = Date().timeIntervalSince(lastDownloadPaint)
+        guard since < 0.25 else { paintDownloadState(); return }
+        guard !downloadPaintPending else { return }
+        downloadPaintPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + (0.25 - since)) { [weak self] in
+            self?.downloadPaintPending = false
+            self?.paintDownloadState()
+        }
+    }
+
+    private func paintDownloadState() {
+        lastDownloadPaint = Date()
+        bibleRow?.noteLabel.setText(bibleSummary())
+        storageNote.setText(storageLine())
+        refreshAudio(animated: true)
     }
 
     private func readingBlock(_ profile: Profile) -> UIView {
@@ -296,7 +575,7 @@ final class PreferencesViewController: UIViewController {
         version.addAction(UIAction { [weak self, weak version] _ in
             guard let self else { return }
             present(ChoiceSheetViewController(title: "Bible version", choices: profile.translations.map { ($0.id, "\($0.shortName) — \($0.name)") }, selected: profile.translationPreference) { choice in
-                version?.valueLabel.text = choice.uppercased(); Task { try? await APIClient.shared.savePreference(translation: choice); NotificationCenter.default.post(name: .profileChanged, object: nil) }
+                version?.valueLabel.setText(choice.uppercased()); Task { try? await APIClient.shared.savePreference(translation: choice); NotificationCenter.default.post(name: .profileChanged, object: nil) }
             }, animated: false)
         }, for: .touchUpInside); group.addRow(version)
         let place = RowButton(name: "Starting chapters", note: profile.plan?.name, value: profile.lists.isEmpty ? "Unavailable" : "Adjust")
@@ -328,36 +607,10 @@ final class PreferencesViewController: UIViewController {
         present(alert, animated: true)
     }
 
-    private func openBibleDownloads(_ translations: [Translation]) {
-        let sheet = SheetViewController(title: "Bible text")
-        sheet.contentStack.addArrangedSubview(UILabel.label("Complete editions stay on this device and keep Scripture available without a connection.", font: Theme.ui(), color: Theme.muted, lines: 0))
-        Task { @MainActor in
-            do {
-                let manifest = try await DownloadManager.shared.manifest()
-                for (index, edition) in manifest.editions.enumerated() {
-                    let name = translations.first { $0.id == edition.id }?.name ?? edition.id.uppercased()
-                    let row = RowButton(name: name, note: String(format: "%.1f MB", Double(edition.compressedBytes) / 1_000_000), value: DownloadManager.shared.isDownloaded(edition.id) ? "Remove" : "Download")
-                    row.addAction(UIAction { [weak self, weak row] _ in
-                        Task { @MainActor in
-                            do {
-                                if DownloadManager.shared.isDownloaded(edition.id) { try DownloadManager.shared.remove(edition.id); row?.valueLabel.text = "Download" }
-                                else { row?.valueLabel.text = "Downloading…"; try await DownloadManager.shared.download(edition); row?.valueLabel.text = "Remove" }
-                            } catch { self?.showError(error); row?.valueLabel.text = "Try again" }
-                        }
-                    }, for: .touchUpInside)
-                    if index > 0 { sheet.contentStack.addArrangedSubview(HairlineView()) }
-                    sheet.contentStack.addArrangedSubview(row)
-                }
-            } catch { sheet.contentStack.addArrangedSubview(UILabel.label(error.localizedDescription, font: Theme.ui(), color: Theme.muted, lines: 0)) }
-        }
-        let done = ActionButton("Done"); done.addTarget(sheet, action: #selector(SheetViewController.close), for: .touchUpInside); sheet.footer.addArrangedSubview(done)
-        present(sheet, animated: false)
-    }
-
     private func save(_ button: UIButton?, working: String, operation: @escaping () async throws -> String) {
-        button?.isEnabled = false; button?.setConfiguredTitle(working); status.text = nil
+        button?.isEnabled = false; button?.setConfiguredTitle(working); status.setText(nil, animated: false)
         Task { @MainActor in
-            do { status.text = try await operation(); button?.setConfiguredTitle("Saved"); reload() }
+            do { let message = try await operation(); button?.setConfiguredTitle("Saved"); reload(keeping: message) }
             catch { showError(error); button?.setConfiguredTitle("Try again"); button?.isEnabled = true }
         }
     }
@@ -369,6 +622,173 @@ final class PreferencesViewController: UIViewController {
         let city = shortZone(zone)
         return city.isEmpty ? zone.replacingOccurrences(of: "_", with: " ") : city
     }
+}
+
+/// The shelf: every edition on offer, what each costs, and which of them are
+/// already here. A download started from this sheet belongs to DownloadManager,
+/// so the reader can close it and let thirty megabytes finish on their own.
+final class BibleDownloadsSheet: SheetViewController {
+    private let translations: [Translation]
+    private let current: String
+    private let list = UIStackView.vertical()
+    private let summary = UILabel.label(font: Theme.ui(12), color: Theme.faint, lines: 0)
+    private let message = UILabel.label(font: Theme.ui(), color: Theme.muted, lines: 0)
+    private let retry = ActionButton("Try again", hollow: true)
+    private var rows: [String: DownloadRow] = [:]
+    private var editions: [OfflineEdition] = []
+    /// What is on the shelf, read from disk. Progress ticks arrive many times a
+    /// second and none of them can change this, so it is re-read only when the
+    /// set of running downloads moves or something is removed.
+    private var shelf: [String: OfflineEdition] = [:]
+    private var shelfIsCurrent = false
+    private var lastRunning: Set<String> = []
+
+    init(translations: [Translation], current: String) {
+        self.translations = translations
+        self.current = current
+        super.init(title: "Bible text")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        contentStack.addArrangedSubview(UILabel.label(
+            "Complete editions stay on this device and keep the reading available without a connection.",
+            font: Theme.ui(), color: Theme.muted, lines: 0
+        ))
+        message.text = "Checking this device…"
+        contentStack.addArrangedSubview(message)
+        // Nine editions are taller than any sheet, so what is already here is
+        // said at the top rather than at the foot of a list nobody scrolls to.
+        contentStack.addArrangedSubview(summary)
+        contentStack.setCustomSpacing(8, after: summary)
+        contentStack.addArrangedSubview(list)
+        retry.isHidden = true
+        retry.addAction(UIAction { [weak self] _ in self?.load() }, for: .touchUpInside)
+        contentStack.addArrangedSubview(UIStackView.horizontal([retry, UIView()]))
+        summary.isHidden = true
+        let done = ActionButton("Done")
+        done.addTarget(self, action: #selector(close), for: .touchUpInside)
+        footer.addArrangedSubview(done)
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .downloadsChanged, object: nil)
+        load()
+    }
+
+    private func load() {
+        message.setText("Checking this device…")
+        message.setHidden(false)
+        retry.setHidden(true)
+        Task { @MainActor in
+            do {
+                editions = try await DownloadManager.shared.manifest().editions
+                build()
+            } catch {
+                message.setText("The editions could not be listed. \(error.localizedDescription)")
+                retry.setHidden(false)
+                updateSheetHeight()
+            }
+        }
+    }
+
+    private func build() {
+        list.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        rows = [:]
+        for (index, edition) in editions.enumerated() {
+            if index > 0 { list.addArrangedSubview(HairlineView()) }
+            let row = DownloadRow(name: name(edition.id))
+            row.addAction(UIAction { [weak self] _ in self?.tapped(edition) }, for: .touchUpInside)
+            rows[edition.id] = row
+            list.addArrangedSubview(row)
+        }
+        message.setHidden(true)
+        summary.setHidden(false)
+        refresh()
+        // The shelf arrives with the room the sheet is opening for it rather
+        // than being printed into it a frame later.
+        if Theme.motion, view.window != nil {
+            list.alpha = 0
+            UIView.animate(withDuration: 0.26, delay: 0.04, options: [.beginFromCurrentState, .curveEaseOut]) { self.list.alpha = 1 }
+        }
+        updateSheetHeight()
+    }
+
+    @objc private func refresh() {
+        let running = Set(DownloadManager.shared.running.keys).union(DownloadManager.shared.failures.keys)
+        if running != lastRunning || !shelfIsCurrent {
+            lastRunning = running
+            shelfIsCurrent = true
+            shelf = Dictionary(DownloadManager.shared.installedEditions().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+        var reshaped = false
+        for edition in editions {
+            guard let row = rows[edition.id] else { continue }
+            let next = state(of: edition)
+            if next.action != row.phase.action { reshaped = true }
+            row.set(next)
+        }
+        summary.setText(summaryLine(shelf.values.sorted { $0.id < $1.id }))
+        // Only a real change of state can change a row's height; a percentage
+        // ticking over must not re-measure the sheet thirty times a second.
+        if reshaped { updateSheetHeight() }
+    }
+
+    private func state(of edition: OfflineEdition) -> DownloadRow.Phase {
+        let key = DownloadManager.bibleKey(edition.id)
+        if let stage = DownloadManager.shared.stage(for: key) { return .working(stage.note, stage.fraction) }
+        if let failure = DownloadManager.shared.failure(for: key) { return .failed(failure) }
+        let mine = edition.id == current ? " · Your reading version" : ""
+        guard let installed = shelf[edition.id] else {
+            return .available("\(DownloadManager.megabytes(edition.compressedBytes)) download\(mine)")
+        }
+        guard installed.hash == edition.hash else {
+            return .update("A newer text is available · \(DownloadManager.megabytes(edition.compressedBytes))")
+        }
+        return .installed("On this device · \(DownloadManager.megabytes(installed.compressedBytes))\(mine)")
+    }
+
+    private func tapped(_ edition: OfflineEdition) {
+        guard let row = rows[edition.id] else { return }
+        let key = DownloadManager.bibleKey(edition.id)
+        switch row.phase {
+        case .waiting: break
+        case .working: DownloadManager.shared.cancel(key)
+        case .installed: confirmRemove(edition)
+        case .available, .update, .failed:
+            DownloadManager.shared.clearFailure(key)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            DownloadManager.shared.startBible(edition)
+        }
+    }
+
+    /// Removing an edition is a decision, so it is never the tap that downloads
+    /// one: the row that is already here asks first.
+    private func confirmRemove(_ edition: OfflineEdition) {
+        let bytes = DownloadManager.shared.installedEdition(edition.id)?.compressedBytes ?? edition.compressedBytes
+        let alert = UIAlertController(
+            title: "Remove \(name(edition.id))?",
+            message: "\(DownloadManager.megabytes(bytes)) leaves this device. You can download it again whenever you have a connection.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Keep", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Remove", style: .destructive) { [weak self] _ in
+            do { try DownloadManager.shared.remove(edition.id); UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            catch { self?.showError(error) }
+            self?.shelfIsCurrent = false
+            NotificationCenter.default.post(name: .downloadsChanged, object: nil)
+        })
+        present(alert, animated: true)
+    }
+
+    private func summaryLine(_ installed: [OfflineEdition]) -> String {
+        guard !installed.isEmpty else { return "Nothing is downloaded yet." }
+        let bytes = installed.reduce(0) { $0 + $1.compressedBytes }
+        let names = installed.map { shortName($0.id) }.sorted().joined(separator: ", ")
+        return "\(names) on this device · \(DownloadManager.megabytes(bytes)). Tap one to remove it."
+    }
+
+    private func name(_ id: String) -> String { translations.first { $0.id == id }?.name ?? id.uppercased() }
+    private func shortName(_ id: String) -> String { translations.first { $0.id == id }?.shortName ?? id.uppercased() }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
 final class PositionsViewController: SheetViewController {
@@ -389,7 +809,7 @@ final class PositionsViewController: SheetViewController {
                 self.present(ChoiceSheetViewController(title: list.name, choices: list.options.map { (String($0.position), $0.reference) }, selected: String(self.positions[list.trackId] ?? list.position)) { choice in
                     self.positions[list.trackId] = Int(choice) ?? list.position
                     let reference = list.options.first { $0.position == Int(choice) }?.reference
-                    row?.valueLabel.text = reference; row?.accessibilityValue = reference
+                    row?.valueLabel.setText(reference); row?.accessibilityValue = reference
                 }, animated: false)
             }, for: .touchUpInside)
             if index > 0 { contentStack.addArrangedSubview(HairlineView()) }
