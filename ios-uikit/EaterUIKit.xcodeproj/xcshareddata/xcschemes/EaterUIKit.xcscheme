@@ -39,6 +39,17 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "4E9FFBAA39BD5DDCE0D73D55"
+               BuildableName = "EaterUIKitTests.xctest"
+               BlueprintName = "EaterUIKitTests"
+               ReferencedContainer = "container:EaterUIKit.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

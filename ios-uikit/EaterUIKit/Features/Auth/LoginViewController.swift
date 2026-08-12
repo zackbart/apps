@@ -7,6 +7,7 @@ final class LoginViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        AuthService.shared.onError = { [weak self] message in self?.errorLabel.text = message }
         let background = WarmBackgroundView()
         view.addSubview(background)
         background.pinEdges(to: view)
@@ -22,6 +23,14 @@ final class LoginViewController: UIViewController {
         leaf.pinEdges(to: mark, insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
         mark.widthAnchor.constraint(equalToConstant: 88).isActive = true
         mark.heightAnchor.constraint(equalToConstant: 88).isActive = true
+        let markContainer = UIView()
+        markContainer.addSubview(mark)
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            mark.centerXAnchor.constraint(equalTo: markContainer.centerXAnchor),
+            mark.topAnchor.constraint(equalTo: markContainer.topAnchor),
+            mark.bottomAnchor.constraint(equalTo: markContainer.bottomAnchor),
+        ])
 
         let title = UILabel.eater(text: "Eat well.\nKnow enough.", size: 38, weight: .heavy)
         title.textAlignment = .center
@@ -41,7 +50,7 @@ final class LoginViewController: UIViewController {
         googleButton.heightAnchor.constraint(equalToConstant: 52).isActive = true
         errorLabel.textAlignment = .center
 
-        let stack = UIStackView(arrangedSubviews: [mark, title, subtitle, googleButton, appleButton, errorLabel])
+        let stack = UIStackView(arrangedSubviews: [markContainer, title, subtitle, googleButton, appleButton, errorLabel])
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = 14

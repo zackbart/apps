@@ -9,6 +9,7 @@ final class AuthService: NSObject {
     static let shared = AuthService()
 
     var onChange: ((User?) -> Void)?
+    var onError: ((String) -> Void)?
     private var authHandle: AuthStateDidChangeListenerHandle?
     private var nonce: String?
     private weak var presentationWindow: UIWindow?
@@ -33,6 +34,10 @@ final class AuthService: NSObject {
     }
 
     func startAppleSignIn(from window: UIWindow?) {
+        guard let window else {
+            onError?("Apple sign-in cannot open right now. Try again.")
+            return
+        }
         presentationWindow = window
         let rawNonce = Self.randomNonce()
         nonce = rawNonce
@@ -83,19 +88,31 @@ extension AuthService: ASAuthorizationControllerDelegate, ASAuthorizationControl
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let tokenData = credential.identityToken,
                   let token = String(data: tokenData, encoding: .utf8),
-                  let nonce else { return }
+                  let nonce else {
+                self.onError?("Apple did not return a valid sign-in credential.")
+                return
+            }
             let firebaseCredential = OAuthProvider.appleCredential(
                 withIDToken: token,
                 rawNonce: nonce,
                 fullName: credential.fullName
             )
-            _ = try? await Auth.auth().signIn(with: firebaseCredential)
+            do {
+                _ = try await Auth.auth().signIn(with: firebaseCredential)
+            } catch {
+                self.onError?("Apple sign-in failed. Try again.")
+            }
             self.nonce = nil
         }
     }
 
     nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
-        Task { @MainActor in self.nonce = nil }
+        Task { @MainActor in
+            self.nonce = nil
+            if (error as NSError).code != ASAuthorizationError.canceled.rawValue {
+                self.onError?("Apple sign-in failed. Try again.")
+            }
+        }
     }
 }
 

@@ -17,10 +17,12 @@
 		2B3502D6557E2325131EE788 /* RootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7525C565C0F2770B0592D55 /* RootViewController.swift */; };
 		3AC6DBE3F1A383692312ACE7 /* HistoryViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A85371FF0BA5606E39F7B3E3 /* HistoryViewController.swift */; };
 		3F1F3D79F62A37C7EBFC30BD /* ClarificationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623A3A1B4D39FC6BF63061F7 /* ClarificationViewController.swift */; };
+		63933350EFB322028D093337 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 871780A2EF53727694EE9DE5 /* Assets.xcassets */; };
 		8353BC043D4B9B0B39B43727 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = E5B6B082567A8CA25008B65D /* GoogleSignIn */; };
 		8C4D1945197336C367018711 /* MainTabBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 092E9BEC8F9D2059A0AFAFE4 /* MainTabBarController.swift */; };
 		8DB0FF825A39D9C937D485F4 /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D222F60C040CF3115233CA4C /* SettingsViewController.swift */; };
 		8E928A2746BA343CA15A944B /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6306D372A886E64B713ADFF5 /* Theme.swift */; };
+		96A37F686EEF51484C43F6D1 /* APIContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 383BD357D0CBE12682C2905C /* APIContractTests.swift */; };
 		A9AB57E23064432E84D0F96C /* MealDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2D97753A78D7F8230DAE68 /* MealDetailViewController.swift */; };
 		B39D6BC455E936932B72D546 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A36F5CA71E1A6B5B2AF25E14 /* FirebaseCore */; };
 		CCA87D19281CB4DDC744282D /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71F95242D30BFFB768032560 /* AppStore.swift */; };
@@ -29,23 +31,36 @@
 		F4F17EF209A1CF6FC423A866 /* TodayViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D7199A7B1B7EE59A4EA125F /* TodayViewController.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		B25F2D1397402F925028ACAA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1D16D530B9D179776D248238 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 85F9B93A2DE872B82D950824;
+			remoteInfo = EaterUIKit;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		02521A45A1C8230655F873EA /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
 		092E9BEC8F9D2059A0AFAFE4 /* MainTabBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabBarController.swift; sourceTree = "<group>"; };
 		24AD4480F48B1F334194ACA1 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		28236787ED8B9D82CCED506A /* EaterUIKit.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EaterUIKit.entitlements; sourceTree = "<group>"; };
+		383BD357D0CBE12682C2905C /* APIContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIContractTests.swift; sourceTree = "<group>"; };
 		5BB856035876D76D3638F010 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		623A3A1B4D39FC6BF63061F7 /* ClarificationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClarificationViewController.swift; sourceTree = "<group>"; };
 		6306D372A886E64B713ADFF5 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		6D7199A7B1B7EE59A4EA125F /* TodayViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayViewController.swift; sourceTree = "<group>"; };
 		71F95242D30BFFB768032560 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		7297CDCC0C6A5CB1673C2C99 /* LoginViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewController.swift; sourceTree = "<group>"; };
+		871780A2EF53727694EE9DE5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8836A3519F59DCC8A401EA70 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		93701FD1CCF418F0A18B7A98 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		9B95D221D13068F8AB557917 /* EaterUIKit.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EaterUIKit.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A6DA25A583132796FDA5D36B /* BudgetBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetBarView.swift; sourceTree = "<group>"; };
 		A85371FF0BA5606E39F7B3E3 /* HistoryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryViewController.swift; sourceTree = "<group>"; };
 		ADDCFC119DD841F48908868E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		BB6F291D71BF33C720C65035 /* EaterUIKitTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EaterUIKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF8515A5C1425FDFA3F39323 /* HealthSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncService.swift; sourceTree = "<group>"; };
 		C7525C565C0F2770B0592D55 /* RootViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootViewController.swift; sourceTree = "<group>"; };
 		D222F60C040CF3115233CA4C /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
@@ -84,10 +99,19 @@
 			path = History;
 			sourceTree = "<group>";
 		};
+		1CF3392CA756AD87B1D14713 /* EaterUIKitTests */ = {
+			isa = PBXGroup;
+			children = (
+				383BD357D0CBE12682C2905C /* APIContractTests.swift */,
+			);
+			path = EaterUIKitTests;
+			sourceTree = "<group>";
+		};
 		3655F0A648B50029052FBDCD /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				9B95D221D13068F8AB557917 /* EaterUIKit.app */,
+				BB6F291D71BF33C720C65035 /* EaterUIKitTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -156,6 +180,7 @@
 		F7832D9457C906B149C75844 /* EaterUIKit */ = {
 			isa = PBXGroup;
 			children = (
+				871780A2EF53727694EE9DE5 /* Assets.xcassets */,
 				A1E866A934B7CEC3D7BC27CF /* App */,
 				E51AEF36912D7B6FC94BD14E /* Core */,
 				4AA7BE778E76B9D1BCF0217F /* Features */,
@@ -168,6 +193,7 @@
 			isa = PBXGroup;
 			children = (
 				F7832D9457C906B149C75844 /* EaterUIKit */,
+				1CF3392CA756AD87B1D14713 /* EaterUIKitTests */,
 				3655F0A648B50029052FBDCD /* Products */,
 			);
 			sourceTree = "<group>";
@@ -175,11 +201,30 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		4E9FFBAA39BD5DDCE0D73D55 /* EaterUIKitTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C97440AFF05B9A7294425EB8 /* Build configuration list for PBXNativeTarget "EaterUIKitTests" */;
+			buildPhases = (
+				F7D7233F840190ADC86880E8 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BF8A4E3870B99A8CFD7F2A06 /* PBXTargetDependency */,
+			);
+			name = EaterUIKitTests;
+			packageProductDependencies = (
+			);
+			productName = EaterUIKitTests;
+			productReference = BB6F291D71BF33C720C65035 /* EaterUIKitTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		85F9B93A2DE872B82D950824 /* EaterUIKit */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B4F89D835B1E5DC673F90031 /* Build configuration list for PBXNativeTarget "EaterUIKit" */;
 			buildPhases = (
 				DE6BC334664ACE4A4E6B9C1B /* Sources */,
+				939210E8357F319971AC5605 /* Resources */,
 				BBD2F07C60E164BD3D69467E /* Frameworks */,
 				6354443DE65FC201CF7BB3CD /* Copy local Firebase config */,
 			);
@@ -206,8 +251,13 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2600;
 				TargetAttributes = {
+					4E9FFBAA39BD5DDCE0D73D55 = {
+						DevelopmentTeam = F2J8ZU2NQJ;
+						ProvisioningStyle = Automatic;
+					};
 					85F9B93A2DE872B82D950824 = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = F2J8ZU2NQJ;
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -230,9 +280,21 @@
 			projectRoot = "";
 			targets = (
 				85F9B93A2DE872B82D950824 /* EaterUIKit */,
+				4E9FFBAA39BD5DDCE0D73D55 /* EaterUIKitTests */,
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		939210E8357F319971AC5605 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				63933350EFB322028D093337 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
 		6354443DE65FC201CF7BB3CD /* Copy local Firebase config */ = {
@@ -281,7 +343,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F7D7233F840190ADC86880E8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				96A37F686EEF51484C43F6D1 /* APIContractTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		BF8A4E3870B99A8CFD7F2A06 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 85F9B93A2DE872B82D950824 /* EaterUIKit */;
+			targetProxy = B25F2D1397402F925028ACAA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		39A9E66C7B648D24965F249D /* Debug */ = {
@@ -291,11 +369,13 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
 				CODE_SIGN_ENTITLEMENTS = EaterUIKit/Resources/EaterUIKit.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 18;
 				INFOPLIST_FILE = EaterUIKit/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater;
 				PRODUCT_NAME = Eater;
 				SDKROOT = iphoneos;
@@ -311,11 +391,13 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
 				CODE_SIGN_ENTITLEMENTS = EaterUIKit/Resources/EaterUIKit.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 18;
 				INFOPLIST_FILE = EaterUIKit/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater;
 				PRODUCT_NAME = Eater;
 				SDKROOT = iphoneos;
@@ -357,9 +439,10 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -388,6 +471,23 @@
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
+		};
+		9B15834A3D6573AADE548DF0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Eater.app/Eater";
+			};
+			name = Release;
 		};
 		B1118797B1E87FB34F5D2D80 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -422,9 +522,10 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -447,6 +548,23 @@
 			};
 			name = Release;
 		};
+		F74E8F2B54924529C4C032A3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Eater.app/Eater";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -464,6 +582,15 @@
 			buildConfigurations = (
 				8A4AC9FC858F6B6062A28F09 /* Debug */,
 				B1118797B1E87FB34F5D2D80 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C97440AFF05B9A7294425EB8 /* Build configuration list for PBXNativeTarget "EaterUIKitTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F74E8F2B54924529C4C032A3 /* Debug */,
+				9B15834A3D6573AADE548DF0 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

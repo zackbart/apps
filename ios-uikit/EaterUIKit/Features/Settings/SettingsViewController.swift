@@ -156,7 +156,12 @@ final class SettingsViewController: UIViewController {
             : .eaterPrimary("Connect Apple Health", image: UIImage(systemName: "heart.fill"))
     }
 
-    @objc private func modeChanged() { updateMacroPlaceholders() }
+    @objc private func modeChanged() {
+        proteinField.text = nil
+        carbsField.text = nil
+        fatField.text = nil
+        updateMacroPlaceholders()
+    }
 
     private func updateMacroPlaceholders() {
         let ratio = modeControl.selectedSegmentIndex == 1
@@ -188,6 +193,10 @@ final class SettingsViewController: UIViewController {
                 let p = Int(proteinField.text ?? "")
                 let c = Int(carbsField.text ?? "")
                 let f = Int(fatField.text ?? "")
+                if mode == "ratios", [p, c, f].compactMap({ $0 }).reduce(0, +) != 100 {
+                    showMessage("Ratios must total 100%")
+                    return
+                }
                 let request = SettingsPatchRequest(
                     displayName: nil,
                     macroGoalMode: mode,
