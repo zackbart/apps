@@ -139,6 +139,13 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
         pan.delegate = self
         sheet.addGestureRecognizer(pan)
+
+        // The sheet's foot rides the keyboard guide, so a keyboard coming up
+        // lifts the whole sheet clear of it. These are for the rest of it: the
+        // sheet re-measures on the keyboard's own curve rather than a frame
+        // later, and what is being typed in is brought back into the well.
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -191,6 +198,44 @@ class SheetViewController: UIViewController, UIGestureRecognizerDelegate {
         syncFooter()
         guard isViewLoaded, view.window != nil, animated, Theme.motion else { view.layoutIfNeeded(); return }
         Theme.sheetAnimator(0.34) { self.view.layoutIfNeeded() }.startAnimation()
+    }
+
+    // MARK: The keyboard
+
+    /// The guide moves the sheet's foot; the layout that follows it is run here
+    /// on the keyboard's own duration and curve, so the sheet and the keyboard
+    /// travel together instead of one chasing the other.
+    @objc private func keyboardChanged(_ note: Notification) {
+        guard isViewLoaded, view.window != nil else { return }
+        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval ?? 0.25
+        let curve = UInt(note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int ?? 7)
+        UIView.animate(
+            withDuration: Theme.motion ? duration : 0, delay: 0,
+            options: [UIView.AnimationOptions(rawValue: curve << 16), .beginFromCurrentState]
+        ) {
+            self.view.layoutIfNeeded()
+        } completion: { _ in
+            self.revealEditing()
+        }
+    }
+
+    /// What is being typed in, brought back into the well. The sheet ends at the
+    /// keyboard's top edge, so there is only work here where a step is taller
+    /// than the room the keyboard leaves it and the field scrolled out of sight.
+    private func revealEditing() {
+        guard isViewLoaded, view.window != nil, let editing = firstResponder(in: bodyScroll) else { return }
+        let box = editing.convert(editing.bounds, to: bodyScroll).insetBy(dx: 0, dy: -12)
+        let well = CGRect(origin: bodyScroll.contentOffset, size: bodyScroll.bounds.size)
+        guard !well.contains(box) else { return }
+        bodyScroll.scrollRectToVisible(box, animated: Theme.motion)
+    }
+
+    private func firstResponder(in view: UIView) -> UIView? {
+        if view.isFirstResponder { return view }
+        for subview in view.subviews {
+            if let found = firstResponder(in: subview) { return found }
+        }
+        return nil
     }
 
     private var dim: CGFloat { lightDim ? Theme.liftedDim : 1 }

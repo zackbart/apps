@@ -1,9 +1,10 @@
 import UIKit
 
 /// The first visit, end to end: what this is, which plan, then three short
-/// questions. The whole walkthrough is one sheet of one height — the title bar,
-/// the dots, and the foot sit still from the first question to the last, and
-/// the thing that moves between them is the answer in the well.
+/// questions. The walkthrough is one sheet throughout, and the sheet is as tall
+/// as the step standing in it: the catalog of plans fills the screen, the one
+/// line asking for an address takes a third of it, and the sheet moves between
+/// the two on the same curve the step arrives on.
 final class OnboardingViewController: SheetViewController {
     private let bootstrap: Bootstrap
     private let completion: () -> Void
@@ -41,9 +42,6 @@ final class OnboardingViewController: SheetViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // A stepped sheet keeps one height for the whole conversation: measuring
-        // each step would move the foot and the dots under the reader's finger.
-        fixedHeightRatio = 0.88
         buildDots()
         primary.addTarget(self, action: #selector(nextStep), for: .touchUpInside)
         secondary.setTitle("Skip — just read", for: .normal)
@@ -104,6 +102,10 @@ final class OnboardingViewController: SheetViewController {
     /// question: it comes up from under itself instead of in from the side.
     private func renderStep(direction: CGFloat = 1, animated: Bool = true, rise: Bool = false) {
         let moving = animated && Theme.motion && isViewLoaded && view.window != nil
+        // The keyboard belongs to the step that asked for it. It is sent away
+        // first, so the sheet's foot comes down with the step it came up for
+        // rather than holding the next question against the keyboard.
+        view.endEditing(true)
         if moving { lift(direction) }
         setLightDim(step == 2)
         syncDots(animated: animated)
@@ -118,9 +120,13 @@ final class OnboardingViewController: SheetViewController {
         case 3: email()
         default: if let restored { welcomeBack(restored) } else { delivery() }
         }
-        view.layoutIfNeeded()
         // Each step arrives at its own top, whatever the last one was left at.
+        // Set before the sheet is measured, so the well is not scrolling while
+        // its own frame is on the way to a new height.
         bodyScroll.contentOffset = CGPoint(x: 0, y: -bodyScroll.adjustedContentInset.top)
+        // The sheet takes the height this step needs — and with it the foot the
+        // secondary line was just added to or taken out of, on the one curve.
+        updateSheetHeight(animated: moving)
         if step == 1 { revealChosenPlan() }
         guard moving else { return }
         contentStack.alpha = 0
@@ -320,13 +326,16 @@ final class OnboardingViewController: SheetViewController {
     /// there is nothing to go back to, since the step behind it asked for an
     /// address that has already been answered. It leaves on the same curve the
     /// step arrives on rather than blinking out from under the finger that just
-    /// tapped, which would drop the primary button 19 points.
+    /// tapped, which would drop the primary button 19 points. The layout is left
+    /// to the height update at the end of the step, which is on the same curve:
+    /// laying out here would measure the sheet against a well that has been
+    /// emptied and not yet filled.
     private func showSecondary(_ shown: Bool) {
         guard secondary.isHidden == shown else { return }
         let apply = { self.secondary.isHidden = !shown; self.secondary.alpha = shown ? 1 : 0 }
         guard Theme.motion, isViewLoaded, view.window != nil else { apply(); return }
         if shown { secondary.alpha = 0 }
-        Theme.sheetAnimator(0.3) { apply(); self.view.layoutIfNeeded() }.startAnimation()
+        Theme.sheetAnimator(0.3, apply).startAnimation()
     }
 
     /// A row that states rather than offers: no highlight, no chevron, and one
