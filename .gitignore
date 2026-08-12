@@ -15,6 +15,7 @@ bun.lock
 # iOS
 ios/eater/Config.xcconfig
 ios/eater/eater/GoogleService-Info.plist
+ios-uikit/EaterUIKit/Resources/GoogleService-Info.plist
 # Xcode per-user state (UI layout, breakpoints, scheme management) — not code.
 **/xcuserdata/
 *.xcuserstate

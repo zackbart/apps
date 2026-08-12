@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>API_BASE_URL</key>
+	<string>https://eater.onemany.workers.dev</string>
+	<key>CFBundleDisplayName</key>
+	<string>Eater</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Google Sign-In</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.442022673530-7a4e31ftauv2q9re5n7fki2cfbhngrfv</string>
+			</array>
+		</dict>
+	</array>
+	<key>GIDClientID</key>
+	<string>442022673530-7a4e31ftauv2q9re5n7fki2cfbhngrfv.apps.googleusercontent.com</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Eater uses the camera to photograph meals for nutrition analysis.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Eater reads energy, steps, and body data to calculate your daily calorie budget.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Eater uses selected meal photos for nutrition analysis.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string></string>
+	</dict>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+</dict>
+</plist>
