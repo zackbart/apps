@@ -33,6 +33,12 @@ final class AuthService: NSObject {
         _ = try await Auth.auth().signIn(with: credential)
     }
 
+#if DEBUG
+    func signInAnonymously() async throws {
+        _ = try await Auth.auth().signInAnonymously()
+    }
+#endif
+
     func startAppleSignIn(from window: UIWindow?) {
         guard let window else {
             onError?("Apple sign-in cannot open right now. Try again.")

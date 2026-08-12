@@ -35,12 +35,16 @@
 	</array>
 	<key>GIDClientID</key>
 	<string>442022673530-7a4e31ftauv2q9re5n7fki2cfbhngrfv.apps.googleusercontent.com</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Eater uses the camera to photograph meals for nutrition analysis.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Eater reads energy, steps, and body data to calculate your daily calorie budget.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Eater does not write any data to Apple Health.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Eater uses selected meal photos for nutrition analysis.</string>
 	<key>UILaunchScreen</key>

@@ -4,6 +4,9 @@ import AuthenticationServices
 final class LoginViewController: UIViewController {
     private let errorLabel = UILabel.eater(size: 14, weight: .medium, color: EaterTheme.coral)
     private let googleButton = UIButton(type: .system)
+#if DEBUG
+    private let anonymousButton = UIButton(type: .system)
+#endif
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -50,7 +53,25 @@ final class LoginViewController: UIViewController {
         googleButton.heightAnchor.constraint(equalToConstant: 52).isActive = true
         errorLabel.textAlignment = .center
 
-        let stack = UIStackView(arrangedSubviews: [markContainer, title, subtitle, googleButton, appleButton, errorLabel])
+        var content: [UIView] = [markContainer, title, subtitle, googleButton, appleButton]
+#if DEBUG
+        var anonymousConfig = UIButton.Configuration.gray()
+        anonymousConfig.title = "Debug: Explore anonymously"
+        anonymousConfig.image = UIImage(systemName: "person.crop.circle.badge.plus")
+        anonymousConfig.imagePadding = 8
+        anonymousConfig.baseForegroundColor = EaterTheme.forest
+        anonymousConfig.background.backgroundColor = EaterTheme.muted.withAlphaComponent(0.8)
+        anonymousConfig.cornerStyle = .capsule
+        anonymousConfig.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 18, bottom: 12, trailing: 18)
+        anonymousButton.configuration = anonymousConfig
+        anonymousButton.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        anonymousButton.accessibilityIdentifier = "debugAnonymousSignInButton"
+        anonymousButton.addTarget(self, action: #selector(signInAnonymously), for: .touchUpInside)
+        content.append(anonymousButton)
+#endif
+        content.append(errorLabel)
+
+        let stack = UIStackView(arrangedSubviews: content)
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = 14
@@ -77,4 +98,16 @@ final class LoginViewController: UIViewController {
     @objc private func signInApple() {
         AuthService.shared.startAppleSignIn(from: view.window)
     }
+
+#if DEBUG
+    @objc private func signInAnonymously() {
+        errorLabel.text = nil
+        anonymousButton.isEnabled = false
+        Task {
+            defer { anonymousButton.isEnabled = true }
+            do { try await AuthService.shared.signInAnonymously() }
+            catch { errorLabel.text = error.localizedDescription }
+        }
+    }
+#endif
 }

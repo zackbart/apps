@@ -60,7 +60,9 @@ final class SettingsViewController: UIViewController {
     private func accountCard() -> UIView {
         configure(field: nameField, placeholder: "Display name", keyboard: .default)
         nameField.textContentType = .name
-        let email = UILabel.eater(text: Auth.auth().currentUser?.email ?? "", size: 13, color: EaterTheme.secondary)
+        let user = Auth.auth().currentUser
+        let accountLabel = user?.isAnonymous == true ? "Temporary debug account" : user?.email ?? ""
+        let email = UILabel.eater(text: accountLabel, size: 13, color: EaterTheme.secondary)
         let save = UIButton(type: .system)
         save.configuration = .eaterPrimary("Save name")
         save.addTarget(self, action: #selector(saveName), for: .touchUpInside)
