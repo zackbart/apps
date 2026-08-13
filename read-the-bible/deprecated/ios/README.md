@@ -1,5 +1,7 @@
 # Read the Bible for iOS
 
+> Deprecated: this UIKit client is archived and is not under active development.
+
 Native UIKit client for `readthebible.nyc`. The app targets iOS 17 and iPhone portrait only.
 
 ## Open and run

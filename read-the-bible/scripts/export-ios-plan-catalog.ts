@@ -15,5 +15,5 @@ const plans = PLAN_CATALOG.map((plan) => ({
   })),
 }));
 
-const destination = fileURLToPath(new URL("../swift/ReadTheBible/Resources/plan-catalog.json", import.meta.url));
+const destination = fileURLToPath(new URL("../deprecated/ios/ReadTheBible/Resources/plan-catalog.json", import.meta.url));
 writeFileSync(destination, `${JSON.stringify(plans)}\n`);
