@@ -31,7 +31,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.cursorkittens.eater
         PRODUCT_NAME: Eater
         MARKETING_VERSION: "1.1"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "7"
         INFOPLIST_FILE: EaterUIKit/Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: EaterUIKit/Resources/EaterUIKit.entitlements
         TARGETED_DEVICE_FAMILY: "1"
@@ -68,7 +68,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.cursorkittens.eater.CalorieWidget
         PRODUCT_NAME: CalorieWidgetExtension
         MARKETING_VERSION: "1.1"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "7"
         INFOPLIST_FILE: CalorieWidgetExtension/Info.plist
         CODE_SIGN_ENTITLEMENTS: CalorieWidgetExtension/CalorieWidgetExtension.entitlements
         SKIP_INSTALL: YES
