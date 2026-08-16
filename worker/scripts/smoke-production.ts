@@ -108,27 +108,17 @@ try {
   const loadedSteps = await request<{ steps: number; calories: number }>('/settings/steps')
   check(loadedSteps.steps === 4321, 'Step settings did not reload')
 
-  const burnId = `${uid}-burn`
   const health = await request<{ synced: number }>('/health/sync', {
     method: 'POST',
     body: JSON.stringify({
-      dailyHealth: [{ date: today, basalKcal: 1500, activeKcal: 320, steps: 4321, exerciseMinutes: 30, updatedAt: new Date().toISOString() }],
-      dailyBudgets: [{ date: today, budget: 1820, updatedAt: new Date().toISOString() }],
-      burns: [{ id: burnId, source: 'healthkit', activityName: 'Walking', calories: 120, durationMinutes: 30, createdAt: new Date().toISOString(), externalId: burnId }],
-      bodyMetrics: [{ id: `${uid}-weight`, type: 'weight', value: 180, unit: 'lb', measuredAt: new Date().toISOString(), source: 'healthkit', externalId: `${uid}-weight` }],
+      dailyHealth: [{ date: today, activeKcal: 320, steps: 4321, updatedAt: new Date().toISOString() }],
     }),
   })
-  check(health.synced === 4, `Health sync wrote ${health.synced} records instead of 4`)
+  check(health.synced === 1, `Health sync wrote ${health.synced} records instead of 1`)
 
   const dailyHealth = await request<Array<{ date: string }>>('/daily?limit=5')
-  const burns = await request<Array<{ id: string; calories: number }>>('/burns?limit=5')
-  const bodyMetrics = await request<Array<{ id: string; value: number }>>('/body-metrics?limit=5')
-  const budgets = await request<Array<{ date: string; budget: number }>>('/budgets?limit=5')
   const todayBudget = await request<{ budget: number }>('/budget/today')
   check(dailyHealth.some((value) => value.date === today), 'Daily Health record is missing')
-  check(burns.some((value) => value.id === burnId && value.calories === 120), 'Burn record is missing')
-  check(bodyMetrics.some((value) => value.id === `${uid}-weight`), 'Body metric is missing')
-  check(budgets.some((value) => value.date === today && value.budget === 1820), 'Daily budget is missing')
   check(todayBudget.budget === 1820, 'Today budget is incorrect')
 
   const plannedId = `${uid}-planned`

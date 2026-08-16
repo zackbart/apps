@@ -3,92 +3,38 @@ import type { AppBindings } from '../types'
 import { getDayRange, resolveTimezone } from '../lib/time'
 import { parseJson } from '../lib/db'
 import { jsonWithETag } from '../lib/etag'
+import { healthSyncSchema } from '../lib/health-sync'
 import { INVALID_JSON, jsonBody, parseLimit } from '../lib/http'
 
 const routes = new Hono<AppBindings>()
-const text = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback
-const number = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null
-// Day queries compare timestamps lexicographically, so anything stored must
-// be a real UTC ISO string.
-const instant = (value: unknown, fallback: string): string => {
-  if (typeof value !== 'string') return fallback
-  const parsed = Date.parse(value)
-  return Number.isNaN(parsed) ? fallback : new Date(parsed).toISOString()
-}
 
 routes.post('/health/sync', async (c) => {
   const body = await jsonBody(c)
   if (!body) return c.json({ error: INVALID_JSON }, 400)
+  const parsed = healthSyncSchema.safeParse(body)
+  if (!parsed.success) {
+    return c.json({ error: 'Health sync accepts only dailyHealth with activeKcal and steps' }, 400)
+  }
   const userId = c.get('user').uid
   const statements: D1PreparedStatement[] = []
-  const now = new Date().toISOString()
 
-  // Rows dedupe on (user_id, external_id). The trailing id clause covers rows
-  // re-sent under a stable client id with no external id: same user updates in
-  // place, another user's row is left alone, and neither fails the batch.
-  for (const raw of Array.isArray(body.burns) ? body.burns : []) {
-    if (!raw || typeof raw !== 'object') continue
-    const item = raw as Record<string, unknown>
-    const id = text(item.id) || crypto.randomUUID()
-    const createdAt = instant(item.createdAt, now)
-    const externalId = text(item.externalId) || null
+  for (const item of parsed.data.dailyHealth) {
+    const updatedAt = new Date(item.updatedAt).toISOString()
+    const stored = {
+      date: item.date,
+      activeKcal: item.activeKcal ?? null,
+      steps: item.steps ?? null,
+      updatedAt,
+    }
     statements.push(c.env.DB.prepare(
-      `INSERT INTO burns (id,user_id,source,activity_name,calories,duration_minutes,duration_sec,created_at,external_id,distance_meters,elevation_gain_meters,avg_heart_rate,max_heart_rate,active_kcal,total_kcal,avg_cadence_spm,data_json)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(user_id,external_id) WHERE external_id IS NOT NULL DO UPDATE SET calories=excluded.calories,duration_minutes=excluded.duration_minutes,duration_sec=excluded.duration_sec,
-        activity_name=excluded.activity_name,created_at=excluded.created_at,distance_meters=excluded.distance_meters,elevation_gain_meters=excluded.elevation_gain_meters,
-        avg_heart_rate=excluded.avg_heart_rate,max_heart_rate=excluded.max_heart_rate,active_kcal=excluded.active_kcal,total_kcal=excluded.total_kcal,
-        avg_cadence_spm=excluded.avg_cadence_spm,data_json=excluded.data_json
-       ON CONFLICT(id) DO UPDATE SET calories=excluded.calories,duration_minutes=excluded.duration_minutes,duration_sec=excluded.duration_sec,
-        activity_name=excluded.activity_name,created_at=excluded.created_at,external_id=excluded.external_id,distance_meters=excluded.distance_meters,
-        elevation_gain_meters=excluded.elevation_gain_meters,avg_heart_rate=excluded.avg_heart_rate,max_heart_rate=excluded.max_heart_rate,
-        active_kcal=excluded.active_kcal,total_kcal=excluded.total_kcal,avg_cadence_spm=excluded.avg_cadence_spm,data_json=excluded.data_json
-        WHERE burns.user_id=excluded.user_id`,
-    ).bind(id,userId,text(item.source,'healthkit'),text(item.activityName,'Activity'),Math.max(0,Math.round(number(item.calories) ?? 0)),number(item.durationMinutes),number(item.durationSec),createdAt,externalId,number(item.distanceMeters),number(item.elevationGainMeters),number(item.avgHeartRate),number(item.maxHeartRate),number(item.activeKcal),number(item.totalKcal),number(item.avgCadenceSpm),JSON.stringify(item)))
-  }
-
-  for (const raw of Array.isArray(body.dailyHealth) ? body.dailyHealth : []) {
-    if (!raw || typeof raw !== 'object') continue
-    const item = raw as Record<string, unknown>
-    const date = text(item.date)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
-    statements.push(c.env.DB.prepare(
-      `INSERT INTO daily_health (user_id,date,basal_kcal,active_kcal,steps,exercise_minutes,stand_hours,distance_meters,flights_climbed,sleep_minutes,deep_sleep_minutes,rem_sleep_minutes,awake_minutes,resting_heart_rate,heart_rate_variability_ms,vo2_max,updated_at,data_json)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(user_id,date) DO UPDATE SET basal_kcal=excluded.basal_kcal,active_kcal=excluded.active_kcal,steps=excluded.steps,
-        exercise_minutes=excluded.exercise_minutes,stand_hours=excluded.stand_hours,distance_meters=excluded.distance_meters,flights_climbed=excluded.flights_climbed,
-        sleep_minutes=excluded.sleep_minutes,deep_sleep_minutes=excluded.deep_sleep_minutes,rem_sleep_minutes=excluded.rem_sleep_minutes,awake_minutes=excluded.awake_minutes,
-        resting_heart_rate=excluded.resting_heart_rate,heart_rate_variability_ms=excluded.heart_rate_variability_ms,vo2_max=excluded.vo2_max,
+      `INSERT INTO daily_health (user_id,date,active_kcal,steps,updated_at,data_json)
+       VALUES (?,?,?,?,?,?)
+       ON CONFLICT(user_id,date) DO UPDATE SET basal_kcal=NULL,active_kcal=excluded.active_kcal,steps=excluded.steps,
         updated_at=excluded.updated_at,data_json=excluded.data_json`,
-    ).bind(userId,date,number(item.basalKcal),number(item.activeKcal),number(item.steps),number(item.exerciseMinutes),number(item.standHours),number(item.distanceMeters),number(item.flightsClimbed),number(item.sleepMinutes),number(item.deepSleepMinutes),number(item.remSleepMinutes),number(item.awakeMinutes),number(item.restingHeartRate),number(item.heartRateVariabilityMs),number(item.vo2Max),text(item.updatedAt,now),JSON.stringify(item)))
+    ).bind(userId,item.date,item.activeKcal ?? null,item.steps ?? null,updatedAt,JSON.stringify(stored)))
   }
 
-  for (const raw of Array.isArray(body.bodyMetrics) ? body.bodyMetrics : []) {
-    if (!raw || typeof raw !== 'object') continue
-    const item = raw as Record<string, unknown>
-    const id = text(item.id) || crypto.randomUUID()
-    statements.push(c.env.DB.prepare(
-      `INSERT INTO body_metrics (id,user_id,type,value,unit,measured_at,source,external_id,data_json) VALUES (?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(user_id,external_id) WHERE external_id IS NOT NULL DO UPDATE SET value=excluded.value,unit=excluded.unit,measured_at=excluded.measured_at,source=excluded.source,data_json=excluded.data_json
-       ON CONFLICT(id) DO UPDATE SET type=excluded.type,value=excluded.value,unit=excluded.unit,measured_at=excluded.measured_at,source=excluded.source,
-        external_id=excluded.external_id,data_json=excluded.data_json WHERE body_metrics.user_id=excluded.user_id`,
-    ).bind(id,userId,text(item.type,'unknown'),number(item.value) ?? 0,text(item.unit),text(item.measuredAt,now),text(item.source,'healthkit'),text(item.externalId) || null,JSON.stringify(item)))
-  }
-
-  for (const raw of Array.isArray(body.dailyBudgets) ? body.dailyBudgets : []) {
-    if (!raw || typeof raw !== 'object') continue
-    const item = raw as Record<string, unknown>
-    const date = text(item.date)
-    const budget = number(item.budget)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || budget == null) continue
-    statements.push(c.env.DB.prepare(
-      `INSERT INTO daily_budgets (user_id,date,budget,updated_at,data_json) VALUES (?,?,?,?,?)
-       ON CONFLICT(user_id,date) DO UPDATE SET budget=excluded.budget,updated_at=excluded.updated_at,data_json=excluded.data_json`,
-    ).bind(userId,date,Math.round(budget),text(item.updatedAt,now),JSON.stringify(item)))
-  }
-
-  if (statements.length > 500) return c.json({ error: 'Sync batch is too large' }, 400)
-  if (statements.length > 0) await c.env.DB.batch(statements)
+  await c.env.DB.batch(statements)
   return c.json({ synced: statements.length })
 })
 
@@ -96,10 +42,12 @@ routes.delete('/health', async (c) => {
   const userId = c.get('user').uid
   const value = await c.env.DB.prepare('SELECT data_json FROM user_settings WHERE user_id=?').bind(userId).first<{data_json:string}>()
   const settings = parseJson<Record<string,unknown>>(value?.data_json,{})
-  for (const key of ['latestWeightKg','latestBodyFatPct','latestLeanMassKg','heightCm','age','biologicalSex','bodyMetricsUpdatedAt','healthKitAuthorized','healthKitLastSyncAt']) delete settings[key]
+  for (const key of ['latestWeightKg','latestBodyFatPct','latestLeanMassKg','heightCm','age','biologicalSex','bodyMetricsUpdatedAt','healthKitAuthorized','healthSyncEnabled','healthKitLastSyncAt']) delete settings[key]
   settings.budgetSource = 'manual'
   const now = new Date().toISOString()
   await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM daily_health WHERE user_id=?').bind(userId),
+    c.env.DB.prepare('DELETE FROM daily_budgets WHERE user_id=?').bind(userId),
     c.env.DB.prepare("DELETE FROM burns WHERE user_id=? AND source='healthkit'").bind(userId),
     c.env.DB.prepare("DELETE FROM body_metrics WHERE user_id=? AND source='healthkit'").bind(userId),
     // Upsert: a user who never wrote settings still gets budget_source='manual'.

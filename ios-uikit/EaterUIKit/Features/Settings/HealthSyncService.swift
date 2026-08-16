@@ -9,7 +9,6 @@ final class HealthSyncService: @unchecked Sendable {
         [
             HKObjectType.quantityType(forIdentifier: .stepCount),
             HKObjectType.quantityType(forIdentifier: .activeEnergyBurned),
-            HKObjectType.quantityType(forIdentifier: .basalEnergyBurned),
         ].compactMap { $0 }.reduce(into: Set<HKObjectType>()) { $0.insert($1) }
     }
 
@@ -19,8 +18,7 @@ final class HealthSyncService: @unchecked Sendable {
         let start = Calendar.current.startOfDay(for: .now)
         async let steps = sum(.stepCount, unit: .count(), start: start)
         async let active = sum(.activeEnergyBurned, unit: .kilocalorie(), start: start)
-        async let basal = sum(.basalEnergyBurned, unit: .kilocalorie(), start: start)
-        let values = await (steps, active, basal)
+        let values = await (steps, active)
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -30,7 +28,6 @@ final class HealthSyncService: @unchecked Sendable {
         let now = ISO8601DateFormatter().string(from: .now)
         let request = HealthSyncRequest(dailyHealth: [.init(
             date: date,
-            basalKcal: values.2 > 0 ? Int(values.2.rounded()) : nil,
             activeKcal: values.1 > 0 ? Int(values.1.rounded()) : nil,
             steps: values.0 > 0 ? Int(values.0.rounded()) : nil,
             updatedAt: now
@@ -39,7 +36,7 @@ final class HealthSyncService: @unchecked Sendable {
         let settings = SettingsPatchRequest(
             displayName: nil, macroGoalMode: nil, proteinGoalG: nil, carbsGoalG: nil, fatGoalG: nil,
             proteinRatio: nil, carbsRatio: nil, fatRatio: nil, timezone: TimeZone.current.identifier,
-            healthKitAuthorized: true, healthKitLastSyncAt: now
+            healthSyncEnabled: true, healthKitLastSyncAt: now
         )
         let _: SettingsResponse = try await AppStore.shared.api.send("/settings", method: "PATCH", body: settings)
     }

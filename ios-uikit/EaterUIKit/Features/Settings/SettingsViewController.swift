@@ -147,12 +147,12 @@ final class SettingsViewController: UIViewController {
             fatField.text = numberText(mode == 1 ? settings.fatRatio : settings.fatGoalG)
         }
         updateMacroPlaceholders()
-        let connected = settings.healthKitAuthorized == true
-        healthTitle.text = connected ? "Connected" : "Not connected"
+        let connected = settings.healthSyncEnabled == true
+        healthTitle.text = connected ? "Sync enabled" : "Sync disabled"
         healthTitle.textColor = connected ? EaterTheme.success : EaterTheme.ink
         healthCaption.text = connected
-            ? "Eater uses today’s energy and steps to calculate your budget. Tap to sync again."
-            : "Use active energy, resting energy, and steps for a budget that follows your day."
+            ? "Read only. Eater syncs today’s active energy and steps when you tap Sync now."
+            : "Read only. Connect active energy and steps. Eater never writes to Apple Health."
         healthButton.configuration = connected
             ? .eaterPrimary("Sync now", image: UIImage(systemName: "arrow.triangle.2.circlepath"))
             : .eaterPrimary("Connect Apple Health", image: UIImage(systemName: "heart.fill"))
@@ -180,7 +180,7 @@ final class SettingsViewController: UIViewController {
         let request = SettingsPatchRequest(
             displayName: value, macroGoalMode: nil, proteinGoalG: nil, carbsGoalG: nil, fatGoalG: nil,
             proteinRatio: nil, carbsRatio: nil, fatRatio: nil, timezone: TimeZone.current.identifier,
-            healthKitAuthorized: nil, healthKitLastSyncAt: nil
+            healthSyncEnabled: nil, healthKitLastSyncAt: nil
         )
         Task { await saveSettings(request) }
     }
@@ -209,7 +209,7 @@ final class SettingsViewController: UIViewController {
                     carbsRatio: mode == "ratios" ? c : nil,
                     fatRatio: mode == "ratios" ? f : nil,
                     timezone: TimeZone.current.identifier,
-                    healthKitAuthorized: nil,
+                    healthSyncEnabled: nil,
                     healthKitLastSyncAt: nil
                 )
                 try await writeSettings(request)
@@ -220,7 +220,7 @@ final class SettingsViewController: UIViewController {
     }
 
     @objc private func toggleHealth() {
-        if store.settings?.healthKitAuthorized == true {
+        if store.settings?.healthSyncEnabled == true {
             let sheet = UIAlertController(title: "Apple Health", message: nil, preferredStyle: .actionSheet)
             sheet.addAction(UIAlertAction(title: "Sync now", style: .default) { [weak self] _ in self?.syncHealth() })
             sheet.addAction(UIAlertAction(title: "Disconnect", style: .destructive) { [weak self] _ in self?.disconnectHealth() })

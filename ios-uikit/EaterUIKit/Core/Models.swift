@@ -107,7 +107,7 @@ struct SettingsResponse: Codable {
     let proteinRatio: Double?
     let carbsRatio: Double?
     let fatRatio: Double?
-    let healthKitAuthorized: Bool?
+    let healthSyncEnabled: Bool?
     let healthKitLastSyncAt: String?
 }
 
@@ -137,14 +137,13 @@ struct SettingsPatchRequest: Encodable {
     var carbsRatio: Int?
     var fatRatio: Int?
     var timezone: String?
-    var healthKitAuthorized: Bool?
+    var healthSyncEnabled: Bool?
     var healthKitLastSyncAt: String?
 }
 
 struct HealthSyncRequest: Encodable {
     struct Day: Encodable {
         let date: String
-        let basalKcal: Int?
         let activeKcal: Int?
         let steps: Int?
         let updatedAt: String
