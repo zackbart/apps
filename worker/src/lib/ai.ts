@@ -24,6 +24,23 @@ const analysisSchema = z.object({
   confidence: z.enum(['low', 'medium', 'high']),
   questions: z.array(questionSchema).max(3),
   user_provided_values: z.boolean(),
+}).superRefine((analysis, context) => {
+  analysis.questions.forEach((question, index) => {
+    if (!question.options.includes(question.assumed)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['questions', index, 'assumed'],
+        message: 'The assumed answer must exactly match one option',
+      })
+    }
+    if (question.item_index >= analysis.items.length) {
+      context.addIssue({
+        code: 'custom',
+        path: ['questions', index, 'item_index'],
+        message: 'The item index must identify an analyzed item',
+      })
+    }
+  })
 })
 
 // Mirrors analysisSchema above: the wire contract and the validator must
@@ -95,9 +112,13 @@ Useful conversions: 1 oz = 28.35g; 1 cup cooked rice = 186g; 1 large raw or boil
 
 ${reference}
 
-${final ? 'This is a refinement. Return confidence high and no questions.' : 'Ask at most three short questions only when an answer could materially change the estimate. Each question must have 2-4 concrete options, identify the assumed option, and use the relevant zero-based item index. Use index 0 for a whole-meal question. Use high confidence and no questions only when the whole estimate is dependable.'}
+${final ? 'This is a refinement. Return confidence high and no questions.' : `Ask at most three short questions only when an answer could materially change the estimate. Ask about facts the person could have observed or chosen, such as size, count, ingredients, brand, or preparation. Do not ask for calories, macros, nutrient content, or other values you should estimate. Order questions by their likely effect on calories so the first question is the most useful.
 
-Return only JSON in this shape, with no markdown: {"name":"Meal name","items":[{"name":"Food","quantity":"1 serving (100g)","calories":100,"protein_g":10,"carbs_g":10,"fat_g":2,"fiber_g":1}],"confidence":"low|medium|high","questions":[{"id":"q1","question":"Question?","options":["Option (assumed)","Option"],"assumed":"Option (assumed)","item_index":0}],"user_provided_values":false}.`
+Each question must have 2-4 concrete options. The assumed value must exactly equal one option. Use the relevant zero-based item index and keep it within the items array. Use index 0 for a whole-meal question. Use high confidence and no questions only when the whole estimate is dependable.
+
+Good question example: {"id":"q1","question":"What size was the drink?","options":["Small (12 oz)","Medium (16 oz)","Large (20 oz)"],"assumed":"Medium (16 oz)","item_index":0}.`}
+
+Return only JSON in this shape, with no markdown: {"name":"Meal name","items":[{"name":"Food","quantity":"1 serving (100g)","calories":100,"protein_g":10,"carbs_g":10,"fat_g":2,"fiber_g":1}],"confidence":"low|medium|high","questions":[],"user_provided_values":false}.`
 }
 
 function userContent(input: { imageBase64?: string; mimeType?: string; description: string; prior?: unknown; answers?: Record<string, string> }): unknown[] {
