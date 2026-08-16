@@ -42,9 +42,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Eater uses the camera to photograph meals for nutrition analysis.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Eater reads energy, steps, and body data to calculate your daily calorie budget.</string>
-	<key>NSHealthUpdateUsageDescription</key>
-	<string>Eater does not write any data to Apple Health.</string>
+	<string>Eater reads active energy and steps to calculate your daily calorie budget.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Eater uses selected meal photos for nutrition analysis.</string>
 	<key>UILaunchScreen</key>

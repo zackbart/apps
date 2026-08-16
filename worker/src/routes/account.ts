@@ -13,7 +13,7 @@ const routes = new Hono<AppBindings>()
 const ALLOWED_SETTINGS = new Set([
   'dailySteps','dailyStepCalories','budgetSource','macroGoalMode','proteinGoalG','carbsGoalG','fatGoalG',
   'proteinRatio','carbsRatio','fatRatio','timezone','displayName','hasSeenOnboarding','age','biologicalSex','heightCm',
-  'latestBodyFatPct','latestLeanMassKg','latestWeightKg','bodyMetricsUpdatedAt','healthKitAuthorized','healthKitLastSyncAt',
+  'latestBodyFatPct','latestLeanMassKg','latestWeightKg','bodyMetricsUpdatedAt','healthSyncEnabled','healthKitLastSyncAt',
 ])
 
 function normalizeMacroGoalMode(value: unknown, fallback: string | null = null): string | null {
@@ -36,8 +36,11 @@ async function settings(db: D1Database, userId: string): Promise<Record<string, 
   ).bind(userId).first<Record<string, unknown>>()
   if (!row) return null
   const data = parseJson<Record<string, unknown>>(row.data_json, {})
+  const healthSyncEnabled = data.healthSyncEnabled ?? data.healthKitAuthorized ?? null
+  delete data.healthKitAuthorized
   return {
     ...data,
+    healthSyncEnabled,
     displayName: row.display_name ?? data.displayName ?? null,
     dailySteps: row.daily_steps,
     dailyStepCalories: row.daily_step_calories,
