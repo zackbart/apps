@@ -29,7 +29,12 @@ Copy `.dev.vars.example` to `.dev.vars` for local-only values. `DEV_AUTH_USER_ID
 - the `DB` D1 binding;
 - the `AI` binding;
 - the Firebase project ID used for token verification;
-- the default timezone and AI model names.
+- the default timezone;
+- Luna for initial meal analysis and Terra for clarification.
+
+The production D1 database retains its original `eater-preview` resource name.
+Its schema and seed data are fully defined by `migrations/`; do not make schema
+changes only against the live database.
 
 Photon deployments also require the relevant signing, sender, and bridge secrets. Store secrets with Wrangler. Do not commit them.
 
