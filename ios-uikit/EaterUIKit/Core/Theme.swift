@@ -21,10 +21,14 @@ enum EaterTheme {
 
     @MainActor static func apply() {
         let navigation = UINavigationBarAppearance()
-        navigation.configureWithTransparentBackground()
+        navigation.configureWithDefaultBackground()
+        navigation.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
+        navigation.backgroundColor = card.withAlphaComponent(0.94)
+        navigation.shadowColor = border.withAlphaComponent(0.5)
         navigation.titleTextAttributes = [.foregroundColor: ink, .font: font(17, weight: .bold)]
         navigation.largeTitleTextAttributes = [.foregroundColor: ink, .font: font(34, weight: .heavy)]
         UINavigationBar.appearance().standardAppearance = navigation
+        UINavigationBar.appearance().compactAppearance = navigation
         UINavigationBar.appearance().scrollEdgeAppearance = navigation
         UINavigationBar.appearance().tintColor = forest
 
