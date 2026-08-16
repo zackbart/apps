@@ -70,7 +70,7 @@ struct TodaySummary: Codable {
 }
 
 struct BudgetResponse: Codable {
-    let budget: Double
+    let budget: Double?
     let budgetSource: String
     let basal: Double?
     let basalSource: String?
@@ -89,7 +89,7 @@ struct DailySummary: Codable, Hashable {
     let fatG: Double
     let fiberG: Double
     let mealCount: Int
-    let budget: Double
+    let budget: Double?
     let budgetSource: String
     let updatedAt: String
 }
@@ -148,7 +148,15 @@ struct HealthSyncRequest: Encodable {
         let steps: Int?
         let updatedAt: String
     }
+    struct Profile: Encodable {
+        let weightKg: Double?
+        let heightCm: Double?
+        let age: Int?
+        let biologicalSex: String?
+        let updatedAt: String
+    }
     let dailyHealth: [Day]
+    let profile: Profile
 }
 
 extension JSONDecoder {

@@ -151,8 +151,8 @@ final class SettingsViewController: UIViewController {
         healthTitle.text = connected ? "Sync enabled" : "Sync disabled"
         healthTitle.textColor = connected ? EaterTheme.success : EaterTheme.ink
         healthCaption.text = connected
-            ? "Read only. Eater syncs today’s active energy and steps when you tap Sync now."
-            : "Read only. Connect active energy and steps. Eater never writes to Apple Health."
+            ? "Read only. Eater syncs activity and the body details needed for your calorie budget when you tap Sync now."
+            : "Read only. Connect active energy, steps, weight, height, birth date, and sex. Eater never writes to Apple Health."
         healthButton.configuration = connected
             ? .eaterPrimary("Sync now", image: UIImage(systemName: "arrow.triangle.2.circlepath"))
             : .eaterPrimary("Connect Apple Health", image: UIImage(systemName: "heart.fill"))

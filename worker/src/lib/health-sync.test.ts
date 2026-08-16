@@ -8,11 +8,17 @@ const day = {
   steps: 8_500,
   updatedAt: '2026-08-16T15:00:00.000Z',
 }
+const profile = {
+  weightKg: 80,
+  heightCm: 180,
+  age: 35,
+  biologicalSex: 'male' as const,
+  updatedAt: '2026-08-16T15:00:00.000Z',
+}
 
-test('Health sync accepts only active energy and steps', () => {
-  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day] }).success, true)
-  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [{ ...day, basalKcal: 1_500 }] }).success, false)
-  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day], burns: [] }).success, false)
-  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day], bodyMetrics: [] }).success, false)
-  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day], dailyBudgets: [] }).success, false)
+test('Health sync accepts only the selected activity and profile fields', () => {
+  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day], profile }).success, true)
+  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [{ ...day, basalKcal: 1_500 }], profile }).success, false)
+  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day], profile, burns: [] }).success, false)
+  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day], profile: { ...profile, bodyFatPct: 20 } }).success, false)
 })

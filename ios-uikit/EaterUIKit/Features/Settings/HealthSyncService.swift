@@ -9,6 +9,10 @@ final class HealthSyncService: @unchecked Sendable {
         [
             HKObjectType.quantityType(forIdentifier: .stepCount),
             HKObjectType.quantityType(forIdentifier: .activeEnergyBurned),
+            HKObjectType.quantityType(forIdentifier: .bodyMass),
+            HKObjectType.quantityType(forIdentifier: .height),
+            HKObjectType.characteristicType(forIdentifier: .dateOfBirth),
+            HKObjectType.characteristicType(forIdentifier: .biologicalSex),
         ].compactMap { $0 }.reduce(into: Set<HKObjectType>()) { $0.insert($1) }
     }
 
@@ -18,7 +22,9 @@ final class HealthSyncService: @unchecked Sendable {
         let start = Calendar.current.startOfDay(for: .now)
         async let steps = sum(.stepCount, unit: .count(), start: start)
         async let active = sum(.activeEnergyBurned, unit: .kilocalorie(), start: start)
-        let values = await (steps, active)
+        async let weight = latest(.bodyMass, unit: .gramUnit(with: .kilo))
+        async let height = latest(.height, unit: .meterUnit(with: .centi))
+        let values = await (steps, active, weight, height)
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -26,12 +32,21 @@ final class HealthSyncService: @unchecked Sendable {
         formatter.dateFormat = "yyyy-MM-dd"
         let date = formatter.string(from: .now)
         let now = ISO8601DateFormatter().string(from: .now)
-        let request = HealthSyncRequest(dailyHealth: [.init(
-            date: date,
-            activeKcal: values.1 > 0 ? Int(values.1.rounded()) : nil,
-            steps: values.0 > 0 ? Int(values.0.rounded()) : nil,
-            updatedAt: now
-        )])
+        let request = HealthSyncRequest(
+            dailyHealth: [.init(
+                date: date,
+                activeKcal: values.1 > 0 ? Int(values.1.rounded()) : nil,
+                steps: values.0 > 0 ? Int(values.0.rounded()) : nil,
+                updatedAt: now
+            )],
+            profile: .init(
+                weightKg: values.2,
+                heightCm: values.3,
+                age: age(),
+                biologicalSex: biologicalSex(),
+                updatedAt: now
+            )
+        )
         let _: MutationResponse = try await AppStore.shared.api.send("/health/sync", body: request)
         let settings = SettingsPatchRequest(
             displayName: nil, macroGoalMode: nil, proteinGoalG: nil, carbsGoalG: nil, fatGoalG: nil,
@@ -49,6 +64,36 @@ final class HealthSyncService: @unchecked Sendable {
                 continuation.resume(returning: result?.sumQuantity()?.doubleValue(for: unit) ?? 0)
             }
             store.execute(query)
+        }
+    }
+
+    private func latest(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit) async -> Double? {
+        guard let type = HKObjectType.quantityType(forIdentifier: identifier) else { return nil }
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+        return await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(sampleType: type, predicate: nil, limit: 1, sortDescriptors: [sort]) { _, samples, _ in
+                let sample = samples?.first as? HKQuantitySample
+                let value = sample?.quantity.doubleValue(for: unit)
+                continuation.resume(returning: value.flatMap { $0.isFinite && $0 > 0 ? $0 : nil })
+            }
+            store.execute(query)
+        }
+    }
+
+    private func age() -> Int? {
+        guard let components = try? store.dateOfBirthComponents(),
+              let birthDate = Calendar.current.date(from: components),
+              let years = Calendar.current.dateComponents([.year], from: birthDate, to: .now).year,
+              years > 0 else { return nil }
+        return years
+    }
+
+    private func biologicalSex() -> String? {
+        guard let value = try? store.biologicalSex().biologicalSex else { return nil }
+        return switch value {
+        case .male: "male"
+        case .female: "female"
+        default: nil
         }
     }
 }

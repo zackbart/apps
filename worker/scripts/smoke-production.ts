@@ -112,14 +112,15 @@ try {
     method: 'POST',
     body: JSON.stringify({
       dailyHealth: [{ date: today, activeKcal: 320, steps: 4321, updatedAt: new Date().toISOString() }],
+      profile: { weightKg: 80, heightCm: 180, age: 35, biologicalSex: 'male', updatedAt: new Date().toISOString() },
     }),
   })
-  check(health.synced === 1, `Health sync wrote ${health.synced} records instead of 1`)
+  check(health.synced === 2, `Health sync wrote ${health.synced} records instead of 2`)
 
   const dailyHealth = await request<Array<{ date: string }>>('/daily?limit=5')
   const todayBudget = await request<{ budget: number }>('/budget/today')
   check(dailyHealth.some((value) => value.date === today), 'Daily Health record is missing')
-  check(todayBudget.budget === 1820, 'Today budget is incorrect')
+  check(todayBudget.budget === 2075, 'Today budget is incorrect')
 
   const plannedId = `${uid}-planned`
   const planned = await request<{ id: string; status: string }>(`/planned-workouts/${plannedId}`, {
