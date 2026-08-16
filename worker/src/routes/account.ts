@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { AppBindings } from '../types'
-import { budgetSourceFor, computeBudget, stepsToCalories } from '../lib/calories'
+import { budgetSourceFor, stepsToCalories } from '../lib/calories'
+import { computeBudgetForDate, refreshBudgetSnapshot } from '../lib/budgets'
 import { getDayRange, getLogicalDate, resolveTimezone, validTimezone } from '../lib/time'
 import { parseJson } from '../lib/db'
 import { jsonWithETag } from '../lib/etag'
@@ -88,20 +89,18 @@ routes.post('/profile', async (c) => {
   const goals = body.macroGoals && typeof body.macroGoals === 'object' ? (body.macroGoals as Record<string, unknown>) : {}
   const number = (value: unknown, fallback: number | null, max: number): number | null =>
     typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(max, Math.round(value))) : fallback
-  const data = { ...allowedOnly(current, body), macroGoals: undefined }
+  const data = allowedOnly({}, body)
   await c.env.DB.prepare(
     `INSERT INTO user_settings
-      (user_id, daily_steps, daily_step_calories, budget_source, macro_goal_mode, protein_goal_g, carbs_goal_g, fat_goal_g, protein_ratio, carbs_ratio, fat_ratio, updated_at, data_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (user_id, budget_source, macro_goal_mode, protein_goal_g, carbs_goal_g, fat_goal_g, protein_ratio, carbs_ratio, fat_ratio, updated_at, data_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, json(?))
      ON CONFLICT(user_id) DO UPDATE SET
       budget_source=excluded.budget_source, macro_goal_mode=excluded.macro_goal_mode,
       protein_goal_g=excluded.protein_goal_g, carbs_goal_g=excluded.carbs_goal_g, fat_goal_g=excluded.fat_goal_g,
       protein_ratio=excluded.protein_ratio, carbs_ratio=excluded.carbs_ratio, fat_ratio=excluded.fat_ratio,
-      updated_at=excluded.updated_at, data_json=excluded.data_json`,
+      updated_at=excluded.updated_at, data_json=json_patch(COALESCE(user_settings.data_json,'{}'),excluded.data_json)`,
   ).bind(
     userId,
-    number(current.dailySteps, null, 200_000),
-    number(current.dailyStepCalories, null, 20_000),
     typeof body.budgetSource === 'string' ? body.budgetSource : current.budgetSource ?? null,
     normalizeMacroGoalMode(goals.mode, normalizeMacroGoalMode(current.macroGoalMode, 'ratios')),
     number(goals.proteinG, number(current.proteinGoalG, null, 1000), 1000),
@@ -113,6 +112,8 @@ routes.post('/profile', async (c) => {
     now,
     JSON.stringify(data),
   ).run()
+  const timezone = await resolveTimezone(c.env.DB,userId,c.req.header('x-timezone'),c.env.DEFAULT_TIMEZONE)
+  await refreshBudgetSnapshot(c.env.DB,userId,getLogicalDate(new Date().toISOString(),timezone))
   return c.json({ updated: true })
 })
 
@@ -121,13 +122,12 @@ routes.get('/settings/steps', async (c) => {
   if (!value || typeof value.dailySteps !== 'number') return c.json(null)
   const timezone = await resolveTimezone(c.env.DB, c.get('user').uid, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE)
   const date = getLogicalDate(new Date().toISOString(), timezone)
-  const budget = await c.env.DB.prepare('SELECT budget FROM daily_budgets WHERE user_id = ? AND date = ?')
-    .bind(c.get('user').uid, date).first<{ budget: number }>()
+  const budget = await computeBudgetForDate(c.env.DB,c.get('user').uid,date)
   return c.json({
     steps: value.dailySteps,
     calories: stepsToCalories(value.dailySteps),
-    budgetSource: value.budgetSource ?? 'steps',
-    todayBudget: budget?.budget ?? null,
+    budgetSource: budgetSourceFor(budget),
+    todayBudget: budget.budget,
   })
 })
 
@@ -146,6 +146,8 @@ routes.post('/settings/steps', async (c) => {
      ON CONFLICT(user_id) DO UPDATE SET daily_steps=excluded.daily_steps, daily_step_calories=excluded.daily_step_calories,
        budget_source='steps', updated_at=excluded.updated_at`,
   ).bind(userId, steps, calories, new Date().toISOString()).run()
+  const timezone = await resolveTimezone(c.env.DB,userId,c.req.header('x-timezone'),c.env.DEFAULT_TIMEZONE)
+  await refreshBudgetSnapshot(c.env.DB,userId,getLogicalDate(new Date().toISOString(),timezone))
   return c.json({ steps, calories })
 })
 
@@ -179,6 +181,11 @@ routes.patch('/settings', async (c) => {
     assignments.push(`${column}=?`)
     values.push(numericKeys.has(key) ? nullableNumber(patch[key]) : patch[key] ?? null)
   }
+  if (body.dailySteps !== undefined) {
+    assignments.push('daily_step_calories=?')
+    const steps = nullableNumber(patch.dailySteps)
+    values.push(steps == null ? null : stepsToCalories(steps))
+  }
   const statements = [
     c.env.DB.prepare("INSERT INTO user_settings (user_id,updated_at,data_json) VALUES (?,?,'{}') ON CONFLICT(user_id) DO NOTHING")
       .bind(userId,new Date().toISOString()),
@@ -188,6 +195,8 @@ routes.patch('/settings', async (c) => {
     statements.push(c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(patch.displayName,new Date().toISOString(),userId))
   }
   await c.env.DB.batch(statements)
+  const timezone = await resolveTimezone(c.env.DB,userId,c.req.header('x-timezone'),c.env.DEFAULT_TIMEZONE)
+  await refreshBudgetSnapshot(c.env.DB,userId,getLogicalDate(new Date().toISOString(),timezone))
   return c.json((await settings(c.env.DB, userId)) ?? {})
 })
 
@@ -235,11 +244,7 @@ routes.get('/budget/today', async (c) => {
   const timezone = await resolveTimezone(c.env.DB, userId, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE)
   const range = getDayRange(timezone)
   const date = range.date
-  const [health, value] = await Promise.all([
-    c.env.DB.prepare('SELECT steps, active_kcal FROM daily_health WHERE user_id=? AND date=?').bind(userId, date).first<{ steps: number | null; active_kcal: number | null }>(),
-    settings(c.env.DB, userId),
-  ])
-  const computed = computeBudget({ settings: value, steps: health?.steps ?? (value?.dailySteps as number | undefined) ?? null, activityCalories: health?.active_kcal ?? null })
+  const computed = await computeBudgetForDate(c.env.DB,userId,date)
   return c.json({ ...computed, budgetSource: budgetSourceFor(computed) })
 })
 

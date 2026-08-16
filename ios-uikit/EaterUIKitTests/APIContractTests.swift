@@ -79,4 +79,24 @@ final class APIContractTests: XCTestCase {
         XCTAssertEqual(normalized.goalMode, "ratios")
         XCTAssertEqual(normalized.proteinRatio, 30)
     }
+
+    func testWidgetNormalizationUsesLocalDayAcrossDSTChange() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let beforeJump = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 0, minute: 30)))
+        let afterJump = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 3, minute: 30)))
+        let previousDay = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 23, minute: 30)))
+        let snapshot = WidgetSnapshot(consumed: 500, budget: 2_000)
+
+        XCTAssertEqual(
+            CalorieWidgetData(snapshot: snapshot, lastUpdated: beforeJump)
+                .normalized(for: afterJump, calendar: calendar).consumed,
+            500
+        )
+        XCTAssertEqual(
+            CalorieWidgetData(snapshot: snapshot, lastUpdated: previousDay)
+                .normalized(for: afterJump, calendar: calendar).consumed,
+            0
+        )
+    }
 }

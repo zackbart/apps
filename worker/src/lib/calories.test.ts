@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { budgetSourceFor, computeBudget, stepsToCalories } from './calories'
+import { budgetSourceFor, computeBudget, computeEffectiveBudget, stepsToCalories } from './calories'
 
 const profile = {
   latestWeightKg: 80,
@@ -43,4 +43,10 @@ test('budget sources describe the data used', () => {
   assert.equal(budgetSourceFor(computeBudget({ settings: profile, activityCalories: 300 })), 'healthkit')
   assert.equal(budgetSourceFor(computeBudget({ settings: profile, steps: 8_000 })), 'steps')
   assert.equal(budgetSourceFor(computeBudget({ settings: profile })), 'bmr')
+})
+
+test('effective budgets use Health steps before manual steps', () => {
+  assert.equal(computeEffectiveBudget({ settings: { ...profile, dailySteps: 10_000 } }).activeEnergy,350)
+  assert.equal(computeEffectiveBudget({ settings: { ...profile, dailySteps: 10_000 }, healthSteps: 8_000 }).activeEnergy,280)
+  assert.equal(computeEffectiveBudget({ settings: { ...profile, dailySteps: 10_000 }, healthSteps: 8_000, activityCalories: 400 }).activeEnergy,400)
 })

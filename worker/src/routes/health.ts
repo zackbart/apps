@@ -4,7 +4,8 @@ import { getDayRange, resolveTimezone } from '../lib/time'
 import { parseJson } from '../lib/db'
 import { jsonWithETag } from '../lib/etag'
 import { healthSyncSchema } from '../lib/health-sync'
-import { budgetSourceFor, computeBudget } from '../lib/calories'
+import { computeEffectiveBudget } from '../lib/calories'
+import { budgetSnapshotStatement, readBudgetSettings } from '../lib/budgets'
 import { INVALID_JSON, jsonBody, parseLimit } from '../lib/http'
 
 const routes = new Hono<AppBindings>()
@@ -29,8 +30,7 @@ routes.post('/health/sync', async (c) => {
     for (const row of rows.results) existingHealth.set(row.date,row)
   }
 
-  const currentRow = await c.env.DB.prepare('SELECT data_json FROM user_settings WHERE user_id=?').bind(userId).first<{data_json:string}>()
-  const currentSettings = parseJson<Record<string,unknown>>(currentRow?.data_json,{})
+  const currentSettings = await readBudgetSettings(c.env.DB,userId)
   const profile = parsed.data.profile
   const profilePatch: Record<string,unknown> = {}
   if (profile.weightKg !== undefined) profilePatch.latestWeightKg = profile.weightKg
@@ -59,16 +59,8 @@ routes.post('/health/sync', async (c) => {
         updated_at=excluded.updated_at,data_json=excluded.data_json`,
     ).bind(userId,item.date,item.activeKcal ?? null,item.steps ?? null,updatedAt,JSON.stringify(stored)))
 
-    const computed = computeBudget({ settings: budgetSettings, activityCalories: activeKcal, steps })
-    if (computed.budget == null) {
-      statements.push(c.env.DB.prepare('DELETE FROM daily_budgets WHERE user_id=? AND date=?').bind(userId,item.date))
-    } else {
-      const budgetSource = budgetSourceFor(computed)
-      statements.push(c.env.DB.prepare(
-        `INSERT INTO daily_budgets (user_id,date,budget,updated_at,data_json) VALUES (?,?,?,?,?)
-         ON CONFLICT(user_id,date) DO UPDATE SET budget=excluded.budget,updated_at=excluded.updated_at,data_json=excluded.data_json`,
-      ).bind(userId,item.date,computed.budget,serverNow,JSON.stringify({ ...computed, budgetSource })))
-    }
+    const computed = computeEffectiveBudget({ settings: budgetSettings, activityCalories: activeKcal, healthSteps: steps })
+    statements.push(budgetSnapshotStatement(c.env.DB,userId,item.date,computed,serverNow))
   }
 
   if (Object.keys(profilePatch).length > 0) {
@@ -88,17 +80,17 @@ routes.delete('/health', async (c) => {
   const value = await c.env.DB.prepare('SELECT data_json FROM user_settings WHERE user_id=?').bind(userId).first<{data_json:string}>()
   const settings = parseJson<Record<string,unknown>>(value?.data_json,{})
   for (const key of ['latestWeightKg','latestBodyFatPct','latestLeanMassKg','heightCm','age','biologicalSex','bodyMetricsUpdatedAt','healthKitAuthorized','healthSyncEnabled','healthKitLastSyncAt']) delete settings[key]
-  settings.budgetSource = 'manual'
+  settings.budgetSource = 'none'
   const now = new Date().toISOString()
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM daily_health WHERE user_id=?').bind(userId),
     c.env.DB.prepare('DELETE FROM daily_budgets WHERE user_id=?').bind(userId),
     c.env.DB.prepare("DELETE FROM burns WHERE user_id=? AND source='healthkit'").bind(userId),
     c.env.DB.prepare("DELETE FROM body_metrics WHERE user_id=? AND source='healthkit'").bind(userId),
-    // Upsert: a user who never wrote settings still gets budget_source='manual'.
+    // Upsert: a user who never wrote settings still gets an explicit empty source.
     c.env.DB.prepare(
-      `INSERT INTO user_settings (user_id,budget_source,updated_at,data_json) VALUES (?,'manual',?,?)
-       ON CONFLICT(user_id) DO UPDATE SET budget_source='manual',data_json=excluded.data_json,updated_at=excluded.updated_at`,
+      `INSERT INTO user_settings (user_id,budget_source,updated_at,data_json) VALUES (?,'none',?,?)
+       ON CONFLICT(user_id) DO UPDATE SET budget_source='none',data_json=excluded.data_json,updated_at=excluded.updated_at`,
     ).bind(userId,now,JSON.stringify(settings)),
   ])
   return c.json({ disconnected: true })
@@ -121,7 +113,15 @@ routes.get('/burns/today', async (c) => {
 routes.get('/daily', async (c) => {
   const limit = parseLimit(c.req.query('limit'), 30)
   const rows = await c.env.DB.prepare('SELECT * FROM daily_health WHERE user_id=? ORDER BY date DESC LIMIT ?').bind(c.get('user').uid,limit).all<Record<string,unknown>>()
-  return c.json(rows.results.map((row) => ({ ...parseJson(row.data_json, {}), id: `${row.user_id}_${row.date}`, userId: row.user_id, date: row.date })))
+  return c.json(rows.results.map((row) => ({
+    ...parseJson(row.data_json, {}),
+    id: `${row.user_id}_${row.date}`,
+    userId: row.user_id,
+    date: row.date,
+    activeKcal: row.active_kcal,
+    steps: row.steps,
+    updatedAt: row.updated_at,
+  })))
 })
 
 routes.get('/body-metrics', async (c) => {

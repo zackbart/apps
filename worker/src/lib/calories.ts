@@ -37,6 +37,21 @@ export function computeBudget(input: {
   }
 }
 
+export function computeEffectiveBudget(input: {
+  settings: Record<string, unknown> | null
+  healthSteps?: number | null
+  activityCalories?: number | null
+}): ReturnType<typeof computeBudget> {
+  const manualSteps = typeof input.settings?.dailySteps === 'number' && Number.isFinite(input.settings.dailySteps)
+    ? input.settings.dailySteps
+    : null
+  return computeBudget({
+    settings: input.settings,
+    steps: input.healthSteps ?? manualSteps,
+    activityCalories: input.activityCalories ?? null,
+  })
+}
+
 export function budgetSourceFor(result: ReturnType<typeof computeBudget>): 'none' | 'healthkit' | 'steps' | 'bmr' {
   if (result.budget == null) return 'none'
   if (result.activitySource === 'healthkit') return 'healthkit'

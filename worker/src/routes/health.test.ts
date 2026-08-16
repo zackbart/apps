@@ -22,6 +22,9 @@ class FakeStatement {
   }
 
   async first<T>(): Promise<T | null> {
+    if (this.sql.includes('SELECT daily_steps,data_json FROM user_settings')) {
+      return { daily_steps: this.db.dailySteps, data_json: JSON.stringify(this.db.settings) } as T
+    }
     if (this.sql.includes('SELECT data_json FROM user_settings')) {
       return { data_json: JSON.stringify(this.db.settings) } as T
     }
@@ -34,6 +37,7 @@ class FakeDB {
   batched: FakeStatement[] = []
   existingHealth: Array<{date:string;active_kcal:number|null;steps:number|null}> = []
   settings: Record<string,unknown> = {}
+  dailySteps: number | null = null
 
   prepare(sql: string): D1PreparedStatement {
     const statement = new FakeStatement(sql,this)
@@ -108,4 +112,53 @@ test('Health profile sync atomically patches profile keys and snapshots source m
   })
   const budget = db.batched.find((statement) => statement.sql.includes('INSERT INTO daily_budgets'))
   assert.equal(JSON.parse(String(budget?.bindings[4])).budgetSource,'healthkit')
+})
+
+test('Health sync uses manual steps when Health has no activity sample', async () => {
+  const db = new FakeDB()
+  db.settings = { latestWeightKg: 80, heightCm: 180, age: 35, biologicalSex: 'male' }
+  db.dailySteps = 10_000
+
+  const response = await testApp(db).request('/health/sync', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      dailyHealth: [{ date: '2026-08-16', activeKcal: null, steps: null, updatedAt: '2026-08-16T15:00:00.000Z' }],
+      profile: { updatedAt: '2026-08-16T15:00:00.000Z' },
+    }),
+  },bindings(db))
+
+  assert.equal(response.status,200)
+  const budget = db.batched.find((statement) => statement.sql.includes('INSERT INTO daily_budgets'))
+  assert.equal(budget?.bindings[2],2_105)
+  assert.equal(JSON.parse(String(budget?.bindings[4])).budgetSource,'steps')
+})
+
+test('Health sync deletes a stored budget when the body profile is incomplete', async () => {
+  const db = new FakeDB()
+  const response = await testApp(db).request('/health/sync', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      dailyHealth: [{ date: '2026-08-16', activeKcal: 300, steps: 8_000, updatedAt: '2026-08-16T15:00:00.000Z' }],
+      profile: { updatedAt: '2026-08-16T15:00:00.000Z' },
+    }),
+  },bindings(db))
+
+  assert.equal(response.status,200)
+  assert.ok(db.batched.some((statement) => statement.sql.includes('DELETE FROM daily_budgets')))
+})
+
+test('Daily Health reads return authoritative columns over stale JSON', async () => {
+  const db = new FakeDB()
+  db.existingHealth = [{
+    user_id: 'user-1', date: '2026-08-16', active_kcal: 250, steps: 7_000,
+    updated_at: '2026-08-16T16:00:00.000Z', data_json: JSON.stringify({ activeKcal: 400, steps: 9_000 }),
+  } as never]
+
+  const response = await testApp(db).request('/daily', {}, bindings(db))
+  assert.equal(response.status,200)
+  const [day] = await response.json() as Array<Record<string,unknown>>
+  assert.ok(day)
+  assert.equal(day.activeKcal,250)
+  assert.equal(day.steps,7_000)
+  assert.equal(day.updatedAt,'2026-08-16T16:00:00.000Z')
 })
