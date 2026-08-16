@@ -2,18 +2,22 @@ import FirebaseAuth
 
 @MainActor
 enum ForegroundHealthRefresh {
-    static func run() async {
+    static func run(forceHealth: Bool = false) async {
         guard let userId = Auth.auth().currentUser?.uid else { return }
-        do {
-            if AppStore.shared.settings == nil {
-                try await AppStore.shared.refreshSettings()
-            }
-            guard AppStore.shared.settings?.healthSyncEnabled == true else { return }
-            if try await HealthSyncService.shared.syncIfNeeded(userId: userId) {
-                try await AppStore.shared.refreshToday()
-            }
-        } catch {
-            // Foreground refresh is best-effort. Manual Sync Now still reports errors.
+        if AppStore.shared.settings == nil {
+            try? await AppStore.shared.refreshSettings()
         }
+        if AppStore.shared.settings?.healthSyncEnabled == true {
+            do {
+                if forceHealth {
+                    try await HealthSyncService.shared.syncNow(userId: userId)
+                } else {
+                    _ = try await HealthSyncService.shared.syncIfNeeded(userId: userId)
+                }
+            } catch {
+                // Automatic Health refresh is best-effort. Sync Now still reports errors.
+            }
+        }
+        try? await AppStore.shared.refreshToday()
     }
 }

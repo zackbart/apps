@@ -43,12 +43,40 @@ final class APIContractTests: XCTestCase {
     }
 
     func testSparseSettingsAndBudgetResponsesDecode() throws {
-        let settings = #"{"displayName":null,"budgetSource":"none","timezone":null}"#.data(using: .utf8)!
+        let settings = #"{"displayName":null,"budgetSource":"none","timezone":null,"healthSyncEnabled":true}"#.data(using: .utf8)!
         let storedBudget = #"{"budget":2100,"budgetSource":"healthkit"}"#.data(using: .utf8)!
         let computedBudget = #"{"budget":1920,"basal":1600,"basalSource":"bmr","activeEnergy":320,"activitySource":"steps","budgetSource":"steps"}"#.data(using: .utf8)!
+        let missingBudget = #"{"budget":null,"basal":null,"basalSource":"none","activeEnergy":320,"activitySource":"healthkit","budgetSource":"none"}"#.data(using: .utf8)!
+        let summary = #"{"id":"user-1_2026-08-16","date":"2026-08-16","calories":900,"proteinG":50,"carbsG":80,"fatG":30,"fiberG":10,"mealCount":2,"budget":null,"budgetSource":"none","updatedAt":"2026-08-16T15:00:00.000Z"}"#.data(using: .utf8)!
 
-        XCTAssertNil(try JSONDecoder.eater.decode(SettingsResponse.self, from: settings).displayName)
+        XCTAssertTrue(try JSONDecoder.eater.decode(SettingsResponse.self, from: settings).healthSyncEnabled == true)
         XCTAssertEqual(try JSONDecoder.eater.decode(BudgetResponse.self, from: storedBudget).budget, 2100)
         XCTAssertEqual(try JSONDecoder.eater.decode(BudgetResponse.self, from: computedBudget).activeEnergy, 320)
+        XCTAssertNil(try JSONDecoder.eater.decode(BudgetResponse.self, from: missingBudget).budget)
+        XCTAssertNil(try JSONDecoder.eater.decode(DailySummary.self, from: summary).budget)
+    }
+
+    func testWidgetPayloadRoundTripsAndDropsYesterdayValues() throws {
+        let snapshot = WidgetSnapshot(
+            consumed: 1_900, budget: 2_100,
+            proteinG: 120, carbsG: 180, fatG: 65,
+            goalMode: "ratios",
+            proteinGoalG: nil, carbsGoalG: nil, fatGoalG: nil,
+            proteinRatio: 30, carbsRatio: 40, fatRatio: 30
+        )
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let yesterday = calendar.date(from: DateComponents(year: 2026, month: 8, day: 15, hour: 23))!
+        let today = calendar.date(from: DateComponents(year: 2026, month: 8, day: 16, hour: 1))!
+        let encoded = try JSONEncoder().encode(CalorieWidgetData(snapshot: snapshot, lastUpdated: yesterday))
+        let decoded = try JSONDecoder().decode(CalorieWidgetData.self, from: encoded)
+
+        XCTAssertEqual(decoded.snapshot, snapshot)
+        let normalized = decoded.normalized(for: today, calendar: calendar)
+        XCTAssertEqual(normalized.consumed, 0)
+        XCTAssertNil(normalized.budget)
+        XCTAssertEqual(normalized.proteinG, 0)
+        XCTAssertEqual(normalized.goalMode, "ratios")
+        XCTAssertEqual(normalized.proteinRatio, 30)
     }
 }

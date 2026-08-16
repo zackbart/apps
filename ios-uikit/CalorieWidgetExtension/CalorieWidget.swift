@@ -59,8 +59,10 @@ struct CalorieEntry: TimelineEntry {
     }
     var isOver: Bool { budget.map { consumed > $0 } ?? false }
     var isOnTarget: Bool { budget != nil && abs(remaining) <= 10 }
-    var hasBudget: Bool { budget != nil }
-    var hasGoals: Bool { goalMode != "none" }
+    var hasBudget: Bool { budget.map { $0 > 0 } ?? false }
+    var hasGoals: Bool {
+        [effectiveProteinGoal, effectiveCarbsGoal, effectiveFatGoal].contains { ($0 ?? 0) > 0 }
+    }
 
     /// Effective gram goals — works for both grams and ratios mode
     var effectiveProteinGoal: Int? {
@@ -363,7 +365,7 @@ struct MediumWidgetView: View {
             // Right: Details
             VStack(alignment: .leading, spacing: 0) {
                 // Calorie bar
-                if entry.hasBudget {
+                if let budget = entry.budget, budget > 0 {
                     HStack(spacing: 4) {
                         Text("\(entry.consumed)")
                             .font(.system(size: 12, weight: .bold, design: .rounded))
@@ -371,7 +373,7 @@ struct MediumWidgetView: View {
                         Text("/")
                             .font(.system(size: 10, design: .rounded))
                             .foregroundStyle(.secondary)
-                        Text("\(entry.budget ?? 0)")
+                        Text("\(budget)")
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -523,8 +525,8 @@ struct InlineLockScreenView: View {
     let entry: CalorieEntry
 
     var body: some View {
-        if entry.hasBudget {
-            Text("\(entry.consumed) / \(entry.budget ?? 0) cal")
+        if let budget = entry.budget, budget > 0 {
+            Text("\(entry.consumed) / \(budget) cal")
         } else {
             Text("\(entry.consumed) cal eaten")
         }

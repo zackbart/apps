@@ -21,4 +21,5 @@ test('Health sync accepts only the selected activity and profile fields', () => 
   assert.equal(healthSyncSchema.safeParse({ dailyHealth: [{ ...day, basalKcal: 1_500 }], profile }).success, false)
   assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day], profile, burns: [] }).success, false)
   assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day], profile: { ...profile, bodyFatPct: 20 } }).success, false)
+  assert.equal(healthSyncSchema.safeParse({ dailyHealth: [day, day], profile }).success, false)
 })

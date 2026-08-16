@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { AppBindings } from '../types'
-import { computeBudget, stepsToCalories } from '../lib/calories'
+import { budgetSourceFor, computeBudget, stepsToCalories } from '../lib/calories'
 import { getDayRange, getLogicalDate, resolveTimezone, validTimezone } from '../lib/time'
 import { parseJson } from '../lib/db'
 import { jsonWithETag } from '../lib/etag'
@@ -157,43 +157,54 @@ routes.patch('/settings', async (c) => {
   const body = await jsonBody(c)
   if (!body) return c.json({ error: INVALID_JSON }, 400)
   const userId = c.get('user').uid
-  const current = (await settings(c.env.DB, userId)) ?? {}
-  const merged = allowedOnly(current, body)
-  merged.macroGoalMode = normalizeMacroGoalMode(merged.macroGoalMode)
+  const patch = allowedOnly({}, body)
+  if (body.macroGoalMode !== undefined) patch.macroGoalMode = normalizeMacroGoalMode(body.macroGoalMode)
   // A bad timezone is a client error, not a reason to drop the stored one.
   if (body.timezone !== undefined) {
     const timezone = validTimezone(typeof body.timezone === 'string' ? body.timezone : null)
     if (!timezone) return c.json({ error: 'timezone must be a valid IANA timezone' }, 400)
-    merged.timezone = timezone
-  } else {
-    merged.timezone = validTimezone(typeof current.timezone === 'string' ? current.timezone : null)
+    patch.timezone = timezone
   }
   const nullableNumber = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null
-  await c.env.DB.prepare(
-    `INSERT INTO user_settings (user_id,daily_steps,daily_step_calories,budget_source,macro_goal_mode,protein_goal_g,carbs_goal_g,fat_goal_g,protein_ratio,carbs_ratio,fat_ratio,timezone,updated_at,data_json)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(user_id) DO UPDATE SET daily_steps=excluded.daily_steps,daily_step_calories=excluded.daily_step_calories,
-      budget_source=excluded.budget_source,macro_goal_mode=excluded.macro_goal_mode,protein_goal_g=excluded.protein_goal_g,
-      carbs_goal_g=excluded.carbs_goal_g,fat_goal_g=excluded.fat_goal_g,protein_ratio=excluded.protein_ratio,
-      carbs_ratio=excluded.carbs_ratio,fat_ratio=excluded.fat_ratio,timezone=excluded.timezone,updated_at=excluded.updated_at,data_json=excluded.data_json`,
-  ).bind(userId,nullableNumber(merged.dailySteps),nullableNumber(merged.dailyStepCalories),merged.budgetSource ?? null,merged.macroGoalMode ?? null,nullableNumber(merged.proteinGoalG),nullableNumber(merged.carbsGoalG),nullableNumber(merged.fatGoalG),nullableNumber(merged.proteinRatio),nullableNumber(merged.carbsRatio),nullableNumber(merged.fatRatio),merged.timezone,new Date().toISOString(),JSON.stringify(merged)).run()
-  if (typeof merged.displayName === 'string') {
-    await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(merged.displayName,new Date().toISOString(),userId).run()
+  const columnMap: Record<string,string> = {
+    dailySteps: 'daily_steps', budgetSource: 'budget_source', macroGoalMode: 'macro_goal_mode',
+    proteinGoalG: 'protein_goal_g', carbsGoalG: 'carbs_goal_g', fatGoalG: 'fat_goal_g',
+    proteinRatio: 'protein_ratio', carbsRatio: 'carbs_ratio', fatRatio: 'fat_ratio', timezone: 'timezone',
   }
-  return c.json(merged)
+  const numericKeys = new Set(['dailySteps','proteinGoalG','carbsGoalG','fatGoalG','proteinRatio','carbsRatio','fatRatio'])
+  const assignments = ["data_json=json_patch(COALESCE(data_json,'{}'),json(?))", 'updated_at=?']
+  const values: unknown[] = [JSON.stringify(patch),new Date().toISOString()]
+  for (const [key,column] of Object.entries(columnMap)) {
+    if (body[key] === undefined) continue
+    assignments.push(`${column}=?`)
+    values.push(numericKeys.has(key) ? nullableNumber(patch[key]) : patch[key] ?? null)
+  }
+  const statements = [
+    c.env.DB.prepare("INSERT INTO user_settings (user_id,updated_at,data_json) VALUES (?,?,'{}') ON CONFLICT(user_id) DO NOTHING")
+      .bind(userId,new Date().toISOString()),
+    c.env.DB.prepare(`UPDATE user_settings SET ${assignments.join(',')} WHERE user_id=?`).bind(...values,userId),
+  ]
+  if (typeof patch.displayName === 'string') {
+    statements.push(c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(patch.displayName,new Date().toISOString(),userId))
+  }
+  await c.env.DB.batch(statements)
+  return c.json((await settings(c.env.DB, userId)) ?? {})
 })
 
 // Budgets are looked up by the dates actually returned; an independent
 // ORDER BY date DESC LIMIT could miss the rows these summaries need.
-async function budgetsFor(db: D1Database, userId: string, dates: string[]): Promise<Map<string, number>> {
-  const budgets = new Map<string, number>()
+async function budgetsFor(db: D1Database, userId: string, dates: string[]): Promise<Map<string, {budget:number;source:string}>> {
+  const budgets = new Map<string, {budget:number;source:string}>()
   for (let offset = 0; offset < dates.length; offset += 80) {
     const chunk = dates.slice(offset, offset + 80)
     const rows = await db
-      .prepare(`SELECT date, budget FROM daily_budgets WHERE user_id = ? AND date IN (${chunk.map(() => '?').join(',')})`)
+      .prepare(`SELECT date,budget,data_json FROM daily_budgets WHERE user_id = ? AND date IN (${chunk.map(() => '?').join(',')})`)
       .bind(userId, ...chunk)
-      .all<{ date: string; budget: number }>()
-    for (const row of rows.results) budgets.set(row.date, row.budget)
+      .all<{ date: string; budget: number; data_json: string }>()
+    for (const row of rows.results) {
+      const data = parseJson<{budgetSource?:string}>(row.data_json,{})
+      budgets.set(row.date, { budget: row.budget, source: data.budgetSource ?? 'healthkit' })
+    }
   }
   return budgets
 }
@@ -213,8 +224,8 @@ routes.get('/daily-summaries', async (c) => {
     id: `${userId}_${row.date}`, userId, date: row.date,
     calories: row.calories, proteinG: row.protein_g, carbsG: row.carbs_g, fatG: row.fat_g, fiberG: row.fiber_g,
     mealCount: row.meal_count,
-    budget: budgetMap.get(String(row.date)) ?? null,
-    budgetSource: budgetMap.has(String(row.date)) ? 'healthkit' : 'none',
+    budget: budgetMap.get(String(row.date))?.budget ?? null,
+    budgetSource: budgetMap.get(String(row.date))?.source ?? 'none',
     updatedAt: row.updated_at,
   })))
 })
@@ -229,14 +240,17 @@ routes.get('/budget/today', async (c) => {
     settings(c.env.DB, userId),
   ])
   const computed = computeBudget({ settings: value, steps: health?.steps ?? (value?.dailySteps as number | undefined) ?? null, activityCalories: health?.active_kcal ?? null })
-  return c.json({ ...computed, budgetSource: computed.budget == null ? 'none' : 'healthkit' })
+  return c.json({ ...computed, budgetSource: budgetSourceFor(computed) })
 })
 
 routes.get('/budgets', async (c) => {
   const limit = parseLimit(c.req.query('limit'), 120)
-  const rows = await c.env.DB.prepare('SELECT date,budget FROM daily_budgets WHERE user_id=? ORDER BY date DESC LIMIT ?')
-    .bind(c.get('user').uid, limit).all<{ date: string; budget: number }>()
-  return jsonWithETag(c, rows.results)
+  const rows = await c.env.DB.prepare('SELECT date,budget,data_json FROM daily_budgets WHERE user_id=? ORDER BY date DESC LIMIT ?')
+    .bind(c.get('user').uid, limit).all<{ date: string; budget: number; data_json: string }>()
+  return jsonWithETag(c, rows.results.map((row) => ({
+    date: row.date, budget: row.budget,
+    budgetSource: parseJson<{budgetSource?:string}>(row.data_json,{}).budgetSource ?? 'healthkit',
+  })))
 })
 
 export default routes

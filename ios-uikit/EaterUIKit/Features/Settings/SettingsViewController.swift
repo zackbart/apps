@@ -151,7 +151,7 @@ final class SettingsViewController: UIViewController {
         healthTitle.text = connected ? "Sync enabled" : "Sync disabled"
         healthTitle.textColor = connected ? EaterTheme.success : EaterTheme.ink
         healthCaption.text = connected
-            ? "Read only. Eater syncs activity and the body details needed for your calorie budget when you tap Sync now."
+            ? "Read only. Eater syncs activity and body details when the app is active. Sync now forces an update."
             : "Read only. Connect active energy, steps, weight, height, birth date, and sex. Eater never writes to Apple Health."
         healthButton.configuration = connected
             ? .eaterPrimary("Sync now", image: UIImage(systemName: "arrow.triangle.2.circlepath"))
@@ -223,7 +223,7 @@ final class SettingsViewController: UIViewController {
         if store.settings?.healthSyncEnabled == true {
             let sheet = UIAlertController(title: "Apple Health", message: nil, preferredStyle: .actionSheet)
             sheet.addAction(UIAlertAction(title: "Sync now", style: .default) { [weak self] _ in self?.syncHealth() })
-            sheet.addAction(UIAlertAction(title: "Disconnect", style: .destructive) { [weak self] _ in self?.disconnectHealth() })
+            sheet.addAction(UIAlertAction(title: "Disconnect", style: .destructive) { [weak self] _ in self?.confirmDisconnectHealth() })
             sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             sheet.popoverPresentationController?.sourceView = healthButton
             present(sheet, animated: true)
@@ -247,10 +247,25 @@ final class SettingsViewController: UIViewController {
     private func disconnectHealth() {
         Task {
             do {
+                let userId = Auth.auth().currentUser?.uid
                 let _: MutationResponse = try await store.api.sendWithoutBody("/health", method: "DELETE")
+                if let userId { HealthSyncService.shared.clearLastSync(userId: userId) }
                 try await store.refreshSettings()
             } catch { showError(error) }
         }
+    }
+
+    private func confirmDisconnectHealth() {
+        let alert = UIAlertController(
+            title: "Disconnect Apple Health?",
+            message: "This removes synced activity and body data from Eater. It does not remove anything from Apple Health.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Disconnect", style: .destructive) { [weak self] _ in
+            self?.disconnectHealth()
+        })
+        present(alert, animated: true)
     }
 
     @objc private func confirmSignOut() {

@@ -4,6 +4,7 @@ import { getDayRange, resolveTimezone } from '../lib/time'
 import { parseJson } from '../lib/db'
 import { jsonWithETag } from '../lib/etag'
 import { healthSyncSchema } from '../lib/health-sync'
+import { budgetSourceFor, computeBudget } from '../lib/calories'
 import { INVALID_JSON, jsonBody, parseLimit } from '../lib/http'
 
 const routes = new Hono<AppBindings>()
@@ -17,38 +18,69 @@ routes.post('/health/sync', async (c) => {
   }
   const userId = c.get('user').uid
   const statements: D1PreparedStatement[] = []
+  const serverNow = new Date().toISOString()
+
+  const dates = parsed.data.dailyHealth.map((item) => item.date)
+  const existingHealth = new Map<string, { active_kcal: number | null; steps: number | null }>()
+  if (dates.length > 0) {
+    const rows = await c.env.DB.prepare(
+      `SELECT date,active_kcal,steps FROM daily_health WHERE user_id=? AND date IN (${dates.map(() => '?').join(',')})`,
+    ).bind(userId,...dates).all<{date:string;active_kcal:number|null;steps:number|null}>()
+    for (const row of rows.results) existingHealth.set(row.date,row)
+  }
+
+  const currentRow = await c.env.DB.prepare('SELECT data_json FROM user_settings WHERE user_id=?').bind(userId).first<{data_json:string}>()
+  const currentSettings = parseJson<Record<string,unknown>>(currentRow?.data_json,{})
+  const profile = parsed.data.profile
+  const profilePatch: Record<string,unknown> = {}
+  if (profile.weightKg !== undefined) profilePatch.latestWeightKg = profile.weightKg
+  if (profile.heightCm !== undefined) profilePatch.heightCm = profile.heightCm
+  if (profile.age !== undefined) profilePatch.age = profile.age
+  if (profile.biologicalSex !== undefined) profilePatch.biologicalSex = profile.biologicalSex
+  if (Object.keys(profilePatch).length > 0) profilePatch.bodyMetricsUpdatedAt = new Date(profile.updatedAt).toISOString()
+  const budgetSettings = { ...currentSettings, ...profilePatch }
 
   for (const item of parsed.data.dailyHealth) {
     const updatedAt = new Date(item.updatedAt).toISOString()
+    const existing = existingHealth.get(item.date)
+    const activeKcal = item.activeKcal ?? existing?.active_kcal ?? null
+    const steps = item.steps ?? existing?.steps ?? null
     const stored = {
       date: item.date,
-      activeKcal: item.activeKcal ?? null,
-      steps: item.steps ?? null,
+      activeKcal,
+      steps,
       updatedAt,
     }
     statements.push(c.env.DB.prepare(
       `INSERT INTO daily_health (user_id,date,active_kcal,steps,updated_at,data_json)
        VALUES (?,?,?,?,?,?)
-       ON CONFLICT(user_id,date) DO UPDATE SET basal_kcal=NULL,active_kcal=excluded.active_kcal,steps=excluded.steps,
+       ON CONFLICT(user_id,date) DO UPDATE SET basal_kcal=NULL,
+        active_kcal=COALESCE(excluded.active_kcal,daily_health.active_kcal),steps=COALESCE(excluded.steps,daily_health.steps),
         updated_at=excluded.updated_at,data_json=excluded.data_json`,
     ).bind(userId,item.date,item.activeKcal ?? null,item.steps ?? null,updatedAt,JSON.stringify(stored)))
+
+    const computed = computeBudget({ settings: budgetSettings, activityCalories: activeKcal, steps })
+    if (computed.budget == null) {
+      statements.push(c.env.DB.prepare('DELETE FROM daily_budgets WHERE user_id=? AND date=?').bind(userId,item.date))
+    } else {
+      const budgetSource = budgetSourceFor(computed)
+      statements.push(c.env.DB.prepare(
+        `INSERT INTO daily_budgets (user_id,date,budget,updated_at,data_json) VALUES (?,?,?,?,?)
+         ON CONFLICT(user_id,date) DO UPDATE SET budget=excluded.budget,updated_at=excluded.updated_at,data_json=excluded.data_json`,
+      ).bind(userId,item.date,computed.budget,serverNow,JSON.stringify({ ...computed, budgetSource })))
+    }
   }
 
-  const currentRow = await c.env.DB.prepare('SELECT data_json FROM user_settings WHERE user_id=?').bind(userId).first<{data_json:string}>()
-  const settings = parseJson<Record<string,unknown>>(currentRow?.data_json,{})
-  const profile = parsed.data.profile
-  if (profile.weightKg !== undefined) settings.latestWeightKg = profile.weightKg
-  if (profile.heightCm !== undefined) settings.heightCm = profile.heightCm
-  if (profile.age !== undefined) settings.age = profile.age
-  if (profile.biologicalSex !== undefined) settings.biologicalSex = profile.biologicalSex
-  settings.bodyMetricsUpdatedAt = new Date(profile.updatedAt).toISOString()
-  statements.push(c.env.DB.prepare(
-    `INSERT INTO user_settings (user_id,updated_at,data_json) VALUES (?,?,?)
-     ON CONFLICT(user_id) DO UPDATE SET updated_at=excluded.updated_at,data_json=excluded.data_json`,
-  ).bind(userId,new Date(profile.updatedAt).toISOString(),JSON.stringify(settings)))
+  if (Object.keys(profilePatch).length > 0) {
+    statements.push(c.env.DB.prepare(
+      `INSERT INTO user_settings (user_id,updated_at,data_json) VALUES (?,?,json(?))
+       ON CONFLICT(user_id) DO UPDATE SET updated_at=excluded.updated_at,
+        data_json=json_patch(COALESCE(user_settings.data_json,'{}'),excluded.data_json)`,
+    ).bind(userId,serverNow,JSON.stringify(profilePatch)))
+  }
 
   await c.env.DB.batch(statements)
-  return c.json({ synced: statements.length })
+  return c.json({ synced: parsed.data.dailyHealth.length + (Object.keys(profilePatch).length > 0 ? 1 : 0) })
 })
 
 routes.delete('/health', async (c) => {
@@ -81,8 +113,9 @@ routes.get('/burns', async (c) => {
 routes.get('/burns/today', async (c) => {
   const range = getDayRange(await resolveTimezone(c.env.DB, c.get('user').uid, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE))
   const row = await c.env.DB.prepare('SELECT COALESCE(SUM(calories),0) calories,COUNT(*) burn_count FROM burns WHERE user_id=? AND created_at>=? AND created_at<?').bind(c.get('user').uid,range.start,range.end).first<{calories:number;burn_count:number}>()
-  const budget = await c.env.DB.prepare('SELECT budget FROM daily_budgets WHERE user_id=? AND date=?').bind(c.get('user').uid,range.date).first<{budget:number}>()
-  return c.json({ calories: row?.calories ?? 0, burnCount: row?.burn_count ?? 0, budget: budget?.budget ?? null, budgetSource: budget ? 'healthkit' : 'none' })
+  const budget = await c.env.DB.prepare('SELECT budget,data_json FROM daily_budgets WHERE user_id=? AND date=?').bind(c.get('user').uid,range.date).first<{budget:number;data_json:string}>()
+  const budgetData = parseJson<{budgetSource?:string}>(budget?.data_json,{})
+  return c.json({ calories: row?.calories ?? 0, burnCount: row?.burn_count ?? 0, budget: budget?.budget ?? null, budgetSource: budget ? budgetData.budgetSource ?? 'healthkit' : 'none' })
 })
 
 routes.get('/daily', async (c) => {

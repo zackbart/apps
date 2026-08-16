@@ -20,4 +20,12 @@ const healthProfileSchema = z.object({
 export const healthSyncSchema = z.object({
   dailyHealth: z.array(healthDaySchema).min(1).max(31),
   profile: healthProfileSchema,
-}).strict()
+}).strict().superRefine((value, context) => {
+  const dates = new Set<string>()
+  for (const [index, day] of value.dailyHealth.entries()) {
+    if (dates.has(day.date)) {
+      context.addIssue({ code: 'custom', path: ['dailyHealth', index, 'date'], message: 'Dates must be unique' })
+    }
+    dates.add(day.date)
+  }
+})

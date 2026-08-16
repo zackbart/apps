@@ -36,3 +36,10 @@ export function computeBudget(input: {
     activitySource: activeEnergy === 0 ? 'none' : healthEnergy > 0 ? 'healthkit' : 'steps',
   }
 }
+
+export function budgetSourceFor(result: ReturnType<typeof computeBudget>): 'none' | 'healthkit' | 'steps' | 'bmr' {
+  if (result.budget == null) return 'none'
+  if (result.activitySource === 'healthkit') return 'healthkit'
+  if (result.activitySource === 'steps') return 'steps'
+  return 'bmr'
+}

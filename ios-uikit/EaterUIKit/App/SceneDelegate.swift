@@ -11,6 +11,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = RootViewController()
         window.makeKeyAndVisible()
         self.window = window
+        let center = NotificationCenter.default
+        for name in [Notification.Name.NSCalendarDayChanged, UIApplication.significantTimeChangeNotification] {
+            center.addObserver(self, selector: #selector(dayChanged), name: name, object: nil)
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -24,5 +28,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         BackgroundRefreshManager.scheduleRefresh()
+    }
+
+    @objc private func dayChanged() {
+        Task { @MainActor in await ForegroundHealthRefresh.run(forceHealth: true) }
     }
 }

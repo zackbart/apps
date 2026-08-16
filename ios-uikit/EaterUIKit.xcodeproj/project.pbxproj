@@ -21,6 +21,7 @@
 		4A5C6C785DA3F38BAFECCD4F /* CalorieWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 982BBF7594DCCDCF880627E1 /* CalorieWidget.swift */; };
 		63933350EFB322028D093337 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 871780A2EF53727694EE9DE5 /* Assets.xcassets */; };
 		700E796AE9524B97359028AB /* CalorieWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49257473060AD78F5942D23B /* CalorieWidgetData.swift */; };
+		7413F16C60C0CCC2CCAF7239 /* CalorieWidgetPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 475EAD17FE62A95293D2EA91 /* CalorieWidgetPayload.swift */; };
 		8353BC043D4B9B0B39B43727 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = E5B6B082567A8CA25008B65D /* GoogleSignIn */; };
 		8C4D1945197336C367018711 /* MainTabBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 092E9BEC8F9D2059A0AFAFE4 /* MainTabBarController.swift */; };
 		8DB0FF825A39D9C937D485F4 /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D222F60C040CF3115233CA4C /* SettingsViewController.swift */; };
@@ -29,6 +30,7 @@
 		A9AB57E23064432E84D0F96C /* MealDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2D97753A78D7F8230DAE68 /* MealDetailViewController.swift */; };
 		B39D6BC455E936932B72D546 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A36F5CA71E1A6B5B2AF25E14 /* FirebaseCore */; };
 		C4A845066677911D3E57AC03 /* ForegroundHealthRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBE44434110BCE926D3E007 /* ForegroundHealthRefresh.swift */; };
+		C7EC7F776E819FBF0C8356CC /* CalorieWidgetPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 475EAD17FE62A95293D2EA91 /* CalorieWidgetPayload.swift */; };
 		CA350E419A81D2B2159C1B90 /* CalorieWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D5A2BDB759BD5B5943A0350 /* CalorieWidgetBundle.swift */; };
 		CCA87D19281CB4DDC744282D /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71F95242D30BFFB768032560 /* AppStore.swift */; };
 		CEB0DAF57141A445F6FDFE99 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BB856035876D76D3638F010 /* APIClient.swift */; };
@@ -77,6 +79,7 @@
 		24AD4480F48B1F334194ACA1 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		28236787ED8B9D82CCED506A /* EaterUIKit.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EaterUIKit.entitlements; sourceTree = "<group>"; };
 		383BD357D0CBE12682C2905C /* APIContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIContractTests.swift; sourceTree = "<group>"; };
+		475EAD17FE62A95293D2EA91 /* CalorieWidgetPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalorieWidgetPayload.swift; sourceTree = "<group>"; };
 		49257473060AD78F5942D23B /* CalorieWidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalorieWidgetData.swift; sourceTree = "<group>"; };
 		4CBE44434110BCE926D3E007 /* ForegroundHealthRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForegroundHealthRefresh.swift; sourceTree = "<group>"; };
 		50AC7592DBE010FC4A1B9745 /* BackgroundRefreshManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefreshManager.swift; sourceTree = "<group>"; };
@@ -184,6 +187,14 @@
 			path = Today;
 			sourceTree = "<group>";
 		};
+		8EBB78BFC1D8031119BA1511 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				475EAD17FE62A95293D2EA91 /* CalorieWidgetPayload.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
 		A14292054223ED244915D1A5 /* CalorieWidgetExtension */ = {
 			isa = PBXGroup;
 			children = (
@@ -248,6 +259,7 @@
 				A14292054223ED244915D1A5 /* CalorieWidgetExtension */,
 				F7832D9457C906B149C75844 /* EaterUIKit */,
 				1CF3392CA756AD87B1D14713 /* EaterUIKitTests */,
+				8EBB78BFC1D8031119BA1511 /* Shared */,
 				3655F0A648B50029052FBDCD /* Products */,
 			);
 			sourceTree = "<group>";
@@ -407,6 +419,7 @@
 				0E7A06AF9DFB5431089DF9D6 /* AuthService.swift in Sources */,
 				EFB33F37D65740AA1DB03357 /* BackgroundRefreshManager.swift in Sources */,
 				01DB9070CE38BC91A566D196 /* BudgetBarView.swift in Sources */,
+				C7EC7F776E819FBF0C8356CC /* CalorieWidgetPayload.swift in Sources */,
 				3F1F3D79F62A37C7EBFC30BD /* ClarificationViewController.swift in Sources */,
 				C4A845066677911D3E57AC03 /* ForegroundHealthRefresh.swift in Sources */,
 				21C6BEAE5C34E635B4E95E55 /* HealthSyncService.swift in Sources */,
@@ -431,6 +444,7 @@
 				4A5C6C785DA3F38BAFECCD4F /* CalorieWidget.swift in Sources */,
 				CA350E419A81D2B2159C1B90 /* CalorieWidgetBundle.swift in Sources */,
 				700E796AE9524B97359028AB /* CalorieWidgetData.swift in Sources */,
+				7413F16C60C0CCC2CCAF7239 /* CalorieWidgetPayload.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

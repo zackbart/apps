@@ -23,37 +23,27 @@ enum BackgroundRefreshManager {
         // Schedule next refresh first
         scheduleRefresh()
 
-        let completion = TaskCompletion(task: task)
+        let operation = BackgroundRefreshOperation(task: task)
+        task.expirationHandler = { operation.expire() }
 
-        guard Auth.auth().currentUser != nil else {
-            completion.finish(success: true)
+        guard let userId = Auth.auth().currentUser?.uid else {
+            operation.finish(success: true)
             return
         }
 
-        let work = Task {
-            let refreshed = await refreshWidgetData()
-            completion.finish(success: refreshed)
-        }
-
-        // Expiration must actually stop the work — otherwise the requests keep running
-        // after the system has reclaimed the budget. `TaskCompletion` guarantees
-        // `setTaskCompleted` is called exactly once, whichever side gets there first.
-        task.expirationHandler = {
-            work.cancel()
-            completion.finish(success: false)
-        }
+        operation.start { await refreshWidgetData(userId: userId) }
     }
 
     /// Returns false when the refresh was cancelled or the requests failed.
-    private static func refreshWidgetData() async -> Bool {
+    private static func refreshWidgetData(userId: String) async -> Bool {
         do {
             let api = APIClient()
-            async let mealRequest = api.get("/meals/today", as: WidgetMealSummary.self)
-            async let budgetRequest = api.get("/budget/today", as: WidgetBudget.self)
-            async let settingsRequest = api.get("/settings", as: WidgetSettings.self)
+            async let mealRequest = api.get("/meals/today", as: WidgetMealSummary.self, expectedUserId: userId)
+            async let budgetRequest = api.get("/budget/today", as: WidgetBudget.self, expectedUserId: userId)
+            async let settingsRequest = api.get("/settings", as: WidgetSettings.self, expectedUserId: userId)
             let (meals, budget, settings) = try await (mealRequest, budgetRequest, settingsRequest)
 
-            guard !Task.isCancelled else { return false }
+            guard !Task.isCancelled, Auth.auth().currentUser?.uid == userId else { return false }
 
             WidgetDataManager.update(WidgetSnapshot(
                 consumed: Int(meals.calories.rounded()),
@@ -76,24 +66,52 @@ enum BackgroundRefreshManager {
     }
 }
 
-/// Calls `setTaskCompleted` exactly once. The expiration handler and the work task
-/// race each other, and completing a `BGTask` twice traps.
-private final class TaskCompletion: @unchecked Sendable {
+/// Installs expiration handling before work starts, cancels expired requests, and
+/// calls `setTaskCompleted` exactly once.
+private final class BackgroundRefreshOperation: @unchecked Sendable {
     private let task: BGTask
     private let lock = NSLock()
     private var finished = false
+    private var expired = false
+    private var work: Task<Void, Never>?
 
     init(task: BGTask) {
         self.task = task
+    }
+
+    func start(_ body: @escaping @Sendable () async -> Bool) {
+        lock.lock()
+        guard !expired else {
+            lock.unlock()
+            finish(success: false)
+            return
+        }
+        let work = Task { [weak self] in
+            let success = await body()
+            self?.finish(success: success && !Task.isCancelled)
+        }
+        self.work = work
+        lock.unlock()
+    }
+
+    func expire() {
+        lock.lock()
+        expired = true
+        let work = work
+        lock.unlock()
+        work?.cancel()
+        finish(success: false)
     }
 
     func finish(success: Bool) {
         lock.lock()
         let alreadyFinished = finished
         finished = true
+        work = nil
         lock.unlock()
 
         guard !alreadyFinished else { return }
+        task.expirationHandler = nil
         task.setTaskCompleted(success: success)
     }
 }
