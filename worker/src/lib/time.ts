@@ -15,7 +15,7 @@ export function getTimezone(value: string | undefined, fallback: string): string
 
 // Resolution order: X-Timezone header > stored user timezone > DEFAULT_TIMEZONE.
 // A valid header also refreshes the stored value, so header-less channels
-// (SMS, MCP) inherit the timezone the app last reported.
+// Header-less channels inherit the timezone the app last reported.
 export async function resolveTimezone(
   db: D1Database,
   userId: string,

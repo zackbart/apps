@@ -1,132 +1,63 @@
-# Eater – Food Macro Tracker
+# Eater
 
-AI-powered food macro tracker. Upload a photo of your meal and get instant calorie/protein/carb/fat estimates powered by Claude (Anthropic).
+Eater is a native iOS food and macro tracker. The app analyzes meal photos and text, tracks daily nutrition, and uses Apple Health activity and body data for personalized calorie budgets.
 
-**Stack:** Hono (Node) · Express + MCP (Node) · SwiftUI · Firebase/Firestore · Anthropic API
+The application backend, database, and AI runtime run on Cloudflare. Firebase provides authentication only. The optional Photon bridge is a narrow transport for iMessage features that require a persistent Node process.
 
----
+## Active software
 
-## Features
+- `worker/` — Cloudflare Worker using Hono, D1, Firebase ID-token auth, AI Gateway, and Photon webhooks.
+- `ios-uikit/` — UIKit iOS app with HealthKit sync and calorie widgets.
+- `photon-bridge/` — Small Node 22 transport for iMessage attachments and native polls.
 
-- Upload a food photo with an optional text description
-- Claude analyzes the image, estimates portion size, returns structured macros
-- Today's calorie budget based on daily steps (TDEE formula)
-- History page with meals and burns grouped by day
-- Apple Health (HealthKit) integration on iOS for activity/calorie sync
-- Google and Apple sign-in
-- Native iOS app; a Claude.ai MCP connector (OAuth 2.1) exposes read/write tools
+Code under `deprecated/` is reference-only. Do not build, test, deploy, or extend it.
 
----
+## Development
 
-## Quick Start
-
-### 1. Clone and install
+### Worker
 
 ```bash
-git clone <repo>
-cd eater
-
-# Install both Node services
-cd api && npm install && cd ..
-cd mcp && npm install && cd ..
+cd worker
+npm install
+npm test
+npm run typecheck
+npm run dev
 ```
 
-### 2. Set environment variables
+The Worker runs at `https://eater.onemany.workers.dev`. Copy `.dev.vars.example` to `.dev.vars` for optional local-only values.
 
-Create `api/.env` and `mcp/.env` - see Environment Variables below.
-
-### 3. Start dev servers
+### iOS
 
 ```bash
-# Terminal 1: API on port 3001
-cd api && npm run dev
-
-# Terminal 2 (for the Claude.ai connector + its OAuth consent page): MCP on port 3002
-cd mcp && npm run dev
+xcodebuild \
+  -project ios-uikit/EaterUIKit.xcodeproj \
+  -scheme EaterUIKit \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  test
 ```
 
-The iOS app is the user-facing client (see `ios/SETUP.md`). The MCP service
-also serves the OAuth consent page at `/oauth/consent` for the Claude.ai connector.
+Copy the Firebase iOS configuration to `ios-uikit/EaterUIKit/Resources/GoogleService-Info.plist`. The file is ignored by Git.
 
----
+### Photon bridge
 
-## Project Structure
-
-```
-eater/
-├── api/              ← Hono REST API (Node)
-│   ├── src/
-│   │   ├── index.ts          # App entry, route mounting, CORS, evlog
-│   │   ├── middleware/auth.ts # Firebase ID token verification
-│   │   ├── routes/            # meals, burns, steps, profile, daily-summaries, crews, challenges
-│   │   ├── lib/               # db, day-boundary, calories (BMR), prompts, grounding, nutrition-table, confidence
-│   │   └── types.ts
-│   └── evals/                 # offline calorie-accuracy eval harness (dev tooling, not user-facing)
-├── mcp/              ← Express MCP server (Node) — Claude.ai connector, OAuth 2.1
-│   └── src/
-│       ├── index.ts          # Express app, /mcp transport
-│       ├── oauth/            # provider, store, router, consent-page (DCR + auth code + PKCE)
-│       ├── mcp/              # server + read/write tools
-│       ├── middleware/       # bearer-auth
-│       └── lib/              # db, day-boundary, aggregates
-├── ios/              ← Native SwiftUI app
-│   └── eater/eater/
-│       ├── Models/           # Firestore-backed Codable structs
-│       ├── Services/         # Auth, Meals, Burns, Steps, HealthKit
-│       ├── Views/            # SwiftUI screens
-│       └── Utilities/        # Day boundary, colors, config
-└── firestore.rules           # Firestore security rules
+```bash
+cd photon-bridge
+npm install
+npm run typecheck
+npm start
 ```
 
----
+See `photon-bridge/README.md` for its environment and Keychain launcher.
 
-## Environment Variables
+## Data and authentication
 
-### API (`api/.env`)
+D1 is the application database. Firebase remains only for user authentication. The iOS app sends Firebase ID tokens to the Worker, and every D1 query uses the verified Firebase UID.
 
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `ANTHROPIC_API_KEY` | Yes | – | Anthropic API key |
-| `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes* | – | Firebase service account JSON string |
-| `FIREBASE_PROJECT_ID` | Yes* | – | Firebase project ID (alternative to service account key) |
-| `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries |
-| `PORT` | No | `3001` | HTTP port |
-| `ALLOWED_ORIGINS` | No | localhost dev origins | Comma-separated CORS allowlist (native iOS sends no origin and is allowed) |
-| `EATER_TIERED_MODEL` | No | – | Stronger model to escalate to on low-confidence image meals (e.g. `claude-opus-4-8`) |
-| `EATER_MULTISAMPLE_COUNT` | No | – | Extra analysis samples on uncertain meals (agreement-based confidence) |
-
-*One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required. Structured logging (`evlog`) also reads Railway-injected `RAILWAY_SERVICE_NAME` / `RAILWAY_GIT_COMMIT_SHA` / `NODE_ENV` when present — none required locally.
-
-### MCP (`mcp/.env`)
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes* | – | Firebase service account JSON string |
-| `FIREBASE_PROJECT_ID` | Yes* | – | Firebase project ID (alternative) |
-| `MCP_BASE_URL` | Yes | – | Public origin of this service (OAuth issuer + consent page) |
-| `FIREBASE_WEB_API_KEY` | Yes | – | Firebase **web** API key — Google sign-in on the consent page |
-| `FIREBASE_WEB_APP_ID` | Yes | – | Firebase **web** app ID — for the consent page |
-| `FIREBASE_WEB_AUTH_DOMAIN` | No | `<projectId>.firebaseapp.com` | Firebase auth domain for the consent page |
-| `FIREBASE_WEB_PROJECT_ID` | No | `FIREBASE_PROJECT_ID` | Firebase project ID for the consent page |
-| `TIMEZONE` | No | `UTC` | IANA timezone for day boundaries |
-| `PORT` | No | `3002` | HTTP port (Railway sets this automatically) |
-
-*One of `FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_PROJECT_ID` is required.
-
-> The `FIREBASE_WEB_*` values are the public Firebase Web SDK config (not secrets — they ship to the browser). The consent page's origin (`MCP_BASE_URL` host) must be added to **Firebase Auth → Settings → Authorized domains** for `signInWithPopup` to work.
-
----
-
-## Design
-
-See [`DESIGN-GUIDELINES.md`](./DESIGN-GUIDELINES.md) for the shared design system used across the iOS app and the MCP consent page. This is the single source of truth for colors, typography, spacing, components, and animation patterns.
-
----
+The iOS app reads Apple Health data and sends selected daily values to `POST /health/sync`. Eater does not write to Apple Health.
 
 ## Deployment
 
-Two Railway services, each with their own `railway.json`. Both run Node 22 (Railpack) with a `tsc → node dist/index.js` build pattern:
-- **api/** — `node dist/index.js`, healthcheck at `/health`
-- **mcp/** — `node dist/index.js`, healthcheck at `/health`. Also serves the OAuth consent page at `/oauth/consent`.
-
-> The old `web/` service (TanStack Start) has been retired — its only remaining job, the OAuth consent page, now lives in `mcp/`. When deploying this change: delete the `web` Railway service and retire/repoint its custom domain.
+- Apply D1 migrations from `worker/migrations/`.
+- Deploy the Worker with `cd worker && npm run deploy`.
+- Build and ship the `EaterUIKit` Xcode scheme.
+- Run `photon-bridge/` only when the iMessage channel is enabled.

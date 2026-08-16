@@ -1,6 +1,6 @@
 # Eater UIKit
 
-This is the independent UIKit rebuild of the Eater iOS app. The SwiftUI app in `ios/` remains unchanged.
+This is the active Eater iOS app. The retired SwiftUI app is under `deprecated/ios-swiftui/`.
 
 ## Setup
 

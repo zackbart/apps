@@ -2,6 +2,8 @@
 
 Date: 2026-08-10
 
+This is a historical cutover evaluation. The current backend and application data run on Cloudflare Worker, AI Gateway, and D1. Firebase remains only for authentication.
+
 ## Result
 
 On Eater's 30 labeled text fixtures, the Cloudflare Worker pipeline using
@@ -29,8 +31,7 @@ Calorie MAE by difficulty:
 
 - Sent the same descriptions to the production Claude endpoint and the preview
   Worker endpoint.
-- Used an isolated Firebase test user and removed all generated Firestore, D1,
-  and Firebase Auth data after the run.
+- Used an isolated Firebase Auth user and removed all generated D1 and auth data after the run.
 - Kept the production responses and Luna responses separate through
   `EVAL_OUTPUT_PATH`.
 - Used medium reasoning for Luna and strict JSON-schema output.
