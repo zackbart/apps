@@ -13,7 +13,7 @@ routes.post('/health/sync', async (c) => {
   if (!body) return c.json({ error: INVALID_JSON }, 400)
   const parsed = healthSyncSchema.safeParse(body)
   if (!parsed.success) {
-    return c.json({ error: 'Health sync accepts only dailyHealth with activeKcal and steps' }, 400)
+    return c.json({ error: 'Invalid Health sync payload' }, 400)
   }
   const userId = c.get('user').uid
   const statements: D1PreparedStatement[] = []
@@ -33,6 +33,19 @@ routes.post('/health/sync', async (c) => {
         updated_at=excluded.updated_at,data_json=excluded.data_json`,
     ).bind(userId,item.date,item.activeKcal ?? null,item.steps ?? null,updatedAt,JSON.stringify(stored)))
   }
+
+  const currentRow = await c.env.DB.prepare('SELECT data_json FROM user_settings WHERE user_id=?').bind(userId).first<{data_json:string}>()
+  const settings = parseJson<Record<string,unknown>>(currentRow?.data_json,{})
+  const profile = parsed.data.profile
+  if (profile.weightKg !== undefined) settings.latestWeightKg = profile.weightKg
+  if (profile.heightCm !== undefined) settings.heightCm = profile.heightCm
+  if (profile.age !== undefined) settings.age = profile.age
+  if (profile.biologicalSex !== undefined) settings.biologicalSex = profile.biologicalSex
+  settings.bodyMetricsUpdatedAt = new Date(profile.updatedAt).toISOString()
+  statements.push(c.env.DB.prepare(
+    `INSERT INTO user_settings (user_id,updated_at,data_json) VALUES (?,?,?)
+     ON CONFLICT(user_id) DO UPDATE SET updated_at=excluded.updated_at,data_json=excluded.data_json`,
+  ).bind(userId,new Date(profile.updatedAt).toISOString(),JSON.stringify(settings)))
 
   await c.env.DB.batch(statements)
   return c.json({ synced: statements.length })

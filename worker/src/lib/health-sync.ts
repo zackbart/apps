@@ -7,8 +7,17 @@ const healthDaySchema = z.object({
   updatedAt: z.string().refine((value) => !Number.isNaN(Date.parse(value))),
 }).strict()
 
-// This is the complete HealthKit sync surface. The iOS app reads these two
-// values and never writes to HealthKit.
+const healthProfileSchema = z.object({
+  weightKg: z.number().positive().max(500).optional(),
+  heightCm: z.number().positive().max(300).optional(),
+  age: z.number().int().positive().max(130).optional(),
+  biologicalSex: z.enum(['male', 'female']).optional(),
+  updatedAt: z.string().refine((value) => !Number.isNaN(Date.parse(value))),
+}).strict()
+
+// This is the complete HealthKit sync surface. The iOS app reads these values
+// and never writes to HealthKit. It derives age on-device and never sends DOB.
 export const healthSyncSchema = z.object({
   dailyHealth: z.array(healthDaySchema).min(1).max(31),
+  profile: healthProfileSchema,
 }).strict()

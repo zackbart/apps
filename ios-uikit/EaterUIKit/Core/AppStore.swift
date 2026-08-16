@@ -11,7 +11,7 @@ final class AppStore {
 
     private(set) var meals: [Meal] = []
     private(set) var today = TodaySummary(calories: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0, mealCount: 0)
-    private(set) var budget = BudgetResponse(budget: 0, budgetSource: "none", basal: nil, basalSource: nil, activeEnergy: nil, activitySource: nil)
+    private(set) var budget = BudgetResponse(budget: nil, budgetSource: "none", basal: nil, basalSource: nil, activeEnergy: nil, activitySource: nil)
     private(set) var settings: SettingsResponse?
     private(set) var summaries: [DailySummary] = []
 

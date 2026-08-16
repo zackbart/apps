@@ -11,7 +11,7 @@ const routes = new Hono<AppBindings>()
 // The only client-writable settings keys. Anything else stays out of
 // data_json, which is otherwise an unbounded write surface.
 const ALLOWED_SETTINGS = new Set([
-  'dailySteps','dailyStepCalories','budgetSource','macroGoalMode','proteinGoalG','carbsGoalG','fatGoalG',
+  'dailySteps','budgetSource','macroGoalMode','proteinGoalG','carbsGoalG','fatGoalG',
   'proteinRatio','carbsRatio','fatRatio','timezone','displayName','hasSeenOnboarding','age','biologicalSex','heightCm',
   'latestBodyFatPct','latestLeanMassKg','latestWeightKg','bodyMetricsUpdatedAt','healthSyncEnabled','healthKitLastSyncAt',
 ])
@@ -38,12 +38,13 @@ async function settings(db: D1Database, userId: string): Promise<Record<string, 
   const data = parseJson<Record<string, unknown>>(row.data_json, {})
   const healthSyncEnabled = data.healthSyncEnabled ?? data.healthKitAuthorized ?? null
   delete data.healthKitAuthorized
+  const dailySteps = typeof row.daily_steps === 'number' ? row.daily_steps : null
   return {
     ...data,
     healthSyncEnabled,
     displayName: row.display_name ?? data.displayName ?? null,
-    dailySteps: row.daily_steps,
-    dailyStepCalories: row.daily_step_calories,
+    dailySteps,
+    dailyStepCalories: dailySteps == null ? null : stepsToCalories(dailySteps),
     budgetSource: row.budget_source,
     timezone: row.timezone,
     macroGoalMode: normalizeMacroGoalMode(row.macro_goal_mode),
@@ -124,7 +125,7 @@ routes.get('/settings/steps', async (c) => {
     .bind(c.get('user').uid, date).first<{ budget: number }>()
   return c.json({
     steps: value.dailySteps,
-    calories: value.dailyStepCalories ?? stepsToCalories(value.dailySteps),
+    calories: stepsToCalories(value.dailySteps),
     budgetSource: value.budgetSource ?? 'steps',
     todayBudget: budget?.budget ?? null,
   })
@@ -212,7 +213,7 @@ routes.get('/daily-summaries', async (c) => {
     id: `${userId}_${row.date}`, userId, date: row.date,
     calories: row.calories, proteinG: row.protein_g, carbsG: row.carbs_g, fatG: row.fat_g, fiberG: row.fiber_g,
     mealCount: row.meal_count,
-    budget: budgetMap.get(String(row.date)) ?? 0,
+    budget: budgetMap.get(String(row.date)) ?? null,
     budgetSource: budgetMap.has(String(row.date)) ? 'healthkit' : 'none',
     updatedAt: row.updated_at,
   })))
@@ -223,15 +224,12 @@ routes.get('/budget/today', async (c) => {
   const timezone = await resolveTimezone(c.env.DB, userId, c.req.header('x-timezone'), c.env.DEFAULT_TIMEZONE)
   const range = getDayRange(timezone)
   const date = range.date
-  const [daily, health, burns, value] = await Promise.all([
-    c.env.DB.prepare('SELECT budget FROM daily_budgets WHERE user_id=? AND date=?').bind(userId, date).first<{ budget: number }>(),
+  const [health, value] = await Promise.all([
     c.env.DB.prepare('SELECT steps, active_kcal FROM daily_health WHERE user_id=? AND date=?').bind(userId, date).first<{ steps: number | null; active_kcal: number | null }>(),
-    c.env.DB.prepare('SELECT COALESCE(SUM(calories), 0) total FROM burns WHERE user_id=? AND created_at>=? AND created_at<?').bind(userId, range.start, range.end).first<{ total: number }>(),
     settings(c.env.DB, userId),
   ])
-  if (daily) return c.json({ budget: daily.budget, budgetSource: 'healthkit' })
-  const computed = computeBudget({ settings: value, steps: health?.steps ?? (value?.dailySteps as number | undefined) ?? null, activityCalories: health?.active_kcal ?? burns?.total ?? null })
-  return c.json({ ...computed, budgetSource: computed.activitySource === 'none' ? 'none' : computed.activitySource })
+  const computed = computeBudget({ settings: value, steps: health?.steps ?? (value?.dailySteps as number | undefined) ?? null, activityCalories: health?.active_kcal ?? null })
+  return c.json({ ...computed, budgetSource: computed.budget == null ? 'none' : 'healthkit' })
 })
 
 routes.get('/budgets', async (c) => {

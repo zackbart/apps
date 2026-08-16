@@ -171,17 +171,19 @@ final class TodayViewController: UIViewController {
         let today = store.today
         let budget = store.budget.budget
         caloriesLabel.text = Int(today.calories.rounded()).formatted()
-        let remaining = Int((budget - today.calories).rounded())
-        if budget > 0 {
+        if let budget {
+            let remaining = Int((budget - today.calories).rounded())
             budgetCaption.text = remaining >= 0
                 ? "\(remaining.formatted()) left · \(Int(budget).formatted()) daily budget"
                 : "\((-remaining).formatted()) over · \(Int(budget).formatted()) daily budget"
             budgetCaption.textColor = remaining >= 0 ? EaterTheme.secondary : EaterTheme.coral
+            budgetBar.set(consumed: today.calories, budget: budget, animated: animated)
         } else {
-            budgetCaption.text = "Connect Health or add steps in Settings"
+            budgetCaption.text = "Add weight, height, birth date, and sex in Apple Health, then sync"
+            budgetCaption.textColor = EaterTheme.secondary
+            budgetBar.set(consumed: today.calories, budget: 0, animated: animated)
         }
         view.layoutIfNeeded()
-        budgetBar.set(consumed: today.calories, budget: budget, animated: animated)
 
         macroStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         macroStack.addArrangedSubview(macroChip("Protein", value: today.proteinG, color: EaterTheme.protein))
