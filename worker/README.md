@@ -53,6 +53,9 @@ All routes except the health check and signed Photon webhooks require a Firebase
 ```bash
 npm run db:migrate:remote
 npm run deploy
+npm run smoke:production
 ```
 
 Apply migrations before deploying code that depends on them. The deployed Worker is `eater` at `https://eater.onemany.workers.dev`.
+The smoke test is read-only. Set `EATER_ID_TOKEN` to include authenticated
+profile, settings, meal, Health, and budget reads.
