@@ -8,7 +8,10 @@ final class MainTabBarController: UITabBarController {
             navigation(HistoryViewController(), title: "Meals", symbol: "fork.knife"),
             navigation(SettingsViewController(), title: "Settings", symbol: "gearshape.fill"),
         ]
-        Task { try? await AppStore.shared.refreshAll() }
+        Task {
+            try? await AppStore.shared.refreshAll()
+            await ForegroundHealthRefresh.run()
+        }
     }
 
     private func navigation(_ root: UIViewController, title: String, symbol: String) -> UINavigationController {

@@ -57,10 +57,28 @@ final class AppStore {
 
     func clear() {
         meals = []
+        today = TodaySummary(calories: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0, mealCount: 0)
+        budget = BudgetResponse(budget: nil, budgetSource: "none", basal: nil, basalSource: nil, activeEnergy: nil, activitySource: nil)
         settings = nil
         summaries = []
         notify()
     }
 
-    func notify() { NotificationCenter.default.post(name: .eaterDataChanged, object: self) }
+    func notify() {
+        WidgetDataManager.update(WidgetSnapshot(
+            consumed: Int(today.calories.rounded()),
+            budget: budget.budget.map { Int($0.rounded()) },
+            proteinG: Int(today.proteinG.rounded()),
+            carbsG: Int(today.carbsG.rounded()),
+            fatG: Int(today.fatG.rounded()),
+            goalMode: settings?.macroGoalMode ?? "none",
+            proteinGoalG: settings?.proteinGoalG.map { Int($0.rounded()) },
+            carbsGoalG: settings?.carbsGoalG.map { Int($0.rounded()) },
+            fatGoalG: settings?.fatGoalG.map { Int($0.rounded()) },
+            proteinRatio: settings?.proteinRatio.map { Int($0.rounded()) },
+            carbsRatio: settings?.carbsRatio.map { Int($0.rounded()) },
+            fatRatio: settings?.fatRatio.map { Int($0.rounded()) }
+        ))
+        NotificationCenter.default.post(name: .eaterDataChanged, object: self)
+    }
 }

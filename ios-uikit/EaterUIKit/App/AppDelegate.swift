@@ -15,6 +15,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             FirebaseApp.configure()
             Self.firebaseConfigured = true
         }
+        BackgroundRefreshManager.register()
         return true
     }
 

@@ -3,6 +3,7 @@ import FirebaseAuth
 
 final class RootViewController: UIViewController {
     private var current: UIViewController?
+    private var routedUserId: String?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -16,6 +17,11 @@ final class RootViewController: UIViewController {
     }
 
     private func route(user: User?) {
+        if user == nil || user?.uid != routedUserId {
+            HealthSyncService.shared.cancelSync()
+            AppStore.shared.clear()
+        }
+        routedUserId = user?.uid
         let next: UIViewController = user == nil ? LoginViewController() : MainTabBarController()
         show(next)
     }

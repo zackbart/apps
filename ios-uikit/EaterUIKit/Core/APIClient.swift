@@ -26,8 +26,8 @@ final class APIClient: @unchecked Sendable {
         session = URLSession(configuration: configuration)
     }
 
-    func get<T: Decodable>(_ path: String, as type: T.Type = T.self) async throws -> T {
-        try await request(path, method: "GET", body: nil, as: type)
+    func get<T: Decodable>(_ path: String, as type: T.Type = T.self, expectedUserId: String? = nil) async throws -> T {
+        try await request(path, method: "GET", body: nil, as: type, expectedUserId: expectedUserId)
     }
 
     func send<T: Decodable, Body: Encodable>(
@@ -35,17 +35,19 @@ final class APIClient: @unchecked Sendable {
         method: String = "POST",
         body: Body,
         as type: T.Type = T.self,
-        timeout: TimeInterval = 60
+        timeout: TimeInterval = 60,
+        expectedUserId: String? = nil
     ) async throws -> T {
-        try await request(path, method: method, body: try JSONEncoder.eater.encode(body), as: type, timeout: timeout)
+        try await request(path, method: method, body: try JSONEncoder.eater.encode(body), as: type, timeout: timeout, expectedUserId: expectedUserId)
     }
 
     func sendWithoutBody<T: Decodable>(
         _ path: String,
         method: String = "POST",
-        as type: T.Type = T.self
+        as type: T.Type = T.self,
+        expectedUserId: String? = nil
     ) async throws -> T {
-        try await request(path, method: method, body: nil, as: type)
+        try await request(path, method: method, body: nil, as: type, expectedUserId: expectedUserId)
     }
 
     private func request<T: Decodable>(
@@ -53,9 +55,11 @@ final class APIClient: @unchecked Sendable {
         method: String,
         body: Data?,
         as type: T.Type,
-        timeout: TimeInterval = 60
+        timeout: TimeInterval = 60,
+        expectedUserId: String? = nil
     ) async throws -> T {
         guard let user = Auth.auth().currentUser else { throw APIError.notSignedIn }
+        guard expectedUserId == nil || user.uid == expectedUserId else { throw APIError.notSignedIn }
         let token = try await user.getIDToken()
         guard let url = URL(string: path, relativeTo: baseURL) else { throw APIError.invalidResponse }
         var request = URLRequest(url: url)

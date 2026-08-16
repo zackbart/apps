@@ -57,8 +57,10 @@ final class AuthService: NSObject {
     }
 
     func signOut() throws {
+        let userId = Auth.auth().currentUser?.uid
         try Auth.auth().signOut()
         GIDSignIn.sharedInstance.signOut()
+        if let userId { HealthSyncService.shared.clearLastSync(userId: userId) }
         AppStore.shared.clear()
     }
 

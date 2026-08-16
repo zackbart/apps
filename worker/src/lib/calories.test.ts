@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { computeBudget, stepsToCalories } from './calories'
+import { budgetSourceFor, computeBudget, computeEffectiveBudget, stepsToCalories } from './calories'
 
 const profile = {
   latestWeightKg: 80,
@@ -36,4 +36,17 @@ test('steps estimate activity only when Active Energy is missing', () => {
   assert.equal(computeBudget({ settings: profile, activityCalories: 300, steps: 20_000 }).activeEnergy, 300)
   assert.equal(computeBudget({ settings: profile, activityCalories: null, steps: 20_000 }).activeEnergy, 700)
   assert.equal(stepsToCalories(20_000), 700)
+})
+
+test('budget sources describe the data used', () => {
+  assert.equal(budgetSourceFor(computeBudget({ settings: null, activityCalories: 300 })), 'none')
+  assert.equal(budgetSourceFor(computeBudget({ settings: profile, activityCalories: 300 })), 'healthkit')
+  assert.equal(budgetSourceFor(computeBudget({ settings: profile, steps: 8_000 })), 'steps')
+  assert.equal(budgetSourceFor(computeBudget({ settings: profile })), 'bmr')
+})
+
+test('effective budgets use Health steps before manual steps', () => {
+  assert.equal(computeEffectiveBudget({ settings: { ...profile, dailySteps: 10_000 } }).activeEnergy,350)
+  assert.equal(computeEffectiveBudget({ settings: { ...profile, dailySteps: 10_000 }, healthSteps: 8_000 }).activeEnergy,280)
+  assert.equal(computeEffectiveBudget({ settings: { ...profile, dailySteps: 10_000 }, healthSteps: 8_000, activityCalories: 400 }).activeEnergy,400)
 })

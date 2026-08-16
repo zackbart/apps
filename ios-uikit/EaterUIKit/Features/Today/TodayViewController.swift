@@ -35,7 +35,7 @@ final class TodayViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        Task { try? await store.refreshToday() }
+        Task { await ForegroundHealthRefresh.run() }
     }
 
     private func buildView() {
@@ -232,10 +232,10 @@ final class TodayViewController: UIViewController {
     private func refreshControl() {
         let refresh = UIRefreshControl()
         refresh.tintColor = EaterTheme.forest
-        refresh.addAction(UIAction { [weak self] _ in
+        refresh.addAction(UIAction { [weak refresh] _ in
             Task {
-                try? await self?.store.refreshToday()
-                refresh.endRefreshing()
+                await ForegroundHealthRefresh.run(forceHealth: true)
+                refresh?.endRefreshing()
             }
         }, for: .valueChanged)
         scrollView.refreshControl = refresh
