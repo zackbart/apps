@@ -31,7 +31,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.cursorkittens.eater
         PRODUCT_NAME: Eater
         MARKETING_VERSION: "1.1"
-        CURRENT_PROJECT_VERSION: "7"
+        CURRENT_PROJECT_VERSION: "8"
         INFOPLIST_FILE: EaterUIKit/Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: EaterUIKit/Resources/EaterUIKit.entitlements
         TARGETED_DEVICE_FAMILY: "1"
@@ -50,7 +50,7 @@ targets:
       - name: Copy local Firebase config
         basedOnDependencyAnalysis: false
         script: |
-          FIREBASE_CONFIG="${SRCROOT}/EaterUIKit/Resources/GoogleService-Info.plist"
+          FIREBASE_CONFIG="${FIREBASE_CONFIG_PATH:-${SRCROOT}/EaterUIKit/Resources/GoogleService-Info.plist}"
           if [ -f "${FIREBASE_CONFIG}" ]; then
             cp "${FIREBASE_CONFIG}" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist"
           fi
@@ -68,7 +68,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.cursorkittens.eater.CalorieWidget
         PRODUCT_NAME: CalorieWidgetExtension
         MARKETING_VERSION: "1.1"
-        CURRENT_PROJECT_VERSION: "7"
+        CURRENT_PROJECT_VERSION: "8"
         INFOPLIST_FILE: CalorieWidgetExtension/Info.plist
         CODE_SIGN_ENTITLEMENTS: CalorieWidgetExtension/CalorieWidgetExtension.entitlements
         SKIP_INSTALL: YES

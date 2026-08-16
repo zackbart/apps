@@ -26,7 +26,8 @@ enum BackgroundRefreshManager {
         let operation = BackgroundRefreshOperation(task: task)
         task.expirationHandler = { operation.expire() }
 
-        guard let userId = Auth.auth().currentUser?.uid else {
+        guard Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil,
+              let userId = Auth.auth().currentUser?.uid else {
             operation.finish(success: true)
             return
         }

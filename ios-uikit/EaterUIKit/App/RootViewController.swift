@@ -5,6 +5,8 @@ final class RootViewController: UIViewController {
     private var current: UIViewController?
     private var routedUserId: String?
 
+    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = EaterTheme.cream

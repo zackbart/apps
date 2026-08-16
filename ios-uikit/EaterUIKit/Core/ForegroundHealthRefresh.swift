@@ -3,6 +3,7 @@ import FirebaseAuth
 @MainActor
 enum ForegroundHealthRefresh {
     static func run(forceHealth: Bool = false) async {
+        guard AppDelegate.firebaseConfigured else { return }
         guard let userId = Auth.auth().currentUser?.uid else { return }
         if AppStore.shared.settings == nil {
             try? await AppStore.shared.refreshSettings()

@@ -134,6 +134,10 @@ final class TodayViewController: UIViewController {
         textView.textContainerInset = UIEdgeInsets(top: 13, left: 12, bottom: 13, right: 12)
         textView.heightAnchor.constraint(greaterThanOrEqualToConstant: 84).isActive = true
         textView.accessibilityLabel = "Meal description"
+        textView.accessibilityIdentifier = "mealDescriptionTextView"
+#if DEBUG
+        textView.text = ProcessInfo.processInfo.environment["EATER_DEBUG_MEAL_DESCRIPTION"] ?? ""
+#endif
 
         logButton.configuration = .eaterPrimary("Log meal", image: UIImage(systemName: "sparkles"))
         logButton.addTarget(self, action: #selector(logMeal), for: .touchUpInside)
