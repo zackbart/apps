@@ -5,13 +5,15 @@ import Masthead from "../components/Masthead.astro";
 <BaseLayout title="Preferences — Read the Bible" description="Delivery and offline download settings.">
   <Masthead current="preferences" />
 
-  <main class="page col">
-    <div class="page-head"><span>Preferences</span></div>
-    <h1 class="page-title">Preferences</h1>
-    <p class="lede" id="profile-copy">How the reading reaches you, and what stays on this device.</p>
-    <div class="profile-message" id="profile-load-state" role="status" aria-live="polite" hidden>
-      <span id="profile-load-message"></span>
-      <button class="text-button" id="profile-load-retry" type="button">Try again</button>
+  <main class="page col preferences-page">
+    <div class="page-intro preferences-intro">
+      <div class="page-head"><span>Your reading</span></div>
+      <h1 class="page-title">Preferences</h1>
+      <p class="lede" id="profile-copy">How the reading reaches you, and what stays on this device.</p>
+      <div class="profile-message" id="profile-load-state" role="status" aria-live="polite" hidden>
+        <span id="profile-load-message"></span>
+        <button class="text-button" id="profile-load-retry" type="button">Try again</button>
+      </div>
     </div>
 
     <!-- Delivery: three ways the daily reading can arrive. Email and Kindle

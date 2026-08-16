@@ -203,12 +203,18 @@ align.
 
 ## Layout
 
-One column: `max-width: 36em`, centered, 22px of side padding, dropping to
-16px under 400px. The header's row is wider (`44em`) so the wordmark and the
-three tabs sit near the screen edges rather than boxed in the measure.
+On phones, one column stays at `max-width: 36em`, centered, with 22px of side
+padding that drops to 16px under 400px. The header row is wider (`44em`).
 
-There is no grid and no register column any more. Hierarchy comes from the
-caption labels, the groups, and the space between them.
+At 60em and above, the page opens like a book with useful margins and uses the
+full viewport width. Scripture keeps the same 36em measure in the exact center
+of the viewport. The date and plan ledger move into the left margin. About and
+Preferences use that margin for their page introduction; their working columns
+take the remaining width. Wide plan lists and settings pair into two columns.
+The desktop header spans the viewport with fluid edge padding.
+
+Sheets rise from the bottom on phones. On desktop they use the same content,
+focus, and scrim mechanics in a centered, fully rounded dialog.
 
 | Route          | Holds                                                        |
 | -------------- | ------------------------------------------------------------ |

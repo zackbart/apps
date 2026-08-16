@@ -345,7 +345,10 @@ export const createSheet = (id: string, options: SheetOptions = {}): Sheet | nul
   const grip = root.querySelector<HTMLElement>("[data-sheet-grip]");
 
   const beginDrag = (event: PointerEvent): void => {
-    if (!open || pointer !== -1 || event.button !== 0) return;
+    // A wide screen presents this component as a centred dialog. Dragging it
+    // down has no spatial meaning there, and can leave an inline transform
+    // fighting the dialog's scale transition after a window resize.
+    if (matchMedia("(min-width: 60em)").matches || !open || pointer !== -1 || event.button !== 0) return;
     const onGrip = Boolean(grip && event.target instanceof Node && grip.contains(event.target));
     if (!onGrip && (scrolled(event.target) || isControl(event.target))) return;
     pointer = event.pointerId;

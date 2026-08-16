@@ -1367,6 +1367,151 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
 @media (min-width:37em) { .install-bar { display:none !important; } }
 
 /* ---------------------------------------------------------------------------
+   Wide screens
+
+   A phone has one useful column. A desk has margins, like an open book. The
+   reading measure does not grow; plan context moves into the left margin.
+   The other pages use that same margin for their introduction and keep the
+   settings or plan list in a calm working column beside it.
+   --------------------------------------------------------------------------- */
+
+@media (min-width:60em) {
+  :root { --head:70px; }
+  body { padding-top:calc(var(--head) + env(safe-area-inset-top)); }
+
+  .topbar { border-bottom-color:var(--rule); }
+  .topbar .col { max-width:none; height:var(--head); padding-inline:clamp(32px,4vw,72px); }
+  .wordmark { font-size:16px; letter-spacing:-.02em; }
+  .tabs { gap:14px; }
+  .tabs a { padding-inline:10px; }
+  .tabs a[aria-current="page"]::after { left:10px; right:10px; bottom:15px; }
+
+  /* The daily reading is the centre leaf. The plan is marginalia: close
+     enough to explain the text, but never part of its line length. */
+  .today-page {
+    display:grid; grid-template-columns:minmax(13em,1fr) minmax(0,var(--col)) minmax(13em,1fr);
+    grid-template-rows:auto auto 1fr; width:100%; max-width:none; padding-inline:clamp(32px,4vw,72px);
+  }
+  .today-page > .page-head,
+  .today-page > .ledger {
+    grid-column:1; width:min(12em,calc(100% - 48px)); justify-self:end; margin-right:48px;
+  }
+  .today-page > .page-head {
+    align-items:flex-start; flex-direction:column; gap:3px; padding-top:48px;
+  }
+  .today-page > .page-head .spacer { display:none; }
+  .today-page > .page-head .page-date { margin:0 -6px; }
+  .today-page > .ledger {
+    align-items:flex-start; flex-direction:column; gap:2px; margin-top:16px; padding:12px 2px;
+    border-top:1px solid var(--rule);
+  }
+  .today-page > .ledger .ledger-name { white-space:normal; line-height:19px; }
+  .today-page > .ledger .ledger-place { margin-left:0; }
+  .today-page > #reading-view,
+  .today-page > .audio-player,
+  .today-page > .finale,
+  .today-page > .no-plan { grid-column:2; grid-row:1 / span 3; width:100%; }
+  .today-page > #reading-view { padding-top:36px; }
+  .today-page .chapter-head { margin-top:0; }
+  .today-page .chapter-title { font-size:27px; letter-spacing:-.03em; }
+  .today-page .chapter-sub { margin-bottom:28px; }
+  .today-page > .audio-player { min-height:calc(100dvh - var(--head)); }
+  .today-page > .finale,
+  .today-page > .no-plan { margin-top:54px; }
+  body:has(.today-page) .dock { bottom:24px; }
+
+  /* Interior pages use the same physical grammar as Today. The introduction
+     is the margin note; the controls remain one readable column. */
+  .about-page,
+  .preferences-page {
+    display:grid; grid-template-columns:clamp(15em,22vw,20em) minmax(0,1fr);
+    align-items:start; column-gap:clamp(64px,8vw,144px);
+    width:100%; max-width:none; padding:42px clamp(32px,4vw,72px) 72px;
+  }
+  .about-page > .page-intro,
+  .preferences-page > .page-intro {
+    grid-column:1; position:sticky; top:calc(var(--head) + 32px);
+  }
+  .about-page .page-head,
+  .preferences-page .page-head { padding-top:0; }
+  .about-page .page-title,
+  .preferences-page .page-title { margin-top:16px; font-size:32px; }
+  .about-page .lede,
+  .preferences-page .lede { margin-bottom:34px; font-size:15px; line-height:24px; text-wrap:pretty; }
+  .about-page .steps { margin-bottom:0; }
+  .about-page > .about-plans,
+  .about-page > .colophon,
+  .preferences-page > .preference-section { grid-column:2; }
+  .about-page > .about-plans,
+  .preferences-page > #delivery-section { margin-top:0; }
+  .about-page > .colophon { margin-top:34px; }
+  .preferences-page > .preference-section + .preference-section { margin-top:42px; }
+  .about-page > .about-plans > .group-label,
+  .preferences-page > .preference-section > .group-label { margin-top:0; }
+
+  /* Wide working columns earn their width. Plan choices become a card index,
+     and preference blocks pair up instead of forming one very long stack. */
+  .about-plan-list {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;
+    border-block:0;
+  }
+  .about-plan-row {
+    min-height:58px; padding:6px 12px; border:1px solid var(--rule); border-radius:14px;
+  }
+  .about-plan-row:last-child { border-bottom:1px solid var(--rule); }
+  .about-plan-save { width:auto; min-width:14em; margin-left:auto; }
+
+  .preferences-page > #delivery-section {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 28px;
+  }
+  #delivery-section > .group-label { grid-column:1 / -1; }
+  #delivery-section > #delivery-profile { display:contents; }
+  #delivery-section > .preference-block,
+  #delivery-section > #delivery-profile > .preference-block { margin-top:18px; }
+  #delivery-section > #notify-section { margin-top:26px; }
+
+  .preferences-page > #offline-section {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 28px;
+  }
+  #offline-section > .group-label,
+  #offline-section > #offline-message { grid-column:1 / -1; }
+  #offline-section > .group-label { grid-row:1; }
+  #offline-section > #offline-details { grid-column:1; grid-row:2; }
+  #offline-section > #preferences-offline-audio { grid-column:2; grid-row:2; }
+  #offline-section > #offline-message { grid-row:3; }
+  #offline-section > .preference-block { margin-top:18px; }
+
+  /* On a desk the same modal is a contained conversation, not a phone panel
+     attached to an edge. The content and focus mechanics remain identical. */
+  .sheet-root { align-items:center; padding:40px; }
+  .sheet {
+    width:min(36em,calc(100vw - 80px)); max-height:min(82dvh,48em);
+    border-radius:18px; box-shadow:0 24px 80px rgb(0 0 0 / .22);
+    opacity:0; transform:translateY(12px) scale(.985);
+    transition:transform .26s var(--sheet-ease),opacity .18s ease;
+  }
+  .sheet-root[data-state="open"] .sheet {
+    opacity:1; transform:translateY(0) scale(1); transition-duration:.34s,.2s;
+  }
+  .sheet::after { display:none; }
+  .sheet-head { padding-top:14px; cursor:default; }
+  .sheet-handle { display:none; }
+  .sheet-dots { margin-top:2px; }
+  .sheet-title { padding:12px 26px 18px; }
+  .sheet-body { padding-inline:26px; }
+  .sheet-foot { padding-inline:26px; padding-bottom:18px; }
+}
+
+@media (min-width:60em) and (max-width:74.99em) {
+  /* At the first desktop breakpoint, keep dense settings in one column. The
+     page still uses the viewport through its introduction and working area. */
+  .preferences-page > #delivery-section,
+  .preferences-page > #offline-section { display:block; }
+  #delivery-section > #delivery-profile { display:block; }
+  .preferences-page > #offline-section { margin-top:42px; }
+}
+
+/* ---------------------------------------------------------------------------
    Narrow
    --------------------------------------------------------------------------- */
 
