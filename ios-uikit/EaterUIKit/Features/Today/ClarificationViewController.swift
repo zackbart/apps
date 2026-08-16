@@ -30,8 +30,15 @@ final class ClarificationViewController: UIViewController {
         view.addSubview(background)
         background.pinEdges(to: view)
         let scroll = UIScrollView()
+        scroll.contentInsetAdjustmentBehavior = .never
         view.addSubview(scroll)
-        scroll.pinEdges(to: view)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+        ])
         let stack = UIStackView()
         stack.axis = .vertical
         stack.spacing = 16

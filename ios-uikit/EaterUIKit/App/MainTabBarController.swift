@@ -16,6 +16,8 @@ final class MainTabBarController: UITabBarController {
 
     private func navigation(_ root: UIViewController, title: String, symbol: String) -> UINavigationController {
         let navigation = UINavigationController(rootViewController: root)
+        navigation.navigationBar.prefersLargeTitles = false
+        root.navigationItem.largeTitleDisplayMode = .never
         navigation.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: symbol), selectedImage: nil)
         return navigation
     }

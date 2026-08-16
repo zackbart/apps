@@ -11,7 +11,6 @@ final class HistoryViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Meals"
-        navigationController?.navigationBar.prefersLargeTitles = true
         tableView.backgroundView = WarmBackgroundView()
         tableView.separatorColor = EaterTheme.border
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "meal")

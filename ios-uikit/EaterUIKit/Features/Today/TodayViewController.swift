@@ -22,7 +22,6 @@ final class TodayViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Today"
-        navigationController?.navigationBar.prefersLargeTitles = true
         buildView()
         observer = NotificationCenter.default.addObserver(forName: .eaterDataChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.render(animated: true) }

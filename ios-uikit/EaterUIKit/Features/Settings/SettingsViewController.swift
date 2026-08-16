@@ -19,7 +19,6 @@ final class SettingsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Settings"
-        navigationController?.navigationBar.prefersLargeTitles = true
         buildView()
         observer = NotificationCenter.default.addObserver(forName: .eaterDataChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.render() }
