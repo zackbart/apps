@@ -1,0 +1,30 @@
+{
+  "name": "eater-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "cf-typegen": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:backfill-dates": "tsx scripts/backfill-meal-dates.ts",
+    "audit:user-contracts": "tsx scripts/audit-user-contracts.ts",
+    "smoke:production": "tsx scripts/smoke-production.ts",
+    "test": "node --import tsx --test src/**/*.test.ts"
+  },
+  "dependencies": {
+    "hono": "^4.9.2",
+    "jose": "^6.1.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260810.1",
+    "@types/node": "^22.17.1",
+    "firebase-admin": "^13.4.0",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.2",
+    "wrangler": "^4.28.1"
+  }
+}

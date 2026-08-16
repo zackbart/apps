@@ -13,12 +13,11 @@ __unconfig*
 bun.lock
 
 # iOS
-ios/eater/Config.xcconfig
-ios/eater/Debug.xcconfig
-ios/eater/Release.xcconfig
-ios/eater/eater/GoogleService-Info.plist
+deprecated/ios-swiftui/eater/Config.xcconfig
+deprecated/ios-swiftui/eater/eater/GoogleService-Info.plist
+ios-uikit/EaterUIKit/Resources/GoogleService-Info.plist
+ios-uikit/.asc/
 # Xcode per-user state (UI layout, breakpoints, scheme management) — not code.
 **/xcuserdata/
 *.xcuserstate
 .motif/
-.claude/worktrees/
