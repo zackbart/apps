@@ -1,9 +1,16 @@
 import Foundation
 import HealthKit
+import FirebaseAuth
 
-final class HealthSyncService: @unchecked Sendable {
+@MainActor
+final class HealthSyncService {
     static let shared = HealthSyncService()
     private let store = HKHealthStore()
+    private var isSyncing = false
+
+    private static func lastSyncKey(userId: String) -> String {
+        "eater.health-sync.last-success.\(userId)"
+    }
 
     private var readTypes: Set<HKObjectType> {
         [
@@ -19,6 +26,23 @@ final class HealthSyncService: @unchecked Sendable {
     func connectAndSync() async throws {
         guard HKHealthStore.isHealthDataAvailable() else { throw HealthError.unavailable }
         try await store.requestAuthorization(toShare: [], read: readTypes)
+        _ = try await sync(userId: Auth.auth().currentUser?.uid, minimumInterval: 0)
+    }
+
+    func syncIfNeeded(userId: String, minimumInterval: TimeInterval = 5 * 60) async throws -> Bool {
+        try await sync(userId: userId, minimumInterval: minimumInterval)
+    }
+
+    private func sync(userId: String?, minimumInterval: TimeInterval) async throws -> Bool {
+        guard !isSyncing else { return false }
+        if let userId,
+           let lastSync = UserDefaults.standard.object(forKey: Self.lastSyncKey(userId: userId)) as? Date,
+           Date().timeIntervalSince(lastSync) < minimumInterval {
+            return false
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+
         let start = Calendar.current.startOfDay(for: .now)
         async let steps = sum(.stepCount, unit: .count(), start: start)
         async let active = sum(.activeEnergyBurned, unit: .kilocalorie(), start: start)
@@ -54,6 +78,10 @@ final class HealthSyncService: @unchecked Sendable {
             healthSyncEnabled: true, healthKitLastSyncAt: now
         )
         let _: SettingsResponse = try await AppStore.shared.api.send("/settings", method: "PATCH", body: settings)
+        if let userId {
+            UserDefaults.standard.set(Date(), forKey: Self.lastSyncKey(userId: userId))
+        }
+        return true
     }
 
     private func sum(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit, start: Date) async -> Double {

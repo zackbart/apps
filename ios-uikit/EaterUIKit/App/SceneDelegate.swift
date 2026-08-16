@@ -17,4 +17,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let url = URLContexts.first?.url else { return }
         GIDSignIn.sharedInstance.handle(url)
     }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        Task { await ForegroundHealthRefresh.run() }
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        BackgroundRefreshManager.scheduleRefresh()
+    }
 }

@@ -43,6 +43,8 @@ targets:
         product: FirebaseCore
       - package: GoogleSignIn
         product: GoogleSignIn
+      - target: CalorieWidgetExtension
+        embed: true
     postBuildScripts:
       - name: Copy local Firebase config
         basedOnDependencyAnalysis: false
@@ -54,6 +56,22 @@ targets:
     scheme:
       testTargets:
         - EaterUIKitTests
+  CalorieWidgetExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - CalorieWidgetExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cursorkittens.eater.CalorieWidget
+        PRODUCT_NAME: CalorieWidgetExtension
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: CalorieWidgetExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: CalorieWidgetExtension/CalorieWidgetExtension.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
   EaterUIKitTests:
     type: bundle.unit-test
     platform: iOS

@@ -45,6 +45,14 @@
 	<string>Eater reads active energy, steps, weight, height, birth date, and biological sex to calculate your daily calorie budget.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Eater uses selected meal photos for nutrition analysis.</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.cursorkittens.eater.widget-refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
