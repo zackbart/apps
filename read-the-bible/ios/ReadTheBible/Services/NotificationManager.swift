@@ -3,20 +3,25 @@ import UserNotifications
 final class NotificationManager {
     static let shared = NotificationManager()
 
-    func setEnabled(_ enabled: Bool, hour: Int, timeZone: String = TimeZone.current.identifier) async throws -> Bool {
+    /// `report` is the reader's own decision; a reschedule behind a changed
+    /// delivery hour is not one and is not counted as one.
+    func setEnabled(_ enabled: Bool, hour: Int, timeZone: String = TimeZone.current.identifier, report: Bool = true) async throws -> Bool {
+        let decided = { (outcome: String) in if report { Analytics.track("notifications_changed", ["outcome": outcome]) } }
         let center = UNUserNotificationCenter.current()
         if !enabled {
             center.removePendingNotificationRequests(withIdentifiers: ["daily-reading"])
+            decided("disabled")
             return false
         }
         // A reader who said no once is never asked again: requestAuthorization
         // returns false without a prompt, and the switch would slide back with
         // nothing said. Say where the answer can be changed.
         if await center.notificationSettings().authorizationStatus == .denied {
+            decided("denied")
             throw APIError.server("Notifications are turned off for Read the Bible. Turn them on in iOS Settings › Notifications.")
         }
         let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
-        guard granted else { return false }
+        guard granted else { decided("denied"); return false }
         let content = UNMutableNotificationContent()
         content.title = "Today’s reading is ready"
         content.body = "Open Read the Bible and pick up where you left off."
@@ -24,6 +29,7 @@ final class NotificationManager {
         let components = Self.scheduleComponents(hour: hour, timeZone: timeZone)
         let request = UNNotificationRequest(identifier: "daily-reading", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: true))
         try await center.add(request)
+        decided("enabled")
         return true
     }
 
@@ -40,7 +46,7 @@ final class NotificationManager {
 
     func rescheduleIfEnabled(hour: Int, timeZone: String) async throws {
         guard await isEnabled() else { return }
-        _ = try await setEnabled(true, hour: hour, timeZone: timeZone)
+        _ = try await setEnabled(true, hour: hour, timeZone: timeZone, report: false)
     }
 
     func isEnabled() async -> Bool {

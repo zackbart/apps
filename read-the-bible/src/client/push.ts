@@ -1,3 +1,4 @@
+import { track } from "./analytics";
 // Daily notifications, on the browser's side.
 //
 // The constraint that shapes all of this is iOS: since 16.4 Safari will only
@@ -97,7 +98,7 @@ export const registerSubscription = async (subscription: PushSubscription): Prom
  * Turn notifications on. Must be called straight out of a click handler with
  * nothing awaited first, or the permission prompt is refused as un-gestured.
  */
-export const enablePush = async (): Promise<PushOutcome> => {
+const requestPush = async (): Promise<PushOutcome> => {
   if (!pushSupported()) return "unsupported";
   const permission = await Notification.requestPermission();
   if (permission !== "granted") return permission === "denied" ? "denied" : "dismissed";
@@ -117,6 +118,14 @@ export const enablePush = async (): Promise<PushOutcome> => {
   }
 };
 
+export const enablePush = async (): Promise<PushOutcome> => {
+  // requestPush reaches the permission prompt before its first await, so the
+  // click that called this is still the gesture the browser sees.
+  const outcome = await requestPush();
+  track("notifications_changed", { outcome });
+  return outcome;
+};
+
 // The browser is told first and the server second: a subscription the browser
 // has dropped can never be delivered to anyway, and the server row would only
 // be found dead on the next send.
@@ -130,6 +139,7 @@ export const disablePush = async (): Promise<boolean> => {
     /* the row still goes, below */
   }
   try {
+    track("notifications_changed", { outcome: "disabled" });
     const response = await fetch("/api/push/unsubscribe", {
       method: "POST",
       headers: { "content-type": "application/json" },

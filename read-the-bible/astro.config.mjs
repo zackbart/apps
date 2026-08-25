@@ -12,4 +12,15 @@ export default defineConfig({
     "/plan": "/about",
     "/profile": "/preferences",
   },
+  vite: {
+    build: {
+      rollupOptions: {
+        output: {
+          // The analytics SDK is loaded on demand and named so the service
+          // worker can keep it out of the precached shell.
+          manualChunks: (id) => (id.includes("node_modules/posthog-js/") ? "posthog" : undefined),
+        },
+      },
+    },
+  },
 });

@@ -7,7 +7,7 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/_astro/*", "/offline/corpora/*", "/api/*", "/r/*", "/health", "/reset", "/email-preview", "/kindle-preview", "/.well-known/apple-app-site-association", "/apple-app-site-association"]
+    "run_worker_first": ["/_astro/*", "/offline/corpora/*", "/api/*", "/r/*", "/health", "/reset", "/email-preview", "/kindle-preview", "/.well-known/apple-app-site-association", "/apple-app-site-association", "/ph/*"]
   },
   "routes": [
     { "pattern": "readthebible.nyc", "custom_domain": true },
@@ -20,6 +20,11 @@
     "APP_URL": "https://readthebible.nyc",
     "EMAIL_FROM": "from@readthebible.nyc",
     "RUM_ENV": "production",
+    // PostHog project token. Every client is handed it, so it is public by
+    // design and lives here like the VAPID public key. Empty turns analytics
+    // off in both clients; SDK traffic only ever reaches PostHog through the
+    // Worker's /ph proxy. POSTHOG_HOST overrides the US Cloud ingest host.
+    "POSTHOG_KEY": "phc_u7Ybp8AMmC5zQ5iBwBdAhknaQ6UkCtckS8iLJAXo4QBL",
     // The VAPID public key is handed to every browser that subscribes, so it
     // belongs in the source. Its private half is a secret; without it the
     // Worker simply does not offer notifications.
@@ -87,6 +92,8 @@
       "vars": {
         "APP_URL": "https://preview.readthebible.nyc",
         "RUM_ENV": "preview",
+        // Same PostHog project as production; events carry environment=preview.
+        "POSTHOG_KEY": "phc_u7Ybp8AMmC5zQ5iBwBdAhknaQ6UkCtckS8iLJAXo4QBL",
         // Preview has its own VAPID pair (the private half is a secret on the
         // readthebible-preview Worker), so staging push subscriptions can
         // never be signed for — or broken by — the production keys.

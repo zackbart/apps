@@ -294,6 +294,10 @@ describe("plan-aware Worker APIs", () => {
     const response = await request("/api/bootstrap", DB);
     expect(response.status).toBe(200);
     const body = await response.json() as Record<string, any>;
+    // No POSTHOG_KEY in the test env: analytics is off, but the derived
+    // identity is still handed out and never resembles the cookie.
+    expect(body.analytics).toMatchObject({ key: null });
+    expect(body.analytics.id).toMatch(/^[0-9a-f]{32}$/);
     const reader = get<{ id: string; active_plan_id: string; plan_revision: number }>(
       DB.db,
       "SELECT id, active_plan_id, plan_revision FROM readers",

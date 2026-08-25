@@ -11,6 +11,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // a notification that arrives while the reader is looking at the app is
         // filed away silently — which is exactly what a test notification does.
         UNUserNotificationCenter.current().delegate = self
+        Analytics.start()
         return true
     }
 

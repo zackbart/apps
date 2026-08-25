@@ -1,3 +1,4 @@
+import { track, type AnalyticsConfig } from "./analytics";
 // Types and helpers shared by the reading page and the profile page.
 
 // Type-only imports: erased at build time, so the client keeps its own copy of
@@ -83,6 +84,7 @@ export type Translation = TranslationDetails;
 export type EmailContentPreference = "link" | "full";
 
 export type Profile = {
+  analytics?: AnalyticsConfig;
   email: string | null;
   emailsEnabled: boolean;
   emailContentPreference: EmailContentPreference;
@@ -125,7 +127,7 @@ export type ReadingsPayload = {
   finale?: FinishedPlan | null;
   delivery?: DeliveryState;
 };
-export type Bootstrap = ReadingsPayload & { profile: BootstrapProfile };
+export type Bootstrap = ReadingsPayload & { profile: BootstrapProfile; analytics?: AnalyticsConfig };
 
 export const FONTS: FontPreference[] = ["lexend", "crimson-pro", "lora", "eb-garamond", "cardo"];
 export const FALLBACK_TIME_ZONE = "America/Los_Angeles";
@@ -336,7 +338,10 @@ export const saveProfilePreference = (body: PreferenceSync): Promise<Response> =
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-  }));
+  })).then((response) => {
+    if (response.ok) track("preference_saved", { font: body.fontPreference, translation: body.translationPreference });
+    return response;
+  });
   preferenceWriteQueue = write.then(() => undefined, () => undefined);
   return write;
 };
