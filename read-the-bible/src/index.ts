@@ -3081,6 +3081,10 @@ async function restoreProfile(request: Request, env: RequestEnv, id: string): Pr
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "private, no-store",
+      // The URL of this page is the reader's token. Worker responses do not
+      // get public/_headers, so the page that follows must not see it as a
+      // referrer — analytics would otherwise carry it off the device.
+      "referrer-policy": "no-referrer",
       "set-cookie": cookieHeader(id, request),
     },
   });

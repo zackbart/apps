@@ -7,7 +7,7 @@
  * without one pays nothing, and everything it sends goes through `/ph` on this
  * origin — inside the CSP, past ad blockers.
  */
-import type { PostHog } from "posthog-js";
+import type { CaptureResult, PostHog } from "posthog-js";
 
 export type AnalyticsConfig = { id: string; key: string | null; environment: string };
 export type Properties = Record<string, string | number | boolean | null | undefined>;
@@ -52,6 +52,25 @@ const installed = (): boolean => {
   }
 };
 
+const REFERRER_KEYS = ["$referrer", "$referring_domain", "$initial_referrer", "$initial_referring_domain"];
+const PROFILE_LINK = /\/r\/[0-9a-f-]{36}/i;
+const scrub = (record: Record<string, unknown> | undefined): void => {
+  if (!record) return;
+  for (const key of REFERRER_KEYS) delete record[key];
+  for (const [key, value] of Object.entries(record)) {
+    if (typeof value === "string" && PROFILE_LINK.test(value)) record[key] = value.replace(PROFILE_LINK, "/r/[redacted]");
+  }
+};
+const scrubReferrers = (event: CaptureResult | null): CaptureResult | null => {
+  if (!event) return event;
+  scrub(event.properties);
+  scrub(event.$set);
+  scrub(event.$set_once);
+  scrub(event.properties?.$set as Record<string, unknown> | undefined);
+  scrub(event.properties?.$set_once as Record<string, unknown> | undefined);
+  return event;
+};
+
 const start = (key: string): Promise<PostHog | null> => {
   loading ??= import("posthog-js")
     .then(({ default: posthog }) => posthog.init(key, {
@@ -60,6 +79,11 @@ const start = (key: string): Promise<PostHog | null> => {
       // localStorage only: /reset wipes it with everything else on the device.
       persistence: "localStorage",
       person_profiles: "identified_only",
+      // A reader arriving from a /r/<id> profile link has the auth token in
+      // document.referrer. It is never stored as a property, and anything
+      // that still looks like it is scrubbed before it leaves the page.
+      save_referrer: false,
+      before_send: scrubReferrers,
       // Explicit events only. Nothing is recorded, replayed, or inferred from
       // the DOM of a page whose whole content is Scripture.
       autocapture: false,
