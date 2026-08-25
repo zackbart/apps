@@ -75,6 +75,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     /// What is on the screen. A network answer that matches it is not redrawn,
     /// so the reader's place survives a refresh that changed nothing.
     private var renderedBootstrap: Bootstrap?
+    private var openedReported = false
     private var lastLoaded = Date.distantPast
     private var dockWidthKey: String?
     private var planFraction: CGFloat = 0
@@ -356,7 +357,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             guard let self else { return }
             if self.renderedBootstrap == nil, let cached = await APIClient.shared.cachedBootstrap() {
                 if Task.isCancelled { return }
-                self.apply(cached)
+                self.apply(cached, source: "device")
             }
             do {
                 let fresh: Bootstrap
@@ -385,12 +386,19 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         scripture.attributedText = notice
     }
 
-    private func apply(_ bootstrap: Bootstrap) {
+    private func apply(_ bootstrap: Bootstrap, source: String = "network") {
         guard renderedBootstrap != bootstrap else { return }
         renderedBootstrap = bootstrap
         profile = bootstrap.profile
         UserDefaults.standard.set(bootstrap.profile.fontPreference.rawValue, forKey: "readingFont")
         render(bootstrap.readingsPayload)
+        if !openedReported {
+            openedReported = true
+            Analytics.track("reading_opened", [
+                "source": source, "plan": bootstrap.plan?.id ?? "none",
+                "translation": bootstrap.translation.id, "chapters": bootstrap.readings.count,
+            ])
+        }
     }
 
     /// Off the first paint. The check is cheap; the POST behind it is not, and
@@ -504,6 +512,11 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     }
 
     private func showChapter(_ index: Int) {
+        if index != chapterIndex, let payload {
+            Analytics.track("chapter_turned", [
+                "index": index + 1, "of": payload.readings.count, "reference": payload.readings[safe: index]?.reference ?? "",
+            ])
+        }
         chapterIndex = index
         renderChapter()
         resetScroll()

@@ -1,13 +1,11 @@
 # Read the Bible for iOS
 
-> Deprecated: this UIKit client is archived and is not under active development.
-
 Native UIKit client for `readthebible.nyc`. The app targets iOS 17 and iPhone portrait only.
 
 ## Open and run
 
 ```sh
-cd swift
+cd ios
 xcodegen generate
 open ReadTheBible.xcodeproj
 ```
@@ -20,5 +18,7 @@ The default API is production. `URLSession` keeps the existing `read_the_bible_r
 xcodebuild -project ReadTheBible.xcodeproj -scheme ReadTheBible \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
+
+Product analytics go through PostHog (`Services/Analytics.swift`), reached only via the Worker's `/ph` proxy. The server hands the app a derived analytics id and the project key on `/api/bootstrap`; without a key the SDK never starts. Event names match the web client's.
 
 The visual reference is the 402-point iPhone 17 portrait viewport. UIKit owns every screen and control. The target contains no SwiftUI.

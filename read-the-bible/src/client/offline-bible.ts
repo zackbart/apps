@@ -1,3 +1,4 @@
+import { track } from "./analytics";
 import { selectPlanDay, type TrackProgress } from "../plan-engine";
 import { HORNER_PLAN, planById, type ReadingPlan } from "../plan";
 import { TRANSLATIONS, type TranslationPreference } from "../translations";
@@ -221,6 +222,7 @@ export const downloadEdition = async (
   edition: OfflineEditionManifest,
   onProgress?: (received: number, total: number) => void,
 ): Promise<void> => {
+  track("offline_bible_download_started", { edition: edition.id });
   const response = await fetch(edition.url, { cache: "no-store" });
   if (!response.ok) throw new Error("The Bible version could not be downloaded");
   const bytes = await bytesFromResponse(response, edition.compressedBytes, onProgress);

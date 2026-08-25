@@ -251,6 +251,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     type OfflineEditionManifest,
   } from "../client/offline-bible";
   import { standalone } from "../client/push";
+  import { configureAnalytics, track } from "../client/analytics";
 
   const chapterList = byId<HTMLElement>("chapter-list");
   const chapterReference = byId<HTMLElement>("chapter-reference");
@@ -546,6 +547,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         body: JSON.stringify({ planId: plan.id, revision: visiblePayload!.planRevision, days }),
       });
       const data = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (response.ok) track("place_shifted", { plan: plan.id, days });
       if (!response.ok) {
         if (response.status === 409) {
           try {
@@ -596,7 +598,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       const response = await fetch("/api/profile/plan/finish", { method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify({ planId:plan.id, revision:visiblePayload.planRevision, requestId:finishRequestId }) });
       const body = await jsonBody<ReadingsPayload & { error?: string }>(response);
       if (!response.ok) { if (response.status === 409) finishRequestId = null; finishMessage.textContent = body.error || "The plan could not be finished."; return; }
-      finishRequestId = null; await invalidateReadingSnapshots(true); await loadReadings();
+      finishRequestId = null; track("plan_finished", { plan: plan.id }); await invalidateReadingSnapshots(true); await loadReadings();
     } catch { finishMessage.textContent = "The plan could not be finished. Check your connection and try again."; }
     finally { finishButton.disabled = false; }
   });
@@ -606,8 +608,10 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   const showChapter = (index: number, scroll = true): void => {
     if (readings.length === 0) return;
+    const previous = current;
     current = Math.min(Math.max(index, 0), readings.length - 1);
     const reading = readings[current];
+    if (previous !== current) track("chapter_turned", { index: current + 1, of: readings.length, reference: reading.reference });
 
     chapterList.textContent = "Today";
     chapterReference.textContent = reading.reference;
@@ -993,6 +997,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const renderBootstrap = (data: Bootstrap, source: "device" | "network"): void => {
     latestBootstrap = data;
     confirmedPayload = data;
+    configureAnalytics(data.analytics, {
+      translation: data.profile.translationPreference,
+      font: data.profile.fontPreference,
+      plan: data.plan?.id ?? null,
+    });
     const signature = bootstrapSignature(data);
     if (signature !== renderedSignature) {
       renderReadings(data);
@@ -1002,6 +1011,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     if (!readingReady) {
       readingReady = true;
       markReadingReady(source);
+      track("reading_opened", {
+        source, plan: data.plan?.id ?? null, translation: data.translation.id, chapters: data.readings.length,
+      });
     }
     offerOffline(data);
   };

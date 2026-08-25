@@ -153,6 +153,15 @@ struct BootstrapProfile: Codable, Equatable {
     let isNewReader: Bool
 }
 
+/// What the server hands each client for product analytics. `id` is a
+/// one-way derivation of the reader id — the same on the web and here, so a
+/// reader who uses both is one person — and never the cookie itself.
+struct AnalyticsConfig: Codable, Equatable {
+    let id: String
+    let key: String?
+    let environment: String
+}
+
 struct ReadingsPayload: Codable, Equatable {
     let date: String
     let dateLabel: String
@@ -180,6 +189,7 @@ struct Bootstrap: Codable, Equatable {
     let finale: FinishedPlan?
     let delivery: DeliveryState?
     let profile: BootstrapProfile
+    var analytics: AnalyticsConfig? = nil
 
     var readingsPayload: ReadingsPayload {
         ReadingsPayload(date: date, dateLabel: dateLabel, rewindAvailable: rewindAvailable, translation: translation,
@@ -218,6 +228,7 @@ struct Profile: Codable, Equatable {
     let rewindAvailable: Int
     let lists: [ProfileList]
     let onboarding: String?
+    var analytics: AnalyticsConfig? = nil
 }
 
 struct APIMessage: Codable {

@@ -36,6 +36,7 @@ final class AudioPlayer: NSObject {
     }
 
     func play(_ readings: [Reading], startingAt index: Int) {
+        Analytics.track("audio_started", ["chapters": readings.count])
         chapters = readings
         chapterIndex = index
         playCurrentChapter()

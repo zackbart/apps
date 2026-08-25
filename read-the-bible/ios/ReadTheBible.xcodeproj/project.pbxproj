@@ -32,14 +32,16 @@
 		9AFD4ECEA7DFAEC982CDC0FF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BA15EB06BDFFBC002D63FC24 /* Assets.xcassets */; };
 		9B6D07DBF3EE7E135ADF3543 /* AudioPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5730391FFD0A33B6B5AEC309 /* AudioPlayerView.swift */; };
 		9EE43DC23FB4B34D6C268619 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0DE8A2F4E0F3937DCD67D3 /* NotificationManager.swift */; };
+		A4EC515394306381FF1F4431 /* cardo-latin-700-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = DF6CE8AE55555C1C4BEBADD9 /* cardo-latin-700-normal.ttf */; };
 		A6B7DFEDC344FB47A2AE0395 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = D073FD5CAD9F4D74E265CAB5 /* Components.swift */; };
+		A7F32FAB5B1DD3DEE670E6D1 /* PostHog in Frameworks */ = {isa = PBXBuildFile; productRef = 67E0AA67892C5A9DECE570F6 /* PostHog */; };
 		AC9BC4634B2C609BC5DE468C /* AudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83AD9847BAE8027C64B8AA5 /* AudioPlayer.swift */; };
 		B39DA40882A6326045C17763 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F2E29BD43CC2F36F74876A0 /* SceneDelegate.swift */; };
 		C417F0E611E8BBE0BC27EEFB /* LICENSE-Lora.txt in Resources */ = {isa = PBXBuildFile; fileRef = CE6807F3DA469938CDC0ABAE /* LICENSE-Lora.txt */; };
+		CFEB500A79EE2BA325A6929A /* Analytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58462EE97566A46DA4EDED72 /* Analytics.swift */; };
 		D3F62F5E76855D83D5D0F6B7 /* LICENSE-Crimson-Pro.txt in Resources */ = {isa = PBXBuildFile; fileRef = CFFC3340F9B5E0CA20C1AC59 /* LICENSE-Crimson-Pro.txt */; };
 		DE3E26DBE8495A2D4A20B5B4 /* SheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6031BE0529704FE3B7773A39 /* SheetViewController.swift */; };
 		F36726F8BC1B575F3B168DDD /* cardo-latin-400-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CB0783E212DBED0E47BBECA6 /* cardo-latin-400-normal.ttf */; };
-		A4EC515394306381FF1F4431 /* cardo-latin-700-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = DF6CE8AE55555C1C4BEBADD9 /* cardo-latin-700-normal.ttf */; };
 		F5F60EB5404433CF1A3F3E0E /* lora-latin-wght-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1732DA2DCE096E658362C821 /* lora-latin-wght-normal.ttf */; };
 		FABB4F568D39AC1DBD99C768 /* AppContainerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5F307E92567FF550C6C9F5 /* AppContainerViewController.swift */; };
 		FCA869657C1FF8FC674BAE8A /* LICENSE-Cardo.txt in Resources */ = {isa = PBXBuildFile; fileRef = A6BF6E1F768E9DCE1012239F /* LICENSE-Cardo.txt */; };
@@ -65,7 +67,7 @@
 /* Begin PBXFileReference section */
 		0E3500F96B1360482527793C /* ReadTheBible-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "ReadTheBible-Bridging-Header.h"; sourceTree = "<group>"; };
 		0E89C2C8E28839880B3B080E /* SmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
-		102E7150293B0112382989A8 /* ReadTheBible.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ReadTheBible.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		102E7150293B0112382989A8 /* ReadTheBible.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ReadTheBible.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1593501C68DDF200E8D8E36A /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		1732DA2DCE096E658362C821 /* lora-latin-wght-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "lora-latin-wght-normal.ttf"; sourceTree = "<group>"; };
 		1E5AD853A5B283CC004B6814 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
@@ -78,6 +80,7 @@
 		52C402FBFEFD3FE6E5BF6F25 /* ReadTheBibleUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ReadTheBibleUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5570CA309ADA639B996D9D23 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		5730391FFD0A33B6B5AEC309 /* AudioPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerView.swift; sourceTree = "<group>"; };
+		58462EE97566A46DA4EDED72 /* Analytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Analytics.swift; sourceTree = "<group>"; };
 		5B3F507C6A609666F9D02657 /* AboutViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutViewController.swift; sourceTree = "<group>"; };
 		5F2E29BD43CC2F36F74876A0 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		6031BE0529704FE3B7773A39 /* SheetViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetViewController.swift; sourceTree = "<group>"; };
@@ -92,7 +95,6 @@
 		C83AD9847BAE8027C64B8AA5 /* AudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayer.swift; sourceTree = "<group>"; };
 		C8EFC7C1B9E8443A4D25BA45 /* PreferencesViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesViewController.swift; sourceTree = "<group>"; };
 		CB0783E212DBED0E47BBECA6 /* cardo-latin-400-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "cardo-latin-400-normal.ttf"; sourceTree = "<group>"; };
-		DF6CE8AE55555C1C4BEBADD9 /* cardo-latin-700-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "cardo-latin-700-normal.ttf"; sourceTree = "<group>"; };
 		CE6807F3DA469938CDC0ABAE /* LICENSE-Lora.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Lora.txt"; sourceTree = "<group>"; };
 		CFFC3340F9B5E0CA20C1AC59 /* LICENSE-Crimson-Pro.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Crimson-Pro.txt"; sourceTree = "<group>"; };
 		D073FD5CAD9F4D74E265CAB5 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
@@ -101,10 +103,22 @@
 		D61E478657C97943809BB959 /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
 		D93A3E4C597B564120D7A9F9 /* eb-garamond-latin-wght-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "eb-garamond-latin-wght-normal.ttf"; sourceTree = "<group>"; };
 		DA45AAC46DDAAAA8940051A1 /* PlaceViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceViewController.swift; sourceTree = "<group>"; };
+		DF6CE8AE55555C1C4BEBADD9 /* cardo-latin-700-normal.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "cardo-latin-700-normal.ttf"; sourceTree = "<group>"; };
 		E2A5B06D8FF0CACDCD5A204B /* LICENSE-Lexend.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-Lexend.txt"; sourceTree = "<group>"; };
 		E6684B097C33B8E81A69CD1B /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		EF65B45533B4A08B42281BF4 /* plan-catalog.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "plan-catalog.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		49CFCB24B1E50553A2440268 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A7F32FAB5B1DD3DEE670E6D1 /* PostHog in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		3641AF232D4A486A46C694E4 /* UI */ = {
@@ -189,6 +203,7 @@
 		BBDAB478776A643EF039EEC4 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				58462EE97566A46DA4EDED72 /* Analytics.swift */,
 				94E399464207C61B88C645E8 /* APIClient.swift */,
 				C83AD9847BAE8027C64B8AA5 /* AudioPlayer.swift */,
 				1E5AD853A5B283CC004B6814 /* DownloadManager.swift */,
@@ -251,6 +266,7 @@
 			buildPhases = (
 				C5F6DC99CCB6A0CF52E4A441 /* Sources */,
 				F11804701A51083572ABD5CF /* Resources */,
+				49CFCB24B1E50553A2440268 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -258,6 +274,7 @@
 			);
 			name = ReadTheBible;
 			packageProductDependencies = (
+				67E0AA67892C5A9DECE570F6 /* PostHog */,
 			);
 			productName = ReadTheBible;
 			productReference = 102E7150293B0112382989A8 /* ReadTheBible.app */;
@@ -308,6 +325,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2600;
 				TargetAttributes = {
+					1220331480942250EB57544B = {
+						DevelopmentTeam = F2J8ZU2NQJ;
+					};
 					5A772EA46A5EB5A4BD563A69 = {
 						TestTargetID = 1220331480942250EB57544B;
 					};
@@ -322,6 +342,9 @@
 			);
 			mainGroup = 3DBB6B5E63FB64454B7EBABD;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C81C1660E894DB7E916A038F /* XCRemoteSwiftPackageReference "posthog-ios" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 37E26849BD350FF608069C8B /* Products */;
 			projectDirPath = "";
@@ -380,6 +403,7 @@
 			files = (
 				14DB77DF7651244533A4905E /* APIClient.swift in Sources */,
 				1B43935926494F50CC44873E /* AboutViewController.swift in Sources */,
+				CFEB500A79EE2BA325A6929A /* Analytics.swift in Sources */,
 				FABB4F568D39AC1DBD99C768 /* AppContainerViewController.swift in Sources */,
 				00C7268FEA3F61CC98D11DA0 /* AppDelegate.swift in Sources */,
 				97406A10BE7BF7783B8C4CF2 /* AppearanceViewController.swift in Sources */,
@@ -606,10 +630,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.0.1;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-lz",
-				);
+				OTHER_LDFLAGS = "$(inherited) -lz";
 				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart;
 				PRODUCT_NAME = ReadTheBible;
 				SDKROOT = iphoneos;
@@ -653,10 +674,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.0.1;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-lz",
-				);
+				OTHER_LDFLAGS = "$(inherited) -lz";
 				PRODUCT_BUNDLE_IDENTIFIER = readthebible.zackbart;
 				PRODUCT_NAME = ReadTheBible;
 				SDKROOT = iphoneos;
@@ -707,6 +725,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C81C1660E894DB7E916A038F /* XCRemoteSwiftPackageReference "posthog-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/PostHog/posthog-ios";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 3.69.12;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		67E0AA67892C5A9DECE570F6 /* PostHog */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C81C1660E894DB7E916A038F /* XCRemoteSwiftPackageReference "posthog-ios" */;
+			productName = PostHog;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 93D9F7B1714D1ED232F54CCC /* Project object */;
 }

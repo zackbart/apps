@@ -8,8 +8,12 @@ const sourceRoot = new URL("../src/", import.meta.url);
 const audioSource = new URL("audio.ts", sourceRoot);
 
 const emitted = await readdir(astro);
+// The analytics SDK is loaded on demand after the reading is up, and only
+// when a key has arrived, so it stays out of the precached shell; the runtime
+// cache keeps it once fetched.
+const onDemand = (file) => file.startsWith("posthog.");
 const assets = emitted
-  .filter((file) => file.endsWith(".js") || file.endsWith(".css"))
+  .filter((file) => (file.endsWith(".js") || file.endsWith(".css")) && !onDemand(file))
   .map((file) => `/_astro/${file}`);
 const fonts = emitted
   .filter((file) => file.endsWith(".woff2"))

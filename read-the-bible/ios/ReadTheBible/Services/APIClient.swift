@@ -41,6 +41,7 @@ final class APIClient {
         do {
             let value: Bootstrap = try await get("/api/bootstrap")
             OfflineStore.shared.save(value)
+            await Analytics.configure(value.analytics)
             prefetchTomorrow(after: value)
             return value
         } catch {
@@ -93,13 +94,18 @@ final class APIClient {
         }
     }
 
-    func profile() async throws -> Profile { try await get("/api/profile") }
+    func profile() async throws -> Profile {
+        let profile: Profile = try await get("/api/profile")
+        await Analytics.configure(profile.analytics)
+        return profile
+    }
 
     func restore(readerID: String) async throws {
         var request = URLRequest(url: baseURL.appending(path: "/r/\(readerID)"))
         request.httpMethod = "GET"
         let (_, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw APIError.server("That profile link could not be opened.") }
+        Analytics.track("profile_restored")
         OfflineStore.shared.clear()
     }
 
@@ -120,6 +126,7 @@ final class APIClient {
     /// rebased the reader's time zone under it.
     func adoptIdentity(email: String, timeZone: String) async throws -> AdoptedIdentity {
         let message: APIMessage = try await send("/api/profile", method: "POST", body: ["email": email, "timeZone": timeZone])
+        Analytics.track("email_saved", ["existing": message.existing == true])
         OfflineStore.shared.clear()
         guard message.existing == true else { return AdoptedIdentity(existing: false, account: nil) }
         return AdoptedIdentity(existing: true, account: try await freshBootstrap())
@@ -130,18 +137,25 @@ final class APIClient {
         if let font { body["fontPreference"] = font.rawValue }
         if let translation { body["translationPreference"] = translation }
         let _: APIMessage = try await send("/api/profile/preferences", method: "PUT", body: body)
+        var saved: [String: Any] = [:]
+        if let font { saved["font"] = font.rawValue }
+        if let translation { saved["translation"] = translation }
+        Analytics.track("preference_saved", saved)
     }
 
     func saveSchedule(hour: Int, timeZone: String) async throws {
         let _: APIMessage = try await send("/api/profile/schedule", method: "PUT", body: ["deliveryHour": hour, "timeZone": timeZone])
+        Analytics.track("schedule_saved", ["hour": hour])
     }
 
     func saveEmail(enabled: Bool, content: String) async throws {
         let _: APIMessage = try await send("/api/profile/email", method: "PUT", body: ["enabled": enabled, "contentPreference": content])
+        Analytics.track("email_delivery_saved", ["enabled": enabled, "content": content])
     }
 
     func saveKindle(addresses: [String], enabled: Bool, confirmed: Bool) async throws {
         let _: APIMessage = try await send("/api/profile/kindle", method: "PUT", body: Self.kindleBody(addresses: addresses, enabled: enabled, confirmed: confirmed))
+        Analytics.track("kindle_saved", ["enabled": enabled, "addresses": addresses.count])
     }
 
     static func kindleBody(addresses: [String], enabled: Bool, confirmed: Bool) -> [String: Any] {
@@ -154,27 +168,34 @@ final class APIClient {
 
     func saveOnboarding(_ answer: String) async throws {
         let _: APIMessage = try await send("/api/onboarding", method: "POST", body: ["answer": answer])
+        Analytics.track(answer == "seen" ? "onboarding_shown" : "onboarding_finished", ["answer": answer])
     }
 
     func switchPlan(to planID: String, current: String?, revision: Int) async throws {
         let expected: Any = current.map { $0 as Any } ?? NSNull()
         let _: APIMessage = try await send("/api/profile/plan", method: "PUT", body: ["planId": planID, "expectedPlanId": expected, "revision": revision])
+        Analytics.track("plan_switched", ["plan": planID])
     }
 
     func adjustProgress(days: Int, planID: String, revision: Int) async throws -> ReadingsPayload {
-        try await send("/api/profile/progress", method: "PUT", body: ["days": days, "planId": planID, "revision": revision])
+        let payload: ReadingsPayload = try await send("/api/profile/progress", method: "PUT", body: ["days": days, "planId": planID, "revision": revision])
+        Analytics.track("place_shifted", ["plan": planID, "days": days])
+        return payload
     }
 
     func savePositions(_ positions: [String: Int], planID: String, revision: Int) async throws {
         let _: APIMessage = try await send("/api/profile/positions", method: "PUT", body: ["positions": positions, "planId": planID, "revision": revision])
+        Analytics.track("positions_saved", ["plan": planID])
     }
 
     func restartPlan(_ planID: String, revision: Int, requestID: String) async throws {
         let _: APIMessage = try await send("/api/profile/plan/restart", method: "PUT", body: ["planId": planID, "revision": revision, "requestId": requestID])
+        Analytics.track("plan_restarted", ["plan": planID])
     }
 
     func finishPlan(_ planID: String, revision: Int, requestID: String) async throws {
         let _: APIMessage = try await send("/api/profile/plan/finish", method: "PUT", body: ["planId": planID, "revision": revision, "requestId": requestID])
+        Analytics.track("plan_finished", ["plan": planID])
     }
 
     func absoluteURL(for path: String) -> URL? {

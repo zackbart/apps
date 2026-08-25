@@ -1,3 +1,4 @@
+import { track } from "./analytics";
 import { jsonBody, type Profile } from "./shared";
 import { invalidateReadingSnapshots } from "./reading-cache";
 
@@ -11,9 +12,15 @@ export async function readPlanProfile(): Promise<Profile> {
   return response.json() as Promise<Profile>;
 }
 
-async function resultFor(response: Response, fallback: string): Promise<PlanMutationResult> {
+async function resultFor(
+  response: Response,
+  fallback: string,
+  event: "plan_switched" | "plan_restarted",
+  planId: string,
+): Promise<PlanMutationResult> {
   const data = await jsonBody<{ error?: string }>(response);
   if (!response.ok) return { ok: false, status: response.status, error: data.error ?? fallback };
+  track(event, { plan: planId });
   await invalidateReadingSnapshots(true).catch(() => undefined);
   return { ok: true };
 }
@@ -29,7 +36,7 @@ export async function requestPlanSwitch(profile: Profile, planId: string): Promi
       revision: profile.planRevision,
     }),
   });
-  return resultFor(response, "The plan could not be changed.");
+  return resultFor(response, "The plan could not be changed.", "plan_switched", planId);
 }
 
 export async function requestPlanRestart(
@@ -42,5 +49,5 @@ export async function requestPlanRestart(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ planId, revision: profile.planRevision, requestId }),
   });
-  return resultFor(response, "The plan could not be restarted.");
+  return resultFor(response, "The plan could not be restarted.", "plan_restarted", planId);
 }

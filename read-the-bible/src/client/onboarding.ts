@@ -1,3 +1,4 @@
+import { track } from "./analytics";
 // The first visit.
 //
 // Someone who has never been here needs three things in this order: to be told
@@ -58,6 +59,7 @@ const savePreference = async (body: Record<string, string>): Promise<void> => {
 // How the walkthrough went, told to the reader's row so the outcomes can be
 // read off the table. "seen" goes when the sheet rises; an answer replaces it.
 const reportOnboarding = (answer: "seen" | "completed" | "skipped"): void => {
+  track(answer === "seen" ? "onboarding_shown" : "onboarding_finished", { answer });
   void fetch("/api/onboarding", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -336,6 +338,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
           return;
         }
         savedEmail = address;
+        track("email_saved", { existing: Boolean((data as { existing?: boolean }).existing), during: "onboarding" });
         dispatchEvent(new Event(READER_IDENTITY_CHANGED_EVENT));
         advance();
       } catch {
@@ -379,6 +382,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
           return;
         }
         planId = chosen;
+        track("plan_switched", { plan: chosen, during: "onboarding" });
         await invalidateReadingSnapshots(true).catch(() => undefined);
         // The next step asks them to look at the reading behind the sheet, so
         // the reading is the new plan's before they are carried to it.
@@ -502,6 +506,7 @@ export const startOnboarding = (bootstrap: Bootstrap): boolean => {
           revealMessage(deliveryMessage);
           return;
         }
+        track("schedule_saved", { hour: Number(hourSelect.value), during: "onboarding" });
         await invalidateReadingSnapshots();
         advance();
       } catch {

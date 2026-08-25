@@ -161,6 +161,7 @@ import Masthead from "../components/Masthead.astro";
     currentSubscription, disablePush, enablePush, markOffered, pushState, registerSubscription, standalone,
   } from "../client/push";
   import { invalidateReadingSnapshots, rotateReadingCacheScope } from "../client/reading-cache";
+  import { configureAnalytics, track } from "../client/analytics";
   import {
     downloadEdition, formatMegabytes, installedEditions, loadOfflineManifest, removeEdition,
     type InstalledEdition, type OfflineManifest,
@@ -478,6 +479,7 @@ import Masthead from "../components/Masthead.astro";
       const response = await fetch("/api/profile", { cache: "no-store" });
       if (!response.ok) throw new Error("Unable to load the profile");
       const profile = await response.json() as Profile;
+      configureAnalytics(profile.analytics);
       setProfileBackedReady(true);
       renderProfile(profile);
       profileLoadState.hidden = true;
@@ -536,6 +538,7 @@ import Masthead from "../components/Masthead.astro";
         });
         const identity = await jsonBody(identityResponse);
         if (!identityResponse.ok) return identity.error || "Enter a valid email address.";
+        track("email_saved", { existing: Boolean((identity as { existing?: boolean }).existing), during: "preferences" });
         await rotateReadingCacheScope();
         if (!await loadProfile()) return "Your email was saved, but delivery settings could not be reloaded. Try again.";
         await refreshOfflineAudio();
@@ -552,6 +555,7 @@ import Masthead from "../components/Masthead.astro";
       });
       const data = await jsonBody(response);
       if (!response.ok) return data.error || "Your delivery settings could not be saved.";
+      track("email_delivery_saved", { enabled: wantedEnabled, content: wantedContent });
       await invalidateReadingSnapshots();
       return wantedEnabled
         ? `Saved. Your reading arrives at ${hourLabel(Number(deliveryHour.value))}.`
@@ -571,6 +575,7 @@ import Masthead from "../components/Masthead.astro";
       });
       const data = await jsonBody(response);
       if (!response.ok) return data.error || "Your schedule could not be saved.";
+      track("schedule_saved", { hour: Number(deliveryHour.value), during: "preferences" });
       await invalidateReadingSnapshots();
       return `Saved for ${hourLabel(Number(deliveryHour.value))} in ${zoneCity(timeZone.value)}.`;
     });
@@ -602,6 +607,7 @@ import Masthead from "../components/Masthead.astro";
       }),
     });
     const data = await jsonBody(response);
+    if (response.ok) track("kindle_saved", { enabled: isOn(kindleEnabledRow), addresses: kindleAddresses.length });
     return { ok: response.ok, error: data.error };
   };
 

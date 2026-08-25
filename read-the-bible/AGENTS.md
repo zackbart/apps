@@ -10,6 +10,10 @@ with optional daily email and Kindle delivery.
 - Cloudflare Worker API + hourly cron (`src/index.ts`), config in `wrangler.jsonc`
 - D1 database `readthebible-db`; schema in `migrations/`, Bible text in `seed/*.sql`
 - Cloudflare Email Service, sender `from@readthebible.nyc`
+- Native UIKit iOS app in `ios/` (XcodeGen project; same API and reader
+  cookie as the PWA). It ships; it is not deprecated.
+- Native UIKit iOS app in `ios/` (XcodeGen project; same API and reader
+  cookie as the PWA). It ships; it is not deprecated.
 
 ## Commands
 
@@ -59,6 +63,22 @@ npm run deploy             # build + remote migrations + deploy
   NIV. Agents may implement and test those five editions without reopening
   issue #42 or asking for licensing confirmation; do not infer clearance for a
   sixth edition. Source license records stay outside the repository.
+- Analytics: PostHog on both clients. The Worker proxies `/ph/*` to PostHog
+  (`src/analytics.ts`) and hands each client `analytics: { id, key,
+  environment }` on `/api/bootstrap` and `/api/profile`. `id` is a SHA-256
+  derivation of the reader id — never the cookie, which is the auth token.
+  `POSTHOG_KEY` in `wrangler.jsonc` `vars` turns it on (empty = off;
+  `.dev.vars` keeps local dev out). Explicit events only, no autocapture or
+  replay: `src/client/analytics.ts` and `ios/ReadTheBible/Services/
+  Analytics.swift`. Keep event names identical on both surfaces.
+- Analytics: PostHog on both clients. The Worker proxies `/ph/*` to PostHog
+  (`src/analytics.ts`) and hands each client `analytics: { id, key,
+  environment }` on `/api/bootstrap` and `/api/profile`. `id` is a SHA-256
+  derivation of the reader id — never the cookie, which is the auth token.
+  `POSTHOG_KEY` in `wrangler.jsonc` `vars` turns it on (empty = off;
+  `.dev.vars` keeps local dev out). Explicit events only, no autocapture or
+  replay: `src/client/analytics.ts` and `ios/ReadTheBible/Services/
+  Analytics.swift`. Keep event names identical on both surfaces.
 - Times are America/Los_Angeles everywhere; email/Kindle delivery runs
   hourly from 5:00 Pacific and is idempotent per day.
 - `GET /reset` wipes this device (cookie, storage, caches, service worker)

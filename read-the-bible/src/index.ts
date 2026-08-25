@@ -14,6 +14,7 @@ import {
 import { decodeBase64Url, sendPush, type PushSubscriptionRecord, type VapidKeys } from "./push";
 import { TRANSLATIONS, TRANSLATION_IDS, type TranslationPreference } from "./translations";
 import { recordReadingReady, type RumEnv } from "./rum";
+import { analyticsConfig, isAnalyticsProxyPath, proxyAnalytics, type AnalyticsEnv } from "./analytics";
 import {
   clearD1BookmarkCookie,
   withD1Session,
@@ -21,7 +22,7 @@ import {
   type D1SessionStart,
 } from "./d1-session";
 
-interface Bindings extends RumEnv {
+interface Bindings extends RumEnv, AnalyticsEnv {
   AUDIO: R2Bucket;
   ASSETS: Fetcher;
   EMAIL?: {
@@ -1237,14 +1238,10 @@ async function getProfile(request: Request, env: RequestEnv): Promise<Response> 
   const addresses = await env.DB.prepare(
     "SELECT email FROM kindle_addresses WHERE reader_id = ? ORDER BY sort_order, created_at, email",
   ).bind(reader.id).all<{ email: string }>();
-  return json(profilePayload(
-    env,
-    state.profile,
-    addresses.results.map(({ email }) => email),
-    state.active,
-    state.today,
-    state.planRows,
-  ), {
+  return json({
+    ...profilePayload(env, state.profile, addresses.results.map(({ email }) => email), state.active, state.today, state.planRows),
+    analytics: await analyticsConfig(env, reader.id),
+  }, {
     headers: { "set-cookie": cookieHeader(reader.id, request) },
   });
 }
@@ -1274,6 +1271,7 @@ async function getBootstrap(request: Request, env: RequestEnv): Promise<Response
     ...statePayload,
     delivery,
     profile: bootstrapProfile(profile, reader.isNew),
+    analytics: await analyticsConfig(env, reader.id),
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
 
@@ -3279,6 +3277,8 @@ const requestEnv = (env: Env, DB: D1Executor): RequestEnv => ({
   DEBUG_TOOLS: env.DEBUG_TOOLS,
   READING_RUM: env.READING_RUM,
   RUM_ENV: env.RUM_ENV,
+  POSTHOG_KEY: env.POSTHOG_KEY,
+  POSTHOG_HOST: env.POSTHOG_HOST,
 });
 
 export default {
@@ -3301,6 +3301,7 @@ export default {
     )) {
       return serveAppleAssociation(request, env.ASSETS);
     }
+    if (isAnalyticsProxyPath(url.pathname)) return proxyAnalytics(request, env);
     if (request.method === "GET" && url.pathname === "/health") return json({ name: "read-the-bible", status: "ok" });
     if (url.pathname.startsWith("/api/debug/")) {
       return session(request.method === "GET" ? "replica-ok" : "primary", (request, env) =>

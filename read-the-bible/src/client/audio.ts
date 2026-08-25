@@ -1,3 +1,4 @@
+import { track } from "./analytics";
 import { audioObjectKey, audioObjectKeyFromPublicUrl, audioPublicUrl } from "../audio";
 import { scrollPage } from "./sheet";
 import type { Reading } from "./shared";
@@ -643,6 +644,7 @@ export function createReadingAudio({ elements: el, readings, current, showChapte
     prefetch.evaluate();
   };
 
+  el.listen.addEventListener("click", () => { if (queueReady) track("audio_started", { chapters: readings().length }); });
   el.listen.addEventListener("click", enter);
   el.chapters.addEventListener("click", () => { if (queueReady) openQueue(); });
   el.toggle.addEventListener("click", toggle);
