@@ -24,7 +24,7 @@ enum Analytics {
     /// Hand over what the server said. Safe to call repeatedly: the same
     /// reader is a no-op, a different reader on the same device (a profile
     /// link, a taken address) starts a fresh identity so two people never merge.
-    static func configure(_ config: AnalyticsConfig?) {
+    static func configure(_ config: AnalyticsConfig?, email: String? = nil) {
         guard let config else { return }
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: storageKey) }
         guard let key = config.key, !key.isEmpty else {
@@ -53,7 +53,12 @@ enum Analytics {
             "app_build": info?["CFBundleVersion"] as? String ?? "unknown",
             "app_version": info?["CFBundleShortVersionString"] as? String ?? "unknown",
         ])
-        if current?.id != config.id { PostHogSDK.shared.identify(config.id) }
+        let personProperties: [String: Any]? = email.map { ["email": $0] }
+        if current?.id != config.id {
+            PostHogSDK.shared.identify(config.id, userProperties: personProperties)
+        } else if let personProperties {
+            PostHogSDK.shared.setPersonProperties(userPropertiesToSet: personProperties)
+        }
         current = config
         flush()
     }

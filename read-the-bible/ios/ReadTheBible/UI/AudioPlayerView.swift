@@ -3,6 +3,8 @@ import UIKit
 final class AudioPlayerView: UIView {
     var onClose: (() -> Void)?
     var onChooseChapter: (() -> Void)?
+    var onChecklist: (() -> Void)?
+    var showsChecklist = false { didSet { checklist.setHidden(!showsChecklist, animated: false) } }
 
     private let count = UILabel.label(font: Theme.ui(11), color: Theme.faint)
     private let reference = UILabel.label("Chapter", font: Theme.ui(48, weight: .semibold), lines: 2)
@@ -15,6 +17,7 @@ final class AudioPlayerView: UIView {
     private let nextButton = UIButton(type: .system)
     private let rate = UIButton(type: .system)
     private let credit = UILabel.label(font: Theme.ui(11), color: Theme.faint, lines: 2)
+    private let checklist = UIButton(type: .system)
     private let grab = UIImpactFeedbackGenerator(style: .light)
     private let selection = UISelectionFeedbackGenerator()
     private var readings: [Reading] = []
@@ -33,7 +36,13 @@ final class AudioPlayerView: UIView {
         close.configuration?.image = UIImage(systemName: "book.closed")
         close.configuration?.imagePadding = 7
         close.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
-        let head = UIStackView.horizontal([listening, UIView(), close])
+        checklist.configuration = close.configuration
+        checklist.configuration?.title = "Checklist"
+        checklist.configuration?.image = UIImage(systemName: "checklist")
+        checklist.configuration?.imagePadding = 7
+        checklist.isHidden = true
+        checklist.addAction(UIAction { [weak self] _ in self?.onChecklist?() }, for: .touchUpInside)
+        let head = UIStackView.horizontal([listening, UIView(), close, checklist], spacing: 7)
         head.alignment = .center
         let headContainer = UIView()
         headContainer.addSubview(head)

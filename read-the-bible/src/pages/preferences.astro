@@ -479,7 +479,7 @@ import Masthead from "../components/Masthead.astro";
       const response = await fetch("/api/profile", { cache: "no-store" });
       if (!response.ok) throw new Error("Unable to load the profile");
       const profile = await response.json() as Profile;
-      configureAnalytics(profile.analytics);
+      configureAnalytics(profile.analytics, { email: profile.email });
       setProfileBackedReady(true);
       renderProfile(profile);
       profileLoadState.hidden = true;

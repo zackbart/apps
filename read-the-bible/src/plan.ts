@@ -35,6 +35,8 @@ export type PlanControls = {
   readonly startingPositions: boolean;
   /** Whether the reader may reset the plan to its first day. */
   readonly restart: boolean;
+  /** Whether the plan can use completion-based checklist pacing. */
+  readonly checklist?: boolean;
 };
 
 type PlanMetadata = {
@@ -310,6 +312,7 @@ export const HORNER_PLAN: HornerPlan = {
     shiftDays: true,
     startingPositions: true,
     restart: false,
+    checklist: true,
   },
   tracks: HORNER_TRACK_DEFINITIONS.map(({ books, ...track }) => ({
     ...track,

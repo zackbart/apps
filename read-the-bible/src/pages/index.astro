@@ -11,6 +11,7 @@ import SeekIcon from "../components/SeekIcon.astro";
 import BookOpen from "@lucide/astro/icons/book-open";
 import Download from "@lucide/astro/icons/download";
 import ListMusic from "@lucide/astro/icons/list-music";
+import ListChecks from "@lucide/astro/icons/list-checks";
 import Pause from "@lucide/astro/icons/pause";
 import Play from "@lucide/astro/icons/play";
 import SkipBack from "@lucide/astro/icons/skip-back";
@@ -39,10 +40,16 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
            here, Read beside "Listening" there. -->
       <div class="chapter-head">
         <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
-        <button class="mode-switch" id="chapter-listen" type="button" aria-label="Listen to today’s chapters" disabled>
-          <Play size={13} fill="currentColor" stroke-width={0} />
-          Listen
-        </button>
+        <div class="mode-switches">
+          <button class="mode-switch" id="chapter-listen" type="button" aria-label="Listen to today’s chapters" disabled>
+            <Play size={13} fill="currentColor" stroke-width={0} />
+            Listen
+          </button>
+          <button class="mode-switch" id="chapter-checklist" type="button" aria-label="Use the checklist" hidden>
+            <ListChecks size={14} />
+            Checklist
+          </button>
+        </div>
       </div>
       <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
       <p class="chapter-text" id="chapter-text"></p>
@@ -73,6 +80,21 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       </div>
     </div>
 
+    <section class="checklist-view" id="checklist-view" aria-labelledby="checklist-title" hidden>
+      <div class="checklist-head">
+        <div>
+          <p class="checklist-kicker" id="checklist-kicker">Set 1</p>
+          <h1 id="checklist-title">Your next ten</h1>
+        </div>
+        <button class="mode-switch" id="checklist-read" type="button">Read</button>
+      </div>
+      <p class="checklist-progress" id="checklist-progress">0 of 10 read</p>
+      <div class="checklist-list" id="checklist-list"></div>
+      <p class="profile-message checklist-message" id="checklist-message" aria-live="polite"></p>
+      <button class="action checklist-next" id="checklist-next" type="button" disabled>Finish all ten to continue</button>
+      <button class="text-button checklist-leave" id="checklist-leave" type="button">Return to daily readings</button>
+    </section>
+
     <section class="finale" id="finale" hidden aria-labelledby="finale-title">
       <div class="finale-mark" id="finale-mark"></div>
       <h1 id="finale-title">You finished.</h1>
@@ -94,10 +116,16 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       <audio id="chapter-audio" preload="metadata"></audio>
       <div class="audio-head">
         <strong>Listening</strong>
-        <button class="mode-switch" id="audio-close" type="button" aria-label="Return to reading">
-          <BookOpen size={13} />
-          Read
-        </button>
+        <div class="mode-switches">
+          <button class="mode-switch" id="audio-close" type="button" aria-label="Return to reading">
+            <BookOpen size={13} />
+            Read
+          </button>
+          <button class="mode-switch" id="audio-checklist" type="button" hidden>
+            <ListChecks size={14} />
+            Checklist
+          </button>
+        </div>
       </div>
       <div class="audio-now">
         <div class="audio-chapter">
@@ -212,6 +240,24 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     </div>
   </Sheet>
 
+  <Sheet id="checklist-intro-sheet" label="Use a completion-based checklist" title="Read at your own pace">
+    <p>Your current ten will stay until you check every reading and start the next set.</p>
+    <div slot="foot" class="sheet-foot">
+      <p class="profile-message" id="checklist-intro-message" aria-live="polite"></p>
+      <button class="action" id="checklist-start" type="button">Use the checklist</button>
+      <button class="text-button" id="checklist-intro-cancel" type="button">Not now</button>
+    </div>
+  </Sheet>
+
+  <Sheet id="checklist-leave-sheet" label="Return to calendar pacing" title="Return to daily readings">
+    <p>This set stays as today’s reading. Tomorrow moves with the calendar again.</p>
+    <div slot="foot" class="sheet-foot">
+      <p class="profile-message" id="checklist-leave-message" aria-live="polite"></p>
+      <button class="action" id="checklist-leave-confirm" type="button">Return to daily readings</button>
+      <button class="text-button" id="checklist-leave-cancel" type="button">Keep my checklist</button>
+    </div>
+  </Sheet>
+
   <Sheet id="offline-sheet" label="Download this Bible version" title="Read without a connection">
     <p class="offline-offer-copy" id="offline-offer-copy"></p>
     <div class="offline-meter" id="offline-offer-meter" hidden>
@@ -233,7 +279,8 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
     controlsForPlan,
     detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending, PLAN_CHANGED_EVENT,
-    type Bootstrap, type BootstrapProfile, type PreferenceSync, type Reading, type ReadingsPayload,
+    type Bootstrap, type BootstrapProfile, type ChecklistReadingKey, type ChecklistState,
+    type PreferenceSync, type Reading, type ReadingsPayload,
     type TranslationPreference,
   } from "../client/shared";
   import {
@@ -265,12 +312,22 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const welcomeMessage = byId<HTMLElement>("welcome-message");
   const translationNote = byId<HTMLElement>("translation-note");
   const chapterListen = byId<HTMLButtonElement>("chapter-listen");
+  const chapterChecklist = byId<HTMLButtonElement>("chapter-checklist");
   const planLedger = byId<HTMLElement>("plan-ledger");
   const ledgerName = byId<HTMLElement>("ledger-name");
   const ledgerPlace = byId<HTMLElement>("ledger-place");
   const ledgerProgress = document.querySelector<SVGLineElement>("#ledger-progress")!;
   const planNote = byId<HTMLElement>("plan-note");
   const readingView = byId<HTMLElement>("reading-view"), audioPlayer = byId<HTMLElement>("audio-player");
+  const checklistView = byId<HTMLElement>("checklist-view");
+  const checklistKicker = byId<HTMLElement>("checklist-kicker");
+  const checklistProgress = byId<HTMLElement>("checklist-progress");
+  const checklistList = byId<HTMLElement>("checklist-list");
+  const checklistMessage = byId<HTMLElement>("checklist-message");
+  const checklistNext = byId<HTMLButtonElement>("checklist-next");
+  const checklistLeave = byId<HTMLButtonElement>("checklist-leave");
+  const checklistRead = byId<HTMLButtonElement>("checklist-read");
+  const audioChecklist = byId<HTMLButtonElement>("audio-checklist");
   const finishCallout = byId<HTMLElement>("finish-callout"), finishCopy = byId<HTMLElement>("finish-copy");
   const finishButton = byId<HTMLButtonElement>("finish-plan"), finishMessage = byId<HTMLElement>("finish-message");
   const finale = byId<HTMLElement>("finale"), noPlan = byId<HTMLElement>("no-plan");
@@ -315,6 +372,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   let offlineOfferTranslation: TranslationPreference | null = null;
   let offlineOfferRequest = 0;
   let latestBootstrap: Bootstrap | null = null;
+  let checklistDetail = false;
+  let checklistAdvanceRequestId: string | null = null;
+  let checklistSavingPace = false;
 
   const offlineSheet = createSheet("offline-sheet", { onClose: markOfflineOffered });
   offlineOfferDismiss.addEventListener("click", () => offlineSheet?.close());
@@ -400,11 +460,201 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
 
   const daySheet = createSheet("day-sheet");
   const audioSheet = createSheet("audio-sheet");
+  const checklistIntroSheet = createSheet("checklist-intro-sheet");
+  const checklistLeaveSheet = createSheet("checklist-leave-sheet");
   const placeSheet = createSheet("place-sheet", { onClose: () => {
     // Escape and the scrim may dismiss a request in flight, but they do not
     // cancel the server write. Keep its lock until that request settles.
     if (!placeSaving) resetPlaceDraft();
   } });
+
+  type PendingChecklistCheck = ChecklistReadingKey & {
+    planId: string;
+    set: number;
+    checked: boolean;
+  };
+  const CHECKLIST_QUEUE_KEY = "read-the-bible-checklist-queue";
+  let checklistFlushing = false;
+
+  const checklistKey = (reading: Reading): ChecklistReadingKey | null =>
+    reading.trackId && Number.isInteger(reading.position)
+      ? { trackId: reading.trackId, position: reading.position!, bookCode: reading.bookCode, chapter: reading.chapter }
+      : null;
+  const sameChecklistKey = (left: ChecklistReadingKey, right: ChecklistReadingKey): boolean =>
+    left.trackId === right.trackId && left.position === right.position
+    && left.bookCode === right.bookCode && left.chapter === right.chapter;
+
+  const pendingChecklistChecks = (): PendingChecklistCheck[] => {
+    try {
+      const value = JSON.parse(localStorage.getItem(CHECKLIST_QUEUE_KEY) ?? "[]");
+      return Array.isArray(value) ? value : [];
+    } catch { return []; }
+  };
+  const writePendingChecklistChecks = (items: PendingChecklistCheck[]): void => {
+    try {
+      if (items.length === 0) localStorage.removeItem(CHECKLIST_QUEUE_KEY);
+      else localStorage.setItem(CHECKLIST_QUEUE_KEY, JSON.stringify(items));
+    } catch { /* private mode */ }
+  };
+  const queueChecklistCheck = (item: PendingChecklistCheck): void => {
+    const items = pendingChecklistChecks().filter((candidate) => !(
+      candidate.planId === item.planId && candidate.set === item.set && sameChecklistKey(candidate, item)
+    ));
+    items.push(item);
+    writePendingChecklistChecks(items);
+  };
+  const applyPendingChecklistChecks = (state: ChecklistState): ChecklistState => {
+    if (state.pacing !== "manual" || !visiblePayload?.plan) return state;
+    const checked = [...state.checked];
+    for (const item of pendingChecklistChecks()) {
+      if (item.planId !== visiblePayload.plan.id || item.set !== state.set) continue;
+      const index = checked.findIndex((key) => sameChecklistKey(key, item));
+      if (item.checked && index < 0) checked.push(item);
+      if (!item.checked && index >= 0) checked.splice(index, 1);
+    }
+    return { ...state, checked, canAdvance: readings.length > 0 && checked.length === readings.length };
+  };
+
+  const checkedReading = (reading: Reading, state = visiblePayload?.checklist): boolean => {
+    const key = checklistKey(reading);
+    return Boolean(key && state?.checked.some((candidate) => sameChecklistKey(candidate, key)));
+  };
+
+  const renderChecklist = (): void => {
+    const plan = visiblePayload?.plan;
+    const rawState = visiblePayload?.checklist;
+    if (!plan || !rawState) return;
+    const state = applyPendingChecklistChecks(rawState);
+    visiblePayload!.checklist = state;
+    const complete = state.checked.length;
+    checklistKicker.textContent = `Set ${state.set.toLocaleString()}`;
+    checklistProgress.textContent = `${complete} of ${readings.length} read`;
+    const focused = document.activeElement instanceof HTMLButtonElement
+      && document.activeElement.closest("#checklist-list")
+      ? {
+        index: document.activeElement.dataset.index,
+        kind: document.activeElement.classList.contains("checklist-check") ? "checklist-check" : "checklist-reference",
+      }
+      : null;
+    checklistList.innerHTML = readings.map((reading, index) => {
+      const checked = checkedReading(reading, state);
+      return `<div class="checklist-row" data-checked="${checked}">
+        <button class="checklist-check" type="button" data-index="${index}" aria-pressed="${checked}" aria-label="${checked ? "Mark unread" : "Mark read"}: ${escapeHtml(reading.reference)}">
+          <span aria-hidden="true">${checked ? "✓" : ""}</span>
+        </button>
+        <button class="checklist-reference" type="button" data-index="${index}">
+          <strong>${escapeHtml(reading.reference)}</strong>
+          <span>${escapeHtml(reading.trackName || reading.listName)}</span>
+        </button>
+      </div>`;
+    }).join("");
+    if (focused?.index !== undefined) {
+      checklistList.querySelector<HTMLButtonElement>(
+        `.${focused.kind}[data-index="${focused.index}"]`,
+      )?.focus({ preventScroll: true });
+    }
+    checklistNext.disabled = !state.canAdvance || pendingChecklistChecks().length > 0;
+    checklistNext.textContent = state.canAdvance
+      ? pendingChecklistChecks().length > 0 ? "Syncing your checks…" : "Start the next set"
+      : `Finish ${Math.max(0, readings.length - complete)} more to continue`;
+  };
+
+  const showChecklist = (): void => {
+    if (visiblePayload?.plan?.pacing !== "manual") return;
+    checklistDetail = false;
+    readingView.hidden = true;
+    audioPlayer.hidden = true;
+    checklistView.hidden = false;
+    dock.hidden = true;
+    chapterList.textContent = "Checklist";
+    renderChecklist();
+    scrollPage(0);
+    revealChrome();
+  };
+
+  const showChecklistReading = (index: number): void => {
+    checklistDetail = true;
+    checklistView.hidden = true;
+    readingView.hidden = false;
+    showChapter(index);
+  };
+
+  const flushChecklistChecks = async (): Promise<void> => {
+    if (checklistFlushing) return;
+    checklistFlushing = true;
+    try {
+      while (true) {
+        const [item] = pendingChecklistChecks();
+        if (!item) break;
+        let response: Response;
+        try {
+          response = await fetch("/api/profile/checklist/check", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(item),
+          });
+        } catch {
+          checklistMessage.textContent = "Saved on this device. Your checks will sync when you’re online.";
+          break;
+        }
+        const body = await jsonBody<{ checklist?: ChecklistState; error?: string }>(response);
+        if (!response.ok) {
+          if (response.status === 409) {
+            const remaining = pendingChecklistChecks().filter((candidate) =>
+              candidate.planId !== item.planId || candidate.set !== item.set);
+            writePendingChecklistChecks(remaining);
+            checklistMessage.textContent = "This set changed on another device. Refreshing your checklist…";
+            await authoritativeBootstrap();
+          } else {
+            checklistMessage.textContent = response.status >= 500
+              ? "Saved on this device. Your checks will sync when the service is available."
+              : body.error || "That check could not be saved.";
+          }
+          break;
+        }
+        const remaining = pendingChecklistChecks();
+        const index = remaining.findIndex((candidate) => candidate.planId === item.planId
+          && candidate.set === item.set && sameChecklistKey(candidate, item));
+        if (index >= 0) remaining.splice(index, 1);
+        writePendingChecklistChecks(remaining);
+        if (body.checklist && visiblePayload) visiblePayload.checklist = body.checklist;
+        checklistMessage.textContent = "";
+        renderChecklist();
+      }
+    } finally {
+      checklistFlushing = false;
+      renderChecklist();
+    }
+  };
+
+  checklistList.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-index]");
+    if (!button) return;
+    const index = Number(button.dataset.index);
+    const reading = readings[index];
+    const state = visiblePayload?.checklist;
+    const plan = visiblePayload?.plan;
+    const key = reading && checklistKey(reading);
+    if (!reading || !state || !plan || !key) return;
+    if (button.classList.contains("checklist-reference")) {
+      showChecklistReading(index);
+      return;
+    }
+    const checked = !checkedReading(reading, state);
+    const nextChecked = state.checked.filter((candidate) => !sameChecklistKey(candidate, key));
+    if (checked) nextChecked.push(key);
+    visiblePayload!.checklist = {
+      ...state,
+      checked: nextChecked,
+      canAdvance: nextChecked.length === readings.length,
+    };
+    queueChecklistCheck({ planId: plan.id, set: state.set, ...key, checked });
+    track("chapter_checked", { plan: plan.id, checked, reference: reading.reference });
+    renderChecklist();
+    void flushChecklistChecks();
+  });
+
+  addEventListener("online", () => void flushChecklistChecks());
 
   byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
   byId<HTMLButtonElement>("day-sheet-done").addEventListener("click", () => daySheet?.close());
@@ -412,7 +662,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   const renderDayList = (): void => {
     const plan = visiblePayload?.plan;
     const hornerTen = plan?.id === "horner" && readings.length === 10;
-    daySheetTitle.textContent = hornerTen ? "Today’s ten" : "Today’s reading";
+    daySheetTitle.textContent = plan?.pacing === "manual"
+      ? `Set ${visiblePayload?.checklist?.set ?? plan.day}`
+      : hornerTen ? "Today’s ten" : "Today’s reading";
     dayList.innerHTML = readings.map((reading, index) => `
       <button class="sheet-row" type="button" data-index="${index}" aria-current="${index === current}">
         <span class="number">${pad(index + 1)}</span>
@@ -422,7 +674,9 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         </span>
         <span class="mark" aria-hidden="true">${index === current ? "●" : ""}</span>
       </button>`).join("");
-    daySheetMeta.textContent = readings.length
+    daySheetMeta.textContent = plan?.pacing === "manual"
+      ? `${visiblePayload?.checklist?.checked.length ?? 0} of ${readings.length} read`
+      : readings.length
       ? plan?.kind === "finite" ? `Day ${plan.day}` : `${current + 1} of ${readings.length}`
       : "";
   };
@@ -437,6 +691,118 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   dockWhere.addEventListener("click", () => {
     renderDayList();
     daySheet?.open();
+  });
+
+  const acceptChecklistPayload = async (data: ReadingsPayload): Promise<void> => {
+    if (activeProfile) {
+      const snapshot = snapshotWithProfile(data, activeProfile);
+      renderBootstrap(snapshot, "network");
+      try {
+        const scope = await invalidateReadingSnapshots(true);
+        await writeReadingSnapshot(snapshot, scope);
+        await rememberOfflineAnchor(snapshot, scope);
+      } catch { /* best effort */ }
+    } else {
+      renderReadings(data);
+    }
+  };
+
+  const saveChecklistPacing = async (pacing: "calendar" | "manual"): Promise<void> => {
+    const plan = visiblePayload?.plan;
+    if (!plan || checklistSavingPace) return;
+    checklistSavingPace = true;
+    const starting = pacing === "manual";
+    const action = starting ? byId<HTMLButtonElement>("checklist-start") : byId<HTMLButtonElement>("checklist-leave-confirm");
+    const message = starting ? byId<HTMLElement>("checklist-intro-message") : byId<HTMLElement>("checklist-leave-message");
+    action.disabled = true;
+    action.textContent = "Saving…";
+    message.textContent = "";
+    try {
+      const response = await fetch("/api/profile/checklist", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId: plan.id, revision: visiblePayload!.planRevision, pacing }),
+      });
+      const data = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (!response.ok) {
+        if (response.status === 409) await authoritativeBootstrap();
+        throw new Error(data.error || "That reading pace could not be saved.");
+      }
+      track(starting ? "checklist_entered" : "checklist_left", { plan: plan.id });
+      checklistDetail = false;
+      await acceptChecklistPayload(data);
+      (starting ? checklistIntroSheet : checklistLeaveSheet)?.close();
+      if (starting) showChecklist();
+    } catch (error) {
+      message.textContent = error instanceof Error ? error.message : "That reading pace could not be saved.";
+    } finally {
+      checklistSavingPace = false;
+      action.disabled = false;
+      action.textContent = starting ? "Use the checklist" : "Return to daily readings";
+    }
+  };
+
+  chapterChecklist.addEventListener("click", () => {
+    if (visiblePayload?.plan?.pacing === "manual") showChecklist();
+    else checklistIntroSheet?.open();
+  });
+  checklistRead.addEventListener("click", () => {
+    const firstUnread = readings.findIndex((reading) => !checkedReading(reading));
+    showChecklistReading(firstUnread >= 0 ? firstUnread : 0);
+  });
+  audioChecklist.addEventListener("click", () => {
+    byId<HTMLButtonElement>("audio-close").click();
+    showChecklist();
+  });
+  byId<HTMLButtonElement>("checklist-start").addEventListener("click", () => void saveChecklistPacing("manual"));
+  byId<HTMLButtonElement>("checklist-intro-cancel").addEventListener("click", () => checklistIntroSheet?.close());
+  checklistLeave.addEventListener("click", () => checklistLeaveSheet?.open());
+  byId<HTMLButtonElement>("checklist-leave-confirm").addEventListener("click", () => void saveChecklistPacing("calendar"));
+  byId<HTMLButtonElement>("checklist-leave-cancel").addEventListener("click", () => checklistLeaveSheet?.close());
+
+  checklistNext.addEventListener("click", async () => {
+    const plan = visiblePayload?.plan;
+    const state = visiblePayload?.checklist;
+    if (!plan || !state?.canAdvance || checklistNext.disabled) return;
+    await flushChecklistChecks();
+    if (pendingChecklistChecks().length > 0) {
+      checklistMessage.textContent = "Connect to start the next set.";
+      renderChecklist();
+      return;
+    }
+    checklistAdvanceRequestId ??= crypto.randomUUID();
+    checklistNext.disabled = true;
+    checklistNext.textContent = "Starting the next set…";
+    checklistMessage.textContent = "";
+    try {
+      const response = await fetch("/api/profile/checklist/advance", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          planId: plan.id,
+          revision: visiblePayload!.planRevision,
+          requestId: checklistAdvanceRequestId,
+        }),
+      });
+      const data = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (!response.ok) {
+        if (response.status === 409) {
+          checklistAdvanceRequestId = null;
+          await authoritativeBootstrap();
+        }
+        throw new Error(data.error || "The next set could not be started.");
+      }
+      checklistAdvanceRequestId = null;
+      track("set_advanced", { plan: plan.id, set: data.checklist?.set });
+      await acceptChecklistPayload(data);
+      showChecklist();
+    } catch (error) {
+      checklistMessage.textContent = error instanceof Error
+        ? error.message
+        : "The next set could not be started. Check your connection and try again.";
+    } finally {
+      renderChecklist();
+    }
   });
 
   // The date opens the old staged day turner: arrows only change the draft,
@@ -613,12 +979,16 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     const reading = readings[current];
     if (previous !== current) track("chapter_turned", { index: current + 1, of: readings.length, reference: reading.reference });
 
-    chapterList.textContent = "Today";
+    chapterList.textContent = visiblePayload?.plan?.pacing === "manual"
+      ? `Set ${visiblePayload?.checklist?.set ?? visiblePayload.plan.day}`
+      : "Today";
     chapterReference.textContent = reading.reference;
     const context = reading.trackName || reading.listName;
     chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${context ? ` · ${context}` : ""}${visiblePayload?.translation ? ` · ${visiblePayload.translation.name}` : ""}`;
     chapterListen.disabled = !reading.audio;
     chapterListen.hidden = !reading.audio;
+    chapterChecklist.hidden = visiblePayload?.plan?.controls?.checklist !== true;
+    audioChecklist.hidden = visiblePayload?.plan?.pacing !== "manual";
     chapterText.innerHTML = reading.verses.map((verse) =>
       `<span class="verse"><span class="verse-number">${verse.verse}&#8239;</span>${escapeHtml(verse.text)}</span>`).join(" ");
 
@@ -646,6 +1016,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   addEventListener("keydown", (event) => {
     if (event.target instanceof HTMLElement && event.target.closest("input,select,textarea")) return;
     if (document.querySelector('.sheet-root[data-state="open"]')) return;
+    if (!checklistView.hidden) return;
     if (event.key === "ArrowLeft") showChapter(current - 1);
     if (event.key === "ArrowRight") showChapter(current + 1);
   });
@@ -701,8 +1072,10 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     noPlan.hidden = Boolean(finished);
     readingView.hidden = true;
     audioPlayer.hidden = true;
+    checklistView.hidden = true;
     planLedger.hidden = true;
     todayDate.disabled = true;
+    todayDate.hidden = false;
     dock.hidden = true;
     readingAudio?.readingsWillChange();
     void offlineAudio?.sync(data.date, data.dateLabel, data.translation, []);
@@ -738,14 +1111,18 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     // metadata. Preserve that offline fallback; authoritative planless
     // payloads are distinguished by their empty reading set.
     if (!plan && readings.length === 0) { renderPlanless(data); return; }
-    finale.hidden = true; noPlan.hidden = true; readingView.hidden = false; planLedger.hidden = false;
+    finale.hidden = true; noPlan.hidden = true; planLedger.hidden = false;
     if (plan) {
       const finite = plan.kind === "finite" && plan.totalDays !== null;
+      const manual = plan.pacing === "manual";
       const progress = finite ? Math.min(1, Math.max(0, plan.day / plan.totalDays!)) : 0;
       ledgerName.textContent = plan.name;
-      ledgerPlace.textContent = finite ? `Day ${plan.day} · ${plan.totalDays}` : `Day ${plan.day.toLocaleString()} · cycling`;
+      ledgerPlace.textContent = manual
+        ? `Set ${(data.checklist?.set ?? plan.day).toLocaleString()} · your pace`
+        : finite ? `Day ${plan.day} · ${plan.totalDays}` : `Day ${plan.day.toLocaleString()} · cycling`;
       ledgerProgress.setAttribute("x2", String(progress * 100));
       todayDate.disabled = !controlsForPlan(plan).shiftDays;
+      todayDate.hidden = manual;
       planNote.innerHTML = plan.attribution
         ? plan.id === "horner"
           ? `The ten lists are Professor Grant Horner’s Bible-Reading System${plan.source ? `, <a href="${escapeHtml(plan.source)}" rel="external">explained here</a>` : ""}.`
@@ -753,6 +1130,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
         : "";
     } else {
       todayDate.disabled = true;
+      todayDate.hidden = false;
       ledgerName.textContent = "Reading plan";
       ledgerPlace.textContent = "";
       ledgerProgress.setAttribute("x2", "0");
@@ -760,9 +1138,12 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     }
     renderPlaceDraft();
     readingEnd.hidden = readings.length === 0;
+    checklistView.hidden = true;
+    readingView.hidden = false;
     dock.hidden = readings.length === 0;
     // A translation change re-renders in place; the open chapter stays open.
     showChapter(current, false);
+    if (plan?.pacing === "manual" && !checklistDetail) showChecklist();
     readingAudio?.readingsChanged();
     void offlineAudio?.sync(data.date, data.dateLabel, data.translation, readings);
     // Only the sentence is replaced, never the paragraph, so the colophon's
@@ -998,6 +1379,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     latestBootstrap = data;
     confirmedPayload = data;
     configureAnalytics(data.analytics, {
+      email: data.profile.email,
       translation: data.profile.translationPreference,
       font: data.profile.fontPreference,
       plan: data.plan?.id ?? null,
@@ -1059,4 +1441,8 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
   }
 
   await bootstrap();
+  // A check made offline may outlive the page or the installed app process.
+  // Replaying on launch closes that gap even when the browser never emits a
+  // fresh `online` event in this session.
+  void flushChecklistChecks();
 </script>

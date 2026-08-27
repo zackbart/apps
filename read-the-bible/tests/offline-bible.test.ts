@@ -114,6 +114,35 @@ describe("plan-aware IndexedDB reconstruction", () => {
     expect(legacy?.readings[0]).toMatchObject({ trackId: "gospels", reference: "Matthew 1" });
     expect(await buildOfflineToday("bad-legacy", "2026-08-07")).toBeNull();
 
+    const manual: Bootstrap = {
+      ...legacy!,
+      profile,
+      plan: {
+        ...legacy!.plan!, pacing: "manual",
+        controls: { shiftDays: false, startingPositions: false, restart: false, checklist: true },
+      },
+      checklist: {
+        pacing: "manual", set: 1,
+        checked: [{ trackId: "gospels", position: 0, bookCode: "MAT", chapter: 1 }],
+        canAdvance: false,
+      },
+      planRevision: 6,
+    };
+    await rememberOfflineAnchor(manual, "manual");
+    const manualTomorrow = await buildOfflineToday("manual", "2026-08-08");
+    expect(manualTomorrow?.readings.map(({ reference }) => reference))
+      .toEqual(manual.readings.map(({ reference }) => reference));
+    expect(manualTomorrow).toMatchObject({
+      date: "2026-08-08",
+      rewindAvailable: 0,
+      plan: {
+        id: "horner", pacing: "manual", day: 1,
+        controls: { shiftDays: false, startingPositions: false, checklist: true },
+      },
+      checklist: { pacing: "manual", set: 1, canAdvance: false },
+    });
+    expect(manualTomorrow?.checklist?.checked).toHaveLength(1);
+
     const active: Bootstrap = {
       date: "2026-08-10", dateLabel: "August 10, 2026", rewindAvailable: 0,
       translation: { id: "esv", shortName: "ESV", name: "ESV", note: "", href: "/" },
