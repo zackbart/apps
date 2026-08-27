@@ -337,6 +337,231 @@ describe("plan-aware Worker APIs", () => {
     });
   });
 
+  it("pins the visible Horner set in Checklist until the reader explicitly advances", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    expect(body).toMatchObject({
+      plan: { id: "horner", pacing: "calendar", controls: { checklist: true } },
+      checklist: { pacing: "calendar", set: 1, checked: [], canAdvance: false },
+    });
+    const firstReferences = (body.readings as Record<string, any>[]).map(({ reference }) => reference);
+
+    let response = await mutation("/api/profile/checklist", DB, {
+      planId: "horner", revision: body.planRevision, pacing: "manual",
+    });
+    expect(response.status).toBe(200);
+    body = await response.json() as Record<string, any>;
+    expect(body).toMatchObject({
+      plan: { pacing: "manual", day: 1, controls: { shiftDays: false, checklist: true } },
+      checklist: { pacing: "manual", set: 1, checked: [], canAdvance: false },
+      rewindAvailable: 0,
+    });
+    expect(get(DB.db, `SELECT pacing, day_position, anchor_date FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'`, READER_ID)).toEqual({
+      pacing: "manual", day_position: 0, anchor_date: "2026-01-15",
+    });
+
+    vi.setSystemTime(new Date("2026-01-18T20:00:00Z"));
+    body = await bootstrap(DB);
+    expect(body).toMatchObject({ plan: { pacing: "manual", day: 1 }, checklist: { set: 1 } });
+    expect((body.readings as Record<string, any>[]).map(({ reference }) => reference)).toEqual(firstReferences);
+
+    response = await mutation("/api/profile/checklist/advance", DB, {
+      planId: "horner", revision: body.planRevision,
+      requestId: "11111111-1111-4111-8111-111111111111",
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "checklist_incomplete" });
+
+    for (const reading of body.readings as Record<string, any>[]) {
+      response = await mutation("/api/profile/checklist/check", DB, {
+        planId: "horner", set: 1, trackId: reading.trackId, position: reading.position,
+        bookCode: reading.bookCode, chapter: reading.chapter, checked: true,
+      });
+      expect(response.status).toBe(200);
+    }
+    body = await bootstrap(DB);
+    expect(body.checklist).toMatchObject({ set: 1, canAdvance: true });
+    expect(body.checklist.checked).toHaveLength(10);
+    const revision = body.planRevision as number;
+
+    response = await mutation("/api/profile/checklist/advance", DB, {
+      planId: "horner", revision,
+      requestId: "22222222-2222-4222-8222-222222222222",
+    });
+    expect(response.status).toBe(200);
+    const advanced = await response.json() as Record<string, any>;
+    expect(advanced).toMatchObject({
+      plan: { pacing: "manual", day: 2 },
+      checklist: { pacing: "manual", set: 2, checked: [], canAdvance: false },
+      planRevision: revision + 1,
+    });
+    expect((advanced.readings as Record<string, any>[]).map(({ reference }) => reference))
+      .not.toEqual(firstReferences);
+    expect(all(DB.db, "SELECT * FROM reader_plan_checks WHERE reader_id = ?", READER_ID)).toEqual([]);
+
+    const retry = await mutation("/api/profile/checklist/advance", DB, {
+      planId: "horner", revision,
+      requestId: "22222222-2222-4222-8222-222222222222",
+    });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ idempotent: true, checklist: { set: 2 } });
+    const losingConcurrent = await mutation("/api/profile/checklist/advance", DB, {
+      planId: "horner", revision,
+      requestId: "22222222-2222-4222-8222-333333333333",
+    });
+    expect(losingConcurrent.status).toBe(409);
+    expect(await losingConcurrent.json()).toMatchObject({ code: "stale_plan_state" });
+    const reusedForAnotherRevision = await mutation("/api/profile/checklist/advance", DB, {
+      planId: "horner", revision: revision + 1,
+      requestId: "22222222-2222-4222-8222-222222222222",
+    });
+    expect(reusedForAnotherRevision.status).toBe(409);
+    expect(await reusedForAnotherRevision.json()).toMatchObject({ code: "idempotency_conflict" });
+    expect(get(DB.db, `SELECT day_position FROM reader_plans
+      WHERE reader_id = ? AND plan_id = 'horner'`, READER_ID)).toEqual({ day_position: 1 });
+
+    response = await mutation("/api/profile/checklist", DB, {
+      planId: "horner", revision: revision + 1, pacing: "calendar",
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      plan: { pacing: "calendar", day: 2 }, checklist: { pacing: "calendar", set: 2 },
+    });
+    vi.setSystemTime(new Date("2026-01-19T20:00:00Z"));
+    expect(await bootstrap(DB)).toMatchObject({ plan: { pacing: "calendar", day: 3 } });
+  });
+
+  it("makes checklist checks idempotent and rejects delayed writes after the set turns", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    body = await (await mutation("/api/profile/checklist", DB, {
+      planId: "horner", revision: body.planRevision, pacing: "manual",
+    })).json() as Record<string, any>;
+    const first = body.readings[0] as Record<string, any>;
+    const check = {
+      planId: "horner", set: 1, trackId: first.trackId, position: first.position,
+      bookCode: first.bookCode, chapter: first.chapter, checked: true,
+    };
+    expect((await mutation("/api/profile/checklist/check", DB, check)).status).toBe(200);
+    expect((await mutation("/api/profile/checklist/check", DB, check)).status).toBe(200);
+    expect(all(DB.db, "SELECT track_id FROM reader_plan_checks WHERE reader_id = ?", READER_ID))
+      .toEqual([{ track_id: first.trackId }]);
+    expect(get(DB.db, "SELECT plan_revision FROM readers WHERE id = ?", READER_ID))
+      .toEqual({ plan_revision: body.planRevision });
+
+    for (const reading of (body.readings as Record<string, any>[]).slice(1)) {
+      await mutation("/api/profile/checklist/check", DB, {
+        planId: "horner", set: 1, trackId: reading.trackId, position: reading.position,
+        bookCode: reading.bookCode, chapter: reading.chapter, checked: true,
+      });
+    }
+    const advance = await mutation("/api/profile/checklist/advance", DB, {
+      planId: "horner", revision: body.planRevision,
+      requestId: "33333333-3333-4333-8333-333333333333",
+    });
+    expect(advance.status).toBe(200);
+    const delayed = await mutation("/api/profile/checklist/check", DB, { ...check, checked: false });
+    expect(delayed.status).toBe(409);
+    expect(await delayed.json()).toMatchObject({ code: "stale_checklist" });
+  });
+
+  it("clears superseded checks and ignores stale same-set rows when advancing", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    body = await (await mutation("/api/profile/checklist", DB, {
+      planId: "horner", revision: body.planRevision, pacing: "manual",
+    })).json() as Record<string, any>;
+    const oldFirst = body.readings[0] as Record<string, any>;
+    await mutation("/api/profile/checklist/check", DB, {
+      planId: "horner", set: 1, trackId: oldFirst.trackId, position: oldFirst.position,
+      bookCode: oldFirst.bookCode, chapter: oldFirst.chapter, checked: true,
+    });
+
+    body = await (await mutation("/api/profile/checklist", DB, {
+      planId: "horner", revision: body.planRevision, pacing: "calendar",
+    })).json() as Record<string, any>;
+    const positions = Object.fromEntries((body.readings as Record<string, any>[])
+      .map((reading) => [reading.trackId, reading.position + 1]));
+    let response = await mutation("/api/profile/positions", DB, {
+      planId: "horner", revision: body.planRevision, positions,
+    });
+    expect(response.status).toBe(200);
+    expect(all(DB.db, "SELECT * FROM reader_plan_checks WHERE reader_id = ?", READER_ID)).toEqual([]);
+
+    body = await bootstrap(DB);
+    body = await (await mutation("/api/profile/checklist", DB, {
+      planId: "horner", revision: body.planRevision, pacing: "manual",
+    })).json() as Record<string, any>;
+    DB.db.prepare(`INSERT INTO reader_plan_checks
+      (reader_id, plan_id, set_position, track_id, position, book_code, chapter)
+      VALUES (?, 'horner', 0, ?, ?, ?, ?)`).run(
+      READER_ID, oldFirst.trackId, oldFirst.position, oldFirst.bookCode, oldFirst.chapter,
+    );
+    for (const reading of body.readings as Record<string, any>[]) {
+      response = await mutation("/api/profile/checklist/check", DB, {
+        planId: "horner", set: 1, trackId: reading.trackId, position: reading.position,
+        bookCode: reading.bookCode, chapter: reading.chapter, checked: true,
+      });
+      expect(response.status).toBe(200);
+    }
+    expect(all(DB.db, "SELECT track_id FROM reader_plan_checks WHERE reader_id = ?", READER_ID)).toHaveLength(11);
+    response = await mutation("/api/profile/checklist/advance", DB, {
+      planId: "horner", revision: body.planRevision,
+      requestId: "44444444-4444-4444-8444-444444444444",
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ checklist: { set: 2, checked: [], canAdvance: false } });
+  });
+
+  it("resumes a paused manual checklist without reconstructing its materialized positions", async () => {
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    body = await (await mutation("/api/profile/checklist", DB, {
+      planId: "horner", revision: body.planRevision, pacing: "manual",
+    })).json() as Record<string, any>;
+    for (const reading of body.readings as Record<string, any>[]) {
+      await mutation("/api/profile/checklist/check", DB, {
+        planId: "horner", set: 1, trackId: reading.trackId, position: reading.position,
+        bookCode: reading.bookCode, chapter: reading.chapter, checked: true,
+      });
+    }
+    body = await (await mutation("/api/profile/checklist/advance", DB, {
+      planId: "horner", revision: body.planRevision,
+      requestId: "55555555-5555-4555-8555-555555555555",
+    })).json() as Record<string, any>;
+    const setTwoReferences = (body.readings as Record<string, any>[]).map(({ reference }) => reference);
+    const first = body.readings[0] as Record<string, any>;
+    await mutation("/api/profile/checklist/check", DB, {
+      planId: "horner", set: 2, trackId: first.trackId, position: first.position,
+      bookCode: first.bookCode, chapter: first.chapter, checked: true,
+    });
+
+    let response = await mutation("/api/profile/plan", DB, {
+      planId: "bible-in-a-year", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(response.status).toBe(200);
+    const switched = await response.json() as Record<string, any>;
+    response = await mutation("/api/profile/plan", DB, {
+      planId: "horner", expectedPlanId: "bible-in-a-year", revision: switched.planRevision,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      plan: {
+        id: "horner", pacing: "manual", day: 2,
+        controls: { shiftDays: false, startingPositions: false, checklist: true },
+      },
+    });
+
+    body = await bootstrap(DB);
+    expect((body.readings as Record<string, any>[]).map(({ reference }) => reference)).toEqual(setTwoReferences);
+    expect(body).toMatchObject({
+      plan: { pacing: "manual", day: 2 },
+      checklist: { pacing: "manual", set: 2, canAdvance: false },
+    });
+    expect(body.checklist.checked).toHaveLength(1);
+  });
+
   it("boots after 0019→0020 and can start either public plan from clean state", async () => {
     DB.db.close();
     const sqlite = new DatabaseSync(":memory:");
@@ -387,7 +612,8 @@ describe("plan-aware Worker APIs", () => {
         WHERE reader_id = '${readers.badPlanShape}' AND plan_id = 'horner';
     `);
     const cleanup = readFileSync(join(ROOT, "migrations/0020_remove_retired_reading_plans.sql"), "utf8");
-    sqlite.exec(`BEGIN IMMEDIATE;\n${cleanup}\nCOMMIT;`);
+    const checklist = readFileSync(join(ROOT, "migrations/0021_checklist_pacing.sql"), "utf8");
+    sqlite.exec(`BEGIN IMMEDIATE;\n${cleanup}\n${checklist}\nCOMMIT;`);
     DB = new SQLiteDatabase(sqlite);
 
     for (const [shape, readerId] of Object.entries(readers)) {

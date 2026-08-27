@@ -22,6 +22,7 @@
 		53024CFEFC332BD87FEBA3B8 /* LICENSE-EB-Garamond.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8A9D7A9450CEECB41FE7B1A7 /* LICENSE-EB-Garamond.txt */; };
 		5B60DE8FD25D2A70C93B523B /* OnboardingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF771A5CC6332BBB46C78F1A /* OnboardingViewController.swift */; };
 		620523D36A3AD0658C6CCE61 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6684B097C33B8E81A69CD1B /* Models.swift */; };
+		712412C4DC9A0D432257660A /* ChecklistSyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49B77A58035BE9B05D6BA158 /* ChecklistSyncStore.swift */; };
 		737760FBDA8FE9EC7379A548 /* plan-catalog.json in Resources */ = {isa = PBXBuildFile; fileRef = EF65B45533B4A08B42281BF4 /* plan-catalog.json */; };
 		759398D318E89CFBCB13234F /* eb-garamond-latin-wght-normal.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D93A3E4C597B564120D7A9F9 /* eb-garamond-latin-wght-normal.ttf */; };
 		7C8D61BE711C2AFB2BD983C4 /* SmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E89C2C8E28839880B3B080E /* SmokeTests.swift */; };
@@ -74,6 +75,7 @@
 		1FB897B1F7AE2CF570FE0BCA /* Gzip.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Gzip.h; sourceTree = "<group>"; };
 		29E57B47F041B2C022FDA7E2 /* AppearanceViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceViewController.swift; sourceTree = "<group>"; };
 		2B0DE8A2F4E0F3937DCD67D3 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		49B77A58035BE9B05D6BA158 /* ChecklistSyncStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChecklistSyncStore.swift; sourceTree = "<group>"; };
 		4B5F307E92567FF550C6C9F5 /* AppContainerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppContainerViewController.swift; sourceTree = "<group>"; };
 		4D4D4420C899AAA283F56EF5 /* OfflineStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineStore.swift; sourceTree = "<group>"; };
 		4E44C2CA82DA510B75063F60 /* Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Layout.swift; sourceTree = "<group>"; };
@@ -206,6 +208,7 @@
 				58462EE97566A46DA4EDED72 /* Analytics.swift */,
 				94E399464207C61B88C645E8 /* APIClient.swift */,
 				C83AD9847BAE8027C64B8AA5 /* AudioPlayer.swift */,
+				49B77A58035BE9B05D6BA158 /* ChecklistSyncStore.swift */,
 				1E5AD853A5B283CC004B6814 /* DownloadManager.swift */,
 				2B0DE8A2F4E0F3937DCD67D3 /* NotificationManager.swift */,
 				4D4D4420C899AAA283F56EF5 /* OfflineStore.swift */,
@@ -409,6 +412,7 @@
 				97406A10BE7BF7783B8C4CF2 /* AppearanceViewController.swift in Sources */,
 				AC9BC4634B2C609BC5DE468C /* AudioPlayer.swift in Sources */,
 				9B6D07DBF3EE7E135ADF3543 /* AudioPlayerView.swift in Sources */,
+				712412C4DC9A0D432257660A /* ChecklistSyncStore.swift in Sources */,
 				A6B7DFEDC344FB47A2AE0395 /* Components.swift in Sources */,
 				8DAEE8AAEEA2DC377BC11524 /* DownloadManager.swift in Sources */,
 				8C2954E282E0C4506393A929 /* Gzip.m in Sources */,

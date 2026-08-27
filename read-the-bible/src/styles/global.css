@@ -233,6 +233,7 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
 .mode-switch:hover { background:var(--hair); border-color:var(--field); }
 .mode-switch:active { transform:scale(.97); }
 .mode-switch:disabled { color:var(--faint); cursor:wait; }
+.mode-switches { display:flex; flex:none; align-items:center; gap:7px; }
 
 /* ---------------------------------------------------------------------------
    The reading
@@ -245,6 +246,51 @@ body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(
   margin:0; font-family:var(--font-reading); font-size:var(--reading-size);
   line-height:var(--reading-leading); font-weight:var(--reading-weight);
 }
+
+/* Completion pacing uses the same paper ledger as the reading plan. The
+   check is a discrete action and the reference remains a doorway into the
+   chapter, so neither interaction has to borrow the other's tap target. */
+.checklist-view { padding-top:30px; padding-bottom:128px; }
+.checklist-head { display:flex; align-items:center; gap:18px; }
+.checklist-head > div { min-width:0; flex:1; }
+.checklist-kicker {
+  margin:0 0 5px; color:var(--muted); font-size:11px; line-height:16px;
+  text-transform:uppercase; letter-spacing:.13em;
+}
+.checklist-head h1 { margin:0; font-family:var(--font-reading); font-size:35px; font-weight:500; letter-spacing:-.025em; }
+.checklist-progress { margin:10px 0 25px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.checklist-list { border-block:1px solid var(--rule); }
+.checklist-row {
+  position:relative; display:grid; grid-template-columns:52px minmax(0,1fr);
+  min-height:66px;
+}
+.checklist-row + .checklist-row { border-top:1px solid var(--hair); }
+.checklist-check,
+.checklist-reference { border:0; background:none; color:inherit; cursor:pointer; }
+.checklist-check {
+  display:grid; place-items:center; align-self:stretch; padding:0;
+  border-right:1px solid var(--hair);
+}
+.checklist-check span {
+  display:grid; place-items:center; width:24px; height:24px;
+  border:1px solid var(--muted); border-radius:50%; color:var(--paper); font-size:13px;
+  transition:background .16s ease,border-color .16s ease,transform .12s ease;
+}
+.checklist-check:hover span { border-color:var(--ink); }
+.checklist-check:active span { transform:scale(.9); }
+.checklist-row[data-checked="true"] .checklist-check span { border-color:var(--ink); background:var(--ink); }
+.checklist-reference {
+  display:flex; flex-direction:column; justify-content:center; align-items:flex-start;
+  min-width:0; padding:9px 12px 9px 16px; text-align:left;
+}
+.checklist-reference strong { font-size:16px; font-weight:500; line-height:21px; }
+.checklist-reference span { color:var(--muted); font-size:12px; line-height:17px; }
+.checklist-reference:hover strong { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; }
+.checklist-row[data-checked="true"] .checklist-reference strong { color:var(--muted); text-decoration:line-through; text-decoration-thickness:1px; }
+.checklist-row[data-checked="true"] .checklist-reference span { color:var(--muted); }
+.checklist-message { margin-top:16px; }
+.checklist-next { width:100%; margin-top:8px; }
+.checklist-leave { display:block; margin:7px auto 0; }
 /* Verse numbers are apparatus, not text, so they keep the interface face and
    weight however the reader has set the Scripture. */
 .verse-number {
@@ -1408,10 +1454,12 @@ body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacit
   .today-page > .ledger .ledger-name { white-space:normal; line-height:19px; }
   .today-page > .ledger .ledger-place { margin-left:0; }
   .today-page > #reading-view,
+  .today-page > .checklist-view,
   .today-page > .audio-player,
   .today-page > .finale,
   .today-page > .no-plan { grid-column:2; grid-row:1 / span 3; width:100%; }
   .today-page > #reading-view { padding-top:36px; }
+  .today-page > .checklist-view { padding-top:44px; }
   .today-page .chapter-head { margin-top:0; }
   .today-page .chapter-title { font-size:27px; letter-spacing:-.03em; }
   .today-page .chapter-sub { margin-bottom:28px; }

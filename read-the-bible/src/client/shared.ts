@@ -23,6 +23,16 @@ export type Reading = {
   verses: Verse[];
   audio: AudioChapter | null;
 };
+export type ChecklistReadingKey = Pick<Reading, "trackId" | "position" | "bookCode" | "chapter"> & {
+  trackId: string;
+  position: number;
+};
+export type ChecklistState = {
+  pacing: "calendar" | "manual";
+  set: number;
+  checked: ChecklistReadingKey[];
+  canAdvance: boolean;
+};
 export type ListOption = { position: number; reference: string };
 export type ProfileList = { id: number | string; trackId: string; name: string; position: number; options: ListOption[] };
 export type PlanTrackMetadata = {
@@ -44,6 +54,8 @@ export type ActivePlanMetadata = {
   method: readonly string[];
   attribution?: string;
   source: string | null;
+  /** Optional while a bootstrap cached before checklist pacing is still in use. */
+  pacing?: "calendar" | "manual";
   status: "active" | "complete";
   startedOn: string;
   /** Zero-based persisted/virtual position; `day` is the one-based display value. */
@@ -121,6 +133,7 @@ export type ReadingsPayload = {
   translation: Translation;
   readings: Reading[];
   plan: ActivePlanMetadata | null;
+  checklist?: ChecklistState | null;
   planRevision: number;
   planStates?: CatalogPlan[];
   history?: CatalogPlan[];

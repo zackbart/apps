@@ -164,19 +164,24 @@ const validSnapshot = (value: unknown, expectedDate: string): value is Bootstrap
   );
 };
 
-const readSnapshot = async (scope: string, date: string): Promise<Bootstrap | null> => {
+const readSnapshot = async (
+  scope: string,
+  date: string | null,
+  pacing?: "manual",
+): Promise<Bootstrap | null> => {
   if (!("caches" in globalThis)) return null;
   try {
     const cache = await caches.open(CACHE_NAME);
     const matches = (await cache.keys()).map((request) => ({ request, address: snapshotAddress(request.url) }))
-      .filter(({ address }) => address?.scope === scope && address.date === date)
-      .sort((a, b) => b.address!.revision - a.address!.revision);
+      .filter(({ address }) => address?.scope === scope && (date === null || address.date === date))
+      .sort((a, b) => b.address!.revision - a.address!.revision || b.address!.date.localeCompare(a.address!.date));
     const candidates: Bootstrap[] = [];
     for (const { request, address } of matches) {
       const response = await cache.match(request);
       if (!response) continue;
       const value: unknown = await response.json();
-      if (!validSnapshot(value, date)) continue;
+      if (!validSnapshot(value, address!.date)) continue;
+      if (pacing && value.plan?.pacing !== pacing) continue;
       const dataState = stateFor(value);
       if (dataState.revision !== address!.revision || dataState.planId !== address!.planId) continue;
       candidates.push(value);
@@ -204,11 +209,11 @@ const readSnapshot = async (scope: string, date: string): Promise<Bootstrap | nu
 export const readCachedToday = async (): Promise<Bootstrap | null> => {
   const scope = readingCacheScope();
   const date = dateInTimeZone(savedTimeZone());
-  const data = await readSnapshot(scope, date);
+  const data = await readSnapshot(scope, date) ?? await readSnapshot(scope, null, "manual");
   // A profile restored in another tab retires this generation. Do not render
   // a snapshot that happened to finish opening after that rotation.
   if (readingCacheScope() !== scope) return null;
-  return data && dateInTimeZone(data.profile.timeZone) === date ? data : null;
+  return data && (data.plan?.pacing === "manual" || dateInTimeZone(data.profile.timeZone) === date) ? data : null;
 };
 
 const pruneSnapshots = async (cache: Cache): Promise<void> => {
@@ -302,6 +307,7 @@ export const snapshotWithProfile = (
 ): Bootstrap => ({ ...readings, profile });
 
 export const prefetchTomorrow = (current: Bootstrap): void => {
+  if (current.plan?.pacing === "manual") return;
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   if (!navigator.onLine || connection?.saveData) return;
   const scope = readingCacheScope();

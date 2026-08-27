@@ -145,6 +145,7 @@ final class DownloadManager {
         }
         return ReadingsPayload(date: base.date, dateLabel: base.dateLabel, rewindAvailable: base.rewindAvailable,
                                translation: translation, readings: readings, plan: base.plan,
+                               checklist: base.checklist,
                                planRevision: base.planRevision, planStates: base.planStates, history: base.history,
                                finale: base.finale, delivery: base.delivery)
     }

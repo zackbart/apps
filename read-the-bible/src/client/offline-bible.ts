@@ -3,7 +3,7 @@ import { selectPlanDay, type TrackProgress } from "../plan-engine";
 import { HORNER_PLAN, planById, type ReadingPlan } from "../plan";
 import { TRANSLATIONS, type TranslationPreference } from "../translations";
 import { addDays, dateInTimeZone } from "./reading-cache";
-import type { Bootstrap, BootstrapProfile, Verse } from "./shared";
+import type { Bootstrap, BootstrapProfile, ChecklistState, Verse } from "./shared";
 
 const DB_NAME = "read-the-bible-offline";
 const DB_VERSION = 2;
@@ -66,6 +66,8 @@ type Anchor = {
   planRevision: number;
   dayPosition: number;
   startedOn?: string;
+  pacing?: "calendar" | "manual";
+  checklist?: ChecklistState | null;
   progress: AnchorProgress[];
 };
 
@@ -94,6 +96,7 @@ const migrateLegacyAnchor = (legacy: LegacyAnchor): Anchor | null => {
     // The old record did not persist a plan day clock; do not pretend its
     // capped rewind window was that clock.
     dayPosition: 0,
+    pacing: "calendar",
     progress: progress as AnchorProgress[],
   };
 };
@@ -326,6 +329,8 @@ export const rememberOfflineAnchor = async (data: Bootstrap, scope: string): Pro
     planRevision: data.planRevision,
     dayPosition: data.plan?.dayPosition ?? 0,
     startedOn: data.plan?.startedOn,
+    pacing: data.plan?.pacing ?? "calendar",
+    checklist: data.checklist,
     progress: progress as AnchorProgress[],
   };
   try {
@@ -370,7 +375,19 @@ const dateLabel = (date: string): string => new Intl.DateTimeFormat("en-US", {
   month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
 }).format(new Date(`${date}T00:00:00Z`));
 
-const planPayload = (plan: ReadingPlan, dayPosition: number, status: "active" | "complete", startedOn: string) => ({
+const planPayload = (
+  plan: ReadingPlan,
+  dayPosition: number,
+  status: "active" | "complete",
+  startedOn: string,
+  pacing: "calendar" | "manual",
+) => {
+  const controls = plan.controls ?? {
+    shiftDays: true,
+    startingPositions: plan.kind === "repeat",
+    restart: plan.kind === "finite",
+  };
+  return ({
   id: plan.id,
   name: plan.name,
   shortName: plan.shortName,
@@ -382,11 +399,17 @@ const planPayload = (plan: ReadingPlan, dayPosition: number, status: "active" | 
   method: plan.method,
   attribution: plan.attribution,
   source: plan.source ?? null,
+  pacing,
   status,
   startedOn,
   dayPosition,
   day: dayPosition + 1,
   totalDays: plan.kind === "finite" ? plan.totalDays : null,
+  controls: {
+    ...controls,
+    shiftDays: pacing === "calendar" && controls.shiftDays,
+    startingPositions: pacing === "calendar" && controls.startingPositions,
+  },
   isFinalDay: plan.kind === "finite" && status === "active" && dayPosition === plan.totalDays - 1,
   tracks: plan.tracks.map((track) => ({
     id: track.id,
@@ -395,7 +418,8 @@ const planPayload = (plan: ReadingPlan, dayPosition: number, status: "active" | 
     kind: track.kind,
     length: track.entries.length,
   })),
-});
+  });
+};
 
 export const buildOfflineToday = async (scope: string, wantedDate?: string): Promise<Bootstrap | null> => {
   try {
@@ -403,7 +427,8 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
     const anchor = await request(db.transaction(ANCHORS).objectStore(ANCHORS).get(scope)) as Anchor | undefined;
     if (!anchor || anchor.schema !== 2) return null;
     const date = wantedDate ?? dateInTimeZone(anchor.profile.timeZone);
-    const elapsed = daysBetween(anchor.date, date);
+    const pacing = anchor.pacing ?? "calendar";
+    const elapsed = pacing === "manual" ? 0 : daysBetween(anchor.date, date);
     if (elapsed < 0) return null;
     if (anchor.planId === null) {
       return {
@@ -431,7 +456,11 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
     if (!installed) return null;
     const plan = planById(anchor.planId);
     if (!plan) return null;
-    const selection = selectPlanDay(plan, anchor.progress satisfies TrackProgress[], date);
+    const selection = selectPlanDay(
+      plan,
+      anchor.progress satisfies TrackProgress[],
+      pacing === "manual" ? anchor.date : date,
+    );
 
     const selections = selection.entries.flatMap(({ entry, position, trackIndex }) => {
       const track = plan.tracks[trackIndex];
@@ -480,7 +509,16 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
         plan.kind === "finite" ? Math.min(anchor.dayPosition + elapsed, plan.totalDays - 1) : anchor.dayPosition + elapsed,
         selection.status,
         anchor.startedOn ?? anchor.date,
+        pacing,
       ),
+      checklist: plan.id === HORNER_PLAN.id
+        ? anchor.checklist ?? {
+          pacing,
+          set: anchor.dayPosition + elapsed + 1,
+          checked: [],
+          canAdvance: false,
+        }
+        : null,
       planRevision: anchor.planRevision,
     };
   } catch {
