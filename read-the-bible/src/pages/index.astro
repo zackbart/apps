@@ -998,6 +998,7 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     latestBootstrap = data;
     confirmedPayload = data;
     configureAnalytics(data.analytics, {
+      email: data.profile.email,
       translation: data.profile.translationPreference,
       font: data.profile.fontPreference,
       plan: data.plan?.id ?? null,

@@ -65,6 +65,9 @@ npm run deploy             # build + remote migrations + deploy
   (`src/analytics.ts`) and hands each client `analytics: { id, key,
   environment }` on `/api/bootstrap` and `/api/profile`. `id` is a SHA-256
   derivation of the reader id — never the cookie, which is the auth token.
+  Keep that opaque value as the PostHog distinct id. Both clients attach the
+  saved profile address as the `email` person property so people are readable
+  in PostHog; existing people receive it on their next app request.
   `POSTHOG_KEY` in `wrangler.jsonc` `vars` turns it on (empty = off;
   `.dev.vars` keeps local dev out). Explicit events only, no autocapture or
   replay: `src/client/analytics.ts` and `ios/ReadTheBible/Services/

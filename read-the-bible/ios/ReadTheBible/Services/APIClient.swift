@@ -41,7 +41,7 @@ final class APIClient {
         do {
             let value: Bootstrap = try await get("/api/bootstrap")
             OfflineStore.shared.save(value)
-            await Analytics.configure(value.analytics)
+            await Analytics.configure(value.analytics, email: value.profile.email)
             prefetchTomorrow(after: value)
             return value
         } catch {
@@ -96,7 +96,7 @@ final class APIClient {
 
     func profile() async throws -> Profile {
         let profile: Profile = try await get("/api/profile")
-        await Analytics.configure(profile.analytics)
+        await Analytics.configure(profile.analytics, email: profile.email)
         return profile
     }
 
