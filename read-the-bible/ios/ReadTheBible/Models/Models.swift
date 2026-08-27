@@ -56,6 +56,29 @@ struct PlanControls: Codable, Equatable {
     let shiftDays: Bool
     let startingPositions: Bool
     let restart: Bool
+    let checklist: Bool?
+}
+
+struct ChecklistReadingKey: Codable, Equatable {
+    let trackId: String
+    let position: Int
+    let bookCode: String
+    let chapter: Int
+}
+
+struct ChecklistState: Codable, Equatable {
+    let pacing: String
+    let set: Int
+    let checked: [ChecklistReadingKey]
+    let canAdvance: Bool
+}
+
+struct PendingChecklistCheck: Codable, Equatable {
+    let planId: String
+    let set: Int
+    let key: ChecklistReadingKey
+    let checked: Bool
+    let reference: String
 }
 
 struct PlanTrack: Codable, Equatable {
@@ -78,6 +101,7 @@ struct ActivePlan: Codable, Equatable {
     let method: [String]
     let attribution: String?
     let source: String?
+    let pacing: String?
     let status: String
     let startedOn: String
     let dayPosition: Int
@@ -169,6 +193,7 @@ struct ReadingsPayload: Codable, Equatable {
     let translation: Translation
     let readings: [Reading]
     let plan: ActivePlan?
+    let checklist: ChecklistState?
     let planRevision: Int
     let planStates: [CatalogPlan]?
     let history: [CatalogPlan]?
@@ -183,6 +208,7 @@ struct Bootstrap: Codable, Equatable {
     let translation: Translation
     let readings: [Reading]
     let plan: ActivePlan?
+    let checklist: ChecklistState?
     let planRevision: Int
     let planStates: [CatalogPlan]?
     let history: [CatalogPlan]?
@@ -193,7 +219,7 @@ struct Bootstrap: Codable, Equatable {
 
     var readingsPayload: ReadingsPayload {
         ReadingsPayload(date: date, dateLabel: dateLabel, rewindAvailable: rewindAvailable, translation: translation,
-                        readings: readings, plan: plan, planRevision: planRevision, planStates: planStates,
+                        readings: readings, plan: plan, checklist: checklist, planRevision: planRevision, planStates: planStates,
                         history: history, finale: finale, delivery: delivery)
     }
 }
@@ -239,6 +265,12 @@ struct APIMessage: Codable {
     let planRevision: Int?
 }
 
+struct ChecklistMutation: Codable {
+    let ok: Bool?
+    let checklist: ChecklistState
+    let planRevision: Int
+}
+
 /// The catalog as the server publishes it, carried on the device so a reader
 /// with no signal still gets a plan's whole story — its method, its lists, and
 /// the credit for it — rather than a name and a duration. Kept word for word
@@ -256,7 +288,7 @@ enum PlanCatalogFallback {
             attribution: "Professor Grant Horner",
             source: "https://sohmer.net/media/professor_grant_horners_bible_reading_system.pdf",
             totalDays: nil,
-            controls: .init(shiftDays: true, startingPositions: true, restart: false),
+            controls: .init(shiftDays: true, startingPositions: true, restart: false, checklist: true),
             tracks: [
                 .init(id: "gospels", name: "Gospels", summary: "Matthew, Mark, Luke, John", kind: "repeat", length: 89),
                 .init(id: "law", name: "The Law", summary: "Genesis through Deuteronomy", kind: "repeat", length: 187),
@@ -277,7 +309,7 @@ enum PlanCatalogFallback {
             blurb: "Read the whole Bible once in 365 days, from Genesis to Revelation.",
             method: ["Three or four whole chapters each day, in canonical order."],
             attribution: nil, source: nil, totalDays: 365,
-            controls: .init(shiftDays: true, startingPositions: false, restart: true),
+            controls: .init(shiftDays: true, startingPositions: false, restart: true, checklist: false),
             tracks: [.init(id: "canonical", name: "Bible", summary: "Genesis through Revelation", kind: "finite", length: 365)],
             state: "new", day: nil, completedOn: nil),
         .init(
@@ -292,7 +324,7 @@ enum PlanCatalogFallback {
             attribution: "Blue Letter Bible",
             source: "https://www.blueletterbible.org/assets-v3/pdf/dbrp/1Yr_ChronologicalPlan.pdf",
             totalDays: 365,
-            controls: .init(shiftDays: true, startingPositions: false, restart: true),
+            controls: .init(shiftDays: true, startingPositions: false, restart: true, checklist: false),
             tracks: [.init(id: "chronological", name: "Bible", summary: "The whole Bible in a chronological arrangement", kind: "finite", length: 365)],
             state: "new", day: nil, completedOn: nil),
         .init(
@@ -307,7 +339,7 @@ enum PlanCatalogFallback {
             attribution: "Christian Standard Bible",
             source: "https://csbible.com/wp-content/uploads/2018/01/CSB90-DayReadingPlan.pdf",
             totalDays: 88,
-            controls: .init(shiftDays: true, startingPositions: false, restart: true),
+            controls: .init(shiftDays: true, startingPositions: false, restart: true, checklist: false),
             tracks: [.init(id: "canonical", name: "Bible", summary: "Genesis through Revelation", kind: "finite", length: 88)],
             state: "new", day: nil, completedOn: nil),
         .init(
@@ -322,7 +354,7 @@ enum PlanCatalogFallback {
             attribution: "Wayne Cordeiro",
             source: "https://www.bible.com/reading-plans/3-life-journal-reading-plan",
             totalDays: 365,
-            controls: .init(shiftDays: true, startingPositions: false, restart: true),
+            controls: .init(shiftDays: true, startingPositions: false, restart: true, checklist: false),
             tracks: [.init(id: "life-journal", name: "Life Journal", summary: "A daily Old and New Testament journal rhythm", kind: "finite", length: 365)],
             state: "new", day: nil, completedOn: nil),
     ]

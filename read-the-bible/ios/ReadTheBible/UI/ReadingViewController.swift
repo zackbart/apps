@@ -44,10 +44,20 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private var ledgerFillWidth: NSLayoutConstraint!
     private let reference = UILabel.label("Today’s reading", font: Theme.ui(22, weight: .semibold), lines: 1)
     private let listen = TouchTargetButton()
+    private let checklistButton = TouchTargetButton()
     private let scripture = UILabel.label(font: Theme.reading(), lines: 0)
     private let colophon = UILabel.label(font: Theme.ui(11), color: Theme.faint, lines: 0)
     private let finishButton = ActionButton("Finish this plan")
     private let readingContent = UIStackView.vertical(spacing: 0)
+    private let checklistContent = UIStackView.vertical(spacing: 0)
+    private let checklistKicker = UILabel.label("SET 1", font: Theme.ui(11), color: Theme.muted)
+    private let checklistTitle = UILabel.label("Your next ten", font: Theme.reading(), lines: 1)
+    private let checklistRead = TouchTargetButton()
+    private let checklistProgress = UILabel.label("0 of 10 read", font: Theme.ui(13), color: Theme.muted)
+    private let checklistRows = UIStackView.vertical(spacing: 0)
+    private let checklistMessage = UILabel.label(font: Theme.ui(13), color: Theme.muted, lines: 0)
+    private let checklistNext = ActionButton("Finish all ten to continue")
+    private let checklistLeave = UIButton(type: .system)
     private let audioPlayerView = AudioPlayerView()
     private var readingHeaderViews: [UIView] = []
     private var columnTopConstraint: NSLayoutConstraint!
@@ -81,6 +91,8 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
     private var planFraction: CGFloat = 0
     private var loadTask: Task<Void, Never>?
     private var finishRequestID: String?
+    private var checklistAdvanceRequestID: String?
+    private var checklistDetail = false
     private var lastScrollY: CGFloat = 0
     /// What the scroll asks of each end of the screen. `dockRetracted` is what
     /// the scroll asked for, before the end-of-page reveal has its say;
@@ -175,7 +187,10 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         column.setCustomSpacing(22, after: column.arrangedSubviews.last!)
 
         configureListen()
-        let listenRow = UIStackView.horizontal([reference, UIView(), listen], spacing: 14)
+        configureChecklistButton()
+        let modes = UIStackView.horizontal([listen, checklistButton], spacing: 7)
+        modes.alignment = .center
+        let listenRow = UIStackView.horizontal([reference, UIView(), modes], spacing: 14)
         listenRow.alignment = .center
         listen.setContentCompressionResistancePriority(.required, for: .horizontal)
         readingContent.addArrangedSubview(listenRow)
@@ -191,6 +206,9 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         readingContent.addArrangedSubview(finishButton)
         column.addArrangedSubview(readingContent)
 
+        configureChecklist()
+        column.addArrangedSubview(checklistContent)
+
         audioPlayerView.isHidden = true
         column.addArrangedSubview(audioPlayerView)
         // Active only while listening: kept on while the player is hidden, this
@@ -203,6 +221,10 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             constant: -22
         )
         audioPlayerView.onClose = { [weak self] in self?.closeAudio() }
+        audioPlayerView.onChecklist = { [weak self] in
+            self?.exitAudio(animated: false)
+            self?.showChecklist()
+        }
         audioPlayerView.onChooseChapter = { [weak self] in self?.openAudioChapterList() }
         emptyState.alignment = .fill
         emptyState.isHidden = true
@@ -278,6 +300,64 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         listen.addTarget(self, action: #selector(playAudio), for: .touchUpInside)
     }
 
+    private func configureChecklistButton() {
+        var configuration = UIButton.Configuration.plain()
+        configuration.titleFont(Theme.ui(12))
+        configuration.title = "Checklist"
+        configuration.image = UIImage(systemName: "checklist")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .regular)
+        configuration.imagePadding = 6
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
+        configuration.baseForegroundColor = Theme.ink
+        configuration.background.strokeColor = Theme.rule
+        configuration.background.strokeWidth = 1
+        configuration.background.cornerRadius = 17
+        checklistButton.configuration = configuration
+        checklistButton.accessibilityLabel = "Use the checklist"
+        checklistButton.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        checklistButton.isHidden = true
+        checklistButton.addTarget(self, action: #selector(openChecklist), for: .touchUpInside)
+    }
+
+    private func configureChecklist() {
+        checklistContent.isHidden = true
+        checklistKicker.letterSpacing(0.13)
+        checklistTitle.adjustsFontSizeToFitWidth = true
+        checklistTitle.minimumScaleFactor = 0.75
+        checklistTitle.font = Theme.reading().withSize(35)
+        var readConfiguration = UIButton.Configuration.plain()
+        readConfiguration.titleFont(Theme.ui(12))
+        readConfiguration.title = "Read"
+        readConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 13, bottom: 0, trailing: 13)
+        readConfiguration.baseForegroundColor = Theme.ink
+        readConfiguration.background.strokeColor = Theme.rule
+        readConfiguration.background.strokeWidth = 1
+        readConfiguration.background.cornerRadius = 17
+        checklistRead.configuration = readConfiguration
+        checklistRead.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        checklistRead.addTarget(self, action: #selector(readChecklist), for: .touchUpInside)
+        let heading = UIStackView.horizontal([UIStackView.vertical([checklistKicker, checklistTitle], spacing: 5), UIView(), checklistRead], spacing: 18)
+        heading.alignment = .center
+        checklistContent.addArrangedSubview(heading)
+        checklistContent.setCustomSpacing(10, after: heading)
+        checklistContent.addArrangedSubview(checklistProgress)
+        checklistContent.setCustomSpacing(25, after: checklistProgress)
+        checklistRows.addArrangedSubview(HairlineView())
+        checklistContent.addArrangedSubview(checklistRows)
+        checklistContent.setCustomSpacing(16, after: checklistRows)
+        checklistContent.addArrangedSubview(checklistMessage)
+        checklistContent.setCustomSpacing(8, after: checklistMessage)
+        checklistNext.isEnabled = false
+        checklistNext.addTarget(self, action: #selector(advanceChecklist), for: .touchUpInside)
+        checklistContent.addArrangedSubview(checklistNext)
+        checklistLeave.setTitle("Return to daily readings", for: .normal)
+        checklistLeave.setTitleColor(Theme.muted, for: .normal)
+        checklistLeave.titleLabel?.font = Theme.ui(14)
+        checklistLeave.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        checklistLeave.addTarget(self, action: #selector(leaveChecklist), for: .touchUpInside)
+        checklistContent.addArrangedSubview(checklistLeave)
+    }
+
     private func configureDock() {
         dock.backgroundColor = Theme.paper
         dock.layer.cornerRadius = 26
@@ -346,6 +426,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         if reset {
             renderedBootstrap = nil
             renderedDate = nil
+            checklistDetail = false
         }
         if renderedBootstrap == nil {
             reference.setText("Today’s reading")
@@ -392,6 +473,21 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         profile = bootstrap.profile
         UserDefaults.standard.set(bootstrap.profile.fontPreference.rawValue, forKey: "readingFont")
         render(bootstrap.readingsPayload)
+        if bootstrap.plan?.pacing == "manual" {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    if let state = try await ChecklistSyncStore.shared.flush() {
+                        self.replaceChecklist(state)
+                        if let current = self.payload { self.cacheChecklistPayload(current) }
+                        self.renderChecklist()
+                    }
+                } catch {
+                    // Desired-state writes remain queued for the next launch,
+                    // reconnect, tap, or explicit attempt to advance.
+                }
+            }
+        }
         if !openedReported {
             openedReported = true
             Analytics.track("reading_opened", [
@@ -432,9 +528,11 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         renderedDate = payload.date
         self.payload = payload
         chapterIndex = min(max(0, chapterIndex), max(0, payload.readings.count - 1))
+        let manual = payload.plan?.pacing == "manual"
         dateLabel.setText(payload.dateLabel.uppercased())
-        let canPlace = payload.plan != nil && (payload.plan?.controls?.shiftDays ?? true)
+        let canPlace = !manual && payload.plan != nil && (payload.plan?.controls?.shiftDays ?? true)
         placeControl.isEnabled = canPlace
+        placeControl.isHidden = manual
         dateChevron.isHidden = !canPlace
         placeControl.accessibilityLabel = canPlace ? "Today, \(payload.dateLabel). Change the day." : "Today, \(payload.dateLabel)"
         let wasFraction = planFraction
@@ -445,6 +543,8 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             planName.setText("Reading plan")
             planFraction = 0
         }
+        checklistButton.setHidden(!(payload.plan?.controls?.checklist ?? false))
+        audioPlayerView.showsChecklist = manual
         // A day gained is a day the ledger walks, not one it jumps.
         updateLedger(animated: wasFraction != planFraction && wasFraction > 0)
         if payload.readings.isEmpty {
@@ -454,8 +554,13 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             return
         }
         emptyState.isHidden = true
+        if manual && !checklistDetail && !audioMode {
+            showChecklist(reset: dayChanged)
+            return
+        }
+        checklistContent.isHidden = true
         readingContent.isHidden = audioMode
-        setDockAvailable(true)
+        setDockAvailable(!audioMode)
         updateDockWidth()
         renderChapter()
         guard !audioMode else { return }
@@ -511,6 +616,117 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         finishButton.setHidden(!(payload.plan?.isFinalDay == true && chapterIndex == payload.readings.count - 1))
     }
 
+    private func checklistKey(_ reading: Reading) -> ChecklistReadingKey? {
+        guard let trackID = reading.trackId, let position = reading.position else { return nil }
+        return ChecklistReadingKey(trackId: trackID, position: position, bookCode: reading.bookCode, chapter: reading.chapter)
+    }
+
+    private func projectedChecklist() -> ChecklistState? {
+        guard let payload, let plan = payload.plan, let state = payload.checklist else { return nil }
+        return ChecklistSyncStore.shared.projected(state, planID: plan.id)
+    }
+
+    private func replaceChecklist(_ state: ChecklistState) {
+        guard let old = payload else { return }
+        payload = ReadingsPayload(
+            date: old.date, dateLabel: old.dateLabel, rewindAvailable: old.rewindAvailable,
+            translation: old.translation, readings: old.readings, plan: old.plan, checklist: state,
+            planRevision: old.planRevision, planStates: old.planStates, history: old.history,
+            finale: old.finale, delivery: old.delivery
+        )
+    }
+
+    private func cacheChecklistPayload(_ next: ReadingsPayload) {
+        payload = next
+        if let profile { OfflineStore.shared.save(OfflineStore.shared.makeBootstrap(next, profile: profile)) }
+    }
+
+    private func showChecklist(reset: Bool = true) {
+        guard payload?.plan?.pacing == "manual" else { return }
+        checklistDetail = false
+        readingContent.isHidden = true
+        audioPlayerView.isHidden = true
+        emptyState.isHidden = true
+        checklistContent.isHidden = false
+        setDockAvailable(false)
+        renderChecklist()
+        if reset { resetScroll() }
+        revealChrome()
+    }
+
+    private func renderChecklist(focusIndex: Int? = nil) {
+        guard let payload, let plan = payload.plan, let state = projectedChecklist() else { return }
+        let checked = Set(state.checked.map { "\($0.trackId)|\($0.position)|\($0.bookCode)|\($0.chapter)" })
+        var focusTarget: UIButton?
+        checklistKicker.setText("SET \(state.set)")
+        checklistProgress.setText("\(checked.count) of \(payload.readings.count) read")
+        checklistRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        checklistRows.addArrangedSubview(HairlineView())
+        for (index, reading) in payload.readings.enumerated() {
+            guard let key = checklistKey(reading) else { continue }
+            let identity = "\(key.trackId)|\(key.position)|\(key.bookCode)|\(key.chapter)"
+            let row = ChecklistRow(reading: reading, checked: checked.contains(identity))
+            row.onCheck = { [weak self] in self?.toggleChecklist(index) }
+            row.onRead = { [weak self] in self?.openChecklistReading(index) }
+            if focusIndex == index { focusTarget = row.checkButton }
+            checklistRows.addArrangedSubview(row)
+            checklistRows.addArrangedSubview(HairlineView(color: index + 1 == payload.readings.count ? Theme.rule : Theme.hair))
+        }
+        let pending = ChecklistSyncStore.shared.hasPending(planID: plan.id, set: state.set)
+        checklistNext.isEnabled = state.canAdvance && !pending
+        checklistNext.setConfiguredTitle(
+            state.canAdvance
+                ? pending ? "Syncing your checks…" : "Start the next set"
+                : "Finish \(max(0, payload.readings.count - checked.count)) more to continue"
+        )
+        checklistMessage.setText(pending ? "Saved on this device. Your checks will sync when you’re online." : "")
+        if UIAccessibility.isVoiceOverRunning, let focusTarget {
+            UIAccessibility.post(notification: .layoutChanged, argument: focusTarget)
+        }
+    }
+
+    private func toggleChecklist(_ index: Int) {
+        guard let payload, let plan = payload.plan, let state = projectedChecklist(),
+              let reading = payload.readings[safe: index], let key = checklistKey(reading) else { return }
+        let checked = !state.checked.contains(key)
+        var next = state.checked.filter { $0 != key }
+        if checked { next.append(key) }
+        let projected = ChecklistState(
+            pacing: state.pacing, set: state.set, checked: next,
+            canAdvance: next.count == payload.readings.count
+        )
+        replaceChecklist(projected)
+        ChecklistSyncStore.shared.enqueue(PendingChecklistCheck(
+            planId: plan.id, set: state.set, key: key, checked: checked, reference: reading.reference
+        ))
+        Analytics.track("chapter_checked", ["plan": plan.id, "checked": checked, "reference": reading.reference])
+        renderChecklist(focusIndex: index)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                if let authoritative = try await ChecklistSyncStore.shared.flush() {
+                    self.replaceChecklist(authoritative)
+                    if let current = self.payload { self.cacheChecklistPayload(current) }
+                }
+                self.renderChecklist(focusIndex: index)
+            } catch {
+                if case APIError.conflict = error {
+                    self.reload()
+                } else {
+                    self.checklistMessage.setText("Saved on this device. Your checks will sync when you’re online.")
+                }
+            }
+        }
+    }
+
+    private func openChecklistReading(_ index: Int) {
+        checklistDetail = true
+        checklistContent.isHidden = true
+        readingContent.isHidden = false
+        setDockAvailable(true)
+        showChapter(index)
+    }
+
     private func showChapter(_ index: Int) {
         if index != chapterIndex, let payload {
             Analytics.track("chapter_turned", [
@@ -546,6 +762,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
 
     private func renderEmpty(_ payload: ReadingsPayload) {
         readingContent.isHidden = true
+        checklistContent.isHidden = true
         audioPlayerView.isHidden = true
         emptyState.isHidden = false
         emptyState.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -683,9 +900,98 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         showChapter(chapterIndex + 1)
     }
 
+    @objc private func openChecklist() {
+        guard let payload, let plan = payload.plan else { return }
+        if plan.pacing == "manual" {
+            showChecklist()
+            return
+        }
+        let sheet = ChecklistPacingSheet(
+            title: "Read at your own pace",
+            copy: "Your current ten will stay until you check every reading and start the next set.",
+            action: "Use the checklist",
+            cancel: "Not now",
+            onConflict: { [weak self] in self?.reload() }
+        ) { [weak self] in
+            guard let self else { return }
+            let next = try await APIClient.shared.saveChecklistPacing("manual", planID: plan.id, revision: payload.planRevision)
+            self.checklistDetail = false
+            self.cacheChecklistPayload(next)
+            self.render(next)
+        }
+        present(sheet, animated: false)
+    }
+
+    @objc private func readChecklist() {
+        guard let payload, let state = projectedChecklist() else { return }
+        let first = payload.readings.firstIndex { reading in
+            guard let key = checklistKey(reading) else { return false }
+            return !state.checked.contains(key)
+        } ?? 0
+        openChecklistReading(first)
+    }
+
+    @objc private func leaveChecklist() {
+        guard let payload, let plan = payload.plan else { return }
+        let sheet = ChecklistPacingSheet(
+            title: "Return to daily readings",
+            copy: "This set stays as today’s reading. Tomorrow moves with the calendar again.",
+            action: "Return to daily readings",
+            cancel: "Keep my checklist",
+            onConflict: { [weak self] in self?.reload() }
+        ) { [weak self] in
+            guard let self else { return }
+            let next = try await APIClient.shared.saveChecklistPacing("calendar", planID: plan.id, revision: payload.planRevision)
+            self.checklistDetail = false
+            self.cacheChecklistPayload(next)
+            self.render(next)
+        }
+        present(sheet, animated: false)
+    }
+
+    @objc private func advanceChecklist() {
+        guard let payload, let plan = payload.plan, let state = projectedChecklist(), state.canAdvance else { return }
+        checklistNext.isEnabled = false
+        checklistNext.setConfiguredTitle("Starting the next set…")
+        let requestID = checklistAdvanceRequestID ?? UUID().uuidString.lowercased()
+        checklistAdvanceRequestID = requestID
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                if let authoritative = try await ChecklistSyncStore.shared.flush() {
+                    self.replaceChecklist(authoritative)
+                }
+                guard !ChecklistSyncStore.shared.hasPending(planID: plan.id, set: state.set) else {
+                    self.checklistMessage.setText("Connect to start the next set.")
+                    self.renderChecklist()
+                    return
+                }
+                let next = try await APIClient.shared.advanceChecklist(
+                    planID: plan.id, revision: payload.planRevision, requestID: requestID
+                )
+                self.checklistAdvanceRequestID = nil
+                self.checklistDetail = false
+                self.cacheChecklistPayload(next)
+                self.render(next)
+                self.showChecklist()
+            } catch {
+                self.checklistMessage.setText(error.localizedDescription)
+                if case APIError.conflict = error {
+                    self.checklistAdvanceRequestID = nil
+                    self.reload()
+                } else {
+                    self.renderChecklist()
+                }
+            }
+        }
+    }
+
     @objc private func openChapterList() {
-        guard let readings = payload?.readings else { return }
-        let sheet = ChoiceSheetViewController(title: "Today’s reading", choices: readings.enumerated().map { (String($0.offset), "\($0.offset + 1).  \($0.element.reference)  ·  \($0.element.trackName ?? $0.element.listName)") }, selected: String(chapterIndex)) { [weak self] value in
+        guard let payload else { return }
+        let title = payload.plan?.pacing == "manual"
+            ? "Set \(payload.checklist?.set ?? payload.plan?.day ?? 1)"
+            : "Today’s reading"
+        let sheet = ChoiceSheetViewController(title: title, choices: payload.readings.enumerated().map { (String($0.offset), "\($0.offset + 1).  \($0.element.reference)  ·  \($0.element.trackName ?? $0.element.listName)") }, selected: String(chapterIndex)) { [weak self] value in
             self?.showChapter(Int(value) ?? 0)
             self?.paintChrome()
         }
@@ -757,6 +1063,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
             audioGhost = ghost
         }
         readingContent.isHidden = true
+        checklistContent.isHidden = true
         readingHeaderViews.forEach { $0.isHidden = true }
         readingContent.alpha = 1
         readingHeaderViews.forEach { $0.alpha = 1 }
@@ -821,6 +1128,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         columnTopConstraint.constant = Self.columnTop
         columnBottomConstraint.constant = -Self.columnBottom
         readingContent.isHidden = false
+        checklistContent.isHidden = true
         readingHeaderViews.forEach { $0.isHidden = false }
         view.layoutIfNeeded()
         setDockAvailable(!(payload?.readings.isEmpty ?? true))
@@ -1035,6 +1343,109 @@ private final class TouchTargetControl: UIControl {
         let dy = min(0, bounds.height - minimumTouchSize.height) / 2
         return bounds.insetBy(dx: dx, dy: dy).contains(point)
     }
+}
+
+private final class ChecklistRow: UIView {
+    var onCheck: (() -> Void)?
+    var onRead: (() -> Void)?
+    let checkButton = UIButton(type: .system)
+
+    init(reading: Reading, checked: Bool) {
+        super.init(frame: .zero)
+        checkButton.setImage(UIImage(systemName: checked ? "checkmark.circle.fill" : "circle"), for: .normal)
+        checkButton.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 22, weight: .regular), forImageIn: .normal)
+        checkButton.tintColor = checked ? Theme.ink : Theme.muted
+        checkButton.accessibilityLabel = "\(checked ? "Mark unread" : "Mark read"): \(reading.reference)"
+        checkButton.accessibilityValue = checked ? "Read" : "Unread"
+        checkButton.addAction(UIAction { [weak self] _ in self?.onCheck?() }, for: .touchUpInside)
+        checkButton.widthAnchor.constraint(equalToConstant: 52).isActive = true
+
+        let read = UIButton(type: .system)
+        var configuration = UIButton.Configuration.plain()
+        configuration.titleAlignment = .leading
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 12)
+        var titleAttributes = AttributeContainer()
+        titleAttributes.font = Theme.ui(16, weight: .medium)
+        titleAttributes.foregroundColor = checked ? Theme.muted : Theme.ink
+        if checked { titleAttributes.strikethroughStyle = .single }
+        configuration.attributedTitle = AttributedString(reading.reference, attributes: titleAttributes)
+        var subtitleAttributes = AttributeContainer()
+        subtitleAttributes.font = Theme.ui(12)
+        subtitleAttributes.foregroundColor = Theme.muted
+        configuration.attributedSubtitle = AttributedString(reading.trackName ?? reading.listName, attributes: subtitleAttributes)
+        read.configuration = configuration
+        read.contentHorizontalAlignment = .leading
+        read.accessibilityLabel = "Read \(reading.reference)"
+        read.addAction(UIAction { [weak self] _ in self?.onRead?() }, for: .touchUpInside)
+
+        let divider = UIView()
+        divider.backgroundColor = Theme.hair
+        divider.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+        let row = UIStackView.horizontal([checkButton, divider, read], spacing: 0)
+        row.alignment = .fill
+        addSubview(row)
+        row.pin(to: self)
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 66).isActive = true
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
+private final class ChecklistPacingSheet: SheetViewController {
+    private let actionButton: ActionButton
+    private let message = UILabel.label(font: Theme.ui(13), color: Theme.muted, lines: 0)
+    private let onConflict: @MainActor () -> Void
+    private let operation: @MainActor () async throws -> Void
+
+    init(
+        title: String,
+        copy: String,
+        action: String,
+        cancel: String,
+        onConflict: @escaping @MainActor () -> Void,
+        operation: @escaping @MainActor () async throws -> Void
+    ) {
+        self.actionButton = ActionButton(action)
+        self.onConflict = onConflict
+        self.operation = operation
+        super.init(title: title)
+        let explanation = UILabel.label(copy, font: Theme.ui(15), color: Theme.muted, lines: 0)
+        contentStack.addArrangedSubview(explanation)
+        footer.addArrangedSubview(message)
+        footer.addArrangedSubview(actionButton)
+        let cancelButton = UIButton(type: .system)
+        cancelButton.setTitle(cancel, for: .normal)
+        cancelButton.setTitleColor(Theme.muted, for: .normal)
+        cancelButton.titleLabel?.font = Theme.ui(14)
+        cancelButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        cancelButton.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
+        footer.addArrangedSubview(cancelButton)
+        actionButton.addAction(UIAction { [weak self] _ in self?.commit() }, for: .touchUpInside)
+    }
+
+    private func commit() {
+        actionButton.isEnabled = false
+        actionButton.setConfiguredTitle("Saving…")
+        message.setText("")
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await operation()
+                close()
+            } catch {
+                if case APIError.conflict = error {
+                    close()
+                    onConflict()
+                    return
+                }
+                message.setText(error.localizedDescription)
+                actionButton.isEnabled = true
+                actionButton.setConfiguredTitle("Try again")
+            }
+        }
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
 private extension Collection {

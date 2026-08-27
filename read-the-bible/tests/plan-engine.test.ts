@@ -111,7 +111,9 @@ describe("published Horner catalog", () => {
   });
 
   it("publishes explicit, deeply frozen controls without changing schedule fingerprints", () => {
-    expect(HORNER_PLAN.controls).toEqual({ shiftDays: true, startingPositions: true, restart: false });
+    expect(HORNER_PLAN.controls).toEqual({
+      shiftDays: true, startingPositions: true, restart: false, checklist: true,
+    });
     expect(BIBLE_IN_A_YEAR_PLAN.controls).toEqual({ shiftDays: true, startingPositions: false, restart: true });
     expect(Object.isFrozen(HORNER_PLAN.controls)).toBe(true);
     expect(Object.isFrozen(BIBLE_IN_A_YEAR_PLAN.controls)).toBe(true);

@@ -144,6 +144,22 @@ sheet. The reading face is the one thing that sits across the line — it is
 chosen under Aa because that is where someone is when they want it, but it is
 stored on the profile because it also sets the email.
 
+## Daily and checklist pacing
+
+Grant Horner readers can take the same ten chapters in two ways. Daily pacing
+lets the calendar turn the lists. Checklist pacing pins one set until all ten
+chapters are checked and the reader explicitly starts the next one. It is a
+reading view beside Read and Listen, not a preference-page setting, because
+the choice is made where it is felt; the saved pace still follows the profile
+so the chosen view opens by default on every device.
+
+The checklist has no date. Its identity is `Set n`, its primary progress is
+`n of 10 read`, and the reference and check are separate targets: the check
+records completion while the reference opens Scripture. Returning to daily
+pacing is confirmed because it restarts the calendar clock tomorrow. Pending
+checks are desired-state writes and may be replayed safely after an offline
+session.
+
 ## Surfaces and colour
 
 There is no palette — there is ink on a surface and a ladder between them.

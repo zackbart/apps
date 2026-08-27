@@ -81,6 +81,16 @@ type PlanProgressRow = {
   completed_count: number;
 };
 
+type PlanPacing = "calendar" | "manual";
+
+type PlanCheckRow = {
+  set_position: number;
+  track_id: string;
+  position: number;
+  book_code: string;
+  chapter: number;
+};
+
 type ReaderPlanRow = {
   plan_id: string;
   status: "active" | "paused" | "finished";
@@ -88,12 +98,14 @@ type ReaderPlanRow = {
   day_position: number;
   anchor_date: string | null;
   completed_on: string | null;
+  pacing: PlanPacing;
 };
 
 type ActivePlanState = {
   plan: ReadingPlan;
   row: ReaderPlanRow;
   progress: PlanProgressRow[];
+  checks: PlanCheckRow[];
 };
 
 type VerseRow = {
@@ -403,7 +415,7 @@ const READER_SQL = `SELECT id, email, emails_enabled, font_preference, translati
                            (SELECT COUNT(*) FROM kindle_addresses ka WHERE ka.reader_id = readers.id) AS kindle_address_count,
                            (SELECT COUNT(*) FROM push_subscriptions ps WHERE ps.reader_id = readers.id) AS push_subscription_count
                     FROM readers WHERE id = ?`;
-const PLAN_ROWS_SQL = `SELECT plan_id, status, started_on, day_position, anchor_date, completed_on
+const PLAN_ROWS_SQL = `SELECT plan_id, status, started_on, day_position, anchor_date, completed_on, pacing
                        FROM reader_plans
                        WHERE reader_id = ?
                        ORDER BY plan_id`;
@@ -414,6 +426,16 @@ const ACTIVE_PROGRESS_SQL = `SELECT track_id, position, anchor_date, completed_c
                              ORDER BY track_id`;
 const LEGACY_PROGRESS_SQL = `SELECT list_id, position, anchor_date, completed_count
                              FROM progress WHERE reader_id = ? ORDER BY list_id`;
+const ACTIVE_CHECKS_SQL = `SELECT set_position, track_id, position, book_code, chapter
+                           FROM reader_plan_checks
+                           WHERE reader_id = ?
+                             AND plan_id = (SELECT active_plan_id FROM readers WHERE id = ?)
+                             AND set_position = (
+                               SELECT day_position FROM reader_plans
+                               WHERE reader_id = ?
+                                 AND plan_id = (SELECT active_plan_id FROM readers WHERE id = ?)
+                             )
+                           ORDER BY track_id, position, book_code, chapter`;
 
 type ReaderState = {
   profile: ReaderProfile;
@@ -427,20 +449,23 @@ type RawReaderState = {
   planRows: ReaderPlanRow[];
   progress: PlanProgressRow[];
   legacy: ProgressRow[];
+  checks: PlanCheckRow[];
 };
 
 const loadRawReaderState = async (db: D1Executor, id: string): Promise<RawReaderState> => {
-  const [profileResult, plansResult, progressResult, legacyResult] = await db.batch([
+  const [profileResult, plansResult, progressResult, legacyResult, checksResult] = await db.batch([
     db.prepare(READER_SQL).bind(id),
     db.prepare(PLAN_ROWS_SQL).bind(id),
     db.prepare(ACTIVE_PROGRESS_SQL).bind(id, id),
     db.prepare(LEGACY_PROGRESS_SQL).bind(id),
+    db.prepare(ACTIVE_CHECKS_SQL).bind(id, id, id, id),
   ]);
   return {
     profile: (profileResult.results[0] as ReaderProfile | undefined) ?? null,
     planRows: plansResult.results as ReaderPlanRow[],
     progress: progressResult.results as PlanProgressRow[],
     legacy: legacyResult.results as ProgressRow[],
+    checks: checksResult.results as PlanCheckRow[],
   };
 };
 
@@ -466,6 +491,7 @@ const validateCatalogPlanRows = (planRows: readonly ReaderPlanRow[], today: stri
     const plan = planById(row.plan_id);
     if (!plan) continue;
     const validStatus = row.status === "active" || row.status === "paused" || row.status === "finished";
+    const validPacing = row.pacing === "calendar" || row.pacing === "manual";
     const validDay = Number.isInteger(row.day_position)
       && row.day_position >= 0
       && (plan.kind === "repeat" || row.day_position < plan.totalDays);
@@ -480,7 +506,7 @@ const validateCatalogPlanRows = (planRows: readonly ReaderPlanRow[], today: stri
         && row.completed_on !== null
         && validAnchorDate(row.completed_on, today)
       : row.completed_on === null;
-    if (!validStatus || !validDay || !validStartedOn || !validDormantAnchor || !validCompletion) {
+    if (!validStatus || !validPacing || !validDay || !validStartedOn || !validDormantAnchor || !validCompletion) {
       throw new PlanStateError(
         "malformed_progress",
         "A saved reading plan contains invalid catalog state.",
@@ -774,18 +800,28 @@ async function readerState(db: D1Executor, id: string): Promise<ReaderState> {
   if (!plan || !row) {
     throw new PlanStateError("inconsistent_plan_state", "The active reading plan could not be loaded after repair.");
   }
-  return { profile: raw.profile, active: { plan, row, progress: raw.progress }, planRows: raw.planRows, today };
+  return {
+    profile: raw.profile,
+    active: { plan, row, progress: raw.progress, checks: raw.checks },
+    planRows: raw.planRows,
+    today,
+  };
 }
+
+const elapsedTrackDays = (active: ActivePlanState, row: PlanProgressRow, today: string): number =>
+  active.row.pacing === "manual" ? 0 : calendarDaysBetween(row.anchor_date ?? today, today);
+
+const selectionProgress = (active: ActivePlanState, today: string) => active.progress.map((row) => ({
+  trackId: row.track_id,
+  position: row.position,
+  anchorDate: active.row.pacing === "manual" ? today : row.anchor_date ?? today,
+}));
 
 const selectionsFromProgress = (
   active: ActivePlanState,
   today: string,
 ): Omit<Reading, "verses" | "audio">[] => {
-  const selection = selectPlanDay(active.plan, active.progress.map((row) => ({
-    trackId: row.track_id,
-    position: row.position,
-    anchorDate: row.anchor_date ?? today,
-  })), today);
+  const selection = selectPlanDay(active.plan, selectionProgress(active, today), today);
   return selection.entries.flatMap(({ entry, position, trackIndex }) => {
     const track = active.plan.tracks[trackIndex];
     const listId = track.legacyListId ?? trackIndex + 1;
@@ -804,8 +840,51 @@ const selectionsFromProgress = (
   });
 };
 
+type ChecklistReadingKey = {
+  trackId: string;
+  position: number;
+  bookCode: string;
+  chapter: number;
+};
+
+const checklistReadingKey = (
+  reading: Pick<Reading, "trackId" | "position" | "bookCode" | "chapter">,
+): ChecklistReadingKey => ({
+  trackId: reading.trackId,
+  position: reading.position,
+  bookCode: reading.bookCode,
+  chapter: reading.chapter,
+});
+
+const sameChecklistReading = (check: PlanCheckRow, reading: ChecklistReadingKey): boolean =>
+  check.track_id === reading.trackId
+  && check.position === reading.position
+  && check.book_code === reading.bookCode
+  && check.chapter === reading.chapter;
+
+const checklistStatePayload = (
+  active: ActivePlanState,
+  today: string,
+  selections = selectionsFromProgress(active, today),
+): Record<string, unknown> => {
+  const manual = active.row.pacing === "manual";
+  const checked = manual
+    ? selections.filter((reading) => active.checks.some((check) =>
+      sameChecklistReading(check, checklistReadingKey(reading))))
+      .map(checklistReadingKey)
+    : [];
+  return {
+    pacing: active.row.pacing,
+    set: planDayPosition(active, today) + 1,
+    checked,
+    canAdvance: manual && selections.length > 0 && checked.length === selections.length,
+  };
+};
+
 const planDayPosition = (active: ActivePlanState, today: string): number =>
-  active.row.day_position + calendarDaysBetween(active.row.anchor_date ?? today, today);
+  active.row.pacing === "manual"
+    ? active.row.day_position
+    : active.row.day_position + calendarDaysBetween(active.row.anchor_date ?? today, today);
 
 const originPosition = (track: PlanTrack, materializedPosition: number, elapsedDays: number): number =>
   track.kind === "repeat"
@@ -818,15 +897,11 @@ const originPosition = (track: PlanTrack, materializedPosition: number, elapsedD
 // exactly where it is. Keeping this materialization in one place prevents the
 // two replacement mutations from disagreeing about dormant state.
 const outgoingPlanState = (active: ActivePlanState, today: string) => {
-  const selection = selectPlanDay(active.plan, active.progress.map((row) => ({
-    trackId: row.track_id,
-    position: row.position,
-    anchorDate: row.anchor_date ?? today,
-  })), today);
+  const selection = selectPlanDay(active.plan, selectionProgress(active, today), today);
   const progressByTrack = new Map(active.progress.map((row) => [row.track_id, row]));
   const tracks = active.plan.tracks.map((track) => {
     const row = progressByTrack.get(track.id)!;
-    const selected = selectTrackEntry(track, row.position, calendarDaysBetween(row.anchor_date ?? today, today));
+    const selected = selectTrackEntry(track, row.position, elapsedTrackDays(active, row, today));
     return {
       track,
       position: selected.status === "active" ? selected.position : track.entries.length - 1,
@@ -845,11 +920,7 @@ const outgoingPlanState = (active: ActivePlanState, today: string) => {
 };
 
 const activePlanPayload = (active: ActivePlanState, today: string): Record<string, unknown> => {
-  const selection = selectPlanDay(active.plan, active.progress.map((row) => ({
-    trackId: row.track_id,
-    position: row.position,
-    anchorDate: row.anchor_date ?? today,
-  })), today);
+  const selection = selectPlanDay(active.plan, selectionProgress(active, today), today);
   const dayPosition = planDayPosition(active, today);
   return {
     id: active.plan.id,
@@ -863,12 +934,18 @@ const activePlanPayload = (active: ActivePlanState, today: string): Record<strin
     method: active.plan.method,
     attribution: active.plan.attribution,
     source: active.plan.source ?? null,
+    pacing: active.row.pacing,
     status: selection.status,
     startedOn: active.row.started_on,
     dayPosition,
     day: dayPosition + 1,
     totalDays: active.plan.kind === "finite" ? active.plan.totalDays : null,
-    controls: active.plan.controls,
+    controls: {
+      ...active.plan.controls,
+      shiftDays: active.row.pacing === "calendar" && active.plan.controls.shiftDays,
+      startingPositions: active.row.pacing === "calendar" && active.plan.controls.startingPositions,
+      checklist: active.plan.id === HORNER_PLAN.id,
+    },
     isFinalDay: active.plan.kind === "finite"
       && selection.status === "active"
       && dayPosition === active.plan.totalDays - 1,
@@ -973,11 +1050,7 @@ type DeliveryContext = {
 async function deliveryContext(db: D1Executor, id: string, today: string): Promise<DeliveryContext | null> {
   const state = await readerState(db, id);
   if (!state.active) return null;
-  const selection = selectPlanDay(state.active.plan, state.active.progress.map((row) => ({
-    trackId: row.track_id,
-    position: row.position,
-    anchorDate: row.anchor_date ?? today,
-  })), today);
+  const selection = selectPlanDay(state.active.plan, selectionProgress(state.active, today), today);
   if (selection.status === "complete") {
     await finishExhaustedPlan(db, state, today);
     return null;
@@ -1063,7 +1136,9 @@ async function getReadings(request: Request, env: RequestEnv): Promise<Response>
   // launch. Keep the window deliberately narrow so this cannot become an
   // arbitrary historical-reading endpoint or create unbounded device caches.
   const askedDate = new URL(request.url).searchParams.get("date");
-  const date = askedDate && [today, addCalendarDays(today, 1)].includes(askedDate)
+  const date = active?.row.pacing === "manual"
+    ? today
+    : askedDate && [today, addCalendarDays(today, 1)].includes(askedDate)
     ? askedDate
     : today;
   // The walkthrough shows a translation the moment it is tapped, so the reading
@@ -1075,16 +1150,18 @@ async function getReadings(request: Request, env: RequestEnv): Promise<Response>
     : profile?.translation_preference ?? DEFAULT_TRANSLATION;
   // Repairs anchor the reader on the actual current day, never the future day
   // merely being prefetched.
-  const readings = await attachVerses(env.DB, active ? selectionsFromProgress(active, date) : [], translation);
+  const selections = active ? selectionsFromProgress(active, date) : [];
+  const readings = await attachVerses(env.DB, selections, translation);
   const statePayload = stateHistoryPayload(state.planRows, active, today);
   const delivery = deliveryStatePayload(profile);
   return json({
     date,
     dateLabel: dateLabel(date),
-    rewindAvailable: active ? rewindAvailable(active.progress, date) : 0,
+    rewindAvailable: active?.row.pacing === "calendar" ? rewindAvailable(active.progress, date) : 0,
     translation: TRANSLATIONS[translation],
     readings,
     plan: active ? activePlanPayload(active, date) : null,
+    checklist: active ? checklistStatePayload(active, date, selections) : null,
     planRevision: profile.plan_revision,
     ...statePayload,
     delivery,
@@ -1190,20 +1267,20 @@ function profilePayload(
     }),
     history: statePayload.history,
     finale: statePayload.finale,
-    rewindAvailable: active ? rewindAvailable(active.progress, today) : 0,
+    rewindAvailable: active?.row.pacing === "calendar" ? rewindAvailable(active.progress, today) : 0,
     lists: active?.plan.tracks.map((track) => {
       const progress = progressByTrack.get(track.id)!;
       const selection = selectTrackEntry(
         track,
         progress.position,
-        calendarDaysBetween(progress.anchor_date ?? today, today),
+        elapsedTrackDays(active, progress, today),
       );
       return {
         id: track.legacyListId ?? track.id,
         trackId: track.id,
         name: track.name,
         position: selection.status === "active" ? selection.position : track.entries.length - 1,
-        options: active.plan.controls.startingPositions
+        options: active.row.pacing === "calendar" && active.plan.controls.startingPositions
           ? track.entries.map((entry, position) => ({
             position,
             reference: entry.label ?? entry.chapters
@@ -1263,10 +1340,11 @@ async function getBootstrap(request: Request, env: RequestEnv): Promise<Response
   return json({
     date: today,
     dateLabel: dateLabel(today),
-    rewindAvailable: active ? rewindAvailable(active.progress, today) : 0,
+    rewindAvailable: active?.row.pacing === "calendar" ? rewindAvailable(active.progress, today) : 0,
     translation: TRANSLATIONS[translation],
     readings,
     plan: active ? activePlanPayload(active, today) : null,
+    checklist: active ? checklistStatePayload(active, today, selections) : null,
     planRevision: profile.plan_revision,
     ...statePayload,
     delivery,
@@ -1384,6 +1462,342 @@ async function saveProfile(request: Request, env: RequestEnv): Promise<Response>
   });
 }
 
+const currentReadingsPayload = async (
+  db: D1Executor,
+  state: ReaderState,
+): Promise<Record<string, unknown>> => {
+  const { active, profile, today } = state;
+  const selections = active ? selectionsFromProgress(active, today) : [];
+  const translation = profile.translation_preference;
+  return {
+    date: today,
+    dateLabel: dateLabel(today),
+    rewindAvailable: active?.row.pacing === "calendar" ? rewindAvailable(active.progress, today) : 0,
+    translation: TRANSLATIONS[translation],
+    readings: await attachVerses(db, selections, translation),
+    plan: active ? activePlanPayload(active, today) : null,
+    checklist: active ? checklistStatePayload(active, today, selections) : null,
+    planRevision: profile.plan_revision,
+  };
+};
+
+async function saveChecklistPacing(request: Request, env: RequestEnv): Promise<Response> {
+  let payload: { planId?: unknown; revision?: unknown; pacing?: unknown };
+  try { payload = await request.json(); } catch {
+    return planError("invalid_checklist", "The checklist choice could not be read.", 400);
+  }
+  const revision = Number(payload.revision);
+  if (typeof payload.planId !== "string" || !Number.isInteger(revision) || revision < 0
+    || (payload.pacing !== "calendar" && payload.pacing !== "manual")) {
+    return planError("invalid_checklist", "Provide the active plan, revision, and reading pace.", 400);
+  }
+  const reader = readerId(request);
+  let state: ReaderState;
+  try { state = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
+  const { active, profile, today } = state;
+  if (!active || active.plan.id !== payload.planId || profile.plan_revision !== revision) {
+    return planError("stale_plan_state", "The reading plan changed before the checklist was saved.", 409, {
+      planId: profile.active_plan_id,
+      revision: profile.plan_revision,
+    });
+  }
+  if (active.plan.id !== HORNER_PLAN.id) {
+    return planError(
+      "plan_control_unavailable",
+      "Checklist pacing is available for the Grant Horner plan.",
+      400,
+      { planId: active.plan.id, control: "checklist" },
+    );
+  }
+  if (active.row.pacing === payload.pacing) {
+    return json({ ok: true, idempotent: true, ...await currentReadingsPayload(env.DB, state) }, {
+      headers: { "set-cookie": cookieHeader(reader.id, request) },
+    });
+  }
+
+  const materialized = outgoingPlanState(active, today);
+  if (materialized.status === "finished") {
+    return planError("plan_complete", "This reading plan has no active set to track.", 409);
+  }
+  const nextPacing = payload.pacing;
+  const dayPosition = materialized.dayPosition;
+  const token = crypto.randomUUID();
+  const guard = `EXISTS (
+    SELECT 1 FROM readers r JOIN reader_plans rp
+      ON rp.reader_id = r.id AND rp.plan_id = r.active_plan_id
+    WHERE r.id = ? AND r.active_plan_id = ? AND r.plan_revision = ?
+      AND r.time_zone = ? AND r.plan_write_token = ? AND rp.status = 'active'
+      AND rp.pacing = ?
+  )`;
+  const guardArgs = [reader.id, active.plan.id, revision, profile.time_zone, token, active.row.pacing];
+  const statements: D1PreparedStatement[] = [env.DB.prepare(
+    `UPDATE readers SET plan_write_token = ?
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token IS NULL
+       AND EXISTS (SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+         AND rp.plan_id = readers.active_plan_id AND rp.status = 'active' AND rp.pacing = ?)
+       AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+         AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
+  ).bind(token, reader.id, active.plan.id, revision, profile.time_zone, active.row.pacing)];
+  for (const item of materialized.tracks) {
+    statements.push(env.DB.prepare(
+      `UPDATE reader_plan_progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND ${guard}`,
+    ).bind(item.position, today, reader.id, active.plan.id, item.track.id, ...guardArgs));
+    statements.push(env.DB.prepare(
+      `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND list_id = ? AND ${guard}`,
+    ).bind(item.position, today, reader.id, legacyListId(item.track), ...guardArgs));
+  }
+  // Clear abandoned sets while the guard still describes the old pacing.
+  // Changing the parent row first would make this guarded cleanup a no-op in
+  // the same batch.
+  statements.push(env.DB.prepare(
+    `DELETE FROM reader_plan_checks
+     WHERE reader_id = ? AND plan_id = ? AND set_position <> ? AND ${guard}`,
+  ).bind(reader.id, active.plan.id, dayPosition, ...guardArgs));
+  statements.push(env.DB.prepare(
+    `UPDATE reader_plans SET pacing = ?, day_position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE reader_id = ? AND plan_id = ? AND status = 'active' AND ${guard}`,
+  ).bind(nextPacing, dayPosition, today, reader.id, active.plan.id, ...guardArgs));
+  statements.push(env.DB.prepare(
+    `UPDATE readers SET plan_revision = plan_revision + 1, plan_write_token = NULL
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token = ?
+       AND EXISTS (SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+         AND rp.plan_id = readers.active_plan_id AND rp.status = 'active'
+         AND rp.pacing = ? AND rp.day_position = ?)`,
+  ).bind(reader.id, active.plan.id, revision, profile.time_zone, token, nextPacing, dayPosition));
+  const results = await env.DB.batch(statements);
+  if (results.at(-1)?.meta.changes !== 1) {
+    return planError("stale_plan_state", "The reading plan changed before the checklist was saved.", 409);
+  }
+  const updated = await readerState(env.DB, reader.id);
+  return json({ ok: true, ...await currentReadingsPayload(env.DB, updated) }, {
+    headers: { "set-cookie": cookieHeader(reader.id, request) },
+  });
+}
+
+async function saveChecklistCheck(request: Request, env: RequestEnv): Promise<Response> {
+  let payload: {
+    planId?: unknown; set?: unknown; trackId?: unknown; position?: unknown;
+    bookCode?: unknown; chapter?: unknown; checked?: unknown;
+  };
+  try { payload = await request.json(); } catch {
+    return planError("invalid_check", "The checklist update could not be read.", 400);
+  }
+  const setPosition = Number(payload.set) - 1;
+  const position = Number(payload.position);
+  const chapter = Number(payload.chapter);
+  if (typeof payload.planId !== "string" || typeof payload.trackId !== "string"
+    || typeof payload.bookCode !== "string" || typeof payload.checked !== "boolean"
+    || !Number.isInteger(setPosition) || setPosition < 0
+    || !Number.isInteger(position) || position < 0
+    || !Number.isInteger(chapter) || chapter < 1) {
+    return planError("invalid_check", "Choose a chapter from the current checklist.", 400);
+  }
+  const reader = readerId(request);
+  let state: ReaderState;
+  try { state = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
+  const { active } = state;
+  if (!active || active.plan.id !== payload.planId || active.row.pacing !== "manual"
+    || active.row.day_position !== setPosition) {
+    return planError("stale_checklist", "The checklist changed before that chapter was saved.", 409);
+  }
+  const key: ChecklistReadingKey = {
+    trackId: payload.trackId,
+    position,
+    bookCode: payload.bookCode,
+    chapter,
+  };
+  const current = selectionsFromProgress(active, state.today).map(checklistReadingKey);
+  if (!current.some((reading) =>
+    reading.trackId === key.trackId && reading.position === key.position
+    && reading.bookCode === key.bookCode && reading.chapter === key.chapter)) {
+    return planError("stale_checklist", "That chapter is not in the current checklist.", 409);
+  }
+  const liveGuard = `EXISTS (
+    SELECT 1 FROM readers r JOIN reader_plans rp
+      ON rp.reader_id = r.id AND rp.plan_id = r.active_plan_id
+    JOIN reader_plan_progress rpp
+      ON rpp.reader_id = r.id AND rpp.plan_id = rp.plan_id AND rpp.track_id = ?
+    WHERE r.id = ? AND r.active_plan_id = ? AND r.plan_write_token IS NULL
+      AND rp.status = 'active' AND rp.pacing = 'manual' AND rp.day_position = ?
+      AND rpp.position = ?
+  )`;
+  if (payload.checked) {
+    await env.DB.prepare(
+      `INSERT INTO reader_plan_checks
+         (reader_id, plan_id, set_position, track_id, position, book_code, chapter, checked_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP WHERE ${liveGuard}
+       ON CONFLICT (reader_id, plan_id, set_position, track_id, position, book_code, chapter)
+       DO UPDATE SET checked_at = excluded.checked_at`,
+    ).bind(
+      reader.id, active.plan.id, setPosition, key.trackId, key.position, key.bookCode, key.chapter,
+      key.trackId, reader.id, active.plan.id, setPosition, key.position,
+    ).run();
+  } else {
+    await env.DB.prepare(
+      `DELETE FROM reader_plan_checks
+       WHERE reader_id = ? AND plan_id = ? AND set_position = ? AND track_id = ?
+         AND position = ? AND book_code = ? AND chapter = ? AND ${liveGuard}`,
+    ).bind(
+      reader.id, active.plan.id, setPosition, key.trackId, key.position, key.bookCode, key.chapter,
+      key.trackId, reader.id, active.plan.id, setPosition, key.position,
+    ).run();
+  }
+  const updated = await readerState(env.DB, reader.id);
+  if (!updated.active || updated.active.plan.id !== active.plan.id
+    || updated.active.row.pacing !== "manual" || updated.active.row.day_position !== setPosition) {
+    return planError("stale_checklist", "The checklist changed before that chapter was saved.", 409);
+  }
+  const persisted = updated.active.checks.some((check) => sameChecklistReading(check, key));
+  if (persisted !== payload.checked) {
+    return planError("stale_checklist", "The checklist changed before that chapter was saved.", 409);
+  }
+  return json({
+    ok: true,
+    checklist: checklistStatePayload(updated.active, updated.today),
+    planRevision: updated.profile.plan_revision,
+  }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
+}
+
+async function advanceChecklist(request: Request, env: RequestEnv): Promise<Response> {
+  let payload: { planId?: unknown; revision?: unknown; requestId?: unknown };
+  try { payload = await request.json(); } catch {
+    return planError("invalid_checklist", "The next set request could not be read.", 400);
+  }
+  const revision = Number(payload.revision);
+  const requestId = payload.requestId;
+  if (typeof payload.planId !== "string" || !Number.isInteger(revision) || revision < 0
+    || typeof requestId !== "string"
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+    return planError("invalid_checklist", "Provide the active plan, revision, and request ID.", 400);
+  }
+  const reader = readerId(request);
+  await env.DB.prepare(
+    "DELETE FROM checklist_advance_receipts WHERE created_at < datetime('now', '-30 days')",
+  ).run();
+  const receipt = await env.DB.prepare(
+    `SELECT plan_id, expected_revision, resulting_revision, resulting_set_position, committed_on
+     FROM checklist_advance_receipts WHERE reader_id = ? AND request_id = ?`,
+  ).bind(reader.id, requestId).first<{
+    plan_id: string; expected_revision: number; resulting_revision: number;
+    resulting_set_position: number; committed_on: string;
+  }>();
+  if (receipt) {
+    if (receipt.plan_id !== payload.planId || receipt.expected_revision !== revision) {
+      return planError("idempotency_conflict", "That request ID was already used for another checklist.", 409);
+    }
+    let current: ReaderState;
+    try { current = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
+    return json({ ok: true, idempotent: true, ...await currentReadingsPayload(env.DB, current) }, {
+      headers: { "set-cookie": cookieHeader(reader.id, request) },
+    });
+  }
+  let state: ReaderState;
+  try { state = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
+  const { active, profile, today } = state;
+  if (active && active.plan.id === payload.planId && active.plan.id !== HORNER_PLAN.id) {
+    return planError(
+      "plan_control_unavailable",
+      "Checklist pacing is available for the Grant Horner plan.",
+      400,
+      { planId: active.plan.id, control: "checklist" },
+    );
+  }
+  if (!active || active.plan.id !== payload.planId || active.row.pacing !== "manual"
+    || profile.plan_revision !== revision) {
+    return planError("stale_plan_state", "The checklist changed before the next set was started.", 409, {
+      planId: profile.active_plan_id,
+      revision: profile.plan_revision,
+    });
+  }
+  const selections = selectionsFromProgress(active, today);
+  const allChecked = selections.length > 0 && selections.every((reading) => active.checks.some((check) =>
+    sameChecklistReading(check, checklistReadingKey(reading))));
+  if (!allChecked) {
+    return planError("checklist_incomplete", "Check every chapter before starting the next set.", 409);
+  }
+  const currentSet = active.row.day_position;
+  const nextSet = currentSet + 1;
+  const progressByTrack = new Map(active.progress.map((row) => [row.track_id, row]));
+  const currentCheckSql = selections.map(() =>
+    "(rpc.track_id = ? AND rpc.position = ? AND rpc.book_code = ? AND rpc.chapter = ?)").join(" OR ");
+  const currentCheckArgs = selections.flatMap((reading) => {
+    const key = checklistReadingKey(reading);
+    return [key.trackId, key.position, key.bookCode, key.chapter];
+  });
+  const token = crypto.randomUUID();
+  const guard = `EXISTS (
+    SELECT 1 FROM readers r JOIN reader_plans rp
+      ON rp.reader_id = r.id AND rp.plan_id = r.active_plan_id
+    WHERE r.id = ? AND r.active_plan_id = ? AND r.plan_revision = ?
+      AND r.time_zone = ? AND r.plan_write_token = ? AND rp.status = 'active'
+      AND rp.pacing = 'manual' AND rp.day_position = ?
+  )`;
+  const guardArgs = [reader.id, active.plan.id, revision, profile.time_zone, token, currentSet];
+  const statements: D1PreparedStatement[] = [env.DB.prepare(
+    `UPDATE readers SET plan_write_token = ?
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token IS NULL
+       AND EXISTS (SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+         AND rp.plan_id = readers.active_plan_id AND rp.status = 'active'
+         AND rp.pacing = 'manual' AND rp.day_position = ?)
+       AND (SELECT COUNT(*) FROM reader_plan_checks rpc
+         WHERE rpc.reader_id = readers.id AND rpc.plan_id = readers.active_plan_id
+           AND rpc.set_position = ? AND (${currentCheckSql})) = ?
+       AND NOT EXISTS (SELECT 1 FROM delivery_claims dc WHERE dc.reader_id = readers.id
+         AND dc.status IN ('reserved', 'attempted') AND dc.lease_expires_at > CURRENT_TIMESTAMP)`,
+  ).bind(token, reader.id, active.plan.id, revision, profile.time_zone,
+    currentSet, currentSet, ...currentCheckArgs, selections.length)];
+  for (const track of active.plan.tracks) {
+    const row = progressByTrack.get(track.id)!;
+    const position = (row.position + 1) % track.entries.length;
+    statements.push(env.DB.prepare(
+      `UPDATE reader_plan_progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND position = ? AND ${guard}`,
+    ).bind(position, today, reader.id, active.plan.id, track.id, row.position, ...guardArgs));
+    statements.push(env.DB.prepare(
+      `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE reader_id = ? AND list_id = ? AND position = ? AND ${guard}`,
+    ).bind(position, today, reader.id, legacyListId(track), row.position, ...guardArgs));
+  }
+  statements.push(env.DB.prepare(
+    `DELETE FROM reader_plan_checks
+     WHERE reader_id = ? AND plan_id = ? AND set_position = ? AND ${guard}`,
+  ).bind(reader.id, active.plan.id, currentSet, ...guardArgs));
+  statements.push(env.DB.prepare(
+    `INSERT INTO checklist_advance_receipts
+       (reader_id, request_id, plan_id, expected_revision, resulting_revision,
+        resulting_set_position, committed_on)
+     SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
+  ).bind(reader.id, requestId, active.plan.id, revision, revision + 1, nextSet, today, ...guardArgs));
+  statements.push(env.DB.prepare(
+    `UPDATE reader_plans SET day_position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE reader_id = ? AND plan_id = ? AND status = 'active' AND ${guard}`,
+  ).bind(nextSet, today, reader.id, active.plan.id, ...guardArgs));
+  statements.push(env.DB.prepare(
+    `UPDATE readers SET plan_revision = plan_revision + 1, plan_write_token = NULL
+     WHERE id = ? AND active_plan_id = ? AND plan_revision = ? AND time_zone = ?
+       AND plan_write_token = ?
+       AND EXISTS (SELECT 1 FROM reader_plans rp WHERE rp.reader_id = readers.id
+         AND rp.plan_id = readers.active_plan_id AND rp.status = 'active'
+         AND rp.pacing = 'manual' AND rp.day_position = ?)
+       AND EXISTS (SELECT 1 FROM checklist_advance_receipts car WHERE car.reader_id = readers.id
+         AND car.request_id = ? AND car.plan_id = ? AND car.expected_revision = ?)`,
+  ).bind(reader.id, active.plan.id, revision, profile.time_zone, token,
+    nextSet, requestId, active.plan.id, revision));
+  const results = await env.DB.batch(statements);
+  if (results.at(-1)?.meta.changes !== 1) {
+    return planError("stale_plan_state", "The checklist changed before the next set was started.", 409);
+  }
+  const updated = await readerState(env.DB, reader.id);
+  return json({ ok: true, ...await currentReadingsPayload(env.DB, updated) }, {
+    headers: { "set-cookie": cookieHeader(reader.id, request) },
+  });
+}
+
 async function savePositions(request: Request, env: RequestEnv): Promise<Response> {
   let payload: { positions?: unknown; planId?: unknown; revision?: unknown };
   try {
@@ -1401,7 +1815,7 @@ async function savePositions(request: Request, env: RequestEnv): Promise<Respons
   if (!state.active) return planError("no_active_plan", "Choose a reading plan before setting progress.", 409);
 
   const { active, profile, today } = state;
-  if (!active.plan.controls.startingPositions) {
+  if (active.row.pacing === "manual" || !active.plan.controls.startingPositions) {
     return planError(
       "plan_control_unavailable",
       "This reading plan does not support choosing starting positions.",
@@ -1489,6 +1903,16 @@ async function savePositions(request: Request, env: RequestEnv): Promise<Respons
       positions[index], today, reader.id, legacyListId(track),
       reader.id, active.plan.id, revision, profile.time_zone, writeToken,
     )));
+    // Starting-position changes replace the chapters represented by this set.
+    // Remove checks for the superseded keys so they cannot accumulate or
+    // interfere if the reader returns to checklist pacing on the same day.
+    statements.push(env.DB.prepare(
+      `DELETE FROM reader_plan_checks
+       WHERE reader_id = ? AND plan_id = ? AND ${guard}`,
+    ).bind(
+      reader.id, active.plan.id,
+      reader.id, active.plan.id, revision, profile.time_zone, writeToken,
+    ));
   }
   statements.push(env.DB.prepare(
     `UPDATE reader_plans SET day_position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
@@ -1538,7 +1962,7 @@ async function adjustProgress(request: Request, env: RequestEnv): Promise<Respon
   }
   if (!state.active) return planError("no_active_plan", "Choose a reading plan before adjusting progress.", 409);
   const { profile, active, today } = state;
-  if (!active.plan.controls.shiftDays) {
+  if (active.row.pacing === "manual" || !active.plan.controls.shiftDays) {
     return planError(
       "plan_control_unavailable",
       "This reading plan does not support moving its reading day.",
@@ -1652,13 +2076,17 @@ async function adjustProgress(request: Request, env: RequestEnv): Promise<Respon
   }
   const translation = updatedState.profile.translation_preference;
   const readings = await attachVerses(env.DB, selectionsFromProgress(updatedState.active, today), translation);
+  const selections = selectionsFromProgress(updatedState.active, today);
   return json({
     date: today,
     dateLabel: dateLabel(today),
-    rewindAvailable: rewindAvailable(updatedState.active.progress, today),
+    rewindAvailable: updatedState.active.row.pacing === "calendar"
+      ? rewindAvailable(updatedState.active.progress, today)
+      : 0,
     translation: TRANSLATIONS[translation],
     readings,
     plan: activePlanPayload(updatedState.active, today),
+    checklist: checklistStatePayload(updatedState.active, today, selections),
     planRevision: revision + 1,
   }, { headers: { "set-cookie": cookieHeader(reader.id, request) } });
 }
@@ -1849,9 +2277,7 @@ async function finishPlan(request: Request, env: RequestEnv): Promise<Response> 
     return planError("stale_plan_state", "The reading plan changed before it could be finished.", 409,
       { planId: profile.active_plan_id, revision: profile.plan_revision });
   }
-  const selection = selectPlanDay(active.plan, active.progress.map((row) => ({
-    trackId: row.track_id, position: row.position, anchorDate: row.anchor_date ?? today,
-  })), today);
+  const selection = selectPlanDay(active.plan, selectionProgress(active, today), today);
   if (active.plan.kind !== "finite" || selection.status !== "active"
     || planDayPosition(active, today) !== active.plan.totalDays - 1) {
     return planError("not_final_day", "This plan can be finished only on its final reading day.", 409);
@@ -1989,7 +2415,7 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
   if (targetPlan) {
     const [targetRowResult, targetProgressResult] = await env.DB.batch([
       env.DB.prepare(
-        `SELECT plan_id, status, started_on, day_position, anchor_date, completed_on
+        `SELECT plan_id, status, started_on, day_position, anchor_date, completed_on, pacing
          FROM reader_plans WHERE reader_id = ? AND plan_id = ?`,
       ).bind(reader.id, targetPlan.id),
       env.DB.prepare(
@@ -2024,7 +2450,8 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
           || row.anchor_date === null
           || !validAnchorDate(row.anchor_date, today)
           || !validStoredPosition(track, row.position)
-          || !validStoredPosition(track, originPosition(track, row.position, targetRow.day_position))
+          || (targetRow.pacing === "calendar"
+            && !validStoredPosition(track, originPosition(track, row.position, targetRow.day_position)))
           || !Number.isInteger(row.completed_count)
           || row.completed_count < 0;
       });
@@ -2106,10 +2533,11 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
   const resumedTracks = targetPlan && targetRow
     ? targetPlan.tracks.map((track) => {
       const row = targetProgress.find(({ track_id }) => track_id === track.id)!;
+      const manual = targetRow.pacing === "manual";
       return {
         track,
-        position: originPosition(track, row.position, targetRow.day_position),
-        anchorDate: addCalendarDays(today, -targetRow.day_position),
+        position: manual ? row.position : originPosition(track, row.position, targetRow.day_position),
+        anchorDate: manual ? today : addCalendarDays(today, -targetRow.day_position),
         completedCount: row.completed_count,
       };
     })
@@ -2202,6 +2630,7 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
       status: "active",
       anchor_date: today,
       completed_on: null,
+      pacing: targetRow.pacing,
     } : {
       plan_id: targetPlan.id,
       status: "active",
@@ -2209,6 +2638,7 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
       day_position: 0,
       anchor_date: today,
       completed_on: null,
+      pacing: "calendar",
     },
     progress: targetRow
       ? resumedTracks.map(({ track, position, anchorDate, completedCount }) => ({
@@ -2223,6 +2653,7 @@ async function switchPlan(request: Request, env: RequestEnv): Promise<Response> 
         anchor_date: today,
         completed_count: 0,
       })),
+    checks: [],
   } : null;
   return json({
     ok: true,
@@ -3339,6 +3770,18 @@ export default {
     if (request.method === "PUT" && url.pathname === "/api/profile/progress") {
       if (!sameOrigin(request)) return json({ error: "Cross-origin request rejected" }, { status: 403 });
       return session("primary", adjustProgress);
+    }
+    if (request.method === "PUT" && url.pathname === "/api/profile/checklist") {
+      if (!sameOrigin(request)) return planError("cross_origin", "Cross-origin request rejected", 403);
+      return session("primary", saveChecklistPacing);
+    }
+    if (request.method === "PUT" && url.pathname === "/api/profile/checklist/check") {
+      if (!sameOrigin(request)) return planError("cross_origin", "Cross-origin request rejected", 403);
+      return session("primary", saveChecklistCheck);
+    }
+    if (request.method === "PUT" && url.pathname === "/api/profile/checklist/advance") {
+      if (!sameOrigin(request)) return planError("cross_origin", "Cross-origin request rejected", 403);
+      return session("primary", advanceChecklist);
     }
     if (request.method === "PUT" && url.pathname === "/api/profile/plan/restart") {
       if (!sameOrigin(request)) return planError("cross_origin", "Cross-origin request rejected", 403);

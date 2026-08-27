@@ -137,6 +137,26 @@ describe("reader-scoped snapshots", () => {
     vi.useRealTimers();
   });
 
+  it("keeps the latest manual checklist snapshot across an offline date rollover", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-05T18:00:00Z"));
+    const { readCachedToday, writeReadingSnapshot } = await import("../src/client/reading-cache");
+    const manual = snapshot("2026-08-05");
+    manual.plan = {
+      ...manual.plan!, pacing: "manual",
+      controls: { shiftDays: false, startingPositions: false, restart: false, checklist: true },
+    };
+    manual.checklist = { pacing: "manual", set: 1, checked: [], canAdvance: false };
+    await writeReadingSnapshot(manual);
+
+    vi.setSystemTime(new Date("2026-08-06T18:00:00Z"));
+    expect(await readCachedToday()).toMatchObject({
+      date: "2026-08-05",
+      plan: { id: "horner", pacing: "manual", day: 1 },
+      checklist: { pacing: "manual", set: 1 },
+    });
+  });
+
   it("rotates identity before an old in-flight write can land", async () => {
     const {
       CACHE_SCOPE_KEY, readingCacheScope, rotateReadingCacheScope, writeReadingSnapshot,

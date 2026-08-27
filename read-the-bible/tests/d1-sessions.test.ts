@@ -27,6 +27,7 @@ type ReaderPlan = {
   day_position: number;
   anchor_date: string | null;
   completed_on: string | null;
+  pacing: "calendar" | "manual";
 };
 type PlanProgress = { track_id: string; position: number; anchor_date: string | null; completed_count: number };
 type State = {
@@ -85,6 +86,7 @@ const makeState = (
     day_position: 0,
     anchor_date: progress.get(id)?.find(({ anchor_date }) => anchor_date)?.anchor_date ?? "2026-08-06",
     completed_on: null,
+    pacing: "calendar",
   }] : []])),
   planProgress: new Map([...readers].flatMap(([id, reader]) => reader.active_plan_id ? [[`${id}:${reader.active_plan_id}`,
     (progress.get(id) ?? []).map((row) => ({
@@ -194,6 +196,7 @@ class FakeSession {
           day_position: 0,
           anchor_date: anchor,
           completed_on: null,
+          pacing: "calendar",
         }]);
         this.state.planProgress.set(`${id}:horner`, legacy.map((progress) => ({
           track_id: TRACK_IDS[progress.list_id - 1],
@@ -247,7 +250,7 @@ class FakeSession {
         row.translation_preference = translation;
         changes = 1;
       }
-    } else if (sql.startsWith("SELECT plan_id, status, started_on, day_position, anchor_date, completed_on FROM reader_plans")) {
+    } else if (sql.startsWith("SELECT plan_id, status, started_on, day_position, anchor_date, completed_on, pacing FROM reader_plans")) {
       const id = String(values[0]);
       const activeId = this.state.readers.get(id)?.active_plan_id;
       results = (this.state.readerPlans.get(id) ?? [])
@@ -259,6 +262,8 @@ class FakeSession {
         ? this.state.readers.get(id)?.active_plan_id
         : String(values[1]);
       results = planId ? (this.state.planProgress.get(`${id}:${planId}`) ?? []).map((row) => ({ ...row })) : [];
+    } else if (sql.startsWith("SELECT set_position, track_id, position, book_code, chapter FROM reader_plan_checks")) {
+      results = [];
     } else if (sql.startsWith("SELECT list_id, position, anchor_date, completed_count FROM progress")) {
       results = [...(this.state.progress.get(String(values[0])) ?? [])]
         .sort((a, b) => a.list_id - b.list_id)
@@ -410,7 +415,7 @@ describe("D1 Sessions request envelope", () => {
 
     expect(DB.sessions[1].constraint).toBe(bookmark);
     expect(body.profile.translationPreference).toBe("bsb");
-    expect(callsAndStatements(bootstrapped)).toEqual([2, 14]);
+    expect(callsAndStatements(bootstrapped)).toEqual([2, 15]);
   });
 
   it("does not retry first-primary session construction for a mutation", async () => {
@@ -441,7 +446,7 @@ describe("D1 Sessions request envelope", () => {
     expect([...DB.primary.progress.values()][0]).toHaveLength(10);
     expect(body.readings).toHaveLength(10);
     expect(body.profile.translationPreference).toBe("esv");
-    expect(callsAndStatements(response)).toEqual([3, 17]);
+    expect(callsAndStatements(response)).toEqual([3, 18]);
     expect(cookies).toContain("read_the_bible_reader=");
     expect(cookies).toContain(`${D1_BOOKMARK_COOKIE}=`);
     expect(cookies).toContain("HttpOnly");
@@ -466,7 +471,7 @@ describe("D1 Sessions request envelope", () => {
     expect(body.readings).toHaveLength(10);
     expect(DB.primary.progress.get(id)).toHaveLength(10);
     expect(DB.primary.progress.get(id)?.every((row) => row.anchor_date !== null)).toBe(true);
-    expect(callsAndStatements(response)).toEqual([2, 14]);
+    expect(callsAndStatements(response)).toEqual([2, 15]);
   });
 
   it("ignores malformed or oversized bookmark cookies and never exposes them", async () => {
@@ -502,7 +507,7 @@ describe("D1 Sessions request envelope", () => {
 
     expect(response.status).toBe(200);
     expect(DB.attemptedConstraints).toEqual(["corrupt-bookmark", "first-unconstrained"]);
-    expect(callsAndStatements(response)).toEqual([2, 14]);
+    expect(callsAndStatements(response)).toEqual([2, 15]);
   });
 
   it("expires a failed async bookmark without retrying the handler, then falls back", async () => {

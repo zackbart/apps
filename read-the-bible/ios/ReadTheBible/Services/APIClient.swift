@@ -67,6 +67,7 @@ final class APIClient {
 
     /// Tomorrow, while today is being read, so the rollover has a page already.
     private func prefetchTomorrow(after bootstrap: Bootstrap) {
+        guard bootstrap.plan?.pacing != "manual" else { return }
         guard let tomorrow = OfflineStore.adding(days: 1, to: bootstrap.date) else { return }
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
@@ -180,6 +181,36 @@ final class APIClient {
     func adjustProgress(days: Int, planID: String, revision: Int) async throws -> ReadingsPayload {
         let payload: ReadingsPayload = try await send("/api/profile/progress", method: "PUT", body: ["days": days, "planId": planID, "revision": revision])
         Analytics.track("place_shifted", ["plan": planID, "days": days])
+        return payload
+    }
+
+    func saveChecklistPacing(_ pacing: String, planID: String, revision: Int) async throws -> ReadingsPayload {
+        let payload: ReadingsPayload = try await send(
+            "/api/profile/checklist", method: "PUT",
+            body: ["pacing": pacing, "planId": planID, "revision": revision]
+        )
+        Analytics.track(pacing == "manual" ? "checklist_entered" : "checklist_left", ["plan": planID])
+        return payload
+    }
+
+    func saveChecklistCheck(_ item: PendingChecklistCheck) async throws -> ChecklistMutation {
+        let payload: ChecklistMutation = try await send(
+            "/api/profile/checklist/check", method: "PUT",
+            body: [
+                "planId": item.planId, "set": item.set, "trackId": item.key.trackId,
+                "position": item.key.position, "bookCode": item.key.bookCode,
+                "chapter": item.key.chapter, "checked": item.checked,
+            ]
+        )
+        return payload
+    }
+
+    func advanceChecklist(planID: String, revision: Int, requestID: String) async throws -> ReadingsPayload {
+        let payload: ReadingsPayload = try await send(
+            "/api/profile/checklist/advance", method: "PUT",
+            body: ["planId": planID, "revision": revision, "requestId": requestID]
+        )
+        Analytics.track("set_advanced", ["plan": planID, "set": payload.checklist?.set ?? 0])
         return payload
     }
 

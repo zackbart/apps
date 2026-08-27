@@ -56,6 +56,7 @@ final class OfflineStore {
         Bootstrap(
             date: payload.date, dateLabel: payload.dateLabel, rewindAvailable: payload.rewindAvailable,
             translation: payload.translation, readings: payload.readings, plan: payload.plan,
+            checklist: payload.checklist,
             planRevision: payload.planRevision, planStates: payload.planStates, history: payload.history,
             finale: payload.finale, delivery: payload.delivery, profile: profile
         )
@@ -79,6 +80,7 @@ final class OfflineStore {
         guard let base = bootstrap else { return nil }
         let today = Self.date(in: base.profile.timeZone)
         guard today != base.date else { return base }
+        if base.plan?.pacing == "manual" { return base }
         if let ahead = snapshot(for: today),
            ahead.profile.translationPreference == base.profile.translationPreference,
            ahead.planRevision == base.planRevision,
@@ -115,6 +117,7 @@ final class OfflineStore {
             id: plan.id, name: plan.name, shortName: plan.shortName, kind: plan.kind,
             dailyLoad: plan.dailyLoad, duration: plan.duration, shape: plan.shape, blurb: plan.blurb,
             method: plan.method, attribution: plan.attribution, source: plan.source,
+            pacing: plan.pacing,
             status: finished ? "complete" : "active", startedOn: plan.startedOn,
             dayPosition: finished ? max(0, (schedule.totalDays ?? 1) - 1) : dayPosition,
             day: finished ? (schedule.totalDays ?? plan.day) : dayPosition + 1,
@@ -124,6 +127,7 @@ final class OfflineStore {
         let payload = ReadingsPayload(
             date: today, dateLabel: Self.dateLabel(today), rewindAvailable: base.rewindAvailable + elapsed,
             translation: base.translation, readings: selections, plan: offlinePlan,
+            checklist: base.checklist,
             planRevision: base.planRevision, planStates: base.planStates, history: base.history,
             finale: base.finale, delivery: base.delivery
         )
@@ -131,6 +135,7 @@ final class OfflineStore {
         return Bootstrap(
             date: filled.date, dateLabel: filled.dateLabel, rewindAvailable: filled.rewindAvailable,
             translation: filled.translation, readings: filled.readings, plan: filled.plan,
+            checklist: filled.checklist,
             planRevision: filled.planRevision, planStates: filled.planStates, history: filled.history,
             finale: filled.finale, delivery: filled.delivery, profile: base.profile
         )
