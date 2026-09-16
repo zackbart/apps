@@ -3,13 +3,18 @@ import { fileURLToPath } from "node:url";
 import { PLAN_CATALOG } from "../src/plan";
 
 const plans = PLAN_CATALOG.map((plan) => ({
-  id: plan.id,
+  ...plan,
+  state: "new",
+  day: null,
+  completedOn: null,
   kind: plan.kind,
   totalDays: plan.kind === "finite" ? plan.totalDays : null,
   tracks: plan.tracks.map((track) => ({
     id: track.id,
     name: track.name,
     kind: track.kind,
+    summary: track.summary,
+    length: track.entries.length,
     legacyListId: "legacyListId" in track ? track.legacyListId : null,
     entries: track.entries.map((entry) => entry.chapters),
   })),

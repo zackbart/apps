@@ -6,6 +6,7 @@ import {
   CHRONOLOGICAL_PLAN,
   HORNER_PLAN,
   LIFE_JOURNAL_PLAN,
+  ORTHODOX_PLAN,
   NINETY_DAY_PLAN,
   PLAN_CATALOG,
   PUBLISHED_PLAN_SCHEDULES,
@@ -199,7 +200,7 @@ describe("published Horner catalog", () => {
 describe("published Bible in a Year catalog", () => {
   it("locks the exact metadata and mechanical canonical schedule", () => {
     expect(PLAN_CATALOG).toEqual([
-      HORNER_PLAN, BIBLE_IN_A_YEAR_PLAN, CHRONOLOGICAL_PLAN, NINETY_DAY_PLAN, LIFE_JOURNAL_PLAN,
+      HORNER_PLAN, BIBLE_IN_A_YEAR_PLAN, CHRONOLOGICAL_PLAN, NINETY_DAY_PLAN, LIFE_JOURNAL_PLAN, ORTHODOX_PLAN,
     ]);
     expect(BIBLE_IN_A_YEAR_PLAN).toMatchObject({
       id: "bible-in-a-year",
@@ -237,9 +238,9 @@ describe("published Bible in a Year catalog", () => {
 });
 
 describe("published plan catalog", () => {
-  it("contains the five readable plans and keeps Horner track IDs distinct", () => {
+  it("contains the six readable plans and keeps Horner track IDs distinct", () => {
     expect(PLAN_CATALOG.map(({ id }) => id)).toEqual([
-      "horner", "bible-in-a-year", "chronological", "ninety-day", "life-journal",
+      "horner", "bible-in-a-year", "chronological", "ninety-day", "life-journal", "orthodox-ten-lists",
     ]);
     expect(planById("gospels")).toBeUndefined();
     expect(planById("psalms")).toBeUndefined();

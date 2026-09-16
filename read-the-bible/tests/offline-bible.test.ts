@@ -211,4 +211,41 @@ describe("plan-aware IndexedDB reconstruction", () => {
     }, "race");
     expect(await buildOfflineToday("race", "2026-08-25")).toMatchObject({ plan: null, planRevision: 13 });
   });
+  it("reconstructs Orthodox compound passages and bundled supplements without mixing editions", async () => {
+    const { ORTHODOX_PLAN } = await import("../src/plan");
+    const { passageSources, sourceStorageCode, passageReference } = await import("../src/passages");
+    const { buildOfflineToday, rememberOfflineAnchor } = await import("../src/client/offline-bible");
+    const positions = ORTHODOX_PLAN.tracks.map(t => t.id === "odes" ? 8 : t.id === "psalms" ? 150 : 0);
+    const readings = ORTHODOX_PLAN.tracks.map((t, i) => ({
+      listId: i + 1, listName: t.name, planId: ORTHODOX_PLAN.id, trackId: t.id, trackName: t.name,
+      position: positions[i], reference: passageReference(t.entries[positions[i]].chapters[0]),
+      ...t.entries[positions[i]].chapters[0], verses: [], audio: null,
+    }));
+    const db = await open("read-the-bible-offline", 2);
+    const tx = db.transaction("chapters", "readwrite");
+    for (const reading of readings) for (const source of passageSources(reading)) {
+      tx.objectStore("chapters").put({ translation: "esv", bookCode: sourceStorageCode(source), chapter: source.chapter,
+        verses: Array.from({ length: 80 }, (_, i) => ({ verse: i + 1, text: `${source.edition ?? "esv"} ${source.bookCode} ${i + 1}` })),
+      });
+    }
+    await complete(tx); db.close();
+    await rememberOfflineAnchor({
+      date: "2026-08-07", dateLabel: "August 7", rewindAvailable: 0, profile,
+      translation: { id: "esv", name: "ESV", shortName: "ESV", note: "", href: "" },
+      planRevision: 2, readings,
+      plan: { ...ORTHODOX_PLAN, source: null, status: "active", startedOn: "2026-08-07", pacing: "manual", day: 1,
+        dayPosition: 0, totalDays: null, tracks: ORTHODOX_PLAN.tracks.map(t => ({ ...t, length: t.entries.length })),
+      },
+      checklist: { pacing: "manual", set: 1, checked: [], canAdvance: false },
+    }, "orthodox");
+    const offline = await buildOfflineToday("orthodox", "2026-08-10");
+    expect(offline?.readings).toHaveLength(10);
+    expect(offline?.readings[1].verses.map(v => v.verse)).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => i + 46), ...Array.from({ length: 12 }, (_, i) => i + 68),
+    ]);
+    expect(offline?.readings[3]).toMatchObject({ reference: "Psalm 151 (LXX)", editionName: "World English Bible" });
+    expect(offline?.readings[3].verses[0].text).toBe("web-dc PSX 1");
+    expect(offline?.checklist?.pacing).toBe("manual");
+  });
+
 });

@@ -1,3 +1,4 @@
+import { passageSources, passageReference, passageEdition, type SourceSlice } from "./passages";
 import { completionEmail, readingEmail, type EmailContentPreference, type FontPreference } from "./email";
 import { audioForTranslation, type AudioChapter } from "./audio";
 import { audioCorpusStatus, serveAudio } from "./audio-storage";
@@ -178,6 +179,8 @@ type Reading = {
   reference: string;
   bookCode: string;
   chapter: number;
+  sources?: readonly SourceSlice[];
+  editionName?: string;
   verses: VerseRow[];
   audio: AudioChapter | null;
 };
@@ -833,7 +836,9 @@ const selectionsFromProgress = (
       trackId: track.id,
       trackName: track.name,
       position,
-      reference: `${chapter.bookName} ${chapter.chapter}`,
+      reference: passageReference(chapter),
+      ...(chapter.sources && { sources: chapter.sources }),
+      ...(passageEdition(chapter.sources) && { editionName: passageEdition(chapter.sources) }),
       bookCode: chapter.bookCode,
       chapter: chapter.chapter,
     }));
@@ -944,7 +949,7 @@ const activePlanPayload = (active: ActivePlanState, today: string): Record<strin
       ...active.plan.controls,
       shiftDays: active.row.pacing === "calendar" && active.plan.controls.shiftDays,
       startingPositions: active.row.pacing === "calendar" && active.plan.controls.startingPositions,
-      checklist: active.plan.id === HORNER_PLAN.id,
+      checklist: active.plan.controls.checklist === true,
     },
     isFinalDay: active.plan.kind === "finite"
       && selection.status === "active"
@@ -1070,21 +1075,21 @@ async function attachVerses(
   selections: Omit<Reading, "verses" | "audio">[],
   translation: TranslationPreference,
 ): Promise<Reading[]> {
-  const results = await db.batch<VerseRow>(selections.map((reading) => {
-    return db.prepare(
-      "SELECT verse, text FROM verses WHERE translation = ? AND book_code = ? AND chapter = ? ORDER BY verse",
-    ).bind(translation, reading.bookCode, reading.chapter);
-  }));
-  return selections.map((reading, index) => {
-    const verses = results[index].results;
-    if (verses.length === 0) {
-      throw new Error(`Missing ${translation.toUpperCase()} text for ${reading.reference}`);
-    }
-    return {
-      ...reading,
-      verses,
-      audio: audioForTranslation(translation, reading.bookCode, reading.chapter),
-    };
+  const slices = selections.flatMap(reading => passageSources(reading));
+  const results = await db.batch<VerseRow>(slices.map(source => db.prepare(
+    "SELECT verse, text FROM verses WHERE translation = ? AND book_code = ? AND chapter = ? AND verse >= ? AND verse <= ? ORDER BY verse",
+  ).bind(source.edition ?? translation, source.bookCode, source.chapter, source.fromVerse ?? 1, source.toVerse ?? 1000)));
+  let offset = 0;
+  return selections.map(reading => {
+    const sources = passageSources(reading);
+    const verses = sources.flatMap(source => {
+      const rows = results[offset++].results;
+      if (!rows.length) throw new Error(`Missing ${source.edition ?? translation} text for ${reading.reference}`);
+      return rows;
+    });
+    const source = sources[0];
+    const whole = sources.length === 1 && source.fromVerse === undefined && source.toVerse === undefined && !source.edition;
+    return { ...reading, verses, audio: whole ? audioForTranslation(translation, source.bookCode, source.chapter) : null };
   });
 }
 
@@ -1501,10 +1506,10 @@ async function saveChecklistPacing(request: Request, env: RequestEnv): Promise<R
       revision: profile.plan_revision,
     });
   }
-  if (active.plan.id !== HORNER_PLAN.id) {
+  if (active.plan.controls.checklist !== true) {
     return planError(
       "plan_control_unavailable",
-      "Checklist pacing is available for the Grant Horner plan.",
+      "Checklist pacing is unavailable for this plan.",
       400,
       { planId: active.plan.id, control: "checklist" },
     );
@@ -1544,10 +1549,12 @@ async function saveChecklistPacing(request: Request, env: RequestEnv): Promise<R
       `UPDATE reader_plan_progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
        WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND ${guard}`,
     ).bind(item.position, today, reader.id, active.plan.id, item.track.id, ...guardArgs));
-    statements.push(env.DB.prepare(
-      `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE reader_id = ? AND list_id = ? AND ${guard}`,
-    ).bind(item.position, today, reader.id, legacyListId(item.track), ...guardArgs));
+    if (active.plan.id === HORNER_PLAN.id) {
+      statements.push(env.DB.prepare(
+        `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE reader_id = ? AND list_id = ? AND ${guard}`,
+      ).bind(item.position, today, reader.id, legacyListId(item.track), ...guardArgs));
+    }
   }
   // Clear abandoned sets while the guard still describes the old pacing.
   // Changing the parent row first would make this guarded cleanup a no-op in
@@ -1698,10 +1705,10 @@ async function advanceChecklist(request: Request, env: RequestEnv): Promise<Resp
   let state: ReaderState;
   try { state = await readerState(env.DB, reader.id); } catch (error) { return planErrorResponse(error); }
   const { active, profile, today } = state;
-  if (active && active.plan.id === payload.planId && active.plan.id !== HORNER_PLAN.id) {
+  if (active && active.plan.id === payload.planId && active.plan.controls.checklist !== true) {
     return planError(
       "plan_control_unavailable",
-      "Checklist pacing is available for the Grant Horner plan.",
+      "Checklist pacing is unavailable for this plan.",
       400,
       { planId: active.plan.id, control: "checklist" },
     );
@@ -1758,10 +1765,12 @@ async function advanceChecklist(request: Request, env: RequestEnv): Promise<Resp
       `UPDATE reader_plan_progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
        WHERE reader_id = ? AND plan_id = ? AND track_id = ? AND position = ? AND ${guard}`,
     ).bind(position, today, reader.id, active.plan.id, track.id, row.position, ...guardArgs));
-    statements.push(env.DB.prepare(
-      `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE reader_id = ? AND list_id = ? AND position = ? AND ${guard}`,
-    ).bind(position, today, reader.id, legacyListId(track), row.position, ...guardArgs));
+    if (active.plan.id === HORNER_PLAN.id) {
+      statements.push(env.DB.prepare(
+        `UPDATE progress SET position = ?, anchor_date = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE reader_id = ? AND list_id = ? AND position = ? AND ${guard}`,
+      ).bind(position, today, reader.id, legacyListId(track), row.position, ...guardArgs));
+    }
   }
   statements.push(env.DB.prepare(
     `DELETE FROM reader_plan_checks
