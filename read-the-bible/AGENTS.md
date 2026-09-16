@@ -36,6 +36,18 @@ npm run deploy             # build + remote migrations + deploy
 
 ## Facts and gotchas
 
+- iOS releases: read `ios/README.md` and use `npm run ios:asc -- ...`, never
+  bare `asc` or its global default profile. Run `npm run ios:release:check`
+  first. `ios/asc.json` pins the working Cursor Kittens key `54XQ4Z6P6R`;
+  `~/Desktop/desk/loadout/AuthKey_4UQF8JF8M8.p8` authenticates but cannot sign
+  this app for distribution. The wrapper bypasses Keychain and passes the same
+  key to Xcode archive/export. Do not ask for new certificates or permissions
+  before checking this setup. Build 8 was exported and entered internal
+  TestFlight testing with this key on 2026-09-16.
+  Public TestFlight releases must also add the `Friends` group, submit beta
+  review, and verify external `IN_BETA_TESTING`; internal availability alone
+  is not public availability. Exact commands and group ID are in `ios/README.md`.
+
 - Production: https://readthebible.nyc (One&Many Cloudflare account).
   Pushes to `main` deploy via Workers Builds; deploys auto-apply pending
   migrations, so schema changes ship in the same commit as the code.

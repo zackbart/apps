@@ -5,3 +5,8 @@ dist/
 .dev.vars
 playwright-report/
 test-results/
+.asc/
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
