@@ -31,7 +31,7 @@ export function kindleDocument({ date, dateLabel, readings, translation, planNam
     return `<section id="reading-${index + 1}">
       <p class="muted">${escapeHtml(reading.listName)}</p>
       <h2>${escapeHtml(reading.reference)}</h2>
-      <p class="muted">Chapter ${index + 1} of ${readings.length} · ${escapeHtml(translation.shortName)}</p>
+      <p class="muted">Chapter ${index + 1} of ${readings.length} · ${escapeHtml(reading.editionName ?? translation.shortName)}</p>
       <p class="chapter">${verses}</p>
       <p class="back"><a href="#contents">Back to today’s reading</a></p>
     </section>`;

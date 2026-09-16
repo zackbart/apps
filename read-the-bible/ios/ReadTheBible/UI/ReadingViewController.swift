@@ -606,7 +606,7 @@ final class ReadingViewController: UIViewController, UIScrollViewDelegate {
         if let plan = payload.plan, let attribution = plan.attribution {
             planCredit = "\n\n\(plan.name) · \(attribution)."
         } else { planCredit = "" }
-        colophon.setText("Scripture from the \(payload.translation.name). \(payload.translation.note)\(planCredit)")
+        colophon.setText(chapter.editionName.map { "Scripture from the \($0). Public domain.\(planCredit)" } ?? "Scripture from the \(payload.translation.name). \(payload.translation.note)\(planCredit)")
         dockPlace.setAttributedTitle(dockTitle(at: chapterIndex, of: payload.readings.count), for: .normal)
         dockPlace.accessibilityLabel = "Chapter \(chapterIndex + 1) of \(payload.readings.count) today. Choose a chapter."
         previous.isEnabled = chapterIndex > 0

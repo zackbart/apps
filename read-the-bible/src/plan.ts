@@ -1,3 +1,5 @@
+import { makeOrthodoxPlan, ORTHODOX_DISPLAY_BOOKS, SUPPLEMENT_BOOKS } from "./orthodox-plan";
+import { type PassageReference } from "./passages";
 import {
   CHRONOLOGICAL_SCHEDULE,
   LIFE_JOURNAL_SCHEDULE,
@@ -6,11 +8,7 @@ import {
 
 export type PlanKind = "repeat" | "finite";
 
-export type WholeChapterReference = {
-  readonly bookCode: string;
-  readonly bookName: string;
-  readonly chapter: number;
-};
+export type WholeChapterReference = PassageReference;
 
 export type PlanDayEntry = {
   readonly chapters: readonly WholeChapterReference[];
@@ -424,6 +422,8 @@ export const LIFE_JOURNAL_PLAN: FinitePlan = {
   }],
 };
 
+export const ORTHODOX_PLAN = makeOrthodoxPlan(BIBLE_BOOKS);
+
 /** Plans offered to new readers and accepted as switch targets. */
 export const PLAN_CATALOG: readonly ReadingPlan[] = [
   HORNER_PLAN,
@@ -431,11 +431,12 @@ export const PLAN_CATALOG: readonly ReadingPlan[] = [
   CHRONOLOGICAL_PLAN,
   NINETY_DAY_PLAN,
   LIFE_JOURNAL_PLAN,
+  ORTHODOX_PLAN,
 ];
 
 const publicRepeatingCount = PLAN_CATALOG.filter(({ kind }) => kind === "repeat").length;
 const publicFiniteCount = PLAN_CATALOG.length - publicRepeatingCount;
-const countWord = (count: number): string => ["Zero", "One", "Two", "Three", "Four", "Five"][count] ?? String(count);
+const countWord = (count: number): string => ["Zero", "One", "Two", "Three", "Four", "Five", "Six"][count] ?? String(count);
 export const PLAN_CATALOG_SUMMARY = `${countWord(PLAN_CATALOG.length)} curated plans. ${publicRepeatingCount === 1 ? "One cycles" : `${countWord(publicRepeatingCount)} cycle`} indefinitely; ${publicFiniteCount === 1 ? "one has" : `${countWord(publicFiniteCount).toLowerCase()} have`} a last day.`;
 
 export const planById = (id: string): ReadingPlan | undefined =>
@@ -451,7 +452,7 @@ const scheduleSignature = (plan: ReadingPlan): string => [
     track.id,
     track.kind,
     ...track.entries.map((entry) => entry.chapters
-      .map(({ bookCode, chapter }) => `${bookCode}.${chapter}`)
+      .map((p) => `${p.bookCode}.${p.chapter}${p.sources ? `:${JSON.stringify(p.sources)}` : ""}`)
       .join(",")),
   ].join("|")),
 ].join("||");
@@ -474,6 +475,7 @@ export const PUBLISHED_PLAN_SCHEDULES: Readonly<Record<string, string>> = Object
   chronological: "bce0142c",
   "ninety-day": "4fd26026",
   "life-journal": "2cf739bc",
+  "orthodox-ten-lists": "b3caa50e",
 });
 
 export class PlanCatalogValidationError extends Error {
@@ -559,7 +561,21 @@ export function validatePlanCatalog(
         const entryOwner = `${trackOwner}, day entry ${entryIndex + 1}`;
         if (entry.chapters.length === 0) issues.push(`${entryOwner} has no chapters`);
         entry.chapters.forEach((reference) => {
-          const book = BOOKS_BY_CODE.get(reference.bookCode);
+          if (reference.sources) {
+            if (!reference.sources.length) issues.push(`${entryOwner} has no source passages`);
+            for (const source of reference.sources) {
+              const sourceBook = source.edition === "web-dc"
+                ? SUPPLEMENT_BOOKS.find(b => b.code === source.bookCode)
+                : BOOKS_BY_CODE.get(source.bookCode);
+              if (!sourceBook || !Number.isInteger(source.chapter) || source.chapter < 1 || source.chapter > sourceBook.chapters
+                || (source.edition !== undefined && source.edition !== "web-dc")
+                || (source.fromVerse !== undefined && (!Number.isInteger(source.fromVerse) || source.fromVerse < 1))
+                || (source.toVerse !== undefined && (!Number.isInteger(source.toVerse) || source.toVerse < (source.fromVerse ?? 1)))) {
+                issues.push(`${entryOwner} has invalid source passage`);
+              }
+            }
+          }
+          const book = BOOKS_BY_CODE.get(reference.bookCode) ?? (reference.sources ? ORTHODOX_DISPLAY_BOOKS.find(b => b.code === reference.bookCode) : undefined);
           const printable = `${reference.bookCode}.${reference.chapter}`;
           if (!book) {
             issues.push(`${entryOwner} has unknown reference ${printable}`);

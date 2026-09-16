@@ -4,6 +4,24 @@ import XCTest
 @testable import ReadTheBible
 
 final class ModelTests: XCTestCase {
+    func testBundledOrthodoxCatalogAndSourceSlices() throws {
+        let plan = try XCTUnwrap(PlanCatalogFallback.plans.first { $0.id == "orthodox-ten-lists" })
+        XCTAssertEqual(PlanCatalogFallback.plans.count, 6)
+        XCTAssertEqual(plan.tracks.count, 10)
+        XCTAssertEqual(plan.tracks.first { $0.id == "odes" }?.length, 9)
+        XCTAssertEqual(plan.tracks.first { $0.id == "psalms" }?.length, 151)
+        XCTAssertEqual(plan.controls?.checklist, true)
+        let data = Data(#"{"listId":2,"listName":"Odes","reference":"Ode 7","bookCode":"ODE","chapter":7,"verses":[],"audio":null,"sources":[{"bookCode":"DNG","chapter":3,"fromVerse":26,"toVerse":56,"edition":"web-dc"}],"editionName":"World English Bible"}"#.utf8)
+        let reading = try JSONDecoder().decode(Reading.self, from: data)
+        let source = try XCTUnwrap(reading.sources?.first)
+        XCTAssertEqual(source.storageCode, "web-dc/DNG")
+        XCTAssertFalse(source.contains(25))
+        XCTAssertTrue(source.contains(26))
+        XCTAssertTrue(source.contains(56))
+        XCTAssertFalse(source.contains(57))
+        XCTAssertEqual(try JSONDecoder().decode(Reading.self, from: JSONEncoder().encode(reading)), reading)
+    }
+
     func testBootstrapFixtureDecodes() throws {
         let data = Data(#"{"date":"2026-08-10","dateLabel":"August 10, 2026","rewindAvailable":0,"translation":{"id":"esv","shortName":"ESV","name":"English Standard Version","note":"Note","href":"https://example.com"},"readings":[],"plan":null,"planRevision":0,"profile":{"email":null,"fontPreference":"crimson-pro","translationPreference":"esv","timeZone":"America/Los_Angeles","deliveryHour":5,"onboarding":null,"isNewReader":true}}"#.utf8)
         let payload = try JSONDecoder().decode(Bootstrap.self, from: data)

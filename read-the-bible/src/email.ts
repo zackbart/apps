@@ -9,6 +9,7 @@ export type EmailReading = {
   listId: number;
   listName: string;
   reference: string;
+  editionName?: string;
   verses: EmailVerse[];
 };
 
@@ -68,7 +69,7 @@ export function readingEmail({ dateLabel, planName, planDay, totalDays, readings
   const references = readings.map((reading) => `${reading.listName}  ${reading.reference}`).join("\n");
   const fullText = readings.map((reading) => {
     const verses = reading.verses.map((verse) => `${verse.verse} ${verse.text}`).join(" ");
-    return `${reading.listName}\n${reading.reference} · ${translation.shortName}\n\n${verses}`;
+    return `${reading.listName}\n${reading.reference} · ${reading.editionName ?? translation.shortName}\n\n${verses}`;
   }).join("\n\n---\n\n");
 
   // The day's ten, as the grouped rows the app is made of. Radius needs
@@ -89,7 +90,7 @@ export function readingEmail({ dateLabel, planName, planDay, totalDays, readings
     return `<div style="margin-top:${index === 0 ? 34 : 44}px;${index === 0 ? "" : `padding-top:34px;border-top:1px solid ${RULE};`}">
       <div style="${CAPTION}">${escapeHtml(reading.listName)}</div>
       <div style="margin:8px 0 4px;font-size:22px;font-weight:600;letter-spacing:-.02em;">${escapeHtml(reading.reference)}</div>
-      <div style="margin-bottom:22px;color:${FAINT};font-size:13px;">Chapter ${index + 1} of ${readings.length} · ${escapeHtml(translation.name)}</div>
+      <div style="margin-bottom:22px;color:${FAINT};font-size:13px;">Chapter ${index + 1} of ${readings.length} · ${escapeHtml(reading.editionName ?? translation.name)}</div>
       <div style="${readingStyle}">${verses}</div>
     </div>`;
   }).join("");

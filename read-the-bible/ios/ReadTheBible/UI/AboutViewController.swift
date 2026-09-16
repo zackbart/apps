@@ -68,7 +68,7 @@ final class AboutViewController: UIViewController {
         column.addArrangedSubview(methodCaption)
         column.setCustomSpacing(12, after: methodCaption)
         let steps = [
-            ("Choose a plan.", "Five curated plans. One cycles indefinitely; four have a last day."),
+            ("Choose a plan.", "Six curated plans. Two cycle indefinitely; four have a last day."),
             ("Read today’s chapters.", "They are ready when you open the app, and the same on every device."),
             ("Come back tomorrow.", "Miss a day and you can move your place back — nothing is lost."),
             ("Change your mind.", "Switch plans and the one you leave stops where it is, waiting."),
@@ -756,7 +756,7 @@ private enum PlanDetailBody {
         if plan.tracks.count > 1 {
             facts.addRow(FactRow(name: "Lists", value: "\(PlanCopy.number(plan.tracks.count)) side by side"))
             let chapters = plan.tracks.reduce(0) { $0 + $1.length }
-            facts.addRow(FactRow(name: "In all", value: "\(PlanCopy.number(chapters)) chapters"))
+            facts.addRow(FactRow(name: "In all", value: "\(PlanCopy.number(chapters)) readings"))
         }
         column.append(facts)
 
@@ -769,10 +769,10 @@ private enum PlanDetailBody {
         if plan.tracks.count > 1 {
             let rows = plan.tracks.enumerated().map { index, track in
                 PlanTrackRow(index: index + 1, name: track.name, summary: track.summary,
-                             length: "\(PlanCopy.number(track.length)) ch.")
+                             length: "\(PlanCopy.number(track.length)) readings")
             }
             let footnote = UILabel.label(
-                "One chapter from each list a day. A list that runs out begins again on its own length, so today’s ten will not come back around together for years.",
+                "One reading from each list a day. Every list returns to its beginning independently.",
                 font: Theme.ui(11), color: Theme.faint, lines: 0)
             column.append(PlanCopy.block("The lists", [PlanCopy.ruled(rows), footnote]))
         } else if let track = plan.tracks.first, !track.summary.isEmpty {
