@@ -87,6 +87,13 @@ describe("audio resume identity", () => {
     expect(audioPositionIdentity({ bookCode: "JHN", chapter: 3, audio: playable })).toBe("csb/JHN/003.mp3");
   });
 
+  it("uses the source Psalm for Orthodox audio identity and prefetch", () => {
+    const reading = { bookCode: "PSL", chapter: 10, audio: playable, sources: [{ bookCode: "PSA", chapter: 11 }] };
+    expect(audioPositionIdentity(reading)).toBe("csb/PSA/011.mp3");
+    expect(audioPlaybackUrl(reading)).toBe(`/api/audio/${AUDIO_ASSET_VERSION}/csb/PSA/011.mp3`);
+    expect(audioPositionIdentity({ ...reading, sources: [{ bookCode: "PSA", chapter: 116, fromVerse: 1, toVerse: 9 }] })).toBeNull();
+  });
+
   it("upgrades an old device snapshot to the current corpus path", () => {
     const oldSnapshotAudio = { ...playable, assetUrl: undefined };
     expect(audioPlaybackUrl({ bookCode: "JHN", chapter: 3, audio: oldSnapshotAudio })).toBe(

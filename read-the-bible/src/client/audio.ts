@@ -1,3 +1,4 @@
+import { passageSources } from "../passages";
 import { track } from "./analytics";
 import { audioObjectKey, audioObjectKeyFromPublicUrl, audioPublicUrl } from "../audio";
 import { scrollPage } from "./sheet";
@@ -195,13 +196,17 @@ const canonicalPositionKey = (value: string): string | null => {
 };
 
 export const audioPositionIdentity = (
-  reading: Pick<Reading, "bookCode" | "chapter" | "audio">,
-): string | null => reading.audio
-  ? audioObjectKey(reading.audio.translation, reading.bookCode, reading.chapter)
-  : null;
+  reading: Pick<Reading, "bookCode" | "chapter" | "audio" | "sources">,
+): string | null => {
+  if (!reading.audio) return null;
+  const sources = passageSources(reading);
+  const source = sources[0];
+  if (sources.length !== 1 || source.edition || source.fromVerse !== undefined || source.toVerse !== undefined) return null;
+  return audioObjectKey(reading.audio.translation, source.bookCode, source.chapter);
+};
 
 export const audioPlaybackUrl = (
-  reading: Pick<Reading, "bookCode" | "chapter" | "audio">,
+  reading: Pick<Reading, "bookCode" | "chapter" | "audio" | "sources">,
 ): string | null => {
   if (!reading.audio) return null;
   const identity = audioPositionIdentity(reading);

@@ -290,6 +290,58 @@ describe("plan-aware Worker APIs", () => {
     vi.useRealTimers();
   });
 
+  it("serves Orthodox verse ranges and supplements, and advances its own checklist", async () => {
+    DB.db.exec(readFileSync(join(ROOT, "seed/esv.sql"), "utf8"));
+    DB.db.exec(readFileSync(join(ROOT, "seed/supplements/web-dc.sql"), "utf8"));
+    insertReader(DB);
+    let body = await bootstrap(DB);
+    const switched = await mutation("/api/profile/plan", DB, {
+      planId: "orthodox-ten-lists", expectedPlanId: "horner", revision: body.planRevision,
+    });
+    expect(switched.status).toBe(200);
+    body = await bootstrap(DB);
+    expect(body.plan.controls.checklist).toBe(true);
+    expect(body.readings).toHaveLength(10);
+    expect(body.readings[1].verses).toHaveLength(19);
+    expect(body.readings[1].audio).toBeNull();
+    expect(body.readings[3].reference).toBe("Psalm 1 (LXX)");
+    DB.db.prepare("UPDATE reader_plan_progress SET position = 8 WHERE plan_id = 'orthodox-ten-lists' AND track_id IN ('odes', 'psalms')").run();
+    body = await bootstrap(DB);
+    expect(body.readings[1].verses.map((v: any) => v.verse)).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => i + 46), ...Array.from({ length: 12 }, (_, i) => i + 68),
+    ]);
+    expect(body.readings[3].verses).toHaveLength(38);
+    expect(body.readings[3].audio).toBeNull();
+    DB.db.prepare("UPDATE reader_plan_progress SET position = 6 WHERE plan_id = 'orthodox-ten-lists' AND track_id = 'odes'").run();
+    DB.db.prepare("UPDATE reader_plan_progress SET position = 150 WHERE plan_id = 'orthodox-ten-lists' AND track_id = 'psalms'").run();
+    body = await bootstrap(DB);
+    expect(body.readings[1]).toMatchObject({ editionName: "World English Bible", audio: null });
+    expect(body.readings[1].verses).toHaveLength(31);
+    expect(body.readings[3]).toMatchObject({ reference: "Psalm 151 (LXX)", editionName: "World English Bible", audio: null });
+    const manual = await mutation("/api/profile/checklist", DB, {
+      planId: "orthodox-ten-lists", revision: body.planRevision, pacing: "manual",
+    });
+    expect(manual.status).toBe(200);
+    body = await bootstrap(DB);
+    for (const reading of body.readings) {
+      const checked = await mutation("/api/profile/checklist/check", DB, {
+        planId: "orthodox-ten-lists", set: body.checklist.set, trackId: reading.trackId,
+        position: reading.position, bookCode: reading.bookCode, chapter: reading.chapter, checked: true,
+      });
+      expect(checked.status).toBe(200);
+    }
+    body = await bootstrap(DB);
+    expect(body.checklist.canAdvance).toBe(true);
+    const advance = await mutation("/api/profile/checklist/advance", DB, {
+      planId: "orthodox-ten-lists", revision: body.planRevision, requestId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    });
+    expect(advance.status).toBe(200);
+    body = await bootstrap(DB);
+    expect(body.readings[3].reference).toBe("Psalm 1 (LXX)");
+    expect(body.readings[1].reference).toBe("Ode 8: Daniel 3:57-88");
+    expect(body.checklist.checked).toEqual([]);
+  });
+
   it("bootstraps a new reader with additive Horner plan and stable-track metadata", async () => {
     const response = await request("/api/bootstrap", DB);
     expect(response.status).toBe(200);
@@ -330,6 +382,7 @@ describe("plan-aware Worker APIs", () => {
       { id: "chronological", state: "new", day: null },
       { id: "ninety-day", state: "new", day: null },
       { id: "life-journal", state: "new", day: null },
+      { id: "orthodox-ten-lists", state: "new", day: null },
     ]);
     expect(profileBody.lists).toHaveLength(10);
     expect(profileBody.lists[0]).toMatchObject({
@@ -1136,6 +1189,7 @@ describe("plan-aware Worker APIs", () => {
         { id: "chronological", state: "new", day: null, completedOn: null },
         { id: "ninety-day", state: "new", day: null, completedOn: null },
         { id: "life-journal", state: "new", day: null, completedOn: null },
+        { id: "orthodox-ten-lists", state: "new", day: null, completedOn: null },
       ],
     });
     expect(get(DB.db, "SELECT active_plan_id FROM readers WHERE id = ?", READER_ID))
@@ -1538,7 +1592,7 @@ describe("plan-aware Worker APIs", () => {
       headers: { cookie: `read_the_bible_reader=${READER_ID}` },
     });
     expect(response.status).toBe(200);
-    expect((await response.json() as Record<string, any>).planStates).toHaveLength(5);
+    expect((await response.json() as Record<string, any>).planStates).toHaveLength(6);
 
     DB.db.prepare(`
       INSERT INTO reader_plans (

@@ -1,3 +1,4 @@
+import { loadOrthodoxSupplement } from "./orthodox-supplement.mjs";
 // Checks the generated seed files before they are ever handed to D1.
 //
 // The seeds come from three different upstream projects, and a bad one does not
@@ -163,3 +164,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(`All ${editions.size} editions look right: ${TOTAL_CHAPTERS} chapters over ${BOOK_CODES.length} books each.`);
+
+if (seedDir === "seed") { await loadOrthodoxSupplement(); console.log("Orthodox supplement: all 13 books verified."); }

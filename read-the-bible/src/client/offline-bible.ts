@@ -1,3 +1,4 @@
+import { passageSources, passageReference, passageEdition, sliceVerses, sourceStorageCode } from "../passages";
 import { track } from "./analytics";
 import { selectPlanDay, type TrackProgress } from "../plan-engine";
 import { HORNER_PLAN, planById, type ReadingPlan } from "../plan";
@@ -469,12 +470,17 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
 
     const tx = db.transaction(CHAPTERS);
     const store = tx.objectStore(CHAPTERS);
-    const records = await Promise.all(selections.map((selection) => request(store.get([
-      anchor.profile.translationPreference,
-      selection.chapter.bookCode,
-      selection.chapter.chapter,
-    ])) as Promise<ChapterRecord | undefined>));
-    if (records.some((record) => !record)) return null;
+    const records = await Promise.all(selections.map(async selected => {
+      const sources = passageSources(selected.chapter);
+      const parts = await Promise.all(sources.map(async source => {
+        const record = await request(store.get([
+          anchor.profile.translationPreference, sourceStorageCode(source), source.chapter,
+        ])) as ChapterRecord | undefined;
+        return record ? sliceVerses(record.verses, source) : null;
+      }));
+      return parts.some(part => !part?.length) ? null : parts.flatMap(part => part!);
+    }));
+    if (records.some(record => !record)) return null;
 
     return {
       date,
@@ -498,10 +504,12 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
         trackId: selected.track.id,
         trackName: selected.track.name,
         position: selected.position,
-        reference: `${selected.chapter.bookName} ${selected.chapter.chapter}`,
+        reference: passageReference(selected.chapter),
+        sources: selected.chapter.sources,
+        editionName: passageEdition(selected.chapter.sources),
         bookCode: selected.chapter.bookCode,
         chapter: selected.chapter.chapter,
-        verses: records[index]!.verses,
+        verses: records[index]!,
         audio: null,
       })),
       plan: planPayload(
@@ -511,7 +519,7 @@ export const buildOfflineToday = async (scope: string, wantedDate?: string): Pro
         anchor.startedOn ?? anchor.date,
         pacing,
       ),
-      checklist: plan.id === HORNER_PLAN.id
+      checklist: plan.controls?.checklist === true
         ? anchor.checklist ?? {
           pacing,
           set: anchor.dayPosition + elapsed + 1,

@@ -132,16 +132,23 @@ final class DownloadManager {
         guard let translation = TranslationCatalog.all.first(where: { $0.id == id }) else { throw APIError.invalidResponse }
         let books = try expandedBooks(id)
         let readings = try base.readings.map { reading -> Reading in
-            guard let chapters = books[reading.bookCode] as? [Any], chapters.indices.contains(reading.chapter - 1),
-                  let rows = chapters[reading.chapter - 1] as? [[Any]] else { throw APIError.invalidResponse }
-            let verses = try rows.map { row -> Verse in
-                guard row.count == 2, let number = row[0] as? Int, let text = row[1] as? String else { throw APIError.invalidResponse }
-                return Verse(verse: number, text: text)
+            let sources = reading.sources ?? [SourceSlice(bookCode: reading.bookCode, chapter: reading.chapter,
+                                                         fromVerse: nil, toVerse: nil, edition: nil)]
+            let verses = try sources.flatMap { source -> [Verse] in
+                guard let chapters = books[source.storageCode] as? [Any], chapters.indices.contains(source.chapter - 1),
+                      let rows = chapters[source.chapter - 1] as? [[Any]] else { throw APIError.invalidResponse }
+                let verses = try rows.map { row -> Verse in
+                    guard row.count == 2, let number = row[0] as? Int, let text = row[1] as? String else { throw APIError.invalidResponse }
+                    return Verse(verse: number, text: text)
+                }.filter { source.contains($0.verse) }
+                guard !verses.isEmpty else { throw APIError.invalidResponse }
+                return verses
             }
             return Reading(listId: reading.listId, listName: reading.listName, listLength: reading.listLength,
                            planId: reading.planId, trackId: reading.trackId, trackName: reading.trackName,
                            position: reading.position, reference: reading.reference, bookCode: reading.bookCode,
-                           chapter: reading.chapter, verses: verses, audio: nil)
+                           chapter: reading.chapter, verses: verses, audio: nil,
+                           sources: reading.sources, editionName: reading.editionName)
         }
         return ReadingsPayload(date: base.date, dateLabel: base.dateLabel, rewindAvailable: base.rewindAvailable,
                                translation: translation, readings: readings, plan: base.plan,

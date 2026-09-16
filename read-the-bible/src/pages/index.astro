@@ -984,7 +984,11 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
       : "Today";
     chapterReference.textContent = reading.reference;
     const context = reading.trackName || reading.listName;
-    chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${context ? ` · ${context}` : ""}${visiblePayload?.translation ? ` · ${visiblePayload.translation.name}` : ""}`;
+    chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${context ? ` · ${context}` : ""}${visiblePayload?.translation ? ` · ${reading.editionName ?? visiblePayload.translation.name}` : ""}`;
+    const edition = visiblePayload?.translation;
+    translationNote.innerHTML = reading.editionName
+      ? 'Scripture from the <a href="https://ebible.org/eng-web/" rel="external">World English Bible</a>. Public domain.'
+      : edition ? `Scripture from the <a href="${escapeHtml(edition.href)}" rel="external">${escapeHtml(edition.name)}</a>. ${escapeHtml(edition.note)}` : "";
     chapterListen.disabled = !reading.audio;
     chapterListen.hidden = !reading.audio;
     chapterChecklist.hidden = visiblePayload?.plan?.controls?.checklist !== true;
@@ -1146,9 +1150,6 @@ import SkipForward from "@lucide/astro/icons/skip-forward";
     if (plan?.pacing === "manual" && !checklistDetail) showChecklist();
     readingAudio?.readingsChanged();
     void offlineAudio?.sync(data.date, data.dateLabel, data.translation, readings);
-    // Only the sentence is replaced, never the paragraph, so the colophon's
-    // quieter treatment survives a translation change.
-    translationNote.innerHTML = `Scripture from the <a href="${escapeHtml(data.translation.href)}" rel="external">${escapeHtml(data.translation.name)}</a>. ${escapeHtml(data.translation.note)}`;
   }
 
   function renderReadingsError(): void {

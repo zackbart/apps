@@ -16,6 +16,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
   <key>CFBundleDisplayName</key>
   <string>Read the Bible</string>
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
   <key>CFBundleURLTypes</key>
   <array><dict><key>CFBundleURLName</key><string>readthebible.zackbart</string><key>CFBundleURLSchemes</key><array><string>readthebible</string></array></dict></array>
   <key>UILaunchScreen</key>

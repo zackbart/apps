@@ -105,8 +105,9 @@ final class OfflineStore {
                 selections.append(Reading(
                     listId: .integer(track.legacyListId ?? trackIndex + 1), listName: track.name,
                     listLength: track.entries.count, planId: plan.id, trackId: track.id, trackName: track.name,
-                    position: position, reference: "\(chapter.bookName) \(chapter.chapter)",
-                    bookCode: chapter.bookCode, chapter: chapter.chapter, verses: [], audio: nil
+                    position: position, reference: chapter.reference ?? "\(chapter.bookName) \(chapter.chapter)",
+                    bookCode: chapter.bookCode, chapter: chapter.chapter, verses: [], audio: nil,
+                    sources: chapter.sources, editionName: chapter.sources?.contains(where: { $0.edition == "web-dc" }) == true ? "World English Bible" : nil
                 ))
             }
         }
@@ -210,6 +211,8 @@ private struct OfflineTrack: Decodable {
 }
 
 private struct OfflineChapter: Decodable {
+    let reference: String?
+    let sources: [SourceSlice]?
     let bookCode: String
     let bookName: String
     let chapter: Int

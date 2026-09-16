@@ -1,3 +1,4 @@
+import type { SourceSlice } from "../passages";
 import { track, type AnalyticsConfig } from "./analytics";
 // Types and helpers shared by the reading page and the profile page.
 
@@ -20,6 +21,8 @@ export type Reading = {
   reference: string;
   bookCode: string;
   chapter: number;
+  sources?: readonly SourceSlice[];
+  editionName?: string;
   verses: Verse[];
   audio: AudioChapter | null;
 };
