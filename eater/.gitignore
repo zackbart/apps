@@ -1,0 +1,23 @@
+node_modules
+.DS_Store
+dist
+dist-ssr
+*.local
+.env
+.nitro
+.tanstack
+.wrangler
+.output
+.vinxi
+__unconfig*
+bun.lock
+
+# iOS
+deprecated/ios-swiftui/eater/Config.xcconfig
+deprecated/ios-swiftui/eater/eater/GoogleService-Info.plist
+ios-uikit/EaterUIKit/Resources/GoogleService-Info.plist
+ios-uikit/.asc/
+# Xcode per-user state (UI layout, breakpoints, scheme management) — not code.
+**/xcuserdata/
+*.xcuserstate
+.motif/

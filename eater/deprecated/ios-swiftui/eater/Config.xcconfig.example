@@ -1,0 +1,4 @@
+// Copy this file to Config.xcconfig and fill in your values.
+// Config.xcconfig is gitignored — never commit secrets.
+
+API_BASE_URL = https:/$()/eater.onemany.workers.dev
