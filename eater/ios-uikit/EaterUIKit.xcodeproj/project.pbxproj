@@ -1,0 +1,799 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		01DB9070CE38BC91A566D196 /* BudgetBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6DA25A583132796FDA5D36B /* BudgetBarView.swift */; };
+		02EB7AB4A9FBED1768CCCA37 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24AD4480F48B1F334194ACA1 /* AppDelegate.swift */; };
+		0CA6C9841FDD7F67E2454779 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8836A3519F59DCC8A401EA70 /* SceneDelegate.swift */; };
+		0E7A06AF9DFB5431089DF9D6 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02521A45A1C8230655F873EA /* AuthService.swift */; };
+		192B217FCEF5FAFB9A23968E /* WidgetDataManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DEF691A6154260FA1ADAFDF /* WidgetDataManager.swift */; };
+		21C6BEAE5C34E635B4E95E55 /* HealthSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF8515A5C1425FDFA3F39323 /* HealthSyncService.swift */; };
+		22A712C52412B23EC57FFB32 /* LoginViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7297CDCC0C6A5CB1673C2C99 /* LoginViewController.swift */; };
+		23368371D5722A7702D27A4F /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = AB294D1E9B869DF54FED0006 /* FirebaseAuth */; };
+		2B3502D6557E2325131EE788 /* RootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7525C565C0F2770B0592D55 /* RootViewController.swift */; };
+		3AC6DBE3F1A383692312ACE7 /* HistoryViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A85371FF0BA5606E39F7B3E3 /* HistoryViewController.swift */; };
+		3F1F3D79F62A37C7EBFC30BD /* ClarificationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623A3A1B4D39FC6BF63061F7 /* ClarificationViewController.swift */; };
+		4A5C6C785DA3F38BAFECCD4F /* CalorieWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 982BBF7594DCCDCF880627E1 /* CalorieWidget.swift */; };
+		63933350EFB322028D093337 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 871780A2EF53727694EE9DE5 /* Assets.xcassets */; };
+		700E796AE9524B97359028AB /* CalorieWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49257473060AD78F5942D23B /* CalorieWidgetData.swift */; };
+		7413F16C60C0CCC2CCAF7239 /* CalorieWidgetPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 475EAD17FE62A95293D2EA91 /* CalorieWidgetPayload.swift */; };
+		8353BC043D4B9B0B39B43727 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = E5B6B082567A8CA25008B65D /* GoogleSignIn */; };
+		8C4D1945197336C367018711 /* MainTabBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 092E9BEC8F9D2059A0AFAFE4 /* MainTabBarController.swift */; };
+		8DB0FF825A39D9C937D485F4 /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D222F60C040CF3115233CA4C /* SettingsViewController.swift */; };
+		8E928A2746BA343CA15A944B /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6306D372A886E64B713ADFF5 /* Theme.swift */; };
+		96A37F686EEF51484C43F6D1 /* APIContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 383BD357D0CBE12682C2905C /* APIContractTests.swift */; };
+		A9AB57E23064432E84D0F96C /* MealDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2D97753A78D7F8230DAE68 /* MealDetailViewController.swift */; };
+		B39D6BC455E936932B72D546 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A36F5CA71E1A6B5B2AF25E14 /* FirebaseCore */; };
+		C4A845066677911D3E57AC03 /* ForegroundHealthRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBE44434110BCE926D3E007 /* ForegroundHealthRefresh.swift */; };
+		C7EC7F776E819FBF0C8356CC /* CalorieWidgetPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 475EAD17FE62A95293D2EA91 /* CalorieWidgetPayload.swift */; };
+		CA350E419A81D2B2159C1B90 /* CalorieWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D5A2BDB759BD5B5943A0350 /* CalorieWidgetBundle.swift */; };
+		CCA87D19281CB4DDC744282D /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71F95242D30BFFB768032560 /* AppStore.swift */; };
+		CEB0DAF57141A445F6FDFE99 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BB856035876D76D3638F010 /* APIClient.swift */; };
+		D6B54833EFC3E8368000F5CA /* CalorieWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 822A7730A4B23CD06B5FB89B /* CalorieWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EB1864E6F651624DA1C99DB1 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93701FD1CCF418F0A18B7A98 /* Models.swift */; };
+		EFB33F37D65740AA1DB03357 /* BackgroundRefreshManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50AC7592DBE010FC4A1B9745 /* BackgroundRefreshManager.swift */; };
+		F4F17EF209A1CF6FC423A866 /* TodayViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D7199A7B1B7EE59A4EA125F /* TodayViewController.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B25F2D1397402F925028ACAA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1D16D530B9D179776D248238 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 85F9B93A2DE872B82D950824;
+			remoteInfo = EaterUIKit;
+		};
+		F7D5ABA46B9B28F8A8FC779E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1D16D530B9D179776D248238 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9898C332DFF9B68C68D6FE64;
+			remoteInfo = CalorieWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		3FF90D5A07A15581915C1CD2 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D6B54833EFC3E8368000F5CA /* CalorieWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		02521A45A1C8230655F873EA /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
+		092E9BEC8F9D2059A0AFAFE4 /* MainTabBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabBarController.swift; sourceTree = "<group>"; };
+		0D5A2BDB759BD5B5943A0350 /* CalorieWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalorieWidgetBundle.swift; sourceTree = "<group>"; };
+		1DEF691A6154260FA1ADAFDF /* WidgetDataManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetDataManager.swift; sourceTree = "<group>"; };
+		24AD4480F48B1F334194ACA1 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		28236787ED8B9D82CCED506A /* EaterUIKit.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EaterUIKit.entitlements; sourceTree = "<group>"; };
+		383BD357D0CBE12682C2905C /* APIContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIContractTests.swift; sourceTree = "<group>"; };
+		475EAD17FE62A95293D2EA91 /* CalorieWidgetPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalorieWidgetPayload.swift; sourceTree = "<group>"; };
+		49257473060AD78F5942D23B /* CalorieWidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalorieWidgetData.swift; sourceTree = "<group>"; };
+		4CBE44434110BCE926D3E007 /* ForegroundHealthRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForegroundHealthRefresh.swift; sourceTree = "<group>"; };
+		50AC7592DBE010FC4A1B9745 /* BackgroundRefreshManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefreshManager.swift; sourceTree = "<group>"; };
+		5BB856035876D76D3638F010 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		5CC9E6C4FABEA8B8C782D3D5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		623A3A1B4D39FC6BF63061F7 /* ClarificationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClarificationViewController.swift; sourceTree = "<group>"; };
+		6306D372A886E64B713ADFF5 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		69D98803DAEE6221330EAEAF /* CalorieWidgetExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CalorieWidgetExtension.entitlements; sourceTree = "<group>"; };
+		6D7199A7B1B7EE59A4EA125F /* TodayViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayViewController.swift; sourceTree = "<group>"; };
+		71F95242D30BFFB768032560 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
+		7297CDCC0C6A5CB1673C2C99 /* LoginViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewController.swift; sourceTree = "<group>"; };
+		822A7730A4B23CD06B5FB89B /* CalorieWidgetExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = CalorieWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		871780A2EF53727694EE9DE5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8836A3519F59DCC8A401EA70 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		93701FD1CCF418F0A18B7A98 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		982BBF7594DCCDCF880627E1 /* CalorieWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalorieWidget.swift; sourceTree = "<group>"; };
+		9B95D221D13068F8AB557917 /* EaterUIKit.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EaterUIKit.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A6DA25A583132796FDA5D36B /* BudgetBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetBarView.swift; sourceTree = "<group>"; };
+		A85371FF0BA5606E39F7B3E3 /* HistoryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryViewController.swift; sourceTree = "<group>"; };
+		ADDCFC119DD841F48908868E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		BB6F291D71BF33C720C65035 /* EaterUIKitTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EaterUIKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BF8515A5C1425FDFA3F39323 /* HealthSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncService.swift; sourceTree = "<group>"; };
+		C7525C565C0F2770B0592D55 /* RootViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootViewController.swift; sourceTree = "<group>"; };
+		D222F60C040CF3115233CA4C /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
+		DD2D97753A78D7F8230DAE68 /* MealDetailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealDetailViewController.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BBD2F07C60E164BD3D69467E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				23368371D5722A7702D27A4F /* FirebaseAuth in Frameworks */,
+				B39D6BC455E936932B72D546 /* FirebaseCore in Frameworks */,
+				8353BC043D4B9B0B39B43727 /* GoogleSignIn in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		10099D820783A7A40D703BE1 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				28236787ED8B9D82CCED506A /* EaterUIKit.entitlements */,
+				ADDCFC119DD841F48908868E /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		120F00F943077972D0E24E62 /* History */ = {
+			isa = PBXGroup;
+			children = (
+				A85371FF0BA5606E39F7B3E3 /* HistoryViewController.swift */,
+				DD2D97753A78D7F8230DAE68 /* MealDetailViewController.swift */,
+			);
+			path = History;
+			sourceTree = "<group>";
+		};
+		1CF3392CA756AD87B1D14713 /* EaterUIKitTests */ = {
+			isa = PBXGroup;
+			children = (
+				383BD357D0CBE12682C2905C /* APIContractTests.swift */,
+			);
+			path = EaterUIKitTests;
+			sourceTree = "<group>";
+		};
+		3655F0A648B50029052FBDCD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				822A7730A4B23CD06B5FB89B /* CalorieWidgetExtension.appex */,
+				9B95D221D13068F8AB557917 /* EaterUIKit.app */,
+				BB6F291D71BF33C720C65035 /* EaterUIKitTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4AA7BE778E76B9D1BCF0217F /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				DB691649E5A0B3F679BC7AB4 /* Auth */,
+				120F00F943077972D0E24E62 /* History */,
+				661AFE97F0AA860D20C25494 /* Settings */,
+				6A4A7FD063FEF8F773BBA1B8 /* Today */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		661AFE97F0AA860D20C25494 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				BF8515A5C1425FDFA3F39323 /* HealthSyncService.swift */,
+				D222F60C040CF3115233CA4C /* SettingsViewController.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		6A4A7FD063FEF8F773BBA1B8 /* Today */ = {
+			isa = PBXGroup;
+			children = (
+				A6DA25A583132796FDA5D36B /* BudgetBarView.swift */,
+				623A3A1B4D39FC6BF63061F7 /* ClarificationViewController.swift */,
+				6D7199A7B1B7EE59A4EA125F /* TodayViewController.swift */,
+			);
+			path = Today;
+			sourceTree = "<group>";
+		};
+		8EBB78BFC1D8031119BA1511 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				475EAD17FE62A95293D2EA91 /* CalorieWidgetPayload.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		A14292054223ED244915D1A5 /* CalorieWidgetExtension */ = {
+			isa = PBXGroup;
+			children = (
+				982BBF7594DCCDCF880627E1 /* CalorieWidget.swift */,
+				0D5A2BDB759BD5B5943A0350 /* CalorieWidgetBundle.swift */,
+				49257473060AD78F5942D23B /* CalorieWidgetData.swift */,
+				69D98803DAEE6221330EAEAF /* CalorieWidgetExtension.entitlements */,
+				5CC9E6C4FABEA8B8C782D3D5 /* Info.plist */,
+			);
+			path = CalorieWidgetExtension;
+			sourceTree = "<group>";
+		};
+		A1E866A934B7CEC3D7BC27CF /* App */ = {
+			isa = PBXGroup;
+			children = (
+				24AD4480F48B1F334194ACA1 /* AppDelegate.swift */,
+				092E9BEC8F9D2059A0AFAFE4 /* MainTabBarController.swift */,
+				C7525C565C0F2770B0592D55 /* RootViewController.swift */,
+				8836A3519F59DCC8A401EA70 /* SceneDelegate.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		DB691649E5A0B3F679BC7AB4 /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				7297CDCC0C6A5CB1673C2C99 /* LoginViewController.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		E51AEF36912D7B6FC94BD14E /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				5BB856035876D76D3638F010 /* APIClient.swift */,
+				71F95242D30BFFB768032560 /* AppStore.swift */,
+				02521A45A1C8230655F873EA /* AuthService.swift */,
+				50AC7592DBE010FC4A1B9745 /* BackgroundRefreshManager.swift */,
+				4CBE44434110BCE926D3E007 /* ForegroundHealthRefresh.swift */,
+				93701FD1CCF418F0A18B7A98 /* Models.swift */,
+				6306D372A886E64B713ADFF5 /* Theme.swift */,
+				1DEF691A6154260FA1ADAFDF /* WidgetDataManager.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		F7832D9457C906B149C75844 /* EaterUIKit */ = {
+			isa = PBXGroup;
+			children = (
+				871780A2EF53727694EE9DE5 /* Assets.xcassets */,
+				A1E866A934B7CEC3D7BC27CF /* App */,
+				E51AEF36912D7B6FC94BD14E /* Core */,
+				4AA7BE778E76B9D1BCF0217F /* Features */,
+				10099D820783A7A40D703BE1 /* Resources */,
+			);
+			path = EaterUIKit;
+			sourceTree = "<group>";
+		};
+		FD33EFD5EB8F7AED0E8A534B = {
+			isa = PBXGroup;
+			children = (
+				A14292054223ED244915D1A5 /* CalorieWidgetExtension */,
+				F7832D9457C906B149C75844 /* EaterUIKit */,
+				1CF3392CA756AD87B1D14713 /* EaterUIKitTests */,
+				8EBB78BFC1D8031119BA1511 /* Shared */,
+				3655F0A648B50029052FBDCD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4E9FFBAA39BD5DDCE0D73D55 /* EaterUIKitTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C97440AFF05B9A7294425EB8 /* Build configuration list for PBXNativeTarget "EaterUIKitTests" */;
+			buildPhases = (
+				F7D7233F840190ADC86880E8 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BF8A4E3870B99A8CFD7F2A06 /* PBXTargetDependency */,
+			);
+			name = EaterUIKitTests;
+			packageProductDependencies = (
+			);
+			productName = EaterUIKitTests;
+			productReference = BB6F291D71BF33C720C65035 /* EaterUIKitTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		85F9B93A2DE872B82D950824 /* EaterUIKit */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B4F89D835B1E5DC673F90031 /* Build configuration list for PBXNativeTarget "EaterUIKit" */;
+			buildPhases = (
+				DE6BC334664ACE4A4E6B9C1B /* Sources */,
+				939210E8357F319971AC5605 /* Resources */,
+				BBD2F07C60E164BD3D69467E /* Frameworks */,
+				3FF90D5A07A15581915C1CD2 /* Embed Foundation Extensions */,
+				6354443DE65FC201CF7BB3CD /* Copy local Firebase config */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E3D8C1E866D7D4E2283DE547 /* PBXTargetDependency */,
+			);
+			name = EaterUIKit;
+			packageProductDependencies = (
+				AB294D1E9B869DF54FED0006 /* FirebaseAuth */,
+				A36F5CA71E1A6B5B2AF25E14 /* FirebaseCore */,
+				E5B6B082567A8CA25008B65D /* GoogleSignIn */,
+			);
+			productName = EaterUIKit;
+			productReference = 9B95D221D13068F8AB557917 /* EaterUIKit.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9898C332DFF9B68C68D6FE64 /* CalorieWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 165062458BFDA7B28D9AC2C6 /* Build configuration list for PBXNativeTarget "CalorieWidgetExtension" */;
+			buildPhases = (
+				DF5DDAD281C46F6254FE7A27 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CalorieWidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = CalorieWidgetExtension;
+			productReference = 822A7730A4B23CD06B5FB89B /* CalorieWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1D16D530B9D179776D248238 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					4E9FFBAA39BD5DDCE0D73D55 = {
+						DevelopmentTeam = F2J8ZU2NQJ;
+						ProvisioningStyle = Automatic;
+					};
+					85F9B93A2DE872B82D950824 = {
+						DevelopmentTeam = F2J8ZU2NQJ;
+						ProvisioningStyle = Automatic;
+					};
+					9898C332DFF9B68C68D6FE64 = {
+						DevelopmentTeam = F2J8ZU2NQJ;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = C36F5C514892E3121768EEEE /* Build configuration list for PBXProject "EaterUIKit" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = FD33EFD5EB8F7AED0E8A534B;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				7C33A3BEF1EED7E0C7EC9889 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				175CA49D560C446C31B9DEC6 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 3655F0A648B50029052FBDCD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				85F9B93A2DE872B82D950824 /* EaterUIKit */,
+				9898C332DFF9B68C68D6FE64 /* CalorieWidgetExtension */,
+				4E9FFBAA39BD5DDCE0D73D55 /* EaterUIKitTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		939210E8357F319971AC5605 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				63933350EFB322028D093337 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		6354443DE65FC201CF7BB3CD /* Copy local Firebase config */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy local Firebase config";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "FIREBASE_CONFIG=\"${FIREBASE_CONFIG_PATH:-${SRCROOT}/EaterUIKit/Resources/GoogleService-Info.plist}\"\nif [ -f \"${FIREBASE_CONFIG}\" ]; then\n  cp \"${FIREBASE_CONFIG}\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		DE6BC334664ACE4A4E6B9C1B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CEB0DAF57141A445F6FDFE99 /* APIClient.swift in Sources */,
+				02EB7AB4A9FBED1768CCCA37 /* AppDelegate.swift in Sources */,
+				CCA87D19281CB4DDC744282D /* AppStore.swift in Sources */,
+				0E7A06AF9DFB5431089DF9D6 /* AuthService.swift in Sources */,
+				EFB33F37D65740AA1DB03357 /* BackgroundRefreshManager.swift in Sources */,
+				01DB9070CE38BC91A566D196 /* BudgetBarView.swift in Sources */,
+				C7EC7F776E819FBF0C8356CC /* CalorieWidgetPayload.swift in Sources */,
+				3F1F3D79F62A37C7EBFC30BD /* ClarificationViewController.swift in Sources */,
+				C4A845066677911D3E57AC03 /* ForegroundHealthRefresh.swift in Sources */,
+				21C6BEAE5C34E635B4E95E55 /* HealthSyncService.swift in Sources */,
+				3AC6DBE3F1A383692312ACE7 /* HistoryViewController.swift in Sources */,
+				22A712C52412B23EC57FFB32 /* LoginViewController.swift in Sources */,
+				8C4D1945197336C367018711 /* MainTabBarController.swift in Sources */,
+				A9AB57E23064432E84D0F96C /* MealDetailViewController.swift in Sources */,
+				EB1864E6F651624DA1C99DB1 /* Models.swift in Sources */,
+				2B3502D6557E2325131EE788 /* RootViewController.swift in Sources */,
+				0CA6C9841FDD7F67E2454779 /* SceneDelegate.swift in Sources */,
+				8DB0FF825A39D9C937D485F4 /* SettingsViewController.swift in Sources */,
+				8E928A2746BA343CA15A944B /* Theme.swift in Sources */,
+				F4F17EF209A1CF6FC423A866 /* TodayViewController.swift in Sources */,
+				192B217FCEF5FAFB9A23968E /* WidgetDataManager.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DF5DDAD281C46F6254FE7A27 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4A5C6C785DA3F38BAFECCD4F /* CalorieWidget.swift in Sources */,
+				CA350E419A81D2B2159C1B90 /* CalorieWidgetBundle.swift in Sources */,
+				700E796AE9524B97359028AB /* CalorieWidgetData.swift in Sources */,
+				7413F16C60C0CCC2CCAF7239 /* CalorieWidgetPayload.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F7D7233F840190ADC86880E8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				96A37F686EEF51484C43F6D1 /* APIContractTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		BF8A4E3870B99A8CFD7F2A06 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 85F9B93A2DE872B82D950824 /* EaterUIKit */;
+			targetProxy = B25F2D1397402F925028ACAA /* PBXContainerItemProxy */;
+		};
+		E3D8C1E866D7D4E2283DE547 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 9898C332DFF9B68C68D6FE64 /* CalorieWidgetExtension */;
+			targetProxy = F7D5ABA46B9B28F8A8FC779E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		39A9E66C7B648D24965F249D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CODE_SIGN_ENTITLEMENTS = EaterUIKit/Resources/EaterUIKit.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 10;
+				INFOPLIST_FILE = EaterUIKit/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater;
+				PRODUCT_NAME = Eater;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		39F14CC5B5F860ED7EBFEDB1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CalorieWidgetExtension/CalorieWidgetExtension.entitlements;
+				CURRENT_PROJECT_VERSION = 10;
+				INFOPLIST_FILE = CalorieWidgetExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater.CalorieWidget;
+				PRODUCT_NAME = CalorieWidgetExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		6F0836632845DF6BE5825C79 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CODE_SIGN_ENTITLEMENTS = EaterUIKit/Resources/EaterUIKit.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 10;
+				INFOPLIST_FILE = EaterUIKit/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater;
+				PRODUCT_NAME = Eater;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		8A4AC9FC858F6B6062A28F09 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		9B15834A3D6573AADE548DF0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Eater.app/Eater";
+			};
+			name = Release;
+		};
+		AB1603E3EBE94BDF9BA8C2FC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CalorieWidgetExtension/CalorieWidgetExtension.entitlements;
+				CURRENT_PROJECT_VERSION = 10;
+				INFOPLIST_FILE = CalorieWidgetExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater.CalorieWidget;
+				PRODUCT_NAME = CalorieWidgetExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B1118797B1E87FB34F5D2D80 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = F2J8ZU2NQJ;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		F74E8F2B54924529C4C032A3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cursorkittens.eater.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Eater.app/Eater";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		165062458BFDA7B28D9AC2C6 /* Build configuration list for PBXNativeTarget "CalorieWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				39F14CC5B5F860ED7EBFEDB1 /* Debug */,
+				AB1603E3EBE94BDF9BA8C2FC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B4F89D835B1E5DC673F90031 /* Build configuration list for PBXNativeTarget "EaterUIKit" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				39A9E66C7B648D24965F249D /* Debug */,
+				6F0836632845DF6BE5825C79 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C36F5C514892E3121768EEEE /* Build configuration list for PBXProject "EaterUIKit" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8A4AC9FC858F6B6062A28F09 /* Debug */,
+				B1118797B1E87FB34F5D2D80 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C97440AFF05B9A7294425EB8 /* Build configuration list for PBXNativeTarget "EaterUIKitTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F74E8F2B54924529C4C032A3 /* Debug */,
+				9B15834A3D6573AADE548DF0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		175CA49D560C446C31B9DEC6 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 9.1.0;
+			};
+		};
+		7C33A3BEF1EED7E0C7EC9889 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A36F5CA71E1A6B5B2AF25E14 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C33A3BEF1EED7E0C7EC9889 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		AB294D1E9B869DF54FED0006 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C33A3BEF1EED7E0C7EC9889 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		E5B6B082567A8CA25008B65D /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 175CA49D560C446C31B9DEC6 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 1D16D530B9D179776D248238 /* Project object */;
+}

@@ -1,0 +1,117 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Meals: users can only read/write their own
+    match /meals/{mealId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    // Burns: users can only read/write their own
+    match /burns/{burnId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    // Planned workouts: users can only read/write their own
+    match /planned_workouts/{plannedId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      // Update must keep ownership: the existing AND the incoming doc must both
+      // belong to the caller, so a user can't reassign userId to inject a row
+      // into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    // Strength sessions: users can only read/write their own
+    match /strength_sessions/{sessionId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    // User settings: doc ID is the userId
+    match /user_settings/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Daily budgets: doc ID is {userId}_{date}
+    match /daily_budgets/{docId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create, update: if request.auth != null && request.resource.data.userId == request.auth.uid;
+    }
+
+    // Daily summaries: doc ID is {userId}_{date}
+    match /daily_summaries/{docId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create, update: if request.auth != null && request.resource.data.userId == request.auth.uid;
+    }
+
+    // Daily health rollups (HealthKit-sourced): doc ID is {userId}_{date}
+    match /daily_health/{docId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create, update: if request.auth != null && request.resource.data.userId == request.auth.uid;
+    }
+
+    // Body metrics (weight, body fat %, lean mass, height): users can only read/write their own
+    match /body_metrics/{metricId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    // Challenges: readable by any authenticated user, admin-only writes (via Admin SDK)
+    match /challenges/{challengeId} {
+      allow read: if request.auth != null;
+    }
+
+    // Challenge participants: users can read/create their own, doc ID is {challengeId}_{userId}
+    match /challenge_participants/{docId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+    }
+
+    // API tokens: users can only read/write their own
+    match /apiTokens/{tokenId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      // Update requires ownership on BOTH the existing and the incoming doc, so
+      // a user can't reassign userId to inject a row into another user's queries.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+  }
+}
