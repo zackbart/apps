@@ -1,37 +1,69 @@
 import Foundation
+import LocalAuthentication
 import SwiftUI
 import UIKit
 
 @MainActor
 final class VaultStore: ObservableObject {
     enum Phase: Equatable { case starting, failed(String), setup, locked, unlocked }
+    enum LockReason { case manual, background }
+
+    struct JoinAttempt: Identifiable, Equatable {
+        enum State: Equatable { case starting, waiting(code: String, expires: Date), joined(VaultInfo), failed(String), interrupted }
+        let id = UUID()
+        let vaultHint: String?
+        var state: State = .starting
+
+        var isLive: Bool {
+            switch state {
+            case .starting, .waiting: true
+            default: false
+            }
+        }
+    }
+
+    static let idleTimeout = 300
+    static let pairingGrace: TimeInterval = 20
+    static let codeLifetime: TimeInterval = 300
 
     @Published private(set) var phase: Phase = .starting
     @Published private(set) var device: DeviceInfo?
     @Published private(set) var vaults: [VaultInfo] = []
     @Published private(set) var items: [Item] = []
+    @Published private(set) var vaultProblems: [String: String] = [:]
+    @Published private(set) var revisions: [String: Int] = [:]
     @Published private(set) var loadingItems = false
     @Published private(set) var syncing = false
     @Published private(set) var lastSync: String?
     @Published private(set) var upgradePending = false
+    @Published private(set) var pendingKits: [CreatedVault] = []
+    @Published private(set) var join: JoinAttempt?
+    @Published private(set) var autoPromptBiometrics = true
+    @Published var inlineKit: String?
     @Published var vaultFilter: String?
-    @Published var pendingKits: [CreatedVault] = []
     @Published var notice: String?
 
     private var daemon: Daemon?
+    private var generation = 0
+    private var snapshotTicket = 0
+    private var vaultTickets: [String: Int] = [:]
+    private var itemsByVault: [String: [Item]] = [:]
+    private var locksInFlight = 0
     private var watchTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
+    private var pendingSnapshot = false
+    private var pendingVaults: Set<String> = []
+    private var joinTask: Task<Void, Never>?
+    private var interruptedJoin: UUID?
+    private var pairings = 0 { didSet { updateIdleTimer() } }
+    private var biometricContext: LAContext?
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var backgroundLock: Task<Void, Never>?
+    private var inBackground = false
+    private var v1KeyRemoved = false
 
     init() {
-        Task.detached(priority: .userInitiated) {
-            do {
-                let daemon = try Daemon(process: "app")
-                await MainActor.run { self.daemon = daemon }
-                await self.refreshStatus()
-            } catch {
-                await MainActor.run { self.phase = .failed(error.localizedDescription) }
-            }
-        }
+        Task { await start() }
     }
 
     var visibleVaults: [VaultInfo] {
@@ -47,59 +79,157 @@ final class VaultStore: ObservableObject {
 
     var showsVaultLabels: Bool { visibleVaults.count > 1 }
     var defaultVault: VaultInfo? { vaults.first { $0.default } ?? vaults.first }
+    var pairingActive: Bool { join?.isLive == true || pairings > 0 }
+    var presentedKit: CreatedVault? { phase == .unlocked ? pendingKits.first { $0.id != inlineKit } : nil }
 
     private func engine() throws -> Daemon {
         guard let daemon else { throw DaemonError.failed("Deadbolt is still starting.") }
         return daemon
     }
 
-    func refreshStatus() async {
+    private func start() async {
         do {
-            let status = try await engine().call("status", as: DaemonStatus.self)
-            device = status.device
-            upgradePending = status.v1Store
-            vaults = status.vaults.sorted { ($0.default ? 0 : 1, $0.name) < ($1.default ? 0 : 1, $1.name) }
-            if let vaultFilter, !vaults.contains(where: { $0.id == vaultFilter }) { self.vaultFilter = nil }
-            let next: Phase = !status.initialized ? .setup : status.unlocked ? .unlocked : .locked
-            let unlocking = next == .unlocked && phase != .unlocked
-            phase = next
-            if unlocking { startWatching() }
-            if next == .unlocked { await reloadItems() } else { stopWatching(); items = [] }
+            let daemon = try await Task.detached(priority: .userInitiated) { try Daemon(process: "app") }.value
+            _ = try await daemon.ready()
+            self.daemon = daemon
+            await refreshSnapshot()
         } catch {
-            if phase == .starting { phase = .failed(error.localizedDescription) } else { notice = error.localizedDescription }
+            phase = .failed(error.localizedDescription)
         }
     }
 
-    func reloadItems() async {
-        guard phase == .unlocked, let daemon else { return }
+    func refreshSnapshot() async {
+        guard let daemon else { return }
+        snapshotTicket += 1
+        let ticket = snapshotTicket
+        let session = generation
+        let startedVaults = vaultTickets
+        let status: DaemonStatus
+        do { status = try await daemon.call("status", as: DaemonStatus.self) } catch {
+            if ticket == snapshotTicket { report(error) }
+            return
+        }
+        guard ticket == snapshotTicket, session == generation else { return }
+        apply(status)
+        guard phase == .unlocked else { return }
+        let members = vaults.filter(\.member).map(\.id)
         loadingItems = true
-        defer { loadingItems = false }
-        var loaded: [Item] = []
-        for vault in vaults where vault.member {
-            struct Listing: Decodable { let items: [Item] }
-            guard let listing = try? await daemon.call("item-list", ["vault": vault.id, "query": [String]()], as: Listing.self) else { continue }
-            loaded += listing.items.map { var item = $0; item.vault = vault.id; return item }
+        let loads = await Self.fetch(members, from: daemon)
+        guard ticket == snapshotTicket else { return }
+        loadingItems = false
+        guard session == generation, phase == .unlocked else { return }
+        var next: [String: [Item]] = [:]
+        for id in members {
+            next[id] = itemsByVault[id]
+            if vaultTickets[id] == startedVaults[id], let load = loads[id] { record(load, vault: id, into: &next) }
         }
-        items = loaded.sorted { ($0.favorite ? 0 : 1, $0.label.lowercased()) < ($1.favorite ? 0 : 1, $1.label.lowercased()) }
+        vaultProblems = vaultProblems.filter { members.contains($0.key) }
+        publish(next)
     }
 
-    private func scheduleRefresh() {
+    func reloadVault(_ id: String) async {
+        guard phase == .unlocked, let daemon, vaults.contains(where: { $0.id == id && $0.member }) else { return }
+        let ticket = (vaultTickets[id] ?? 0) + 1
+        vaultTickets[id] = ticket
+        let session = generation
+        let load = await Self.fetch([id], from: daemon)[id]
+        guard session == generation, vaultTickets[id] == ticket, phase == .unlocked, let load else { return }
+        var next = itemsByVault
+        record(load, vault: id, into: &next)
+        publish(next)
+    }
+
+    private func record(_ load: Result<ItemListing, Error>, vault id: String, into next: inout [String: [Item]]) {
+        switch load {
+        case .success(let listing):
+            next[id] = listing.items
+            revisions[id, default: 0] += 1
+            vaultProblems[id] = listing.unreadable == 0 ? nil : listing.unreadable == 1
+                ? "1 item in this vault couldn’t be shown. Update Deadbolt to see it."
+                : "\(listing.unreadable) items in this vault couldn’t be shown. Update Deadbolt to see them."
+        case .failure(let error as DaemonError) where error.code == "cancelled":
+            break
+        case .failure(let error):
+            vaultProblems[id] = error.localizedDescription
+        }
+    }
+
+    private func publish(_ next: [String: [Item]]) {
+        itemsByVault = next
+        items = ItemListing.ordered(next.values.flatMap { $0 })
+    }
+
+    nonisolated private static func fetch(_ vaults: [String], from daemon: Daemon) async -> [String: Result<ItemListing, Error>] {
+        var loads: [String: Result<ItemListing, Error>] = [:]
+        for id in vaults {
+            do {
+                let listing = try await daemon.call("item-list", ["vault": id, "query": [String]()], as: ItemListing.self)
+                loads[id] = .success(listing.tagged(vault: id))
+            } catch {
+                loads[id] = .failure(error)
+            }
+        }
+        return loads
+    }
+
+    private func apply(_ status: DaemonStatus) {
+        if status.initialized, !status.v1Store, !v1KeyRemoved { v1KeyRemoved = QuickUnlock.removeV1Key() }
+        device = status.device
+        upgradePending = status.v1Store
+        vaults = status.vaults.sorted { ($0.default ? 0 : 1, $0.name, $0.id) < ($1.default ? 0 : 1, $1.name, $1.id) }
+        if let vaultFilter, !vaults.contains(where: { $0.id == vaultFilter }) { self.vaultFilter = nil }
+        let unlocked = status.unlocked && locksInFlight == 0
+        let next: Phase = !status.initialized ? .setup : unlocked ? .unlocked : .locked
+        if phase == .unlocked, next != .unlocked {
+            endSession()
+            autoPromptBiometrics = false
+        }
+        let opening = next == .unlocked && phase != .unlocked
+        phase = next
+        if opening { startWatching() }
+    }
+
+    private func endSession() {
+        generation += 1
+        stopWatching()
         refreshTask?.cancel()
-        refreshTask = Task {
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            await refreshStatus()
+        refreshTask = nil
+        pendingSnapshot = false
+        pendingVaults = []
+        itemsByVault = [:]
+        vaultTickets = [:]
+        items = []
+        vaultProblems = [:]
+        loadingItems = false
+        if phase == .unlocked { phase = .locked }
+    }
+
+    private func report(_ error: Error) {
+        if let reason = Daemon.exitReason {
+            endSession()
+            phase = .failed("Deadbolt stopped: \(reason)")
+        } else if phase == .starting {
+            phase = .failed(error.localizedDescription)
+        } else if (error as? DaemonError)?.code != "cancelled" {
+            notice = error.localizedDescription
         }
     }
 
     private func startWatching() {
         stopWatching()
         guard let daemon else { return }
-        watchTask = Task.detached(priority: .utility) { [weak self] in
+        let session = generation
+        watchTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await daemon.watch { change in
-                    guard change != "watching" else { return }
-                    Task { @MainActor in self?.scheduleRefresh() }
+                do {
+                    try await daemon.watch { change in
+                        Task { @MainActor in self?.handle(change, session: session) }
+                    }
+                } catch {
+                    if Daemon.exitReason != nil {
+                        self?.report(error)
+                        return
+                    }
                 }
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -111,65 +241,210 @@ final class VaultStore: ObservableObject {
         watchTask = nil
     }
 
+    private func handle(_ change: [String: Any], session: Int) {
+        guard session == generation else { return }
+        switch change["change"] as? String {
+        case "items":
+            if let vault = change["vault"] as? String { pendingVaults.insert(vault) } else { pendingSnapshot = true }
+        case "watching", "resync", "vaults", "devices", "locked", "unlocked", "stopping":
+            pendingSnapshot = true
+        default:
+            return
+        }
+        guard refreshTask == nil else { return }
+        refreshTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self, !Task.isCancelled else { return }
+            self.refreshTask = nil
+            let snapshot = self.pendingSnapshot
+            let changed = self.pendingVaults
+            self.pendingSnapshot = false
+            self.pendingVaults = []
+            if snapshot { await self.refreshSnapshot() } else { for vault in changed { await self.reloadVault(vault) } }
+        }
+    }
+
     func setUp(passphrase: String, deviceName: String, vaultName: String) async throws {
         let daemon = try engine()
         try await daemon.call("setup", ["passphrase": passphrase, "device_name": deviceName])
-        let created = try await createVaultRequest(daemon, name: vaultName)
-        pendingKits.append(created)
-        await refreshStatus()
+        await applyIdleTimeout()
+        do { pendingKits.append(try await createVaultRequest(daemon, name: vaultName)) }
+        catch { notice = "Deadbolt is set up, but it couldn’t create \(vaultName): \(error.localizedDescription) Create it from Manage Vaults." }
+        await refreshSnapshot()
+    }
+
+    private func applyIdleTimeout() async {
+        _ = try? await daemon?.call("settings-set", ["unlock_timeout_secs": Self.idleTimeout])
     }
 
     func unlock(passphrase: String) async throws {
-        let reply = try await engine().call("unlock", ["passphrase": passphrase, "timeout_secs": 900])
+        let reply = try await engine().call("unlock", ["passphrase": passphrase, "timeout_secs": Self.idleTimeout])
         if let migrated = reply["migrated"] as? [[String: Any]] {
-            pendingKits += migrated.compactMap { Self.kit($0, upgraded: true) }
-            QuickUnlock.removeV1Key()
+            let kits = migrated.compactMap { Self.kit($0, upgraded: true) }
+            if kits.count < migrated.count {
+                notice = "Deadbolt upgraded your vaults but couldn’t show every new recovery kit. Create a new recovery kit on a desktop for any vault without one."
+            }
+            pendingKits += kits.filter { kit in !pendingKits.contains { $0.id == kit.id } }
         }
-        await refreshStatus()
+        await refreshSnapshot()
     }
 
     func unlockWithBiometrics() async throws {
-        let passphrase = try await Task.detached { try QuickUnlock.read(reason: "Unlock your Deadbolt vaults") }.value
+        biometricContext?.invalidate()
+        let context = LAContext()
+        biometricContext = context
+        defer { if biometricContext === context { biometricContext = nil } }
+        let passphrase = try await Task.detached { try QuickUnlock.read(reason: "Unlock your Deadbolt vaults", context: context) }.value
         do { try await unlock(passphrase: passphrase) }
         catch let error as DaemonError where error.code == "wrong-passphrase" {
-            QuickUnlock.disable()
+            if !QuickUnlock.disable() { notice = "Deadbolt couldn’t clear the passphrase saved for \(QuickUnlock.biometryName). Turn it off in Settings." }
             throw DaemonError(code: error.code, message: "Your passphrase changed. Unlock with it once to turn \(QuickUnlock.biometryName) back on.")
         }
     }
 
+    func consumeAutoPrompt() -> Bool {
+        guard autoPromptBiometrics else { return false }
+        autoPromptBiometrics = false
+        return true
+    }
+
     func enableQuickUnlock(passphrase: String) async throws {
-        try await engine().call("unlock", ["passphrase": passphrase, "timeout_secs": 900])
+        let daemon = try engine()
+        try await daemon.call("unlock", ["passphrase": passphrase, "timeout_secs": Self.idleTimeout + 1])
+        _ = try? await daemon.call("unlock", ["passphrase": passphrase, "timeout_secs": Self.idleTimeout])
         try QuickUnlock.enable(passphrase: passphrase)
     }
 
-    func lock() {
-        stopWatching()
-        items = []
-        if phase == .unlocked { phase = .locked }
+    func lock(_ reason: LockReason = .manual) async {
+        if join?.isLive == true { interruptedJoin = join?.id }
+        endSession()
+        autoPromptBiometrics = reason == .background
+        biometricContext?.invalidate()
+        biometricContext = nil
         guard let daemon else { return }
-        Task.detached { _ = try? await daemon.call("lock") }
+        locksInFlight += 1
+        defer { locksInFlight -= 1 }
+        _ = await Task { try? await daemon.call("lock") }.value
     }
 
-    func join(deviceName: String?, passphrase: String?, onCode: @escaping @MainActor (String) -> Void) async throws -> VaultInfo {
+    func sceneDidEnterBackground() {
+        guard !inBackground else { return }
+        inBackground = true
+        biometricContext?.invalidate()
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Lock Deadbolt") { [weak self] in
+            MainActor.assumeIsolated { self?.backgroundTimeExpired() }
+        }
+        backgroundLock = Task { [weak self] in
+            guard let self else { return }
+            let deadline = Date().addingTimeInterval(Self.pairingGrace)
+            while self.pairingActive, Date() < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            guard !Task.isCancelled else { return }
+            await self.lock(.background)
+            self.endBackgroundTask()
+        }
+    }
+
+    func sceneWillEnterForeground() {
+        guard inBackground else { return }
+        inBackground = false
+        backgroundLock?.cancel()
+        backgroundLock = nil
+        endBackgroundTask()
+        if phase == .unlocked { Task { await sync() } }
+    }
+
+    private func backgroundTimeExpired() {
+        backgroundLock?.cancel()
+        backgroundLock = nil
+        if phase == .unlocked || pairingActive { Task { await lock(.background) } }
+        endBackgroundTask()
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    private func updateIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = pairingActive
+    }
+
+    func startJoin(deviceName: String? = nil, passphrase: String? = nil, vaultHint: String? = nil) {
+        guard joinTask == nil, join?.isLive != true else { return }
+        let attempt = JoinAttempt(vaultHint: vaultHint)
+        join = attempt
+        updateIdleTimer()
+        joinTask = Task { [weak self] in
+            await self?.runJoin(attempt.id, deviceName: deviceName, passphrase: passphrase)
+        }
+    }
+
+    func cancelJoin() {
+        joinTask?.cancel()
+        joinTask = nil
+        join = nil
+        updateIdleTimer()
+    }
+
+    func clearJoin() {
+        guard join?.isLive != true else { return }
+        join = nil
+    }
+
+    private func updateJoin(_ id: UUID, _ state: JoinAttempt.State) {
+        guard join?.id == id else { return }
+        join?.state = state
+        updateIdleTimer()
+    }
+
+    private func runJoin(_ id: UUID, deviceName: String?, passphrase: String?) async {
+        defer {
+            if join?.id == id { joinTask = nil }
+            if interruptedJoin == id { interruptedJoin = nil }
+        }
         struct Joined: Decodable { let vault: VaultInfo }
         var arguments: [String: Any] = [:]
         if let deviceName { arguments["device_name"] = deviceName }
         if let passphrase { arguments["passphrase"] = passphrase }
-        let joined = try await engine().conversation("join", arguments, as: Joined.self, events: { event in
-            if event["event"] as? String == "code", let code = event["code"] as? String {
-                Task { @MainActor in onCode(code) }
+        do {
+            let joined = try await engine().conversation("join", arguments, as: Joined.self, events: { event in
+                guard event["event"] as? String == "code", let code = event["code"] as? String else { return }
+                Task { @MainActor [weak self] in self?.updateJoin(id, .waiting(code: code, expires: Date().addingTimeInterval(Self.codeLifetime))) }
+            }, answer: { _ in
+                passphrase.map { ["answer": true, "passphrase": $0] } ?? ["answer": false]
+            })
+            updateJoin(id, .joined(joined.vault))
+            if passphrase != nil {
+                await applyIdleTimeout()
+                if join?.id == id { join = nil }
             }
-        }, answer: { _ in
-            passphrase.map { ["answer": true, "passphrase": $0] } ?? ["answer": true]
-        })
-        await refreshStatus()
-        return joined.vault
+            await refreshSnapshot()
+        } catch {
+            guard join?.id == id, !Task.isCancelled else { return }
+            if interruptedJoin == id {
+                updateJoin(id, .interrupted)
+            } else if case .waiting(_, let expires) = join?.state, Date() >= expires {
+                updateJoin(id, .failed("The pairing code expired before it was approved."))
+            } else {
+                updateJoin(id, .failed(error.localizedDescription))
+            }
+        }
     }
 
     func createVault(name: String) async throws -> CreatedVault {
         let created = try await createVaultRequest(try engine(), name: name)
-        await refreshStatus()
+        inlineKit = created.id
+        pendingKits.append(created)
+        await refreshSnapshot()
         return created
+    }
+
+    func finishKit(_ id: String) {
+        pendingKits.removeAll { $0.id == id }
+        if inlineKit == id { inlineKit = nil }
     }
 
     private func createVaultRequest(_ daemon: Daemon, name: String) async throws -> CreatedVault {
@@ -187,12 +462,12 @@ final class VaultStore: ObservableObject {
 
     func renameVault(_ vault: VaultInfo, to name: String) async throws {
         try await engine().call("vault-rename", ["vault": vault.id, "name": name])
-        await refreshStatus()
+        await refreshSnapshot()
     }
 
     func makeDefault(_ vault: VaultInfo) async throws {
         try await engine().call("vault-default", ["vault": vault.id])
-        await refreshStatus()
+        await refreshSnapshot()
     }
 
     func devices(in vault: VaultInfo) async throws -> [DeviceInfo] {
@@ -202,13 +477,15 @@ final class VaultStore: ObservableObject {
 
     func removeDevice(_ device: DeviceInfo, from vault: VaultInfo) async throws {
         try await engine().call("device-remove", ["vault": vault.id, "device": device.id])
-        await refreshStatus()
+        await refreshSnapshot()
     }
 
     func approve(code: String, into vault: VaultInfo) async throws -> DeviceInfo {
         struct Approved: Decodable { let device: DeviceInfo }
+        pairings += 1
+        defer { pairings -= 1 }
         let approved = try await engine().call("pair", ["code": code, "vault": vault.id], as: Approved.self)
-        await refreshStatus()
+        await refreshSnapshot()
         return approved.device
     }
 
@@ -227,15 +504,16 @@ final class VaultStore: ObservableObject {
                 let reached = result.peers.filter { $0.error == nil }
                 lastSync = reached.isEmpty ? "No devices were reachable." : "Synced with \(reached.map(\.device.displayName).joined(separator: ", "))."
             }
-            await refreshStatus()
+            await refreshSnapshot()
+        } catch let error as DaemonError where error.code == "cancelled" {
         } catch {
             lastSync = error.localizedDescription
         }
     }
 
-    func item(_ item: Item) async throws -> Item {
+    func item(_ item: Item, seed: Bool = false) async throws -> Item {
         struct Got: Decodable { let item: Item }
-        var got = try await engine().call("item-get", ["vault": item.vault, "query": [item.id], "otp": true], as: Got.self).item
+        var got = try await engine().call("item-get", ["vault": item.vault, "query": [item.id], "otp": seed], as: Got.self).item
         got.vault = item.vault
         return got
     }
@@ -249,24 +527,24 @@ final class VaultStore: ObservableObject {
         var arguments: [String: Any] = ["vault": vault, "kind": kind, "fields": fields.map { ["name": $0.0, "value": $0.1] }]
         if !name.isEmpty { arguments["name"] = name }
         try await engine().call("item-new", arguments)
-        await reloadItems()
+        await reloadVault(vault)
     }
 
     func update(_ item: Item, name: String?, fields: [(String, String)], unset: [String]) async throws {
         var arguments: [String: Any] = ["vault": item.vault, "query": [item.id], "fields": fields.map { ["name": $0.0, "value": $0.1] }, "unset": unset]
         if let name { arguments["name"] = name }
         try await engine().call("item-set", arguments)
-        await reloadItems()
+        await reloadVault(item.vault)
     }
 
     func setFavorite(_ item: Item, _ favorite: Bool) async throws {
         try await engine().call("item-set", ["vault": item.vault, "query": [item.id], "fields": [[String: String]](), "unset": [String](), "favorite": favorite])
-        await reloadItems()
+        await reloadVault(item.vault)
     }
 
     func delete(_ item: Item) async throws {
         try await engine().call("item-remove", ["vault": item.vault, "query": [item.id]])
-        await reloadItems()
+        await reloadVault(item.vault)
     }
 
     func generatePassword(length: Int = 24, symbols: Bool = true) async throws -> String {
@@ -282,11 +560,18 @@ final class VaultStore: ObservableObject {
 
     func applyImport(_ text: String, vault: String) async throws -> ImportPreview {
         let reply = try await engine().call("import", ["vault": vault, "export": text, "apply": true])
-        await reloadItems()
+        await reloadVault(vault)
         return ImportPreview(reply["report"] as? [String: Any] ?? [:])
     }
 
-    static func copy(_ value: String) {
-        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: value]], options: [.expirationDate: Date().addingTimeInterval(45), .localOnly: true])
+    func copySecret(_ fetch: () async throws -> String?) async throws -> Bool {
+        let session = generation
+        guard let value = try await fetch(), session == generation, phase == .unlocked else { return false }
+        Self.copy(value)
+        return true
+    }
+
+    static func copy(_ value: String, universal: Bool = false, expiresIn seconds: TimeInterval = 45) {
+        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: value]], options: [.expirationDate: Date().addingTimeInterval(seconds), .localOnly: !universal])
     }
 }

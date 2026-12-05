@@ -11,12 +11,23 @@ struct ItemDetailView: View {
     @State private var error: String?
     @State private var deleting = false
     @State private var code: OneTimeCode?
-    @State private var codeFetched = Date.distantPast
+    @State private var codeExpires = Date.distantPast
+    @State private var codeProblem: String?
+    @State private var unavailable = false
 
     private var current: Item { loaded ?? item }
     private var shownFields: [ItemField] { current.fields.filter { !$0.value.isEmpty && $0.kind != "otp" && $0.kind != "file" } }
 
     var body: some View {
+        if unavailable {
+            ContentUnavailableView("Item unavailable", systemImage: "questionmark.square.dashed", description: Text("It was deleted or moved on another device."))
+                .background(Theme.background)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -44,18 +55,19 @@ struct ItemDetailView: View {
             if current.hasCode {
                 Section("One-time code") {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let live = code != nil && context.date < codeExpires
                         HStack {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(code?.code ?? "••• •••").font(.system(.title, design: .monospaced, weight: .semibold)).foregroundStyle(Theme.accent)
-                                if let code {
-                                    let remaining = max(0, Int(code.remainingMs / 1000) - Int(context.date.timeIntervalSince(codeFetched)))
-                                    Text("Refreshes in \(remaining)s").font(.caption).foregroundStyle(Theme.secondary)
-                                        .task(id: remaining == 0) { if remaining == 0 { await refreshCode() } }
+                                Text(live ? code?.code ?? "" : "••• •••").font(.system(.title, design: .monospaced, weight: .semibold)).foregroundStyle(Theme.accent)
+                                if let codeProblem {
+                                    Text(codeProblem).font(.caption).foregroundStyle(.orange)
+                                } else if live {
+                                    Text("Refreshes in \(Int(codeExpires.timeIntervalSince(context.date).rounded(.up)))s").font(.caption).foregroundStyle(Theme.secondary)
                                 }
                             }
                             Spacer()
-                            Button { if let code { copy(code.code, "Code") } } label: { Image(systemName: "doc.on.doc").frame(minWidth: 44, minHeight: 44) }
-                                .accessibilityLabel("Copy one-time code")
+                            Button { if live, let code { copy(code.code, "Code") } } label: { Image(systemName: "doc.on.doc").frame(minWidth: 44, minHeight: 44) }
+                                .accessibilityLabel("Copy one-time code").disabled(!live)
                         }
                     }
                 }.listRowBackground(Theme.surface)
@@ -72,10 +84,9 @@ struct ItemDetailView: View {
             } label: { Image(systemName: current.favorite ? "star.fill" : "star") }.accessibilityLabel(current.favorite ? "Unstar" : "Star")
             Button("Edit") { edit(current) }.disabled(loaded == nil || current.kind == "passkey")
         }
-        .task { await load(); await refreshCode() }
-        .onChange(of: store.items) { _, items in
-            if items.contains(where: { $0.key == item.key }) { Task { await load() } }
-        }
+        .task { await load() }
+        .task(id: current.hasCode) { if current.hasCode { await runCodes() } }
+        .onChange(of: store.revisions[item.vault]) { _, _ in Task { await load() } }
         .confirmationDialog("Delete \(current.label)?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 Task { do { try await store.delete(current) } catch { self.error = error.localizedDescription } }
@@ -95,9 +106,13 @@ struct ItemDetailView: View {
     private func fieldRow(_ field: ItemField) -> some View {
         let secret = field.isSecret
         let shown = !secret || revealed.contains(field.name)
-        let value = Text(shown ? field.value : "••••••••••••")
-            .font(secret ? .body.monospaced() : .body).privacySensitive(secret)
-            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        let value = Group {
+            if secret {
+                Text(shown ? field.value : "••••••••••••").font(.body.monospaced()).privacySensitive()
+            } else {
+                Text(field.value).textSelection(.enabled)
+            }
+        }.fixedSize(horizontal: false, vertical: true)
         let actions = HStack(spacing: 4) {
             if secret {
                 Button { if shown { revealed.remove(field.name) } else { revealed.insert(field.name) } } label: {
@@ -123,15 +138,42 @@ struct ItemDetailView: View {
     }
 
     private func load() async {
-        do { loaded = try await store.item(item) } catch { self.error = error.localizedDescription }
+        do {
+            loaded = try await store.item(item)
+            unavailable = false
+        } catch let failure as DaemonError where failure.code == "not-found" {
+            unavailable = true
+        } catch let failure as DaemonError where failure.code == "cancelled" {
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
-    private func refreshCode() async {
-        guard current.hasCode || item.kind == "login" else { return }
-        if let fresh = try? await store.code(for: item) { code = fresh; codeFetched = .now }
+    private func runCodes() async {
+        var failures = 0
+        while !Task.isCancelled {
+            do {
+                let fresh = try await store.code(for: item)
+                code = fresh
+                codeExpires = Date().addingTimeInterval(Double(max(fresh.remainingMs, 1)) / 1000)
+                codeProblem = nil
+                failures = 0
+                try await Task.sleep(for: .milliseconds(Int(min(max(fresh.remainingMs, 250), 120_000)) + 50))
+            } catch {
+                if Task.isCancelled { return }
+                failures += 1
+                if Date() >= codeExpires { code = nil }
+                if failures >= 5 {
+                    codeProblem = "Deadbolt couldn’t refresh this code."
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1 << failures))
+            }
+        }
     }
 
     private func copy(_ value: String, _ label: String) {
+        guard store.phase == .unlocked else { return }
         VaultStore.copy(value)
         copied = label
     }

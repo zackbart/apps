@@ -181,3 +181,34 @@ enum CredentialDomain {
         return host
     }
 }
+
+struct ItemListing: Decodable, Sendable {
+    let items: [Item]
+    let unreadable: Int
+
+    private struct Row: Decodable {
+        let item: Item?
+        init(from decoder: Decoder) throws { item = try? Item(from: decoder) }
+    }
+
+    enum CodingKeys: String, CodingKey { case items }
+
+    init(from decoder: Decoder) throws {
+        let rows = try decoder.container(keyedBy: CodingKeys.self).decode([Row].self, forKey: .items)
+        items = rows.compactMap(\.item)
+        unreadable = rows.count - items.count
+    }
+
+    private init(items: [Item], unreadable: Int) {
+        self.items = items
+        self.unreadable = unreadable
+    }
+
+    func tagged(vault: String) -> ItemListing {
+        ItemListing(items: Self.ordered(items.map { var item = $0; item.vault = vault; return item }), unreadable: unreadable)
+    }
+
+    static func ordered(_ items: [Item]) -> [Item] {
+        items.sorted { ($0.favorite ? 0 : 1, $0.label.lowercased(), $0.id) < ($1.favorite ? 0 : 1, $1.label.lowercased(), $1.id) }
+    }
+}

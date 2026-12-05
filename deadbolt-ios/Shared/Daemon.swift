@@ -7,10 +7,13 @@ struct DaemonError: LocalizedError, Equatable {
     var errorDescription: String? { code == "wrong-passphrase" ? "Wrong passphrase. Try again." : message }
 
     static func failed(_ message: String) -> DaemonError { DaemonError(code: "failed", message: message) }
+    static let cancelled = DaemonError(code: "cancelled", message: "The request was cancelled.")
+    static let unreachable = DaemonError(code: "unreachable", message: "Deadbolt stopped responding. Close and reopen the app.")
 }
 
 enum DaemonLocation {
     static let appGroup = "group.dev.zackbart.deadbolt"
+    static let socketPathLimit = 103
 
     struct Paths {
         let data: URL
@@ -25,24 +28,50 @@ enum DaemonLocation {
         }
         let data = group.appendingPathComponent("Vault", isDirectory: true)
         let state = group.appendingPathComponent("State", isDirectory: true)
-        var runtime = group.appendingPathComponent("run-\(process)", isDirectory: true)
-        if runtime.appendingPathComponent("daemon.sock").path.utf8.count > 103 {
-            let digest = group.path.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
-            runtime = URL(fileURLWithPath: "/tmp/deadbolt-\(String(digest, radix: 16))-\(process)", isDirectory: true)
-        }
         for directory in [data, state] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete, .posixPermissions: 0o700])
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var mutable = directory
-            try mutable.setResourceValues(values)
+            excludeFromBackup(directory)
         }
-        return Paths(data: data, runtime: runtime, state: state)
+        try? FileManager.default.removeItem(at: group.appendingPathComponent("run-\(process)", isDirectory: true))
+        return Paths(data: data, runtime: runtime(process: process, private: FileManager.default.temporaryDirectory), state: state)
+    }
+
+    static func runtime(process: String, private base: URL) -> URL {
+        let preferred = base.appendingPathComponent("run-\(process)", isDirectory: true)
+        let fits = { (url: URL) in url.appendingPathComponent("daemon.sock").path.utf8.count <= socketPathLimit }
+        if fits(preferred) { return preferred }
+        if preferred.path.hasPrefix("/private/var/") {
+            let unprefixed = URL(fileURLWithPath: String(preferred.path.dropFirst("/private".count)), isDirectory: true)
+            if fits(unprefixed) { return unprefixed }
+        }
+        let digest = base.path.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+        return URL(fileURLWithPath: "/tmp/deadbolt-\(String(digest, radix: 16))-\(process)", isDirectory: true)
+    }
+
+    static func excludeFromBackup(_ url: URL) {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var mutable = url
+        try? mutable.setResourceValues(values)
+    }
+}
+
+enum DaemonDeadline {
+    static func seconds(for command: String) -> Double? {
+        switch command {
+        case "watch", "join": return nil
+        case "status", "lock": return 15
+        case "unlock", "setup": return 600
+        case "pair": return 360
+        case "sync", "import", "vault-create", "device-remove": return 180
+        default: return 60
+        }
     }
 }
 
 final class Daemon: @unchecked Sendable {
     static let protocolVersion = Int(deadbolt_protocol_version())
+    static let replyLimit = 64 << 20
 
     private let socketPath: String
     private let queue = DispatchQueue(label: "dev.zackbart.deadbolt.daemon", qos: .userInitiated, attributes: .concurrent)
@@ -56,10 +85,24 @@ final class Daemon: @unchecked Sendable {
         socketPath = paths.socket.path
     }
 
+    static var exitReason: String? {
+        guard let reason = deadbolt_exit_reason() else { return nil }
+        defer { deadbolt_free(reason) }
+        return String(cString: reason)
+    }
+
+    func ready(within seconds: Double = 15) async throws -> DaemonStatus {
+        let deadline = Date().addingTimeInterval(seconds)
+        while true {
+            do { return try await call("status", as: DaemonStatus.self) }
+            catch let error as DaemonError where error.code == "unreachable" && Date() < deadline && Self.exitReason == nil {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
     func call<Reply: Decodable>(_ command: String, _ arguments: [String: Any] = [:], as type: Reply.Type) async throws -> Reply {
-        let data = try await run(command, arguments, events: nil, answer: nil)
-        do { return try JSONDecoder().decode(Reply.self, from: data) }
-        catch { throw DaemonError.failed("Deadbolt sent an unexpected reply to \(command).") }
+        try Self.decode(Reply.self, from: try await run(command, arguments, events: nil, answer: nil), command: command)
     }
 
     @discardableResult
@@ -68,124 +111,157 @@ final class Daemon: @unchecked Sendable {
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
-    func conversation<Reply: Decodable>(_ command: String, _ arguments: [String: Any], as type: Reply.Type, events: @escaping @Sendable ([String: Any]) -> Void, answer: @escaping @Sendable ([String: Any]) async -> [String: Any]?) async throws -> Reply {
-        let data = try await run(command, arguments, events: events, answer: answer)
+    func conversation<Reply: Decodable>(_ command: String, _ arguments: [String: Any], as type: Reply.Type, events: @escaping @Sendable ([String: Any]) -> Void, answer: @escaping @Sendable ([String: Any]) -> [String: Any]?) async throws -> Reply {
+        try Self.decode(Reply.self, from: try await run(command, arguments, events: events, answer: answer), command: command)
+    }
+
+    func watch(_ changes: @escaping @Sendable ([String: Any]) -> Void) async throws {
+        _ = try await run("watch", ["app": false], events: changes, answer: nil)
+    }
+
+    private static func decode<Reply: Decodable>(_ type: Reply.Type, from data: Data, command: String) throws -> Reply {
         do { return try JSONDecoder().decode(Reply.self, from: data) }
         catch { throw DaemonError.failed("Deadbolt sent an unexpected reply to \(command).") }
     }
 
-    func watch(_ changes: @escaping @Sendable (String) -> Void) async throws {
-        _ = try await run("watch", ["app": false], events: { change in
-            if let name = change["change"] as? String { changes(name) }
-        }, answer: nil)
-    }
-
-    private func run(_ command: String, _ arguments: [String: Any], events: (@Sendable ([String: Any]) -> Void)?, answer: (@Sendable ([String: Any]) async -> [String: Any]?)?) async throws -> Data {
+    private func run(_ command: String, _ arguments: [String: Any], events: (@Sendable ([String: Any]) -> Void)?, answer: (@Sendable ([String: Any]) -> [String: Any]?)?) async throws -> Data {
+        try Task.checkCancellation()
         var request = arguments
         request["v"] = Self.protocolVersion
         request["cmd"] = command
         let line = try JSONSerialization.data(withJSONObject: request)
         let connection = try SocketLine(path: socketPath)
+        let timeout = DaemonDeadline.seconds(for: command)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                if let timeout {
+                    queue.asyncAfter(deadline: .now() + timeout) { connection.interrupt(.timedOut) }
+                }
                 queue.async {
+                    defer { connection.close() }
                     do {
-                        try connection.write(line)
-                        while true {
-                            guard let message = try connection.readLine(),
-                                  let object = try JSONSerialization.jsonObject(with: message) as? [String: Any],
-                                  let type = object["type"] as? String else {
-                                throw DaemonError.failed("Deadbolt closed the connection.")
-                            }
-                            switch type {
-                            case "ok":
-                                let reply = object["reply"] ?? [:]
-                                continuation.resume(returning: try JSONSerialization.data(withJSONObject: reply))
-                                connection.close()
-                                return
-                            case "error":
-                                throw DaemonError(code: object["code"] as? String ?? "failed", message: object["message"] as? String ?? "Deadbolt couldn’t finish that.")
-                            case "change":
-                                events?(object)
-                            case "event":
-                                let event = object["event"] as? [String: Any] ?? [:]
-                                events?(event)
-                                if let answer, event["event"] as? String == "joined" {
-                                    let semaphore = DispatchSemaphore(value: 0)
-                                    let box = AnswerBox()
-                                    Task { box.value = await answer(event); semaphore.signal() }
-                                    semaphore.wait()
-                                    try connection.write(try JSONSerialization.data(withJSONObject: box.value ?? ["answer": false]))
-                                }
-                            default:
-                                continue
-                            }
-                        }
+                        continuation.resume(returning: try Self.exchange(connection, line, events: events, answer: answer))
                     } catch {
-                        connection.close()
-                        continuation.resume(throwing: error)
+                        continuation.resume(throwing: connection.interruption.map(DaemonError.init) ?? error)
                     }
                 }
             }
         } onCancel: {
-            connection.close()
+            connection.interrupt(.cancelled)
+        }
+    }
+
+    private static func exchange(_ connection: SocketLine, _ line: Data, events: (@Sendable ([String: Any]) -> Void)?, answer: (@Sendable ([String: Any]) -> [String: Any]?)?) throws -> Data {
+        try connection.write(line)
+        while true {
+            guard let message = try connection.readLine(limit: replyLimit),
+                  let object = try JSONSerialization.jsonObject(with: message) as? [String: Any],
+                  let type = object["type"] as? String else {
+                throw DaemonError.failed("Deadbolt closed the connection.")
+            }
+            switch type {
+            case "ok":
+                return try JSONSerialization.data(withJSONObject: object["reply"] ?? [:])
+            case "error":
+                throw DaemonError(code: object["code"] as? String ?? "failed", message: object["message"] as? String ?? "Deadbolt couldn’t finish that.")
+            case "change":
+                events?(object)
+            case "event":
+                let event = object["event"] as? [String: Any] ?? [:]
+                events?(event)
+                if event["event"] as? String == "joined", event["passphrase"] as? Bool == true {
+                    try connection.write(try JSONSerialization.data(withJSONObject: answer?(event) ?? ["answer": false]))
+                }
+            default:
+                continue
+            }
         }
     }
 }
 
-private final class AnswerBox: @unchecked Sendable {
-    var value: [String: Any]?
+private extension DaemonError {
+    init(_ interruption: SocketLine.Interruption) {
+        switch interruption {
+        case .cancelled: self = .cancelled
+        case .timedOut: self = DaemonError(code: "timed-out", message: "Deadbolt took too long to answer. Try again.")
+        }
+    }
 }
 
 private final class SocketLine: @unchecked Sendable {
+    enum Interruption { case cancelled, timedOut }
+
     private let lock = NSLock()
-    private var descriptor: Int32
+    private let descriptor: Int32
+    private var open = true
+    private var interrupted: Interruption?
     private var buffer = Data()
+    private var scanned = 0
 
     init(path: String) throws {
-        descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { throw DaemonError.failed("Deadbolt couldn’t open a connection.") }
+        let candidate = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard candidate >= 0 else { throw DaemonError.failed("Deadbolt couldn’t open a connection.") }
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8)
-        let capacity = MemoryLayout.size(ofValue: address.sun_path)
-        guard bytes.count < capacity else { Darwin.close(descriptor); throw DaemonError.failed("Deadbolt’s socket path is too long.") }
+        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else {
+            Darwin.close(candidate)
+            throw DaemonError.failed("Deadbolt’s socket path is too long.")
+        }
         withUnsafeMutableBytes(of: &address.sun_path) { raw in
             raw.copyBytes(from: bytes)
             raw[bytes.count] = 0
         }
         var noSigPipe: Int32 = 1
-        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(candidate, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
         let connected = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(candidate, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard connected == 0 else { Darwin.close(descriptor); throw DaemonError.failed("Deadbolt isn’t running. Close and reopen the app.") }
+        guard connected == 0 else {
+            Darwin.close(candidate)
+            throw DaemonError.unreachable
+        }
+        descriptor = candidate
     }
 
-    private var current: Int32 { lock.withLock { descriptor } }
+    var interruption: Interruption? { lock.withLock { interrupted } }
+
+    func interrupt(_ reason: Interruption) {
+        lock.withLock {
+            guard open, interrupted == nil else { return }
+            interrupted = reason
+            shutdown(descriptor, SHUT_RDWR)
+        }
+    }
 
     func write(_ data: Data) throws {
         var payload = data
         payload.append(0x0A)
         try payload.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
             var offset = 0
             while offset < raw.count {
-                let written = Darwin.write(current, raw.baseAddress!.advanced(by: offset), raw.count - offset)
-                guard written > 0 else { throw DaemonError(code: "cancelled", message: "The request was cancelled.") }
+                let written = Darwin.write(descriptor, base.advanced(by: offset), raw.count - offset)
+                if written < 0, errno == EINTR { continue }
+                guard written > 0 else { throw DaemonError.failed("Deadbolt closed the connection.") }
                 offset += written
             }
         }
     }
 
-    func readLine() throws -> Data? {
-        var chunk = [UInt8](repeating: 0, count: 16_384)
+    func readLine(limit: Int) throws -> Data? {
+        var chunk = [UInt8](repeating: 0, count: 65_536)
         while true {
-            if let newline = buffer.firstIndex(of: 0x0A) {
-                let line = buffer[buffer.startIndex..<newline]
+            if let newline = buffer[(buffer.startIndex + scanned)...].firstIndex(of: 0x0A) {
+                let line = Data(buffer[buffer.startIndex..<newline])
                 buffer.removeSubrange(buffer.startIndex...newline)
-                return Data(line)
+                scanned = 0
+                return line
             }
-            let count = Darwin.read(current, &chunk, chunk.count)
+            scanned = buffer.count
+            guard buffer.count <= limit else { throw DaemonError.failed("Deadbolt’s reply was too large.") }
+            let count = Darwin.read(descriptor, &chunk, chunk.count)
+            if count < 0, errno == EINTR { continue }
             if count <= 0 { return nil }
             buffer.append(contentsOf: chunk[0..<count])
         }
@@ -193,10 +269,9 @@ private final class SocketLine: @unchecked Sendable {
 
     func close() {
         lock.withLock {
-            guard descriptor >= 0 else { return }
-            shutdown(descriptor, SHUT_RDWR)
+            guard open else { return }
+            open = false
             Darwin.close(descriptor)
-            descriptor = -1
         }
     }
 

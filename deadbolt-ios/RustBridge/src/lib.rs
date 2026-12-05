@@ -35,7 +35,6 @@ fn paths(data: PathBuf, runtime: PathBuf, state: PathBuf) -> Paths {
 }
 
 fn spawn(paths: Paths) -> Result<PathBuf, String> {
-    unsafe { std::env::set_var("DEADBOLT_NO_UPDATE_CHECK", "1") };
     let socket = paths.socket.clone();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
@@ -46,10 +45,13 @@ fn spawn(paths: Paths) -> Result<PathBuf, String> {
     std::thread::Builder::new()
         .name("deadbolt-daemon".into())
         .spawn(move || {
-            let outcome = runtime.block_on(deadbolt_cli::serve(paths, false));
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                runtime.block_on(deadbolt_cli::serve(paths, false))
+            }));
             let message = match outcome {
-                Ok(()) => "the daemon stopped".to_owned(),
-                Err(error) => format!("{error:#}"),
+                Ok(Ok(())) => "the daemon stopped".to_owned(),
+                Ok(Err(error)) => format!("{error:#}"),
+                Err(_) => "the daemon panicked".to_owned(),
             };
             *EXITED.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
         })
@@ -94,6 +96,14 @@ pub unsafe extern "C" fn deadbolt_start(
             None => std::ptr::null_mut(),
         },
         Err(message) => into_c(message.clone()),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn deadbolt_exit_reason() -> *mut c_char {
+    match EXITED.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        Some(message) => into_c(message),
+        None => std::ptr::null_mut(),
     }
 }
 

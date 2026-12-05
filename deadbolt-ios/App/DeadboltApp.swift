@@ -1,9 +1,10 @@
 import SwiftUI
+import UIKit
 
 @main
 struct DeadboltApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @StateObject private var store = VaultStore()
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -11,11 +12,73 @@ struct DeadboltApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
-                .overlay { if scenePhase != .active { Theme.background.ignoresSafeArea().overlay { BoltMark() }.accessibilityLabel("Vault protected") } }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .background { store.lock() }
-                    if phase == .active, store.phase == .unlocked { Task { await store.sync() } }
+                .modifier(PrivacyCover())
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in store.sceneDidEnterBackground() }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in store.sceneWillEnterForeground() }
+        }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, shouldAllowExtensionPointIdentifier extensionPointIdentifier: UIApplication.ExtensionPointIdentifier) -> Bool {
+        extensionPointIdentifier != .keyboard
+    }
+}
+
+struct PrivacyCover: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var captured = false
+
+    func body(content: Content) -> some View {
+        content
+            .background { CaptureObserver(captured: $captured) }
+            .overlay {
+                if scenePhase != .active || captured {
+                    Theme.background.ignoresSafeArea().overlay {
+                        VStack(spacing: 20) {
+                            BoltMark()
+                            if captured {
+                                Text("Deadbolt is hidden while your screen is recorded or mirrored.")
+                                    .multilineTextAlignment(.center).foregroundStyle(Theme.secondary).padding(.horizontal, 32)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine).accessibilityLabel("Vault protected")
                 }
+            }
+    }
+}
+
+private struct CaptureObserver: UIViewRepresentable {
+    @Binding var captured: Bool
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.changed = { captured = $0 }
+        return probe
+    }
+
+    func updateUIView(_ uiView: Probe, context: Context) {}
+
+    final class Probe: UIView {
+        var changed: (Bool) -> Void = { _ in }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            registerForTraitChanges([UITraitSceneCaptureState.self]) { (probe: Probe, _: UITraitCollection) in probe.report() }
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        private func report() {
+            let active = traitCollection.sceneCaptureState == .active
+            DispatchQueue.main.async { [weak self] in self?.changed(active) }
         }
     }
 }
@@ -75,8 +138,8 @@ struct RootView: View {
         }
         .foregroundStyle(Theme.ink)
         .background(Theme.background.ignoresSafeArea())
-        .sheet(item: Binding(get: { store.pendingKits.first }, set: { if $0 == nil, !store.pendingKits.isEmpty { store.pendingKits.removeFirst() } })) { created in
-            RecoveryKitView(created: created) { store.pendingKits.removeAll { $0.id == created.id } }
+        .sheet(item: Binding(get: { store.presentedKit }, set: { _ in })) { created in
+            RecoveryKitView(created: created) { store.finishKit(created.id) }
         }
         .alert("Deadbolt", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) { Button("OK") { store.notice = nil } } message: { Text(store.notice ?? "") }
     }
@@ -120,8 +183,16 @@ struct UnlockView: View {
             }.padding(.horizontal, 28).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .task { if quickUnlock { run { try await store.unlockWithBiometrics() } } }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { passphrase = "" } }
+        .task { promptIfDue() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { passphrase = "" }
+            if phase == .active { promptIfDue() }
+        }
+    }
+
+    private func promptIfDue() {
+        guard quickUnlock, scenePhase == .active, store.consumeAutoPrompt() else { return }
+        run { try await store.unlockWithBiometrics() }
     }
 
     private func unlock() {
@@ -145,7 +216,6 @@ struct UnlockView: View {
 struct RecoveryKitView: View {
     let created: CreatedVault
     let done: () -> Void
-    @State private var copied = false
     @State private var confirmed = false
 
     private var words: [String] { created.recoveryKit.split(whereSeparator: \.isWhitespace).map(String.init) }
@@ -171,9 +241,6 @@ struct RecoveryKitView: View {
                     }
                     .privacySensitive()
                     .padding(18).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-                    Button { VaultStore.copy(created.recoveryKit); copied = true } label: {
-                        Label(copied ? "Copied for 45 seconds" : "Copy words", systemImage: copied ? "checkmark" : "doc.on.doc")
-                    }
                     Toggle("I saved my recovery kit", isOn: $confirmed)
                 }.padding(24)
             }

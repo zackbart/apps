@@ -47,4 +47,30 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(preview.duplicates, 2)
         XCTAssertEqual(preview.notes, ["1 row without a password"])
     }
+
+    func testListingKeepsReadableRowsWhenOneRowIsMalformed() throws {
+        let listing = try decode(ItemListing.self, #"{"items":[{"id":"b","kind":"login","label":"Beta"},{"id":"x","kind":3},{"id":"a","kind":"note","label":"alpha","favorite":true}]}"#)
+        XCTAssertEqual(listing.unreadable, 1)
+        let tagged = listing.tagged(vault: "v1")
+        XCTAssertEqual(tagged.items.map(\.id), ["a", "b"])
+        XCTAssertEqual(tagged.items.map(\.vault), ["v1", "v1"])
+    }
+
+    func testRuntimeDirectoryStaysPrivateAndFitsTheSocketLimit() {
+        let device = URL(fileURLWithPath: "/private/var/mobile/Containers/Data/Application/0F6A6C3D-3F5B-4F43-9C8B-6E8D8B1F2A11/tmp/", isDirectory: true)
+        let runtime = DaemonLocation.runtime(process: "app", private: device)
+        XCTAssertEqual(runtime.path, "/var/mobile/Containers/Data/Application/0F6A6C3D-3F5B-4F43-9C8B-6E8D8B1F2A11/tmp/run-app")
+        XCTAssertLessThanOrEqual(runtime.appendingPathComponent("daemon.sock").path.utf8.count, DaemonLocation.socketPathLimit)
+        XCTAssertFalse(runtime.path.contains("AppGroup"))
+        let long = URL(fileURLWithPath: "/Users/someone/Library/Developer/CoreSimulator/Devices/AACFDF35-30AF-4E9F-9993-87944008ED34/data/Containers/Data/Application/0F6A6C3D/tmp/", isDirectory: true)
+        XCTAssertTrue(DaemonLocation.runtime(process: "app", private: long).path.hasPrefix("/tmp/deadbolt-"))
+    }
+
+    func testVaultHintsAcceptNamesAndIdPrefixesOnly() {
+        XCTAssertNil(VaultHint.problem(""))
+        XCTAssertNil(VaultHint.problem("work"))
+        XCTAssertNil(VaultHint.problem("50992d58"))
+        XCTAssertNotNil(VaultHint.problem("work; rm -rf ~"))
+        XCTAssertNotNil(VaultHint.problem("--vault"))
+    }
 }

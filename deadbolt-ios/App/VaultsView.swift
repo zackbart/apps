@@ -143,11 +143,12 @@ struct NewVaultView: View {
     @State private var name = ""
     @State private var working = false
     @State private var error: String?
-    @State private var created: CreatedVault?
+    @State private var createdID: String?
 
     var body: some View {
-        if let created {
-            RecoveryKitView(created: created) { dismiss() }
+        if let createdID, let created = store.pendingKits.first(where: { $0.id == createdID }) {
+            RecoveryKitView(created: created) { store.finishKit(created.id); dismiss() }
+                .onDisappear { if store.inlineKit == created.id { store.inlineKit = nil } }
         } else {
             form
         }
@@ -172,7 +173,7 @@ struct NewVaultView: View {
                         working = true
                         Task {
                             defer { working = false }
-                            do { created = try await store.createVault(name: name) } catch { self.error = error.localizedDescription }
+                            do { createdID = try await store.createVault(name: name).id } catch { self.error = error.localizedDescription }
                         }
                     }.disabled(working || VaultName.problem(name) != nil)
                 }
@@ -186,44 +187,82 @@ struct ApproveDeviceView: View {
     @Environment(\.dismiss) private var dismiss
     let vault: VaultInfo
     @State private var code = ""
-    @State private var working = false
+    @State private var started: Date?
+    @State private var task: Task<Void, Never>?
     @State private var error: String?
     @State private var approved: DeviceInfo?
+
+    private var entered: String { code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(whereSeparator: { $0 == " " || $0 == "-" }).joined(separator: "-") }
+    private var complete: Bool { entered.split(separator: "-").count >= 5 }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    LabeledContent("Vault", value: vault.name)
+                    LabeledContent("Vault ID", value: String(vault.id.prefix(12))).font(.callout.monospaced())
+                } footer: {
+                    Text("The device showing the code joins this vault and can read everything in it.")
+                }.listRowBackground(Theme.surface)
                 if let approved {
-                    Section { Label("\(approved.displayName) joined \(vault.name).", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent) }.listRowBackground(Theme.surface)
+                    Section {
+                        Label("\(approved.displayName) joined \(vault.name).", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                        LabeledContent("Device ID", value: String(approved.id.prefix(12))).font(.callout.monospaced())
+                    } footer: {
+                        Text("If you don’t recognize this device, remove it from the vault now.")
+                    }.listRowBackground(Theme.surface)
+                } else if let started {
+                    Section {
+                        TimelineView(.periodic(from: started, by: 1)) { context in
+                            let left = max(0, 300 - Int(context.date.timeIntervalSince(started)))
+                            HStack { ProgressView(); Text("Looking for the device… \(left / 60):\(String(format: "%02d", left % 60))").monospacedDigit().foregroundStyle(Theme.secondary) }
+                        }
+                        Text(entered).font(.callout.monospaced())
+                    } footer: {
+                        Text("Keep Deadbolt open on both devices until this finishes.")
+                    }.listRowBackground(Theme.surface)
                 } else {
                     Section {
                         TextField("five-word-pairing-code", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced())
                     } footer: {
                         Text("On the new device, run deadbolt join (or choose Join in its app) and enter the code it shows.")
                     }.listRowBackground(Theme.surface)
-                    if working { Section { HStack { ProgressView(); Text("Pairing…").foregroundStyle(Theme.secondary) } }.listRowBackground(Theme.surface) }
-                    if let error { Section { Text(error).foregroundStyle(.orange) }.listRowBackground(Theme.surface) }
                 }
+                if let error { Section { Text(error).foregroundStyle(.orange) }.listRowBackground(Theme.surface) }
             }
             .scrollContentBackground(.hidden).background(Theme.background)
-            .navigationTitle("Add to \(vault.name)").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Add to \(store.vaultLabel(vault.id))").navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(started != nil)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(approved == nil ? "Cancel" : "Done") { dismiss() } }
-                if approved == nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Approve") {
-                            working = true
-                            error = nil
-                            let entered = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: " ", with: "-")
-                            Task {
-                                defer { working = false }
-                                do { approved = try await store.approve(code: entered, into: vault) } catch { self.error = error.localizedDescription }
-                            }
-                        }.disabled(working || code.split(separator: "-").count < 5 && code.split(separator: " ").count < 5)
-                    }
+                ToolbarItem(placement: .cancellationAction) { Button(approved == nil ? "Cancel" : "Done") { task?.cancel(); dismiss() } }
+                if approved == nil, started == nil {
+                    ToolbarItem(placement: .confirmationAction) { Button("Approve", action: approve).disabled(!complete) }
                 }
             }
+            .onDisappear { task?.cancel() }
         }
+    }
+
+    private func approve() {
+        guard task == nil, complete else { return }
+        let code = entered
+        error = nil
+        started = .now
+        task = Task {
+            defer { started = nil; task = nil }
+            do { approved = try await store.approve(code: code, into: vault) }
+            catch let failure as DaemonError where failure.code == "cancelled" { }
+            catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+    }
+}
+
+enum VaultHint {
+    static func problem(_ hint: String) -> String? {
+        if hint.isEmpty { return nil }
+        let hex = hint.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        if hex && hint.utf8.count >= 8 { return nil }
+        return VaultName.problem(hint)
     }
 }
 
@@ -231,40 +270,54 @@ struct JoinVaultView: View {
     @EnvironmentObject var store: VaultStore
     @Environment(\.dismiss) private var dismiss
     @State private var vaultHint = ""
-    @State private var code: String?
-    @State private var joined: VaultInfo?
-    @State private var error: String?
-    @State private var task: Task<Void, Never>?
+
+    private var hint: String { vaultHint.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         Form {
-            if let joined {
-                Section { Label("This iPhone joined \(joined.name).", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent) }.listRowBackground(Theme.surface)
-            } else if let code {
-                PairingCodeSection(code: code, vault: vaultHint.isEmpty ? nil : vaultHint)
-                Section { HStack { ProgressView(); Text("Waiting for approval…").foregroundStyle(Theme.secondary) } }.listRowBackground(Theme.surface)
-            } else {
+            switch store.join?.state {
+            case .joined(let vault)?:
+                Section { Label("This iPhone joined \(vault.name).", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent) }.listRowBackground(Theme.surface)
+            case .waiting(let code, let expires)?:
+                PairingCodeSection(code: code, vault: store.join?.vaultHint, expires: expires)
+            case .starting?:
+                Section { HStack { ProgressView(); Text("Getting a pairing code…").foregroundStyle(Theme.secondary) } }.listRowBackground(Theme.surface)
+            case .failed(let message)?:
+                retry(message)
+            case .interrupted?:
+                retry("Pairing stopped because Deadbolt was in the background too long. Get a new code and keep Deadbolt open until the other device approves it.")
+            case nil:
                 Section {
-                    TextField("Vault name (optional)", text: $vaultHint).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Vault name or ID (optional)", text: $vaultHint).textInputAutocapitalization(.never).autocorrectionDisabled()
                 } footer: {
-                    Text("The approving device picks the vault. Name it here to get the exact command to run there; leave it empty for that device’s default vault.")
+                    if let problem = VaultHint.problem(hint) { Text(problem).foregroundStyle(.orange) }
+                    else { Text("The approving device picks the vault. Name it here to get the exact command to run there; leave it empty for that device’s default vault.") }
                 }.listRowBackground(Theme.surface)
-                Section { Button("Get Pairing Code", action: start).accessibilityIdentifier("join-start") }.listRowBackground(Theme.surface)
+                Section {
+                    Button("Get Pairing Code") { store.startJoin(vaultHint: hint.isEmpty ? nil : hint) }
+                        .disabled(VaultHint.problem(hint) != nil).accessibilityIdentifier("join-start")
+                }.listRowBackground(Theme.surface)
             }
-            if let error { Section { Text(error).foregroundStyle(.orange) }.listRowBackground(Theme.surface) }
         }
         .scrollContentBackground(.hidden).background(Theme.background)
         .navigationTitle("Join a Vault").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button(joined == nil ? "Cancel" : "Done") { task?.cancel(); dismiss() } } }
-        .onDisappear { task?.cancel() }
+        .interactiveDismissDisabled(store.join?.isLive == true)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                if case .joined? = store.join?.state {
+                    Button("Done") { store.clearJoin(); dismiss() }
+                } else {
+                    Button("Cancel") { store.cancelJoin(); dismiss() }
+                }
+            }
+        }
+        .onDisappear { if store.phase == .unlocked { store.join?.isLive == true ? store.cancelJoin() : store.clearJoin() } }
     }
 
-    private func start() {
-        error = nil
-        task = Task {
-            do { joined = try await store.join(deviceName: nil, passphrase: nil) { code = $0 } }
-            catch is CancellationError { }
-            catch { self.error = error.localizedDescription; code = nil }
-        }
+    private func retry(_ message: String) -> some View {
+        Section {
+            Text(message).foregroundStyle(.orange)
+            Button("Get a New Code") { let hint = store.join?.vaultHint; store.clearJoin(); store.startJoin(vaultHint: hint) }
+        }.listRowBackground(Theme.surface)
     }
 }

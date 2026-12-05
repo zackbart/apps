@@ -42,7 +42,7 @@ enum QuickUnlock {
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .biometryCurrentSet, &error) else {
             throw DaemonError.failed("Set a device passcode and \(biometryName) first.")
         }
-        disable()
+        guard disable() else { throw DaemonError.failed("Couldn’t replace the passphrase saved for \(biometryName).") }
         var item = query
         item[kSecAttrAccessControl as String] = access
         item[kSecValueData as String] = Data(passphrase.utf8)
@@ -50,8 +50,7 @@ enum QuickUnlock {
         guard status == errSecSuccess else { throw DaemonError.failed("Couldn’t save the passphrase for \(biometryName) (\(status)).") }
     }
 
-    static func read(reason: String) throws -> String {
-        let context = LAContext()
+    static func read(reason: String, context: LAContext) throws -> String {
         context.localizedReason = reason
         var item = query
         item[kSecUseAuthenticationContext as String] = context
@@ -66,14 +65,20 @@ enum QuickUnlock {
         return passphrase
     }
 
-    static func disable() {
-        SecItemDelete(query as CFDictionary)
+    @discardableResult
+    static func disable() -> Bool {
+        removed(SecItemDelete(query as CFDictionary))
     }
 
-    static func removeV1Key() {
+    @discardableResult
+    static func removeV1Key() -> Bool {
         var item = query
         item[kSecAttrService as String] = "dev.zackbart.deadbolt.unlock"
         item[kSecAttrAccount as String] = "vault-key"
-        SecItemDelete(item as CFDictionary)
+        return removed(SecItemDelete(item as CFDictionary))
+    }
+
+    private static func removed(_ status: OSStatus) -> Bool {
+        status == errSecSuccess || status == errSecItemNotFound
     }
 }

@@ -240,7 +240,7 @@ struct ItemListView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { store.lock() } label: { Image(systemName: "lock") }.accessibilityLabel("Lock")
+                Button { Task { await store.lock() } } label: { Image(systemName: "lock") }.accessibilityLabel("Lock")
                 Button { sheet = .newItem(vault: store.vaultFilter ?? store.defaultVault?.id ?? "") } label: { Image(systemName: "plus") }
                     .accessibilityLabel("New item").disabled(store.vaults.isEmpty)
             }
@@ -260,24 +260,29 @@ struct ItemListView: View {
 
     private func copySecret(_ item: Item) {
         Task {
-            guard let full = try? await store.item(item),
-                  let field = full.fields.first(where: { $0.isSecret && $0.kind != "otp" && !$0.value.isEmpty }) else {
-                store.notice = "\(item.label) has no password to copy."
-                return
+            var label = "Password"
+            let done = try? await store.copySecret {
+                let full = try await store.item(item)
+                guard let field = full.fields.first(where: { $0.isSecret && $0.kind != "otp" && !$0.value.isEmpty }) else { return nil }
+                label = FieldNames.title(field.name)
+                return field.value
             }
-            VaultStore.copy(field.value)
-            copied("\(FieldNames.title(field.name)) copied")
+            switch done {
+            case true?: copied("\(label) copied")
+            case false?: if store.phase == .unlocked { store.notice = "\(item.label) has no password to copy." }
+            case nil: store.notice = "Deadbolt couldn’t copy the password for \(item.label)."
+            }
         }
     }
 
     private func copyCode(_ item: Item) {
         Task {
-            guard let code = try? await store.code(for: item) else {
-                store.notice = "\(item.label) has no one-time code."
-                return
+            let done = try? await store.copySecret { try await store.code(for: item).code }
+            switch done {
+            case true?: copied("Code copied")
+            case false?: break
+            case nil: store.notice = "\(item.label) has no one-time code."
             }
-            VaultStore.copy(code.code)
-            copied("Code copied")
         }
     }
 }

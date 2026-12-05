@@ -16,9 +16,9 @@ struct SettingsView: View {
             List {
                 Section("Unlock") {
                     Toggle("Unlock with \(QuickUnlock.biometryName)", isOn: Binding(get: { quickUnlock }, set: { enabled in
-                        if enabled { askingPassphrase = true } else { QuickUnlock.disable(); quickUnlock = false }
+                        if enabled { askingPassphrase = true } else if QuickUnlock.disable() { quickUnlock = false } else { error = "Deadbolt couldn’t turn off \(QuickUnlock.biometryName). Try again." }
                     }))
-                    Text("Locks whenever you leave the app. \(QuickUnlock.biometryName) keeps your passphrase in this iPhone’s Keychain and resets if your enrolled \(QuickUnlock.biometryName) changes.")
+                    Text("Locks when you leave the app and after 5 minutes without use. \(QuickUnlock.biometryName) keeps your passphrase in this iPhone’s Keychain and resets if your enrolled \(QuickUnlock.biometryName) changes.")
                         .font(.footnote).foregroundStyle(Theme.secondary)
                 }.listRowBackground(Theme.surface)
                 Section {
@@ -116,21 +116,19 @@ struct ImportView: View {
             .onAppear { if vault.isEmpty { vault = store.vaultFilter ?? store.defaultVault?.id ?? "" } }
             .onChange(of: vault) { _, _ in if text != nil { run { preview = try await store.previewImport($0, vault: vault) } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .json, .data]) { picked in
-                do {
-                    let url = try picked.get()
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    let data = try Data(contentsOf: url)
-                    guard let decoded = String(data: data, encoding: .utf8) else {
-                        error = "Choose a CSV or JSON export. 1Password .1pux files need the desktop app for now."
-                        return
+                guard let url = try? picked.get() else { return }
+                working = true
+                error = nil
+                Task {
+                    defer { working = false }
+                    do {
+                        text = try await Task.detached(priority: .userInitiated) { try ImportFile.read(url) }.value
+                        fileName = url.lastPathComponent
+                        preview = nil
+                        run { preview = try await store.previewImport($0, vault: vault) }
+                    } catch {
+                        self.error = error.localizedDescription
                     }
-                    text = decoded
-                    fileName = url.lastPathComponent
-                    preview = nil
-                    run { preview = try await store.previewImport($0, vault: vault) }
-                } catch {
-                    self.error = error.localizedDescription
                 }
             }
         }
@@ -144,5 +142,22 @@ struct ImportView: View {
             defer { working = false }
             do { try await action(text) } catch { self.error = error.localizedDescription }
         }
+    }
+}
+
+enum ImportFile {
+    static let limit = 32 << 20
+
+    static func read(_ url: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size <= limit else { throw DaemonError.failed("That export is larger than 32 MB. Split it or import it on a desktop.") }
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard data.count <= limit else { throw DaemonError.failed("That export is larger than 32 MB. Split it or import it on a desktop.") }
+        guard let decoded = String(data: data, encoding: .utf8) else {
+            throw DaemonError.failed("Choose a CSV or JSON export. 1Password .1pux files need the desktop app for now.")
+        }
+        return decoded
     }
 }

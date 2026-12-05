@@ -49,18 +49,26 @@ struct SetupForm: View {
     @State private var confirmation = ""
     @State private var error: String?
     @State private var working = false
-    @State private var code: String?
-    @State private var task: Task<Void, Never>?
 
     private var vaultProblem: String? { mode == .create ? VaultName.problem(vaultName) : nil }
+    private var joining: Bool { mode == .join && store.join?.isLive == true }
     private var ready: Bool {
-        !working && !deviceName.trimmingCharacters(in: .whitespaces).isEmpty && passphrase.count >= 8 && passphrase == confirmation && vaultProblem == nil
+        !working && !joining && !deviceName.trimmingCharacters(in: .whitespaces).isEmpty && passphrase.count >= 8 && passphrase == confirmation && vaultProblem == nil
+    }
+    private var joinProblem: String? {
+        switch store.join?.state {
+        case .failed(let message)?: message
+        case .interrupted?: "Pairing stopped because Deadbolt was in the background too long. Get a new code and keep Deadbolt open until the other device approves it."
+        default: nil
+        }
     }
 
     var body: some View {
         Form {
-            if let code {
-                PairingCodeSection(code: code, vault: nil)
+            if mode == .join, case .waiting(let code, let expires)? = store.join?.state {
+                PairingCodeSection(code: code, vault: nil, expires: expires)
+            } else if mode == .join, case .starting? = store.join?.state {
+                Section { HStack { ProgressView(); Text("Getting a pairing code…").foregroundStyle(Theme.secondary) } }.listRowBackground(Theme.surface)
             } else {
                 Section {
                     TextField("Device name", text: $deviceName).accessibilityIdentifier("device-name")
@@ -77,39 +85,37 @@ struct SetupForm: View {
                 } footer: {
                     Text("Unlocks Deadbolt on this iPhone. At least 8 characters; Deadbolt can’t recover it.")
                 }.listRowBackground(Theme.surface)
-            }
-            if let error { Section { Text(error).foregroundStyle(.orange) }.listRowBackground(Theme.surface) }
-            if code == nil {
+                if let message = error ?? (mode == .join ? joinProblem : nil) {
+                    Section { Text(message).foregroundStyle(.orange) }.listRowBackground(Theme.surface)
+                }
                 Section {
                     Button(action: submit) {
-                        HStack { Text(mode == .create ? "Create vault" : "Get pairing code"); Spacer(); if working { ProgressView() } }
+                        HStack { Text(mode == .create ? "Create vault" : joinProblem == nil ? "Get pairing code" : "Get a new code"); Spacer(); if working { ProgressView() } }
                     }.disabled(!ready).accessibilityIdentifier("setup-submit")
                 }.listRowBackground(Theme.surface)
-            } else {
-                Section { HStack { ProgressView(); Text("Waiting for approval…").foregroundStyle(Theme.secondary) } }.listRowBackground(Theme.surface)
             }
         }
         .scrollContentBackground(.hidden).background(Theme.background)
         .navigationTitle(mode == .create ? "New vault" : "Join a vault").navigationBarTitleDisplayMode(.inline)
-        .onDisappear { task?.cancel() }
+        .onDisappear { if mode == .join, store.phase == .setup { store.cancelJoin() } }
     }
 
     private func submit() {
         guard ready else { return }
-        working = true
         error = nil
         let name = deviceName.trimmingCharacters(in: .whitespaces)
         let secret = passphrase
+        if mode == .join {
+            store.clearJoin()
+            store.startJoin(deviceName: name, passphrase: secret)
+            return
+        }
+        working = true
         let vault = vaultName
-        task = Task {
-            defer { working = false; code = nil }
-            do {
-                if mode == .create { try await store.setUp(passphrase: secret, deviceName: name, vaultName: vault) }
-                else { _ = try await store.join(deviceName: name, passphrase: secret) { code = $0 } }
-            } catch is CancellationError {
-            } catch {
-                self.error = error.localizedDescription
-            }
+        Task {
+            defer { working = false }
+            do { try await store.setUp(passphrase: secret, deviceName: name, vaultName: vault) }
+            catch { self.error = error.localizedDescription }
         }
     }
 }
@@ -117,6 +123,8 @@ struct SetupForm: View {
 struct PairingCodeSection: View {
     let code: String
     let vault: String?
+    let expires: Date
+    @State private var copied = false
 
     private var command: String { "deadbolt approve \(code)" + (vault.map { " --vault \($0)" } ?? "") }
 
@@ -124,13 +132,30 @@ struct PairingCodeSection: View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
                 Text(code).font(.system(.title2, design: .monospaced, weight: .semibold)).foregroundStyle(Theme.accent)
-                    .textSelection(.enabled).accessibilityIdentifier("pairing-code")
+                    .accessibilityIdentifier("pairing-code")
                 Text(vault == nil ? "On a device that already has the vault, run this, adding --vault <name> if it holds more than one:" : "On a device that already has the vault, run:").font(.callout).foregroundStyle(Theme.secondary)
-                Text(command).font(.callout.monospaced()).textSelection(.enabled)
-                Button { VaultStore.copy(command) } label: { Label("Copy command", systemImage: "doc.on.doc") }.buttonStyle(.borderless)
+                Text(command).font(.callout.monospaced())
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 20) { copyButton; shareButton }
+                    VStack(alignment: .leading, spacing: 12) { copyButton; shareButton }
+                }
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let left = max(0, Int(expires.timeIntervalSince(context.date).rounded(.up)))
+                    HStack { ProgressView(); Text(left > 0 ? "Waiting for approval · expires in \(left / 60):\(String(format: "%02d", left % 60))" : "Code expired").monospacedDigit().foregroundStyle(Theme.secondary) }
+                }
             }.padding(.vertical, 8)
         } header: { Text("Pairing code") } footer: {
-            Text("Or approve it in Deadbolt on that device. The code works once and expires in 5 minutes. Keep this screen open.")
+            Text("Or approve it in Deadbolt on that device. The code works once. Keep Deadbolt open on this iPhone until it’s approved; pairing stops if Deadbolt stays in the background.")
         }.listRowBackground(Theme.surface)
+    }
+
+    private var copyButton: some View {
+        Button { VaultStore.copy(command, universal: true, expiresIn: max(30, expires.timeIntervalSinceNow)); copied = true } label: {
+            Label(copied ? "Copied" : "Copy Command", systemImage: copied ? "checkmark" : "doc.on.doc")
+        }.buttonStyle(.borderless)
+    }
+
+    private var shareButton: some View {
+        ShareLink(item: command) { Label("Share", systemImage: "square.and.arrow.up") }.buttonStyle(.borderless)
     }
 }

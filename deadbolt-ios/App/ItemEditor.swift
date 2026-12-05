@@ -49,6 +49,7 @@ struct ItemEditor: View {
     @State private var revealed: Set<String> = []
     @State private var working = false
     @State private var error: String?
+    @State private var full: Item?
 
     init(item: Item?, vault: String) {
         self.item = item
@@ -66,7 +67,8 @@ struct ItemEditor: View {
         return fields
     }
 
-    private var original: [String: String] { Dictionary((item?.fields ?? []).map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first }) }
+    private var original: [String: String] { Dictionary(((full ?? item)?.fields ?? []).map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first }) }
+    private var ready: Bool { item == nil || full != nil }
 
     var body: some View {
         NavigationStack {
@@ -94,8 +96,22 @@ struct ItemEditor: View {
             .navigationTitle(item == nil ? "New \(ItemKinds.name(kind))" : "Edit").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button(working ? "Saving…" : "Save", action: save).disabled(working || vault.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button(working ? "Saving…" : "Save", action: save).disabled(working || !ready || vault.isEmpty) }
             }
+            .task { await loadSecrets() }
+        }
+    }
+
+    private func loadSecrets() async {
+        guard let item, full == nil else { return }
+        do {
+            let loaded = try await store.item(item, seed: true)
+            for field in loaded.fields where (values[field.name] ?? "") == item.value(field.name) {
+                values[field.name] = field.value
+            }
+            full = loaded
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
@@ -141,12 +157,14 @@ struct ItemEditor: View {
         working = true
         error = nil
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = values
         let current = values.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let original = original
         Task {
             defer { working = false }
             do {
                 if let item {
-                    let changed = current.filter { !$0.value.isEmpty && original[$0.key] != $0.value }.map { ($0.key, $0.value) }
+                    let changed = current.filter { !$0.value.isEmpty && original[$0.key] != raw[$0.key] }.map { ($0.key, $0.value) }
                     let cleared = original.filter { !$0.value.isEmpty && (current[$0.key] ?? "").isEmpty }.map(\.key)
                     try await store.update(item, name: trimmedName == item.label ? nil : trimmedName, fields: changed, unset: cleared)
                 } else {
@@ -154,6 +172,8 @@ struct ItemEditor: View {
                     try await store.create(kind: kind, name: trimmedName, fields: fields, vault: vault)
                 }
                 dismiss()
+            } catch let failure as DaemonError where failure.code == "not-found" {
+                self.error = "This item was deleted or moved on another device, so Deadbolt couldn’t save it. Your edits are still here."
             } catch {
                 self.error = error.localizedDescription
             }
