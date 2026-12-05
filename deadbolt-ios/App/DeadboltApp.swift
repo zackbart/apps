@@ -70,7 +70,7 @@ struct RootView: View {
             case .locked:
                 UnlockView()
             case .unlocked:
-                ItemListView()
+                VaultBrowser()
             }
         }
         .foregroundStyle(Theme.ink)
@@ -90,6 +90,7 @@ struct UnlockView: View {
     @FocusState private var focused: Bool
     @Environment(\.scenePhase) private var scenePhase
     private let quickUnlock = QuickUnlock.isEnabled
+    @ScaledMetric(relativeTo: .largeTitle) private var hero = 36.0
 
     var body: some View {
         ScrollView {
@@ -97,7 +98,7 @@ struct UnlockView: View {
                 BoltMark().padding(.top, 45)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Deadbolt").font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    Text("Your vaults.\nWithin reach.").font(.system(size: 36, weight: .medium, design: .serif))
+                    Text("Your vaults.\nWithin reach.").font(.system(size: hero, weight: .medium, design: .serif))
                     if let name = store.device?.name { Text("Unlock \(name).").foregroundStyle(Theme.secondary) }
                 }
                 if store.upgradePending {

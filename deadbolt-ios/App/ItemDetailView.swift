@@ -2,13 +2,13 @@ import SwiftUI
 
 struct ItemDetailView: View {
     @EnvironmentObject var store: VaultStore
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: Item
+    let edit: (Item) -> Void
     @State private var loaded: Item?
     @State private var revealed: Set<String> = []
     @State private var copied: String?
     @State private var error: String?
-    @State private var editing = false
     @State private var deleting = false
     @State private var code: OneTimeCode?
     @State private var codeFetched = Date.distantPast
@@ -21,9 +21,15 @@ struct ItemDetailView: View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(current.label).font(.system(.title, design: .serif, weight: .medium))
-                    HStack(spacing: 8) {
-                        Label(ItemKinds.name(current.kind), systemImage: ItemKinds.symbol(current.kind))
-                        if store.vaults.count > 1 { Text("·"); Label(store.vaultLabel(current.vault), systemImage: "tray") }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            kindLabel
+                            if store.vaults.count > 1 { Text("·"); vaultLabel }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            kindLabel
+                            if store.vaults.count > 1 { vaultLabel }
+                        }
                     }.font(.caption).foregroundStyle(Theme.secondary)
                     if !current.tags.isEmpty {
                         Text(current.tags.map { "#\($0)" }.joined(separator: "  ")).font(.caption).foregroundStyle(Theme.accent)
@@ -64,13 +70,12 @@ struct ItemDetailView: View {
             Button {
                 Task { do { try await store.setFavorite(current, !current.favorite); await load() } catch { self.error = error.localizedDescription } }
             } label: { Image(systemName: current.favorite ? "star.fill" : "star") }.accessibilityLabel(current.favorite ? "Unstar" : "Star")
-            Button("Edit") { editing = true }.disabled(loaded == nil || current.kind == "passkey")
+            Button("Edit") { edit(current) }.disabled(loaded == nil || current.kind == "passkey")
         }
         .task { await load(); await refreshCode() }
         .onChange(of: store.items) { _, items in
-            if items.contains(where: { $0.key == item.key }) { Task { await load() } } else { dismiss() }
+            if items.contains(where: { $0.key == item.key }) { Task { await load() } }
         }
-        .sheet(isPresented: $editing, onDismiss: { Task { await load() } }) { ItemEditor(item: current, vault: current.vault) }
         .confirmationDialog("Delete \(current.label)?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 Task { do { try await store.delete(current) } catch { self.error = error.localizedDescription } }
@@ -79,26 +84,42 @@ struct ItemDetailView: View {
         .alert("Deadbolt", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") { error = nil } } message: { Text(error ?? "") }
     }
 
+    private var kindLabel: some View { meta(ItemKinds.name(current.kind), ItemKinds.symbol(current.kind)) }
+    private var vaultLabel: some View { meta(store.vaultLabel(current.vault), "tray") }
+
+    private func meta(_ text: String, _ symbol: String) -> some View {
+        HStack(spacing: 5) { Image(systemName: symbol).accessibilityHidden(true); Text(text).lineLimit(1) }.fixedSize()
+    }
+
     @ViewBuilder
     private func fieldRow(_ field: ItemField) -> some View {
         let secret = field.isSecret
         let shown = !secret || revealed.contains(field.name)
-        VStack(alignment: .leading, spacing: 6) {
-            Text(FieldNames.title(field.name)).font(.caption).foregroundStyle(Theme.secondary)
-            HStack(alignment: .firstTextBaseline) {
-                Text(shown ? field.value : "••••••••••••")
-                    .font(secret ? .body.monospaced() : .body).privacySensitive(secret)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                if secret {
-                    Button { if shown { revealed.remove(field.name) } else { revealed.insert(field.name) } } label: {
-                        Image(systemName: shown ? "eye.slash" : "eye").frame(minWidth: 36, minHeight: 36)
-                    }.accessibilityLabel(shown ? "Hide \(field.name)" : "Show \(field.name)")
-                }
-                Button { copy(field.value, FieldNames.title(field.name)) } label: { Image(systemName: "doc.on.doc").frame(minWidth: 36, minHeight: 36) }
-                    .accessibilityLabel("Copy \(field.name)")
+        let value = Text(shown ? field.value : "••••••••••••")
+            .font(secret ? .body.monospaced() : .body).privacySensitive(secret)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        let actions = HStack(spacing: 4) {
+            if secret {
+                Button { if shown { revealed.remove(field.name) } else { revealed.insert(field.name) } } label: {
+                    Image(systemName: shown ? "eye.slash" : "eye").frame(minWidth: 44, minHeight: 44)
+                }.accessibilityLabel(shown ? "Hide \(field.name)" : "Show \(field.name)")
             }
-        }.padding(.vertical, 4)
+            Button { copy(field.value, FieldNames.title(field.name)) } label: { Image(systemName: "doc.on.doc").frame(minWidth: 44, minHeight: 44) }
+                .accessibilityLabel("Copy \(field.name)")
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(FieldNames.title(field.name)).font(.caption).foregroundStyle(Theme.secondary)
+            if typeSize.isAccessibilitySize {
+                value
+                actions
+            } else {
+                HStack(alignment: .center) {
+                    value
+                    Spacer(minLength: 8)
+                    actions
+                }
+            }
+        }.padding(.vertical, 2)
     }
 
     private func load() async {

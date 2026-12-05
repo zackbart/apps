@@ -16,6 +16,7 @@ enum VaultName {
 struct OnboardingView: View {
     enum Mode: Hashable { case create, join }
     @State private var mode: Mode?
+    @ScaledMetric(relativeTo: .largeTitle) private var hero = 36.0
 
     var body: some View {
         NavigationStack {
@@ -24,7 +25,7 @@ struct OnboardingView: View {
                     BoltMark().padding(.top, 45)
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Deadbolt").font(.system(.largeTitle, design: .rounded, weight: .bold))
-                        Text("A place for\nyour private life.").font(.system(size: 36, weight: .medium, design: .serif))
+                        Text("A place for\nyour private life.").font(.system(size: hero, weight: .medium, design: .serif))
                         Text("Vaults live on your devices and sync directly between them, end to end encrypted.").foregroundStyle(Theme.secondary)
                     }
                     PrimaryButton(title: "Join from another device", working: false) { mode = .join }
