@@ -76,7 +76,7 @@ struct ItemEditor: View {
                             ForEach(ItemSchema.creatable, id: \.self) { Label(ItemKinds.name($0), systemImage: ItemKinds.symbol($0)).tag($0) }
                         }
                         if store.vaults.count > 1 {
-                            Picker("Vault", selection: $vault) { ForEach(store.vaults) { Text($0.name).tag($0.name) } }
+                            Picker("Vault", selection: $vault) { ForEach(store.vaults) { Text(store.vaultLabel($0.id)).tag($0.id) } }
                         }
                     }.listRowBackground(Theme.surface)
                 }

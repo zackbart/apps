@@ -8,15 +8,15 @@ struct ItemListView: View {
     @State private var showingSettings = false
 
     private var title: String {
-        if let filter = store.vaultFilter { return filter }
+        if let filter = store.vaultFilter { return store.vaultLabel(filter) }
         return store.vaults.count > 1 ? "All Vaults" : store.vaults.first?.name ?? "Deadbolt"
     }
 
     private var visible: [Item] {
-        let names = Set(store.visibleVaults.map(\.name))
+        let ids = Set(store.visibleVaults.map(\.id))
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.items.filter { item in
-            names.contains(item.vault) && (query.isEmpty || "\(item.label) \(item.detail ?? "") \(item.tags.joined(separator: " "))".localizedCaseInsensitiveContains(query))
+            ids.contains(item.vault) && (query.isEmpty || "\(item.label) \(item.detail ?? "") \(item.tags.joined(separator: " "))".localizedCaseInsensitiveContains(query))
         }
     }
 
@@ -39,7 +39,7 @@ struct ItemListView: View {
                     }.listRowBackground(Theme.background)
                 } else {
                     ForEach(visible) { item in
-                        NavigationLink(value: item) { ItemRow(item: item, showsVault: store.showsVaultLabels) }
+                        NavigationLink(value: item) { ItemRow(item: item, vaultLabel: store.showsVaultLabels ? store.vaultLabel(item.vault) : nil) }
                             .listRowBackground(Theme.background)
                             .listRowSeparatorTint(Theme.secondary.opacity(0.15))
                     }
@@ -56,7 +56,7 @@ struct ItemListView: View {
                     Picker("Vault", selection: $store.vaultFilter) {
                         Label("All Vaults", systemImage: "square.stack.3d.up").tag(String?.none)
                         ForEach(store.vaults) { vault in
-                            Label(vault.name, systemImage: vault.default ? "star" : "tray").tag(Optional(vault.name))
+                            Label(store.vaultLabel(vault.id), systemImage: vault.default ? "star" : "tray").tag(Optional(vault.id))
                         }
                     }
                 }
@@ -74,7 +74,7 @@ struct ItemListView: View {
                     Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("New item").disabled(store.vaults.isEmpty)
                 }
             }
-            .sheet(isPresented: $adding) { ItemEditor(item: nil, vault: store.vaultFilter ?? store.defaultVault?.name ?? "") }
+            .sheet(isPresented: $adding) { ItemEditor(item: nil, vault: store.vaultFilter ?? store.defaultVault?.id ?? "") }
             .sheet(isPresented: $managingVaults) { NavigationStack { VaultsView() } }
             .sheet(isPresented: $showingSettings) { SettingsView() }
         }
@@ -83,7 +83,7 @@ struct ItemListView: View {
 
 struct ItemRow: View {
     let item: Item
-    let showsVault: Bool
+    let vaultLabel: String?
 
     var body: some View {
         HStack(spacing: 14) {
@@ -100,8 +100,8 @@ struct ItemRow: View {
                 }
             }
             Spacer(minLength: 4)
-            if showsVault {
-                Text(item.vault).font(.caption2.weight(.medium)).foregroundStyle(Theme.secondary)
+            if let vaultLabel {
+                Text(vaultLabel).font(.caption2.weight(.medium)).foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Theme.surface, in: Capsule())
             }

@@ -36,7 +36,13 @@ final class VaultStore: ObservableObject {
 
     var visibleVaults: [VaultInfo] {
         guard let vaultFilter else { return vaults }
-        return vaults.filter { $0.name == vaultFilter }
+        return vaults.filter { $0.id == vaultFilter }
+    }
+
+    func vaultLabel(_ id: String) -> String {
+        guard let vault = vaults.first(where: { $0.id == id }) else { return String(id.prefix(8)) }
+        let shared = vaults.contains { $0.id != id && $0.name == vault.name }
+        return shared ? "\(vault.name) · \(vault.id.prefix(8))" : vault.name
     }
 
     var showsVaultLabels: Bool { visibleVaults.count > 1 }
@@ -53,7 +59,7 @@ final class VaultStore: ObservableObject {
             device = status.device
             upgradePending = status.v1Store
             vaults = status.vaults.sorted { ($0.default ? 0 : 1, $0.name) < ($1.default ? 0 : 1, $1.name) }
-            if let vaultFilter, !vaults.contains(where: { $0.name == vaultFilter }) { self.vaultFilter = nil }
+            if let vaultFilter, !vaults.contains(where: { $0.id == vaultFilter }) { self.vaultFilter = nil }
             let next: Phase = !status.initialized ? .setup : status.unlocked ? .unlocked : .locked
             let unlocking = next == .unlocked && phase != .unlocked
             phase = next
@@ -71,8 +77,8 @@ final class VaultStore: ObservableObject {
         var loaded: [Item] = []
         for vault in vaults where vault.member {
             struct Listing: Decodable { let items: [Item] }
-            guard let listing = try? await daemon.call("item-list", ["vault": vault.name, "query": [String]()], as: Listing.self) else { continue }
-            loaded += listing.items.map { var item = $0; item.vault = vault.name; return item }
+            guard let listing = try? await daemon.call("item-list", ["vault": vault.id, "query": [String]()], as: Listing.self) else { continue }
+            loaded += listing.items.map { var item = $0; item.vault = vault.id; return item }
         }
         items = loaded.sorted { ($0.favorite ? 0 : 1, $0.label.lowercased()) < ($1.favorite ? 0 : 1, $1.label.lowercased()) }
     }
@@ -180,29 +186,28 @@ final class VaultStore: ObservableObject {
     }
 
     func renameVault(_ vault: VaultInfo, to name: String) async throws {
-        try await engine().call("vault-rename", ["vault": vault.name, "name": name])
-        if vaultFilter == vault.name { vaultFilter = name }
+        try await engine().call("vault-rename", ["vault": vault.id, "name": name])
         await refreshStatus()
     }
 
     func makeDefault(_ vault: VaultInfo) async throws {
-        try await engine().call("vault-default", ["vault": vault.name])
+        try await engine().call("vault-default", ["vault": vault.id])
         await refreshStatus()
     }
 
     func devices(in vault: VaultInfo) async throws -> [DeviceInfo] {
         struct Devices: Decodable { let devices: [DeviceInfo] }
-        return try await engine().call("devices", ["vault": vault.name], as: Devices.self).devices
+        return try await engine().call("devices", ["vault": vault.id], as: Devices.self).devices
     }
 
     func removeDevice(_ device: DeviceInfo, from vault: VaultInfo) async throws {
-        try await engine().call("device-remove", ["vault": vault.name, "device": device.id])
+        try await engine().call("device-remove", ["vault": vault.id, "device": device.id])
         await refreshStatus()
     }
 
     func approve(code: String, into vault: VaultInfo) async throws -> DeviceInfo {
         struct Approved: Decodable { let device: DeviceInfo }
-        let approved = try await engine().call("pair", ["code": code, "vault": vault.name], as: Approved.self)
+        let approved = try await engine().call("pair", ["code": code, "vault": vault.id], as: Approved.self)
         await refreshStatus()
         return approved.device
     }

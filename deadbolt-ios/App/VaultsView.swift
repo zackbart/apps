@@ -13,7 +13,7 @@ struct VaultsView: View {
                     NavigationLink(value: vault) {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(vault.name).font(.headline)
+                                Text(store.vaultLabel(vault.id)).font(.headline)
                                 Text(vault.members == 1 ? "Only this iPhone" : "\(vault.members) devices").font(.caption).foregroundStyle(Theme.secondary)
                             }
                             Spacer()
@@ -38,7 +38,7 @@ struct VaultsView: View {
         }
         .scrollContentBackground(.hidden).background(Theme.background)
         .navigationTitle("Vaults").navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: VaultInfo.self) { vault in VaultDetailView(name: vault.name) }
+        .navigationDestination(for: VaultInfo.self) { vault in VaultDetailView(id: vault.id) }
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .sheet(isPresented: $creating) { NewVaultView() }
         .sheet(isPresented: $joining) { NavigationStack { JoinVaultView() } }
@@ -48,7 +48,7 @@ struct VaultsView: View {
 struct VaultDetailView: View {
     @EnvironmentObject var store: VaultStore
     @Environment(\.dismiss) private var dismiss
-    let name: String
+    let id: String
     @State private var devices: [DeviceInfo] = []
     @State private var loading = true
     @State private var renaming = false
@@ -57,7 +57,7 @@ struct VaultDetailView: View {
     @State private var removing: DeviceInfo?
     @State private var error: String?
 
-    private var vault: VaultInfo? { store.vaults.first { $0.name == name } }
+    private var vault: VaultInfo? { store.vaults.first { $0.id == id } }
 
     var body: some View {
         List {
@@ -94,7 +94,7 @@ struct VaultDetailView: View {
             if let error { Section { Text(error).foregroundStyle(.orange) }.listRowBackground(Theme.surface) }
         }
         .scrollContentBackground(.hidden).background(Theme.background)
-        .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(store.vaultLabel(id)).navigationBarTitleDisplayMode(.inline)
         .task(id: vault?.members) { await loadDevices() }
         .refreshable { await loadDevices() }
         .alert("Rename vault", isPresented: $renaming) {
@@ -108,7 +108,7 @@ struct VaultDetailView: View {
             Button("Cancel", role: .cancel) { }
         } message: { Text("Lowercase letters, digits, - and _. Every device in the vault sees the new name.") }
         .confirmationDialog("Remove \(removing?.displayName ?? "device")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-            Button("Remove from \(name)", role: .destructive) {
+            Button("Remove from \(store.vaultLabel(id))", role: .destructive) {
                 guard let device = removing, let vault else { return }
                 run { try await store.removeDevice(device, from: vault); await loadDevices() }
             }

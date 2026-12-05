@@ -82,7 +82,7 @@ struct ImportView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Into", selection: $vault) { ForEach(store.vaults) { Text($0.name).tag($0.name) } }
+                    Picker("Into", selection: $vault) { ForEach(store.vaults) { Text(store.vaultLabel($0.id)).tag($0.id) } }
                     Button(text == nil ? "Choose Export File…" : fileName) { picking = true }
                 } footer: {
                     Text("Nothing is written until you confirm. Delete the export file afterwards; it isn’t encrypted.")
@@ -97,7 +97,7 @@ struct ImportView: View {
                     }.listRowBackground(Theme.surface)
                 }
                 if let result {
-                    Section { Label("Imported \(result.newCount) items into \(vault).", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent) }.listRowBackground(Theme.surface)
+                    Section { Label("Imported \(result.newCount) items into \(store.vaultLabel(vault)).", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent) }.listRowBackground(Theme.surface)
                 }
                 if working { Section { ProgressView() }.listRowBackground(Theme.surface) }
                 if let error { Section { Text(error).foregroundStyle(.orange) }.listRowBackground(Theme.surface) }
@@ -113,7 +113,7 @@ struct ImportView: View {
                     }
                 }
             }
-            .onAppear { if vault.isEmpty { vault = store.vaultFilter ?? store.defaultVault?.name ?? "" } }
+            .onAppear { if vault.isEmpty { vault = store.vaultFilter ?? store.defaultVault?.id ?? "" } }
             .onChange(of: vault) { _, _ in if text != nil { run { preview = try await store.previewImport($0, vault: vault) } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .json, .data]) { picked in
                 do {

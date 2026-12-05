@@ -23,7 +23,7 @@ struct ItemDetailView: View {
                     Text(current.label).font(.system(.title, design: .serif, weight: .medium))
                     HStack(spacing: 8) {
                         Label(ItemKinds.name(current.kind), systemImage: ItemKinds.symbol(current.kind))
-                        if store.vaults.count > 1 { Text("·"); Label(current.vault, systemImage: "tray") }
+                        if store.vaults.count > 1 { Text("·"); Label(store.vaultLabel(current.vault), systemImage: "tray") }
                     }.font(.caption).foregroundStyle(Theme.secondary)
                     if !current.tags.isEmpty {
                         Text(current.tags.map { "#\($0)" }.joined(separator: "  ")).font(.caption).foregroundStyle(Theme.accent)
