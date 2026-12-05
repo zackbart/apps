@@ -100,6 +100,11 @@ struct UnlockView: View {
                     Text("Your vaults.\nWithin reach.").font(.system(size: 36, weight: .medium, design: .serif))
                     if let name = store.device?.name { Text("Unlock \(name).").foregroundStyle(Theme.secondary) }
                 }
+                if store.upgradePending {
+                    Text("Deadbolt has a new engine. Unlock once with the master password you used before. Deadbolt moves your vault over, keeps every item, and then shows a new recovery kit for it.")
+                        .font(.callout).foregroundStyle(Theme.secondary)
+                        .accessibilityIdentifier("upgrade-notice")
+                }
                 SecureField("Passphrase", text: $passphrase)
                     .textContentType(.password).privacySensitive().focused($focused).submitLabel(.go).onSubmit(unlock)
                     .accessibilityIdentifier("passphrase")
@@ -149,6 +154,10 @@ struct RecoveryKitView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Recovery kit for \(created.vault.name)").font(.system(.title, design: .serif, weight: .medium))
+                    if created.upgraded {
+                        Text("Deadbolt moved this vault to its new engine under the same passphrase. It now has a new recovery kit.")
+                            .foregroundStyle(Theme.secondary)
+                    }
                     Text("These 24 words can rebuild this vault if you lose every device. Deadbolt shows them only now. Write them down or store them somewhere safe and offline.")
                         .foregroundStyle(Theme.secondary)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 10) {

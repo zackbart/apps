@@ -69,4 +69,11 @@ enum QuickUnlock {
     static func disable() {
         SecItemDelete(query as CFDictionary)
     }
+
+    static func removeV1Key() {
+        var item = query
+        item[kSecAttrService as String] = "dev.zackbart.deadbolt.unlock"
+        item[kSecAttrAccount as String] = "vault-key"
+        SecItemDelete(item as CFDictionary)
+    }
 }

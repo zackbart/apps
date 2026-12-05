@@ -102,6 +102,7 @@ struct OneTimeCode: Decodable, Sendable {
 struct CreatedVault: Sendable, Identifiable {
     let vault: VaultInfo
     let recoveryKit: String
+    var upgraded = false
     var id: String { vault.id }
 }
 

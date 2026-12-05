@@ -13,6 +13,7 @@ final class VaultStore: ObservableObject {
     @Published private(set) var loadingItems = false
     @Published private(set) var syncing = false
     @Published private(set) var lastSync: String?
+    @Published private(set) var upgradePending = false
     @Published var vaultFilter: String?
     @Published var pendingKits: [CreatedVault] = []
     @Published var notice: String?
@@ -50,6 +51,7 @@ final class VaultStore: ObservableObject {
         do {
             let status = try await engine().call("status", as: DaemonStatus.self)
             device = status.device
+            upgradePending = status.v1Store
             vaults = status.vaults.sorted { ($0.default ? 0 : 1, $0.name) < ($1.default ? 0 : 1, $1.name) }
             if let vaultFilter, !vaults.contains(where: { $0.name == vaultFilter }) { self.vaultFilter = nil }
             let next: Phase = !status.initialized ? .setup : status.unlocked ? .unlocked : .locked
@@ -114,7 +116,8 @@ final class VaultStore: ObservableObject {
     func unlock(passphrase: String) async throws {
         let reply = try await engine().call("unlock", ["passphrase": passphrase, "timeout_secs": 900])
         if let migrated = reply["migrated"] as? [[String: Any]] {
-            pendingKits += migrated.compactMap(Self.kit)
+            pendingKits += migrated.compactMap { Self.kit($0, upgraded: true) }
+            QuickUnlock.removeV1Key()
         }
         await refreshStatus()
     }
@@ -169,11 +172,11 @@ final class VaultStore: ObservableObject {
         return created
     }
 
-    private static func kit(_ object: [String: Any]) -> CreatedVault? {
+    private static func kit(_ object: [String: Any], upgraded: Bool = false) -> CreatedVault? {
         guard let vaultObject = object["vault"], let kit = object["recovery_kit"] as? String,
               let data = try? JSONSerialization.data(withJSONObject: vaultObject),
               let vault = try? JSONDecoder().decode(VaultInfo.self, from: data) else { return nil }
-        return CreatedVault(vault: vault, recoveryKit: kit)
+        return CreatedVault(vault: vault, recoveryKit: kit, upgraded: upgraded)
     }
 
     func renameVault(_ vault: VaultInfo, to name: String) async throws {
