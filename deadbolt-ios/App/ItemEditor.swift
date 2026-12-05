@@ -40,6 +40,7 @@ enum ItemSchema {
 struct ItemEditor: View {
     @EnvironmentObject var store: VaultStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: Item?
     @State private var vault: String
     @State private var kind: String
@@ -104,7 +105,8 @@ struct ItemEditor: View {
         let secret = field.kind.hasPrefix("secret") || field.kind == "otp"
         VStack(alignment: .leading, spacing: 4) {
             Text(FieldNames.title(field.name)).font(.caption).foregroundStyle(Theme.secondary)
-            HStack {
+            let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
+            row {
                 Group {
                     if field.kind.hasSuffix("note") {
                         TextField(ItemSchema.placeholder(field), text: binding, axis: .vertical).lineLimit(3...8)
@@ -119,15 +121,17 @@ struct ItemEditor: View {
                 .keyboardType(field.kind == "url" ? .URL : field.kind == "email" ? .emailAddress : .default)
                 .privacySensitive(secret)
                 .accessibilityIdentifier("field-\(field.name)")
-                if secret && !field.kind.hasSuffix("note") {
-                    Button { if revealed.contains(field.name) { revealed.remove(field.name) } else { revealed.insert(field.name) } } label: {
-                        Image(systemName: revealed.contains(field.name) ? "eye.slash" : "eye")
-                    }.buttonStyle(.borderless)
-                }
-                if field.name == "password" {
-                    Button {
-                        Task { if let generated = try? await store.generatePassword() { values["password"] = generated; revealed.insert("password") } }
-                    } label: { Image(systemName: "wand.and.stars") }.buttonStyle(.borderless).accessibilityLabel("Generate password")
+                HStack(spacing: 4) {
+                    if secret && !field.kind.hasSuffix("note") {
+                        Button { if revealed.contains(field.name) { revealed.remove(field.name) } else { revealed.insert(field.name) } } label: {
+                            Image(systemName: revealed.contains(field.name) ? "eye.slash" : "eye").frame(minWidth: 44, minHeight: 44)
+                        }.buttonStyle(.borderless).accessibilityLabel(revealed.contains(field.name) ? "Hide \(field.name)" : "Show \(field.name)")
+                    }
+                    if field.name == "password" {
+                        Button {
+                            Task { if let generated = try? await store.generatePassword() { values["password"] = generated; revealed.insert("password") } }
+                        } label: { Image(systemName: "wand.and.stars").frame(minWidth: 44, minHeight: 44) }.buttonStyle(.borderless).accessibilityLabel("Generate password")
+                    }
                 }
             }
         }

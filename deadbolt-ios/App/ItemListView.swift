@@ -24,7 +24,7 @@ struct VaultBrowser: View {
     @State private var search = ""
     @State private var sheet: BrowserSheet?
     @State private var notice: CopyNotice?
-    @ScaledMetric(relativeTo: .body) private var railWidth = 220.0
+    @ScaledMetric(relativeTo: .body) private var railWidth = 240.0
     @ScaledMetric(relativeTo: .body) private var listWidth = 340.0
 
     private var selected: Item? { selection.flatMap { key in store.items.first { $0.key == key } } }
