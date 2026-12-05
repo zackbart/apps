@@ -29,8 +29,63 @@ Screenshots are in the runbp evidence directory for session `runbp-deadbolt-ios-
 ## Not tested
 
 - A physical iPhone. The device archive builds, but the app hasn't run on hardware.
-- Pairing with a real desktop store, including Zack's `0.0.0-dev-278` install, and sync across networks through iroh relays (both peers here were on one Mac).
+- Pairing with Zack's real desktop store, and sync across networks through iroh relays (both peers here were on one Mac). The `0.0.0-dev-278` binary itself was tested with a throwaway store; see the 1.0 (3) record.
 - Face ID unlock on hardware. The simulator can't prove biometric Keychain access.
-- Migration of a v1 store left by the old app. The data directory is unchanged so upstream's v1 → v2 migration should run on first unlock, but no old store was available.
 - Import through the Files picker with real exports.
 - AutoFill and Credential Exchange, which this build doesn't include.
+
+## TestFlight 1.0 (3), December 5
+
+| Release field | Verified value |
+| --- | --- |
+| Team | Cursor Kittens LLC, `F2J8ZU2NQJ` |
+| App | Deadbolt iOS, `6835505284`, bundle `com.cursorkittens.deadbolt` |
+| Version / build | `1.0` / `3` (highest earlier build was 2) |
+| Source | `deadbolt-ios-revival` at `4c86866` (later commits are docs only), engine `86f1e5b` |
+| ASC build ID | `6d94dc7d-4239-4a67-b6a7-f96a66701596` |
+| Processing / internal state | `VALID` / `IN_BETA_TESTING`, `usesNonExemptEncryption=false` |
+| Internal group | `Internal Testing`, `b2142106-60cf-4908-9f41-1d33ba4a9737` |
+| What to Test | English notes: v2 engine, the build 2 upgrade, pairing with five-word codes, vault management, AutoFill and credential exchange removed |
+
+```sh
+sh scripts/asc.sh apps view --id 6835505284
+sh scripts/asc.sh builds list --app 6835505284 --processing-state all
+./scripts/run.sh build --archive --build-number 3 --export-options Configuration/TestFlightExportOptions.plist --out build/testflight-3 --json
+sh scripts/asc.sh publish testflight --app 6835505284 --ipa build/testflight-3/Deadbolt.ipa --upload-only --wait
+sh scripts/asc.sh builds update --build-id <id> --uses-non-exempt-encryption=false
+sh scripts/asc.sh builds test-notes create --build-id <id> --locale en-US --whats-new "..."
+sh scripts/asc.sh builds add-groups --build-id <id> --group b2142106-60cf-4908-9f41-1d33ba4a9737
+```
+
+App Store Connect strips `<` from What to Test notes, so the notes write `deadbolt approve CODE --vault VAULT`.
+
+**Signing.** The exported IPA holds only `Deadbolt.app` (no `PlugIns`), signed by Apple Distribution: Cursor Kittens LLC (`F2J8ZU2NQJ`) with the App Store profile `iOS Team Store Provisioning Profile: com.cursorkittens.deadbolt` (expires August 21, 2027). Entitlements: `application-identifier` `F2J8ZU2NQJ.com.cursorkittens.deadbolt`, App Group `group.dev.zackbart.deadbolt`, Keychain group `F2J8ZU2NQJ.dev.zackbart.deadbolt.shared`, the AutoFill provider entitlement (kept on the app, as in build 2), `beta-reports-active`, `get-task-allow=false`. All are covered by the profile. The App Group and Keychain group match build 2, so the old data directory stays readable. `CFBundleVersion` 3, `DeadboltEngineRevision` 86f1e5b, and the binary contains `deadbolt/pair/3` and the v1 migrator.
+
+**Upgrade over build 2.** One stocked runbp simulator (medium, iPhone 17, iOS 27.2), in a throwaway checkout under the session scratch directory. Build 2's source (`4a8c6d4`, engine `11a5694`) was installed, a vault created through its onboarding with three logins, device unlock enabled and the vault locked. The new build was then installed over it with `runbp refresh` (same bundle, no delete). Build 2 keeps `Vault/store.redb` in the App Group, the directory the v2 daemon reads.
+
+| Check | Result |
+| --- | --- |
+| New build launches over build 2 | Passed; it reports the device as set up and locked |
+| Upgrade guidance | Unlock screen explains the move while a v1 store waits (`upgrade-notice`) |
+| Wrong master password | "Wrong passphrase. Try again."; `store.redb` untouched |
+| Migration on first unlock | Passed; recovery kit sheet says the vault moved, `store.redb` became `store.redb.v1.bak`, v2 store in `Vault/device` and `Vault/v/` |
+| Items survive | All three logins listed; a password revealed exactly |
+| Relaunch | Reopens the v2 store with the same passphrase, no second migration |
+
+After a successful move the app deletes build 2's Face ID Keychain item (`dev.zackbart.deadbolt.unlock`), which could otherwise still open `store.redb.v1.bak`. The test didn't inspect the simulator Keychain to confirm the deletion. Face ID has to be turned on again in Settings.
+
+Screenshots, session `runbp-deadbolt-ios-87838495-dda2-4441-b00c-c2d9d9b08321` under `/Users/zackbart/.runbp/projects/f7b7326aac37c7b34316/sessions/`: `runbp-1796510355344-max800.png` (build 2 vault), `runbp-1796510385388-max800.png` (build 2 locked, device authentication on), `runbp-1796510402421-max800.png` (upgrade notice), `runbp-1796510509110-max800.png` (wrong password), `runbp-1796510536585-max800.png` (moved vault's kit), `runbp-1796510573337-max800.png` (items after the move). An earlier pass on `5d0e148` (session `runbp-deadbolt-ios-fe24ad59-9252-4b5b-adea-614b1a9ec9d0`) migrated the same way before the notice existed.
+
+**Current desktop.** A throwaway daemon of the installed `deadbolt 0.0.0-dev-278+86f1e5b6dd9b` (protocol 38, the app's engine revision) ran with its own `DEADBOLT_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` under the scratch directory, so it had its own socket. That binary has no App Group entitlement, so it binds no AutoFill socket. The real store and daemon were not touched. Continuing the upgrade session:
+
+| Check | Result |
+| --- | --- |
+| Migrated phone joins the desktop's `personal` | Passed; `deadbolt approve <code> --vault personal` added "iPhone" |
+| Same-named vaults | Failed first: every item disappeared, because the daemon refuses a name two vaults share and the app sent names. Fixed in `4c86866` (vault ids everywhere); both vaults then listed as `personal · f7f43c4c` and `personal · 44f94e3b` |
+| Phone → desktop | Notes edit on the desktop's login showed in `deadbolt show` |
+| Desktop → phone | `deadbolt new login` appeared on the phone without a manual sync |
+| Rename the migrated vault | `personal-iphone`; labels drop the short id |
+
+Screenshots in the same session: `runbp-1796510744090-max800.png` (the same-name failure), `runbp-1796510868873-max800.png` (both vaults after the fix), `runbp-1796510927604-max800.png` (desktop item on the phone), `runbp-1796510986844-max800.png` (rename).
+
+**Not run for this build.** `./scripts/run.sh check xctest` was started after the last change but waited over ten minutes for simulator memory held by another agent's simulator and was cancelled. The app compiled for simulator and device, and the release archive exported cleanly. A physical iPhone, Face ID on hardware and a real cross-network sync are still untested.

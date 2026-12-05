@@ -24,7 +24,7 @@ Instead the app runs upstream's own daemon in-process:
 
 - `RustBridge/patches/deadbolt-ios.patch` (12 added lines in four files) gives `deadbolt-cli` a library target that re-exports `daemon::serve`, and turns on the macOS `LOCAL_PEERCRED` peer-uid lookup for iOS in `deadbolt-os` and `deadbolt-client`. Without the second part the daemon refuses every socket connection on iOS, because it can't identify the caller.
 - `RustBridge/src/lib.rs` (about 100 lines) starts `serve` on a Tokio runtime with explicit paths in the App Group and returns once the socket accepts connections. It also exports the protocol version.
-- Swift talks protocol 38 over that Unix socket, exactly as `deadbolt-ui` and the CLI do. Pairing, sync, membership, migration, import and item rules are upstream's code paths, so the phone stays compatible with the current desktop build by construction.
+- Swift talks protocol 38 over that Unix socket, exactly as `deadbolt-ui` and the CLI do. It names vaults by id, because the daemon refuses a name that more than one held vault shares. Pairing, sync, membership, migration, import and item rules are upstream's code paths, so the phone stays compatible with the current desktop build by construction.
 
 The netdev 0.46.3 and netwatch 0.19.3 Cargo patches are unchanged and still required: iroh 1.3 pulls the same versions, and their Darwin routing code still assumes macOS-only libc items. Nothing else in upstream needed changes to build and run on `aarch64-apple-ios` and `aarch64-apple-ios-sim`. The daemon sees iOS callers as unverified (like Linux), so the desktop-only gates (Touch ID helper, macOS AutoFill socket, code-signature caller classes) stay off. Updates checks are disabled with `DEADBOLT_NO_UPDATE_CHECK`, and `DEADBOLT_TEAM_ID` stays unset so the daemon never binds an App Group AutoFill socket.
 
@@ -36,7 +36,7 @@ The netdev 0.46.3 and netwatch 0.19.3 Cargo patches are unchanged and still requ
 - Manage Vaults: list, create (shows its recovery kit), rename, make default, devices per vault with online state, remove a device, approve a new device into a vault, and join another vault from a desktop.
 - Items of every creatable kind, typed fields, favorites, daemon-computed TOTP, generated passwords from upstream's generator, import through upstream's importer.
 - Face ID unlock stores the passphrase in the Keychain (`.biometryCurrentSet`, this device only). Upstream's quick-unlock slot is a macOS Secure Enclave helper and has no iOS equivalent yet.
-- The data directory stays at `group.dev.zackbart.deadbolt/Vault`, so a v1 store left by the old app is migrated by upstream on first unlock. This path is untested on a device with old data.
+- The data directory stays at `group.dev.zackbart.deadbolt/Vault`, so a v1 store left by the old app is migrated by upstream on first unlock. The unlock screen says so while a v1 store is waiting, each moved vault's recovery kit is shown once, and the old build's Face ID key is deleted afterward. Tested on the simulator over a 1.0 (2) install; see [validation](VALIDATION.md).
 
 ## Not carried over
 
