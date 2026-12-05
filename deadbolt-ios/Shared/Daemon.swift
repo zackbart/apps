@@ -31,6 +31,7 @@ enum DaemonLocation {
         for directory in [data, state] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete, .posixPermissions: 0o700])
             excludeFromBackup(directory)
+            protectContents(of: directory)
         }
         try? FileManager.default.removeItem(at: group.appendingPathComponent("run-\(process)", isDirectory: true))
         return Paths(data: data, runtime: runtime(process: process, private: FileManager.default.temporaryDirectory), state: state)
@@ -46,6 +47,14 @@ enum DaemonLocation {
         }
         let digest = base.path.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
         return URL(fileURLWithPath: "/tmp/deadbolt-\(String(digest, radix: 16))-\(process)", isDirectory: true)
+    }
+
+    static func protectContents(of directory: URL) {
+        guard let entries = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.fileProtectionKey]) else { return }
+        for case let entry as URL in entries {
+            guard (try? entry.resourceValues(forKeys: [.fileProtectionKey]).fileProtection) != .complete else { continue }
+            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: entry.path)
+        }
     }
 
     static func excludeFromBackup(_ url: URL) {
