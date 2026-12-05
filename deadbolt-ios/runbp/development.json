@@ -1,0 +1,23 @@
+{
+  "contract": "runbp.development.v1",
+  "app": "deadbolt-ios",
+  "toolchain": {
+    "xcode": "27.0",
+    "iosRuntime": "27.0",
+    "profile": "medium",
+    "minFreeGb": 4
+  },
+  "checks": [],
+  "xctest": {
+    "default": [
+      "DeadboltTests"
+    ],
+    "defaultScope": "Protocol 38 status and item decoding, vault name rules and import preview mapping",
+    "allScope": "DeadboltTests"
+  },
+  "recipes": [],
+  "notes": [
+    "Compile RustBridge first using scripts/build-rust.sh. The app embeds upstream's daemon.",
+    "UI verification starts through real onboarding; no launch hooks or pre-populated credentials. Pairing tests need a throwaway desktop peer with its own DEADBOLT_HOME."
+  ]
+}

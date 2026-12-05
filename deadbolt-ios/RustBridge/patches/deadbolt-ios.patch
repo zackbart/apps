@@ -1,0 +1,81 @@
+diff --git a/crates/cli/Cargo.toml b/crates/cli/Cargo.toml
+index afc138d..8033c74 100644
+--- a/crates/cli/Cargo.toml
++++ b/crates/cli/Cargo.toml
+@@ -9,6 +9,10 @@ rust-version.workspace = true
+ [lints]
+ workspace = true
+ 
++[lib]
++name = "deadbolt_cli"
++path = "src/main.rs"
++
+ [[bin]]
+ name = "deadbolt"
+ path = "src/main.rs"
+diff --git a/crates/cli/src/main.rs b/crates/cli/src/main.rs
+index 5073879..8341d3f 100644
+--- a/crates/cli/src/main.rs
++++ b/crates/cli/src/main.rs
+@@ -1237,3 +1237,5 @@ pub(crate) fn duration_words(secs: u64) -> String {
+         (h, m, _) => format!("{h}h {m}m"),
+     }
+ }
++
++pub use daemon::serve;
+diff --git a/crates/client/src/peer.rs b/crates/client/src/peer.rs
+index 7abbee8..870f050 100644
+--- a/crates/client/src/peer.rs
++++ b/crates/client/src/peer.rs
+@@ -71,7 +71,7 @@ impl Peer {
+ /// The uid of `socket`'s peer, from the kernel. Unlike [`Peer::of`] on
+ /// macOS (whose audit token is gone once the peer hangs up), it's there for
+ /// as long as the socket is.
+-#[cfg(target_os = "macos")]
++#[cfg(any(target_os = "macos", target_os = "ios"))]
+ pub fn uid(socket: &impl AsFd) -> io::Result<u32> {
+     deadbolt_os::net::local_peer_uid(socket.as_fd())
+ }
+@@ -81,7 +81,7 @@ pub fn uid(socket: &impl AsFd) -> io::Result<u32> {
+     Ok(deadbolt_os::net::peer_credentials(socket.as_fd())?.uid)
+ }
+ 
+-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
++#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+ pub fn uid(_socket: &impl AsFd) -> io::Result<u32> {
+     Err(io::Error::other("peer credentials are not supported here"))
+ }
+diff --git a/crates/os/src/net.rs b/crates/os/src/net.rs
+index cd8bc17..285b359 100644
+--- a/crates/os/src/net.rs
++++ b/crates/os/src/net.rs
+@@ -32,7 +32,7 @@
+ //! over its placeholder just as well.
+ 
+ #![cfg_attr(
+-    any(target_os = "macos", target_os = "linux"),
++    any(target_os = "macos", target_os = "ios", target_os = "linux"),
+     expect(
+         unsafe_code,
+         reason = "libproc and peer-credential getsockopt calls nothing wraps safely"
+@@ -40,9 +40,9 @@
+ )]
+ 
+ use std::collections::{HashSet, VecDeque};
+-#[cfg(any(target_os = "macos", target_os = "linux"))]
++#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+ use std::io;
+-#[cfg(any(target_os = "macos", target_os = "linux"))]
++#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+ use std::os::fd::{AsRawFd, BorrowedFd};
+ 
+ /// The peer's audit token (`getsockopt(SOL_LOCAL, LOCAL_PEERTOKEN)`) on a
+@@ -91,7 +91,7 @@ pub fn audit_token_pidver(token: &[u32; 8]) -> u32 {
+ /// The peer's effective uid (`getsockopt(SOL_LOCAL, LOCAL_PEERCRED)`) on a
+ /// connected Unix socket. Unlike [`local_peer_token`], the kernel keeps it
+ /// after the peer closes its end.
+-#[cfg(target_os = "macos")]
++#[cfg(any(target_os = "macos", target_os = "ios"))]
+ pub fn local_peer_uid(fd: BorrowedFd<'_>) -> io::Result<u32> {
+     // SAFETY: `libc::xucred` is plain integers, for which all zeroes is valid.
+     let mut cred: libc::xucred = unsafe { std::mem::zeroed() };
