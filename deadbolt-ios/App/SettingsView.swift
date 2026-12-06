@@ -21,6 +21,7 @@ struct SettingsView: View {
                     Text("Locks when you leave the app and after 5 minutes without use. \(QuickUnlock.biometryName) keeps your passphrase in this iPhone’s Keychain and resets if your enrolled \(QuickUnlock.biometryName) changes.")
                         .font(.footnote).foregroundStyle(Theme.secondary)
                 }.listRowBackground(Theme.surface)
+                AutoFillSettingsSection()
                 Section {
                     Button { Task { await store.sync() } } label: {
                         HStack { Label("Sync Now", systemImage: "arrow.triangle.2.circlepath"); Spacer(); if store.syncing { ProgressView() } }

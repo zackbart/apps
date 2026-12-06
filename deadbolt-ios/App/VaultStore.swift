@@ -63,6 +63,26 @@ final class VaultStore: ObservableObject {
     private var inBackground = false
     private var sharedKeychainPurged = false
     private var sharedCopyRetired = false
+    private let autofill = AutoFillCoordinator()
+    private var autoFillRevision: UInt64 = 0
+
+    var autoFillError: String? { autofill.lastError }
+
+    func refreshAutoFillNow() {
+        guard phase == .unlocked, let daemon else { return }
+        autoFillRevision &+= 1
+        autofill.refreshNow(daemon: daemon, vaults: vaults, revision: autoFillRevision)
+    }
+
+    func clearAutoFillIfDisabled() async {
+        await autofill.handleDisabledCleanup()
+    }
+
+    private func scheduleAutoFillRefresh() {
+        guard phase == .unlocked, let daemon else { return }
+        autoFillRevision &+= 1
+        autofill.scheduleRefresh(daemon: daemon, vaults: vaults, revision: autoFillRevision)
+    }
 
     init() {
         Task { await start() }
@@ -117,8 +137,11 @@ final class VaultStore: ObservableObject {
             return
         }
         guard ticket == snapshotTicket, session == generation else { return }
+        let wasUnlocked = phase == .unlocked
         apply(status)
         guard phase == .unlocked else { return }
+        await autofill.revokeRemovedVaults(activeVaults: vaults)
+        guard ticket == snapshotTicket, session == generation, phase == .unlocked else { return }
         let members = vaults.filter(\.member).map(\.id)
         loadingItems = true
         let loads = await Self.fetch(members, from: daemon)
@@ -132,6 +155,7 @@ final class VaultStore: ObservableObject {
         }
         vaultProblems = vaultProblems.filter { members.contains($0.key) }
         publish(next)
+        if !wasUnlocked { refreshAutoFillNow() } else { scheduleAutoFillRefresh() }
     }
 
     func reloadVault(_ id: String) async {
@@ -144,6 +168,7 @@ final class VaultStore: ObservableObject {
         var next = itemsByVault
         record(load, vault: id, into: &next)
         publish(next)
+        scheduleAutoFillRefresh()
     }
 
     private func record(_ load: Result<ItemListing, Error>, vault id: String, into next: inout [String: [Item]]) {
@@ -228,6 +253,7 @@ final class VaultStore: ObservableObject {
         items = []
         vaultProblems = [:]
         loadingItems = false
+        autofill.cancelAndClear()
         if phase == .unlocked { phase = .locked }
     }
 
