@@ -88,7 +88,7 @@ const trackKeyboard = (reveal: boolean) => {
   const active = document.activeElement
   const open = typing() ? keyboardHeight() : 0
   document.documentElement.style.setProperty('--keyboard', `${open}px`)
-  if (reveal && open && active?.closest('dialog')) active.scrollIntoView({ block: 'center' })
+  if (reveal && open && active?.closest('dialog')) active.scrollIntoView({ block: 'nearest' })
 }
 const settle = (reveal: boolean) => () => requestAnimationFrame(() => trackKeyboard(reveal))
 viewport?.addEventListener('resize', settle(true))

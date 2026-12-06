@@ -114,7 +114,7 @@ body:has(.composer:not([hidden])) .tabs { border-top-color: transparent; }
 .send { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; flex: none; border-radius: 50%; background: var(--forest); color: #fff; }
 .composer-photo { position: relative; width: 6rem; margin: 0 0 .5rem .5rem; }
 .composer-photo img { display: block; width: 6rem; height: 6rem; object-fit: cover; border-radius: 1rem; }
-.composer-photo button { position: absolute; top: -.75rem; right: -.75rem; background: var(--sheet); box-shadow: 0 0 0 1px var(--line); width: 2.25rem; height: 2.25rem; }
+.composer-photo button { position: absolute; top: -.75rem; right: -.75rem; background: var(--sheet); box-shadow: 0 0 0 1px var(--line); width: 2.75rem; height: 2.75rem; }
 
 .tabs { position: fixed; z-index: 2; inset: auto 0 0; display: flex; justify-content: center; height: var(--tabs); padding-bottom: env(safe-area-inset-bottom); background: var(--cream); border-top: 1px solid var(--line); }
 .tabs button { flex: 1; max-width: 7rem; display: grid; place-content: center; justify-items: center; gap: .125rem; font-size: .6875rem; font-weight: 600; color: var(--quiet); }
@@ -222,7 +222,6 @@ fieldset legend { font-size: 1.0625rem; font-weight: 700; padding-top: .875rem; 
 
 @media (pointer: coarse) {
   .composer:focus-within { bottom: var(--keyboard, 0px); }
-  .composer:focus-within::after { content: ""; position: absolute; inset-inline: 0; top: 100%; height: 100lvh; background: var(--cream); }
   body:has(.composer:focus-within) .tabs { visibility: hidden; }
 }
 
