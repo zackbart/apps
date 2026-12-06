@@ -100,6 +100,12 @@ final class Daemon: @unchecked Sendable {
         return String(cString: reason)
     }
 
+    static func pairingCode() -> String? {
+        guard let code = deadbolt_pairing_code() else { return nil }
+        defer { deadbolt_free(code) }
+        return String(cString: code)
+    }
+
     func ready(within seconds: Double = 15) async throws -> DaemonStatus {
         let deadline = Date().addingTimeInterval(seconds)
         while true {

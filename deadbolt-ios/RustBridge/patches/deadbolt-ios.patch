@@ -1,3 +1,15 @@
+diff --git a/crates/app/src/onboarding/worker.rs b/crates/app/src/onboarding/worker.rs
+index 16c18ae..4002248 100644
+--- a/crates/app/src/onboarding/worker.rs
++++ b/crates/app/src/onboarding/worker.rs
+@@ -327,6 +327,7 @@ async fn pair(paths: &Paths, post: &Poster<Progress>) -> Result<VaultInfo, Failu
+     let command = Command::Join {
+         device_name: None,
+         passphrase: None,
++        code: None,
+     };
+     let reply = deadbolt_client::call(paths, command, |event| {
+         Ok::<_, std::convert::Infallible>(match event {
 diff --git a/crates/cli/Cargo.toml b/crates/cli/Cargo.toml
 index afc138d..8033c74 100644
 --- a/crates/cli/Cargo.toml
@@ -13,11 +25,68 @@ index afc138d..8033c74 100644
  [[bin]]
  name = "deadbolt"
  path = "src/main.rs"
+diff --git a/crates/cli/src/daemon/commands.rs b/crates/cli/src/daemon/commands.rs
+index 45e489c..7b719c8 100644
+--- a/crates/cli/src/daemon/commands.rs
++++ b/crates/cli/src/daemon/commands.rs
+@@ -307,7 +307,8 @@ impl Daemon {
+             Command::Join {
+                 device_name,
+                 passphrase,
+-            } => pairing::join(&self, ctx.conv, device_name, passphrase).await,
++                code,
++            } => pairing::join(&self, ctx.conv, device_name, passphrase, code).await,
+             Command::Pair { code, vault } => pairing::pair(&self, ctx.conv, code, vault).await,
+             Command::ItemGet {
+                 vault,
+diff --git a/crates/cli/src/daemon/pairing.rs b/crates/cli/src/daemon/pairing.rs
+index 9b1e684..ec8c585 100644
+--- a/crates/cli/src/daemon/pairing.rs
++++ b/crates/cli/src/daemon/pairing.rs
+@@ -357,7 +357,9 @@ pub async fn join(
+     conv: &Conversation,
+     device_name: Option<String>,
+     passphrase: Option<Secret>,
++    code: Option<String>,
+ ) -> Result<Reply> {
++    let supplied = code.as_deref().map(str::parse::<PairingCode>).transpose()?;
+     let _pairing = daemon
+         .pairing
+         .try_lock()
+@@ -384,7 +386,10 @@ pub async fn join(
+         let node = fresh_node(daemon, &seed).await?;
+         (node.clone(), Some((node, seed, name)))
+     };
+-    let code = PairingCode::generate()?;
++    let code = match supplied {
++        Some(code) => code,
++        None => PairingCode::generate()?,
++    };
+     conv.event(Event::Code {
+         code: code.to_string(),
+     })
+@@ -1049,7 +1054,7 @@ mod tests {
+             closed: closed_rx,
+         };
+         closed.send_replace(true);
+-        let error = join(&daemon, &conv, Some("beta".into()), None)
++        let error = join(&daemon, &conv, Some("beta".into()), None, None)
+             .await
+             .unwrap_err();
+         assert_eq!(error.to_string(), "cancelled");
 diff --git a/crates/cli/src/main.rs b/crates/cli/src/main.rs
-index 5073879..8341d3f 100644
+index 5073879..811eec0 100644
 --- a/crates/cli/src/main.rs
 +++ b/crates/cli/src/main.rs
-@@ -1237,3 +1237,5 @@ pub(crate) fn duration_words(secs: u64) -> String {
+@@ -858,6 +858,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
+             let command = Command::Join {
+                 device_name: Some(prompt::device_name(device_name)),
+                 passphrase,
++                code: None,
+             };
+             join(&paths, command, from_stdin).await?.vault()?;
+         }
+@@ -1237,3 +1238,5 @@ pub(crate) fn duration_words(secs: u64) -> String {
          (h, m, _) => format!("{h}h {m}m"),
      }
  }
@@ -79,3 +148,18 @@ index cd8bc17..285b359 100644
  pub fn local_peer_uid(fd: BorrowedFd<'_>) -> io::Result<u32> {
      // SAFETY: `libc::xucred` is plain integers, for which all zeroes is valid.
      let mut cred: libc::xucred = unsafe { std::mem::zeroed() };
+diff --git a/crates/proto/src/daemon/command.rs b/crates/proto/src/daemon/command.rs
+index 7486bb2..d01c70e 100644
+--- a/crates/proto/src/daemon/command.rs
++++ b/crates/proto/src/daemon/command.rs
+@@ -170,6 +170,10 @@ pub enum Command {
+     Join {
+         device_name: Option<String>,
+         passphrase: Option<Secret>,
++        /// Listen on this code instead of a fresh one, so a client can hand
++        /// out several codes before the joins run one after another.
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        code: Option<String>,
+     },
+     /// Admits the device showing `code` into `vault`; replies `device`.
+     Pair {

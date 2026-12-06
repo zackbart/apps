@@ -108,6 +108,13 @@ pub extern "C" fn deadbolt_exit_reason() -> *mut c_char {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn deadbolt_pairing_code() -> *mut c_char {
+    deadbolt_net::PairingCode::generate()
+        .map(|code| into_c(code.to_string()))
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn deadbolt_free(message: *mut c_char) {
     if !message.is_null() {
         drop(unsafe { CString::from_raw(message) });

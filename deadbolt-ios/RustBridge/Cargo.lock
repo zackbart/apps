@@ -882,6 +882,7 @@ version = "0.2.0"
 dependencies = [
  "deadbolt-cli",
  "deadbolt-client",
+ "deadbolt-net",
  "deadbolt-proto",
  "tokio",
 ]

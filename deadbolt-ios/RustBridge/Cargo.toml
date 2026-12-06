@@ -12,6 +12,7 @@ crate-type = ["staticlib"]
 [dependencies]
 deadbolt-cli = { path = "../vendor/deadbolt/crates/cli" }
 deadbolt-client = { path = "../vendor/deadbolt/crates/client" }
+deadbolt-net = { path = "../vendor/deadbolt/crates/net" }
 deadbolt-proto = { path = "../vendor/deadbolt/crates/proto" }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 
