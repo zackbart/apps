@@ -15,6 +15,7 @@ struct DeadboltApp: App {
                 .modifier(PrivacyCover())
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in store.sceneDidEnterBackground() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in store.sceneWillEnterForeground() }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in store.protectedDataWillBecomeUnavailable() }
         }
     }
 }

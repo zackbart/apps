@@ -54,7 +54,6 @@ final class VaultStore: ObservableObject {
     private var pendingSnapshot = false
     private var pendingVaults: Set<String> = []
     private var joinTask: Task<Void, Never>?
-    private var interruptedJoin: UUID?
     private var pairings = 0 { didSet { updateIdleTimer() } }
     private var biometricContext: LAContext?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -316,7 +315,7 @@ final class VaultStore: ObservableObject {
     }
 
     func lock(_ reason: LockReason = .manual) async {
-        if join?.isLive == true { interruptedJoin = join?.id }
+        stopPairing(reason == .background ? "Pairing stopped because Deadbolt was in the background too long." : "Pairing stopped because Deadbolt locked.")
         endSession()
         autoPromptBiometrics = reason == .background
         biometricContext?.invalidate()
@@ -325,6 +324,15 @@ final class VaultStore: ObservableObject {
         locksInFlight += 1
         defer { locksInFlight -= 1 }
         _ = await Task { try? await daemon.call("lock") }.value
+    }
+
+    private func stopPairing(_ reason: String) {
+        if join?.isLive == true, let id = join?.id {
+            joinTask?.cancel()
+            joinTask = nil
+            updateJoin(id, .interrupted)
+        }
+        updateIdleTimer()
     }
 
     func sceneDidEnterBackground() {
@@ -353,6 +361,15 @@ final class VaultStore: ObservableObject {
         backgroundLock = nil
         endBackgroundTask()
         if phase == .unlocked { Task { await sync() } }
+    }
+
+    func protectedDataWillBecomeUnavailable() {
+        guard inBackground, backgroundLock != nil else { return }
+        backgroundLock?.cancel()
+        backgroundLock = Task { [weak self] in
+            await self?.lock(.background)
+            self?.endBackgroundTask()
+        }
     }
 
     private func backgroundTimeExpired() {
@@ -400,23 +417,27 @@ final class VaultStore: ObservableObject {
         updateIdleTimer()
     }
 
-    private func runJoin(_ id: UUID, deviceName: String?, passphrase: String?) async {
-        defer {
-            if join?.id == id { joinTask = nil }
-            if interruptedJoin == id { interruptedJoin = nil }
-        }
+    private func joinRequest(deviceName: String? = nil, passphrase: String? = nil, code: String? = nil, listening: @escaping @MainActor (String) -> Void) async throws -> VaultInfo {
         struct Joined: Decodable { let vault: VaultInfo }
         var arguments: [String: Any] = [:]
         if let deviceName { arguments["device_name"] = deviceName }
         if let passphrase { arguments["passphrase"] = passphrase }
+        if let code { arguments["code"] = code }
+        return try await engine().conversation("join", arguments, as: Joined.self, events: { event in
+            guard event["event"] as? String == "code", let code = event["code"] as? String else { return }
+            Task { @MainActor in listening(code) }
+        }, answer: { _ in
+            passphrase.map { ["answer": true, "passphrase": $0] } ?? ["answer": false]
+        }).vault
+    }
+
+    private func runJoin(_ id: UUID, deviceName: String?, passphrase: String?) async {
+        defer { if join?.id == id { joinTask = nil } }
         do {
-            let joined = try await engine().conversation("join", arguments, as: Joined.self, events: { event in
-                guard event["event"] as? String == "code", let code = event["code"] as? String else { return }
-                Task { @MainActor [weak self] in self?.updateJoin(id, .waiting(code: code, expires: Date().addingTimeInterval(Self.codeLifetime))) }
-            }, answer: { _ in
-                passphrase.map { ["answer": true, "passphrase": $0] } ?? ["answer": false]
-            })
-            updateJoin(id, .joined(joined.vault))
+            let vault = try await joinRequest(deviceName: deviceName, passphrase: passphrase) { [weak self] code in
+                self?.updateJoin(id, .waiting(code: code, expires: Date().addingTimeInterval(Self.codeLifetime)))
+            }
+            updateJoin(id, .joined(vault))
             if passphrase != nil {
                 await applyIdleTimeout()
                 if join?.id == id { join = nil }
@@ -424,9 +445,7 @@ final class VaultStore: ObservableObject {
             await refreshSnapshot()
         } catch {
             guard join?.id == id, !Task.isCancelled else { return }
-            if interruptedJoin == id {
-                updateJoin(id, .interrupted)
-            } else if case .waiting(_, let expires) = join?.state, Date() >= expires {
+            if case .waiting(_, let expires) = join?.state, Date() >= expires {
                 updateJoin(id, .failed("The pairing code expired before it was approved."))
             } else {
                 updateJoin(id, .failed(error.localizedDescription))
