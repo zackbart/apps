@@ -19,6 +19,8 @@ enum DaemonLocation {
         let data: URL
         let runtime: URL
         let state: URL
+        let storage: EngineStorage?
+        let moveProblem: String?
         var socket: URL { runtime.appendingPathComponent("daemon.sock") }
     }
 
@@ -26,15 +28,26 @@ enum DaemonLocation {
         guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
             throw DaemonError.failed("The shared vault container is unavailable. Check app signing and App Groups.")
         }
-        let data = group.appendingPathComponent("Vault", isDirectory: true)
-        let state = group.appendingPathComponent("State", isDirectory: true)
-        for directory in [data, state] {
+        try? FileManager.default.removeItem(at: group.appendingPathComponent("run-\(process)", isDirectory: true))
+        let runtime = runtime(process: process, private: FileManager.default.temporaryDirectory)
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let storage = EngineStorage(shared: group, local: support.appendingPathComponent("Deadbolt", isDirectory: true))
+        if case .failed(let reason) = storage.prepare() {
+            let data = group.appendingPathComponent("Vault", isDirectory: true)
+            let state = group.appendingPathComponent("State", isDirectory: true)
+            try prepareDirectories(data, state)
+            return Paths(data: data, runtime: runtime, state: state, storage: nil, moveProblem: reason)
+        }
+        try prepareDirectories(storage.data, storage.state)
+        return Paths(data: storage.data, runtime: runtime, state: storage.state, storage: storage, moveProblem: nil)
+    }
+
+    private static func prepareDirectories(_ directories: URL...) throws {
+        for directory in directories {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete, .posixPermissions: 0o700])
             excludeFromBackup(directory)
             protectContents(of: directory)
         }
-        try? FileManager.default.removeItem(at: group.appendingPathComponent("run-\(process)", isDirectory: true))
-        return Paths(data: data, runtime: runtime(process: process, private: FileManager.default.temporaryDirectory), state: state)
     }
 
     static func runtime(process: String, private base: URL) -> URL {
@@ -83,6 +96,8 @@ final class Daemon: @unchecked Sendable {
     static let replyLimit = 64 << 20
 
     private let socketPath: String
+    let storage: EngineStorage?
+    let moveProblem: String?
     private let queue = DispatchQueue(label: "dev.zackbart.deadbolt.daemon", qos: .userInitiated, attributes: .concurrent)
 
     init(process: String) throws {
@@ -92,6 +107,8 @@ final class Daemon: @unchecked Sendable {
             throw DaemonError.failed("Deadbolt couldn’t start: \(String(cString: failure))")
         }
         socketPath = paths.socket.path
+        storage = paths.storage
+        moveProblem = paths.moveProblem
     }
 
     static var exitReason: String? {

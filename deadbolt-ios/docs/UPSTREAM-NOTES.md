@@ -6,7 +6,7 @@ These are problems found in the December 2026 lifecycle, crash and security revi
 
 `Daemon::close_session` (`cli/src/daemon.rs`) awaits `session.node.shutdown()` before it drops the store, and the store holds the writer lock on `Vault/device/LOCK` and each `Vault/v/<id>/LOCK`. In the simulator, the three App Group locks stayed held for about four seconds after a background lock, almost all of it iroh shutdown. iOS kills a suspended app that still holds a lock in a shared container (`RUNNINGBOARD 0xdead10cc`, the build 3 crash).
 
-The app now locks inside a background task and waits for the reply, so the order only costs background time. Upstream fix: drop the store (and with it the writer locks) before shutting the node down, or run the two concurrently.
+The store now lives in the app's private container, where held locks don't get the app killed, and the app still locks inside a background task and waits for the reply, so the order only costs background time. Upstream fix: drop the store (and with it the writer locks) before shutting the node down, or run the two concurrently.
 
 ## Pairing can't outlive the session
 

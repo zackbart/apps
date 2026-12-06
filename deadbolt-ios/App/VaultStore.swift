@@ -62,6 +62,7 @@ final class VaultStore: ObservableObject {
     private var backgroundLock: Task<Void, Never>?
     private var inBackground = false
     private var sharedKeychainPurged = false
+    private var sharedCopyRetired = false
 
     init() {
         Task { await start() }
@@ -90,10 +91,14 @@ final class VaultStore: ObservableObject {
 
     private func start() async {
         purgeSharedKeychain()
+        if !UIApplication.shared.isProtectedDataAvailable {
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.protectedDataDidBecomeAvailableNotification) { break }
+        }
         do {
             let daemon = try await Task.detached(priority: .userInitiated) { try Daemon(process: "app") }.value
             _ = try await daemon.ready()
             self.daemon = daemon
+            if let problem = daemon.moveProblem { notice = "Deadbolt couldn’t move its data out of the shared container and will try again next launch: \(problem)" }
             await refreshSnapshot()
         } catch {
             phase = .failed(error.localizedDescription)
@@ -187,12 +192,28 @@ final class VaultStore: ObservableObject {
         }
         let opening = next == .unlocked && phase != .unlocked
         phase = next
-        if opening { startWatching() }
+        if opening {
+            startWatching()
+            retireSharedCopy()
+        }
     }
 
     private func purgeSharedKeychain() {
         guard !sharedKeychainPurged else { return }
         sharedKeychainPurged = QuickUnlock.purgeSharedItems()
+    }
+
+    private func retireSharedCopy() {
+        guard !sharedCopyRetired, let storage = daemon?.storage else { return }
+        sharedCopyRetired = true
+        Task {
+            let outcome = await Task.detached(priority: .utility) { storage.retireSharedCopy() }.value
+            switch outcome {
+            case .nothing, .removed: break
+            case .changedSinceMove: notice = "An older copy of your vaults is still in the shared container because it changed after Deadbolt moved it. Nothing was deleted."
+            case .failed: sharedCopyRetired = false
+            }
+        }
     }
 
     private func endSession() {

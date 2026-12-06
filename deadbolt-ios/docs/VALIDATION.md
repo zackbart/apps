@@ -107,3 +107,19 @@ Build 3's TestFlight crash was `EXC_CRASH (SIGKILL)`, `RUNNINGBOARD 0xdead10cc`,
 | Background past the 20 s grace mid-batch | Locks with 0 locks held; on unlock the batch says "Pairing stopped because Deadbolt was in the background too long." and offers new codes for the rest |
 
 The memory-warning path and a real device's protected-data lock weren't exercised; the simulator has no command for either.
+
+## Store and Quick Unlock out of the shared containers, December 5
+
+The AutoFill extension shares the App Group and the shared Keychain group, so the engine store and the Quick Unlock passphrase moved to app-private storage. Tested on the iPhone Duo simulator with simulator builds of 1.0 (2) (`4a8c6d4`, engine `11a5694`) and 1.0 (3) (`9324ff1`, engine `86f1e5b`), built from throwaway checkouts in the session scratch directory and installed over with `simctl install` (no delete). Touch ID was enrolled and matched with the simulator's BiometricKit notifications; the Keychain was read from the simulator's `keychain-2-debug.db` (access groups only).
+
+| Check | Build 2 → new | Build 3 → new | Previous Duo build → new |
+| --- | --- | --- | --- |
+| Before | `Vault/store.redb` (v1) in the App Group; `vault-key` in the shared Keychain group | 7 files in `Vault`/`State`; Quick Unlock passphrase in the shared group | 37 files, 7 vaults |
+| Copy at first launch | Byte for byte (SHA-256) | Byte for byte | Byte for byte |
+| Shared Keychain items at launch | Deleted | Deleted | — |
+| App Group copy before unlock | Kept | Kept | Kept |
+| First unlock | v1 migrated inside private storage; kit shown; both logins listed; `store.redb.v1.bak` now private | Item listed | All vaults' items listed |
+| App Group after unlock | Only the system `Library` folder | Only `Library` | Only `Library` |
+| Quick Unlock after upgrade | Off; turning it on stores the item in the app's own group | Same; survives relaunch and unlocks with Touch ID | — |
+
+Writer locks (`Vault/device/LOCK`, one per vault) are now held under `Library/Application Support/Deadbolt/Engine`; nothing is held in the App Group. Unit tests cover a kill before the switch (staging discarded and redone), an App Group copy changed after the move (kept, not deleted), a removal interrupted after verification (finished on the next unlock), and a fresh install. A launch while protected data is unavailable waits for it before moving; the simulator can't exercise that.

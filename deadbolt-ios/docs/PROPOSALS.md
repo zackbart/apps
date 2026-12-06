@@ -2,9 +2,13 @@
 
 None of these are implemented. Each needs a yes before anyone changes it.
 
-## Daemon socket and lock file (done, recorded here for history)
+## Engine store, socket and Quick Unlock out of the shared containers (done, recorded here for history)
 
-Moved in this branch with Zack's OK: `daemon.lock` and `daemon.sock` now live in the app's private `tmp/run-app` (written as `/var/mobile/...` on a device to stay under the 103-byte socket limit), not in the App Group. Nothing else connects to the socket: the AutoFill extension being built separately reads exported packs from the App Group's `AutoFill/` folder. On launch, the app removes the old `run-app` directory from the App Group.
+Approved once the AutoFill extension made the App Group and the shared Keychain group readable by a second process.
+
+- `daemon.lock` and `daemon.sock` live in the app's private `tmp/run-app` (written as `/var/mobile/...` on a device to stay under the 103-byte socket limit). On launch, the app removes the old `run-app` directory from the App Group.
+- The engine's `Vault` and `State` live in `Library/Application Support/Deadbolt/Engine`, with complete protection and excluded from backup. On the first launch of this build the app copies them out of the App Group into `Engine.moving`, checks every file's size and SHA-256 against the original, then renames the folder to `Engine`. The App Group copy stays until the first successful unlock from the new location, and is deleted only while it still matches the manifest recorded at the move. Afterwards the App Group holds only the extension's `AutoFill/` folder.
+- The Face ID passphrase is stored in the app's own Keychain access group (its application identifier). Each launch and return to the foreground deletes the old items from `F2J8ZU2NQJ.dev.zackbart.deadbolt.shared` (the Quick Unlock passphrase and build 2's `vault-key`) until the delete succeeds. Quick Unlock has to be turned on again once after this update.
 
 ## Entitlements, App Group and Keychain group
 
@@ -25,7 +29,7 @@ Proposal:
 
 ## Retiring the v1 store backup
 
-The v1 migration renames `Vault/store.redb` to `store.redb.v1.bak`, or to `store.redb.v1.bak.1`, `.2`… when one already exists (`migrate_v1.rs`, `BACKUP_FILE`), and never deletes it. The backup opens with the old master password, so it keeps every pre-upgrade secret readable to anyone who later learns that password, even after the vault's passphrase changes.
+The v1 migration renames `Vault/store.redb` (now in the app's private container, after the move above) to `store.redb.v1.bak`, or to `store.redb.v1.bak.1`, `.2`… when one already exists (`migrate_v1.rs`, `BACKUP_FILE`), and never deletes it. The backup opens with the old master password, so it keeps every pre-upgrade secret readable to anyone who later learns that password, even after the vault's passphrase changes.
 
 Proposal, without deleting anything until Zack approves:
 
