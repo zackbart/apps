@@ -80,19 +80,22 @@ const typing = () => {
   const active = document.activeElement
   return active instanceof HTMLTextAreaElement || (active instanceof HTMLInputElement && !TYPELESS.has(active.type))
 }
-const trackViewport = () => {
-  if (!viewport) return
-  const shift = viewport.scale === 1 ? Math.round(innerHeight - viewport.height - viewport.offsetTop) : 0
-  const root = document.documentElement.style
-  root.setProperty('--shift', `${shift}px`)
-  root.setProperty('--keyboard', `${typing() ? Math.max(0, shift) : 0}px`)
+const keyboardHeight = () => {
+  if (!viewport || viewport.scale !== 1 || viewport.height < innerHeight / 4) return 0
+  return Math.max(0, Math.round(innerHeight - viewport.height - viewport.offsetTop))
 }
-const settle = () => requestAnimationFrame(trackViewport)
-viewport?.addEventListener('resize', settle)
-viewport?.addEventListener('scroll', settle)
-addEventListener('resize', settle)
-addEventListener('focusin', settle)
-addEventListener('focusout', settle)
+const trackKeyboard = (reveal: boolean) => {
+  const active = document.activeElement
+  const open = typing() ? keyboardHeight() : 0
+  document.documentElement.style.setProperty('--keyboard', `${open}px`)
+  if (reveal && open && active?.closest('dialog')) active.scrollIntoView({ block: 'center' })
+}
+const settle = (reveal: boolean) => () => requestAnimationFrame(() => trackKeyboard(reveal))
+viewport?.addEventListener('resize', settle(true))
+viewport?.addEventListener('scroll', settle(false))
+addEventListener('resize', settle(false))
+addEventListener('focusin', settle(true))
+addEventListener('focusout', settle(false))
 
 render(<App />, document.getElementById('root')!)
 addEventListener('unhandledrejection', () => toast('Something went wrong. Try again.'))

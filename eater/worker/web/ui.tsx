@@ -58,10 +58,16 @@ export function MacroLine({ of }: { of: Nutrition }) {
   )
 }
 
+let pressed: HTMLElement | null = null
+addEventListener('pointerdown', (event) => {
+  pressed = event.target instanceof Element ? event.target.closest<HTMLElement>('button, a, [tabindex]') : null
+}, true)
+
 export function Sheet({ title, onClose, children, action }: { title: string; onClose: () => void; children: ComponentChildren; action?: ComponentChildren }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    const opener = document.activeElement
+    const active = document.activeElement
+    const opener = active instanceof HTMLElement && active !== document.body && !(active instanceof HTMLDialogElement) ? active : pressed
     dialog.current?.showModal()
     return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus() }
   }, [])
