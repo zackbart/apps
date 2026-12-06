@@ -18,6 +18,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>DeadboltKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)dev.zackbart.deadbolt.shared</string>
+	<key>DeadboltPrivateKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use Face ID to unlock your encrypted Deadbolt vault.</string>
 	<key>DeadboltEngineRevision</key>

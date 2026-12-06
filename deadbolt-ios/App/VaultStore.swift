@@ -61,7 +61,7 @@ final class VaultStore: ObservableObject {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var backgroundLock: Task<Void, Never>?
     private var inBackground = false
-    private var v1KeyRemoved = false
+    private var sharedKeychainPurged = false
 
     init() {
         Task { await start() }
@@ -89,6 +89,7 @@ final class VaultStore: ObservableObject {
     }
 
     private func start() async {
+        purgeSharedKeychain()
         do {
             let daemon = try await Task.detached(priority: .userInitiated) { try Daemon(process: "app") }.value
             _ = try await daemon.ready()
@@ -174,7 +175,6 @@ final class VaultStore: ObservableObject {
     }
 
     private func apply(_ status: DaemonStatus) {
-        if status.initialized, !status.v1Store, !v1KeyRemoved { v1KeyRemoved = QuickUnlock.removeV1Key() }
         device = status.device
         upgradePending = status.v1Store
         vaults = status.vaults.sorted { ($0.default ? 0 : 1, $0.name, $0.id) < ($1.default ? 0 : 1, $1.name, $1.id) }
@@ -188,6 +188,11 @@ final class VaultStore: ObservableObject {
         let opening = next == .unlocked && phase != .unlocked
         phase = next
         if opening { startWatching() }
+    }
+
+    private func purgeSharedKeychain() {
+        guard !sharedKeychainPurged else { return }
+        sharedKeychainPurged = QuickUnlock.purgeSharedItems()
     }
 
     private func endSession() {
@@ -368,6 +373,7 @@ final class VaultStore: ObservableObject {
         backgroundLock?.cancel()
         backgroundLock = nil
         endBackgroundTask()
+        purgeSharedKeychain()
         if phase == .unlocked { Task { await sync() } }
     }
 
