@@ -5,6 +5,7 @@ struct VaultsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var creating = false
     @State private var joining = false
+    @State private var joiningSeveral = false
 
     var body: some View {
         List {
@@ -28,6 +29,7 @@ struct VaultsView: View {
             Section {
                 Button { creating = true } label: { Label("New Vault", systemImage: "plus") }.accessibilityIdentifier("new-vault")
                 Button { joining = true } label: { Label("Join a Vault from Another Device", systemImage: "laptopcomputer.and.iphone") }.accessibilityIdentifier("join-vault")
+                Button { joiningSeveral = true } label: { Label("Join Several Vaults", systemImage: "square.stack.3d.down.right") }.accessibilityIdentifier("join-several")
             }.listRowBackground(Theme.surface)
             if let device = store.device {
                 Section("This iPhone") {
@@ -42,6 +44,7 @@ struct VaultsView: View {
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .sheet(isPresented: $creating) { NewVaultView() }
         .sheet(isPresented: $joining) { NavigationStack { JoinVaultView() } }
+        .sheet(isPresented: $joiningSeveral) { NavigationStack { BatchJoinView() } }
     }
 }
 

@@ -38,6 +38,7 @@ final class VaultStore: ObservableObject {
     @Published private(set) var upgradePending = false
     @Published private(set) var pendingKits: [CreatedVault] = []
     @Published private(set) var join: JoinAttempt?
+    @Published private(set) var batch: BatchJoin?
     @Published private(set) var autoPromptBiometrics = true
     @Published var inlineKit: String?
     @Published var vaultFilter: String?
@@ -54,6 +55,7 @@ final class VaultStore: ObservableObject {
     private var pendingSnapshot = false
     private var pendingVaults: Set<String> = []
     private var joinTask: Task<Void, Never>?
+    private var batchTask: Task<Void, Never>?
     private var pairings = 0 { didSet { updateIdleTimer() } }
     private var biometricContext: LAContext?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -78,7 +80,7 @@ final class VaultStore: ObservableObject {
 
     var showsVaultLabels: Bool { visibleVaults.count > 1 }
     var defaultVault: VaultInfo? { vaults.first { $0.default } ?? vaults.first }
-    var pairingActive: Bool { join?.isLive == true || pairings > 0 }
+    var pairingActive: Bool { join?.isLive == true || batchTask != nil || pairings > 0 }
     var presentedKit: CreatedVault? { phase == .unlocked ? pendingKits.first { $0.id != inlineKit } : nil }
 
     private func engine() throws -> Daemon {
@@ -332,6 +334,12 @@ final class VaultStore: ObservableObject {
             joinTask = nil
             updateJoin(id, .interrupted)
         }
+        if let task = batchTask {
+            task.cancel()
+            batchTask = nil
+            if let listening = batch?.remaining.first { setBatch(listening.id, .failed(reason)) }
+            batch?.halted = reason
+        }
         updateIdleTimer()
     }
 
@@ -451,6 +459,86 @@ final class VaultStore: ObservableObject {
                 updateJoin(id, .failed(error.localizedDescription))
             }
         }
+    }
+
+    func startBatch(_ vaults: [PastedVault], among listed: [PastedVault]) {
+        guard batchTask == nil, !vaults.isEmpty else { return }
+        let codes = vaults.compactMap { _ in Daemon.pairingCode() }
+        guard codes.count == vaults.count else {
+            notice = "Deadbolt couldn’t make pairing codes. Try again."
+            return
+        }
+        batch = BatchJoin(vaults, codes: codes, among: listed + self.vaults.map { PastedVault(name: $0.name, idPrefix: String($0.id.prefix(8))) })
+        runBatch()
+    }
+
+    func renewBatch() {
+        guard batchTask == nil, renewCodes() else { return }
+        batch?.halted = nil
+        batch?.renewals = 0
+        runBatch()
+    }
+
+    private func renewCodes() -> Bool {
+        guard var next = batch else { return false }
+        for index in next.entries.indices where !next.entries[index].joined {
+            guard let code = Daemon.pairingCode() else { return false }
+            next.entries[index].code = code
+            next.entries[index].state = .queued
+        }
+        batch = next
+        return true
+    }
+
+    func cancelBatch() {
+        batchTask?.cancel()
+        batchTask = nil
+        batch = nil
+        updateIdleTimer()
+    }
+
+    private func runBatch() {
+        batchTask = Task { [weak self] in
+            await self?.listenThroughBatch()
+            guard !Task.isCancelled else { return }
+            self?.batchTask = nil
+            self?.updateIdleTimer()
+        }
+        updateIdleTimer()
+    }
+
+    private func listenThroughBatch() async {
+        while let entry = batch?.remaining.first, batch?.halted == nil, !Task.isCancelled {
+            do {
+                let vault = try await joinRequest(code: entry.code) { [weak self] _ in
+                    self?.setBatch(entry.id, .listening(expires: Date().addingTimeInterval(Self.codeLifetime)))
+                }
+                if let plan = batch, !plan.matches(vault, entry) {
+                    setBatch(entry.id, .failed("Approved into \(vault.name) (\(vault.id.prefix(8))) instead"))
+                    if let other = plan.entries.first(where: { $0.id != entry.id && plan.matches(vault, $0) }) { setBatch(other.id, .joined(vault)) }
+                    batch?.halted = "The code for \(entry.vault.name) was approved into \(vault.name) (\(vault.id.prefix(8))), so Deadbolt stopped. If you didn’t expect that vault, remove this iPhone from it."
+                } else {
+                    setBatch(entry.id, .joined(vault))
+                }
+                await refreshSnapshot()
+            } catch {
+                if Task.isCancelled { return }
+                var expired = false
+                if case .listening(let expires)? = batch?.entries.first(where: { $0.id == entry.id })?.state { expired = Date() >= expires }
+                if expired, (batch?.renewals ?? 0) < 3, renewCodes() {
+                    batch?.renewals += 1
+                    continue
+                }
+                let reason = expired ? "The code for \(entry.selector) expired before it was approved." : error.localizedDescription
+                setBatch(entry.id, .failed(reason))
+                batch?.halted = reason
+            }
+        }
+    }
+
+    private func setBatch(_ id: String, _ state: BatchJoin.Entry.State) {
+        guard let index = batch?.entries.firstIndex(where: { $0.id == id }) else { return }
+        batch?.entries[index].state = state
     }
 
     func createVault(name: String) async throws -> CreatedVault {

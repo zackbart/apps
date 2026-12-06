@@ -212,3 +212,57 @@ struct ItemListing: Decodable, Sendable {
         items.sorted { ($0.favorite ? 0 : 1, $0.label.lowercased(), $0.id) < ($1.favorite ? 0 : 1, $1.label.lowercased(), $1.id) }
     }
 }
+
+struct PastedVault: Codable, Hashable, Identifiable, Sendable {
+    let name: String
+    let idPrefix: String?
+    var id: String { idPrefix.map { "\(name)·\($0)" } ?? name }
+
+    static func parse(_ text: String) -> [PastedVault] {
+        var seen = Set<String>()
+        return text.split(whereSeparator: \.isNewline).compactMap { line -> PastedVault? in
+            let parts = line.split(whereSeparator: { $0 == "\t" || $0 == " " }).map(String.init)
+            guard parts.count >= 2, VaultName.problem(parts[0]) == nil,
+                  parts[1].count == 8, parts[1].allSatisfy({ $0.isHexDigit && !$0.isUppercase }),
+                  !parts.contains("removed"), !parts.contains(where: { $0.hasPrefix("unavailable") }) else { return nil }
+            let vault = PastedVault(name: parts[0], idPrefix: parts[1])
+            return seen.insert(vault.id).inserted ? vault : nil
+        }
+    }
+}
+
+struct BatchJoin: Equatable, Sendable {
+    struct Entry: Identifiable, Equatable, Sendable {
+        enum State: Equatable, Sendable { case queued, listening(expires: Date), joined(VaultInfo), failed(String) }
+        let vault: PastedVault
+        let selector: String
+        var code: String
+        var state: State = .queued
+        var id: String { vault.id }
+        var joined: Bool { if case .joined = state { true } else { false } }
+    }
+
+    var entries: [Entry]
+    var halted: String?
+    var renewals = 0
+
+    init(_ vaults: [PastedVault], codes: [String], among listed: [PastedVault] = []) {
+        let names = Dictionary(grouping: Set(vaults + listed), by: \.name)
+        entries = zip(vaults, codes).map { vault, code in
+            let selector = (names[vault.name]?.count ?? 0) > 1 ? vault.idPrefix ?? vault.name : vault.name
+            return Entry(vault: vault, selector: selector, code: code)
+        }
+    }
+
+    var remaining: [Entry] { entries.filter { !$0.joined } }
+    var finished: Bool { entries.allSatisfy(\.joined) }
+
+    var command: String {
+        remaining.map { "deadbolt approve \($0.code) --vault \($0.selector)" }.joined(separator: " &&\n")
+    }
+
+    func matches(_ joined: VaultInfo, _ entry: Entry) -> Bool {
+        if let prefix = entry.vault.idPrefix { return joined.id.hasPrefix(prefix) }
+        return joined.name == entry.vault.name
+    }
+}

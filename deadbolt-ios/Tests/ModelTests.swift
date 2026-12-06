@@ -73,4 +73,23 @@ final class ModelTests: XCTestCase {
         XCTAssertNotNil(VaultHint.problem("work; rm -rf ~"))
         XCTAssertNotNil(VaultHint.problem("--vault"))
     }
+
+    func testVaultListParsingKeepsMemberVaultsOnly() {
+        let output = "personal\tfe074248\t3 devices\tdefault\nwork    50992d58    2 devices\nold\t8f332480\tremoved\nbroken\t4e050064\tunavailable: bad pack\nnot a vault line\nwork\t50992d58\t2 devices\n"
+        XCTAssertEqual(PastedVault.parse(output), [PastedVault(name: "personal", idPrefix: "fe074248"), PastedVault(name: "work", idPrefix: "50992d58")])
+    }
+
+    func testBatchCommandUsesIdsOnlyForSharedNames() {
+        let vaults = [PastedVault(name: "work", idPrefix: "11111111"), PastedVault(name: "work", idPrefix: "22222222"), PastedVault(name: "family", idPrefix: "33333333")]
+        var batch = BatchJoin(vaults, codes: ["a-b-c-d-e", "f-g-h-i-j", "k-l-m-n-o"])
+        XCTAssertEqual(batch.command, "deadbolt approve a-b-c-d-e --vault 11111111 &&\ndeadbolt approve f-g-h-i-j --vault 22222222 &&\ndeadbolt approve k-l-m-n-o --vault family")
+        XCTAssertFalse(batch.command.contains("#"))
+        let joined = try! JSONDecoder().decode(VaultInfo.self, from: Data(#"{"id":"2222222299","name":"work","default":false,"members":2,"member":true,"error":null}"#.utf8))
+        XCTAssertFalse(batch.matches(joined, batch.entries[0]))
+        XCTAssertTrue(batch.matches(joined, batch.entries[1]))
+        batch.entries[0].state = .joined(joined)
+        XCTAssertEqual(batch.remaining.map(\.selector), ["22222222", "family"])
+        let lone = BatchJoin([PastedVault(name: "personal", idPrefix: "d2ed9f5d")], codes: ["a-b-c-d-e"], among: [PastedVault(name: "personal", idPrefix: "d2ed9f5d"), PastedVault(name: "personal", idPrefix: "139d59ec")])
+        XCTAssertEqual(lone.entries.first?.selector, "d2ed9f5d")
+    }
 }
