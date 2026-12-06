@@ -12,6 +12,7 @@ A collection of focused apps built to solve problems I have.
 | [Livewall](livewall/) | macOS | Native live wallpapers for macOS. |
 | [MrMouse](mrmouse/) | macOS | A lightweight Logitech MX Master 3S driver. |
 | [Herdr iOS](herdr-ios/) | iOS | A SwiftUI client for Herdr. |
+| [Deadbolt iOS](deadbolt-ios/) | iOS | An iPhone client for Deadbolt v2 vaults that pairs and syncs directly with the desktop. |
 | [JellyTV](jellytv/) | tvOS | A Live-TV-first Jellyfin client for Apple TV. |
 | [Micro Gains](micro-gains/) | iOS and Cloudflare Worker | Tiny bodyweight sets pinged to you through the day. |
 | [Eater](eater/) | iOS and Cloudflare Worker | A food and macro tracker that reads meal photos and text. |
