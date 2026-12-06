@@ -15,7 +15,7 @@ A collection of focused apps built to solve problems I have.
 | [Deadbolt iOS](deadbolt-ios/) | iOS | An iPhone client for Deadbolt v2 vaults that pairs and syncs directly with the desktop. |
 | [JellyTV](jellytv/) | tvOS | A Live-TV-first Jellyfin client for Apple TV. |
 | [Micro Gains](micro-gains/) | iOS and Cloudflare Worker | Tiny bodyweight sets pinged to you through the day. |
-| [Eater](eater/) | iOS and Cloudflare Worker | A food and macro tracker that reads meal photos and text. |
+| [Eater](eater/) | PWA and Cloudflare Worker | A food and macro tracker that reads meal photos and text. |
 
 Church History Map moved to Seraphim's research store on 2026-11-17: its code
 is the `church-history` research project's repo, and the site stays at

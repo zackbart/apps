@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Eater</title>
+<meta name="description" content="Log meals from a photo or a few words. See calories, protein, carbs, fat, and fiber, and track your weight.">
+<meta name="theme-color" content="#f5f0e8">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Eater">
+</head>
+<body class="lander">
+<main>
+  <img src="/icon-512.png" alt="" width="168" height="168">
+  <h1>Eat well. Know enough.</h1>
+  <p class="lede">A photo or a few words becomes calories, protein, carbs, fat, and fiber. Eater lives on your Home Screen.</p>
+  <section id="ios" hidden>
+    <h2>Add it to your iPhone</h2>
+    <ol>
+      <li id="in-safari" hidden>Open this page in Safari.</li>
+      <li>Tap <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 11H5v10h14V11h-2"/></svg> <strong>Share</strong> in the toolbar. If you don’t see it, tap <strong>•••</strong> first.</li>
+      <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
+      <li>Tap <strong>Add</strong>, then open Eater and sign in.</li>
+    </ol>
+  </section>
+  <section id="android" hidden>
+    <button id="install" class="primary" hidden>Install Eater</button>
+    <p id="android-menu">Open your browser menu and choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</p>
+  </section>
+  <section id="desktop" hidden>
+    <div id="qr"></div>
+    <p>Scan this with your phone’s camera.</p>
+    <a href="/app">Use Eater in this browser</a>
+  </section>
+</main>
+<script type="module" src="/web/lander.ts"></script>
+</body>
+</html>
