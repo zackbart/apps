@@ -2,30 +2,24 @@
   "name": "eater-worker",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "cf dev",
+    "build": "cf build --mode production",
     "typecheck": "tsc --noEmit",
-    "cf-typegen": "wrangler types",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "db:backfill-dates": "tsx scripts/backfill-meal-dates.ts",
-    "audit:user-contracts": "tsx scripts/audit-user-contracts.ts",
-    "eval:meal-questions": "wrangler dev src/eval-meal-questions.ts --remote --port 8790",
-    "smoke:production": "tsx scripts/smoke-production.ts",
-    "test": "node --import tsx --test src/**/*.test.ts"
+    "db:migrate:local": "cf d1 migrations apply 03f56c6e-ede4-443d-a1ff-d7f7e5e4bbbc --local",
+    "db:migrate:remote": "cf d1 migrations apply 03f56c6e-ede4-443d-a1ff-d7f7e5e4bbbc"
   },
   "dependencies": {
-    "hono": "^4.9.2",
-    "jose": "^6.1.0",
-    "zod": "^4.4.3"
+    "@firebase/app": "^0.16.7",
+    "@firebase/auth": "^1.13.11",
+    "preact": "^11.2.0",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260810.1",
-    "@types/node": "^22.17.1",
-    "firebase-admin": "^13.4.0",
-    "tsx": "^4.20.3",
-    "typescript": "^5.9.2",
-    "wrangler": "^4.28.1"
+    "@cloudflare/vite-plugin": "2.0.0-rc.4",
+    "cf": "1.0.0-rc.4",
+    "typescript": "^7.0.2",
+    "vite": "8.4.0"
   }
 }
