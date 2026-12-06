@@ -26,10 +26,8 @@ export function MealSheet({ initial, onClose }: { initial: MealRecord; onClose: 
   const [busy, run] = useTask()
   const saved = (next: MealRecord) => { setMeal(next); dataChanged() }
 
-  if (mode === 'share') return <ShareSheet meal={meal} onClose={() => setMode('view')} />
-  if (mode === 'edit') return <EditMeal key="edit" meal={meal} onClose={() => setMode('view')} onSaved={(next) => { saved(next); setMode('view') }} />
-  return (
-    <Sheet key="view" title="Meal" onClose={onClose} action={<button class="icon-button" aria-label="Share meal" onClick={() => setMode('share')}><Icon name="share" /></button>}>
+  return <>
+    <Sheet title="Meal" onClose={onClose} action={<button class="icon-button" aria-label="Share meal" onClick={() => setMode('share')}><Icon name="share" /></button>}>
       {meal.photoPath && <Photo path={meal.photoPath} alt={meal.name} />}
       <h3 class="meal-title">{meal.name}</h3>
       <p class="quiet">{new Date(meal.consumedAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>
@@ -59,7 +57,9 @@ export function MealSheet({ initial, onClose }: { initial: MealRecord; onClose: 
         }}>Delete meal</button>
       </div>
     </Sheet>
-  )
+    {mode === 'share' && <ShareSheet meal={meal} onClose={() => setMode('view')} />}
+    {mode === 'edit' && <EditMeal meal={meal} onClose={() => setMode('view')} onSaved={(next) => { saved(next); setMode('view') }} />}
+  </>
 }
 
 const isMealType = (value: string | null): value is MealType => value === 'breakfast' || value === 'lunch' || value === 'dinner' || value === 'snack'

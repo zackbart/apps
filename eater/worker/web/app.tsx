@@ -75,13 +75,24 @@ function Main({ account }: { account: Account }) {
 }
 
 const viewport = window.visualViewport
-const trackKeyboard = () => {
-  if (!viewport) return
-  const covered = Math.max(0, innerHeight - viewport.height - viewport.offsetTop)
-  document.documentElement.style.setProperty('--keyboard', `${viewport.scale === 1 ? covered : 0}px`)
+const TYPELESS = new Set(['checkbox', 'radio', 'file', 'button', 'submit', 'range', 'color'])
+const typing = () => {
+  const active = document.activeElement
+  return active instanceof HTMLTextAreaElement || (active instanceof HTMLInputElement && !TYPELESS.has(active.type))
 }
-viewport?.addEventListener('resize', trackKeyboard)
-viewport?.addEventListener('scroll', trackKeyboard)
+const trackViewport = () => {
+  if (!viewport) return
+  const shift = viewport.scale === 1 ? Math.round(innerHeight - viewport.height - viewport.offsetTop) : 0
+  const root = document.documentElement.style
+  root.setProperty('--shift', `${shift}px`)
+  root.setProperty('--keyboard', `${typing() ? Math.max(0, shift) : 0}px`)
+}
+const settle = () => requestAnimationFrame(trackViewport)
+viewport?.addEventListener('resize', settle)
+viewport?.addEventListener('scroll', settle)
+addEventListener('resize', settle)
+addEventListener('focusin', settle)
+addEventListener('focusout', settle)
 
 render(<App />, document.getElementById('root')!)
 addEventListener('unhandledrejection', () => toast('Something went wrong. Try again.'))

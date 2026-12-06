@@ -102,9 +102,8 @@ progress.fiberG { --bar: var(--fiberG); }
 .repeats span { font-size: .8125rem; color: var(--quiet); }
 .weight-link { display: flex; justify-content: space-between; align-items: center; min-height: 3rem; padding-inline: .875rem; background: var(--sheet); border-radius: 1.25rem; }
 
-.composer { position: fixed; z-index: 2; inset-inline: 0; bottom: max(var(--tabs), var(--keyboard, 0px)); padding: .375rem max(.75rem, calc((100% - var(--page)) / 2 + .75rem)) .625rem; background: var(--cream); }
+.composer { position: fixed; z-index: 2; inset-inline: 0; bottom: calc(var(--shift, 0px) + var(--tabs)); padding: .375rem max(.75rem, calc((100% - var(--page)) / 2 + .75rem)) .625rem; background: var(--cream); }
 .composer::before { content: ""; position: absolute; inset: -1.5rem 0 100%; background: linear-gradient(#f5f0e800, var(--cream)); pointer-events: none; }
-.composer::after { content: ""; position: absolute; inset-inline: 0; top: 100%; height: var(--keyboard, 0px); background: var(--cream); }
 body:has(.composer:not([hidden])) .tabs { border-top-color: transparent; }
 .composer-row { display: flex; align-items: flex-end; gap: .125rem; padding: .3125rem; background: var(--sheet); border-radius: 1.75rem; box-shadow: 0 0 0 1.5px var(--forest), 0 .5rem 1.25rem -.5rem #6b553066; }
 .composer-row:has(textarea:focus-visible) { box-shadow: 0 0 0 3px var(--forest), 0 .5rem 1.25rem -.5rem #6b553066; }
@@ -117,7 +116,7 @@ body:has(.composer:not([hidden])) .tabs { border-top-color: transparent; }
 .composer-photo img { display: block; width: 6rem; height: 6rem; object-fit: cover; border-radius: 1rem; }
 .composer-photo button { position: absolute; top: -.75rem; right: -.75rem; background: var(--sheet); box-shadow: 0 0 0 1px var(--line); width: 2.25rem; height: 2.25rem; }
 
-.tabs { position: fixed; z-index: 2; inset: auto 0 0; display: flex; justify-content: center; height: var(--tabs); padding-bottom: env(safe-area-inset-bottom); background: var(--cream); border-top: 1px solid var(--line); }
+.tabs { position: fixed; z-index: 2; inset: auto 0 var(--shift, 0px); display: flex; justify-content: center; height: var(--tabs); padding-bottom: env(safe-area-inset-bottom); background: var(--cream); border-top: 1px solid var(--line); }
 .tabs button { flex: 1; max-width: 7rem; display: grid; place-content: center; justify-items: center; gap: .125rem; font-size: .6875rem; font-weight: 600; color: var(--quiet); }
 .tabs [aria-current] { color: var(--forest); }
 .tabs button:focus-visible { outline-offset: -3px; }
@@ -219,6 +218,11 @@ fieldset legend { font-size: 1.0625rem; font-weight: 700; padding-top: .875rem; 
 @media (min-width: 40rem) {
   :root { --page: 38rem; --gutter: 1.5rem; }
   .sheet { margin-bottom: auto; border-radius: 1.5rem; max-height: calc(100dvh - 3rem - var(--keyboard, 0px)); }
+}
+
+@media (pointer: coarse) {
+  .composer:focus-within { bottom: var(--shift, 0px); }
+  body:has(.composer:focus-within) .tabs { visibility: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
