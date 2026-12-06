@@ -89,3 +89,21 @@ Screenshots, session `runbp-deadbolt-ios-87838495-dda2-4441-b00c-c2d9d9b08321` u
 Screenshots in the same session: `runbp-1796510744090-max800.png` (the same-name failure), `runbp-1796510868873-max800.png` (both vaults after the fix), `runbp-1796510927604-max800.png` (desktop item on the phone), `runbp-1796510986844-max800.png` (rename).
 
 **Not run for this build.** `./scripts/run.sh check xctest` was started after the last change but waited over ten minutes for simulator memory held by another agent's simulator and was cancelled. The app compiled for simulator and device, and the release archive exported cleanly. A physical iPhone, Face ID on hardware and a real cross-network sync are still untested.
+
+## Duo branch: lifecycle, suspend crash and Join Several Vaults, December 5
+
+Build 3's TestFlight crash was `EXC_CRASH (SIGKILL)`, `RUNNINGBOARD 0xdead10cc`, during pairing: iOS killed the suspended app for holding file locks in the App Group. Checked in the iPhone Duo simulator (iOS 27.2) against a throwaway desktop daemon built from `vendor/deadbolt`, with its own `DEADBOLT_HOME`, `XDG_*` and runtime directory. No real store, daemon or device was touched.
+
+| Check | Result |
+| --- | --- |
+| App Group locks while unlocked | 3 held (`Vault/device/LOCK` and one per vault) |
+| Locks after backgrounding | 0 within about 5 s; the background task waits for the lock reply |
+| `daemon.lock` and socket | In app-private `tmp/run-app`; the simulator falls back to `/tmp` because its paths are longer than the socket limit, so a unit test covers the 96-byte device path |
+| Refresh loop | Gone; vault files stay the same size over 20 s while unlocked |
+| Approve another device | Shows vault, vault id, countdown, and the approved device's name and id |
+| Join Several Vaults, 3 vaults | Joined in about 4.4 s from one pasted command, including a vault whose name another vault shares (addressed by id) |
+| Wrong-vault approve | Halts; the row says which vault the code joined instead |
+| First code expires | New codes made automatically with "Copy the command again"; the old code is refused by the desktop ("no device is waiting for that code"); the new one joins |
+| Background past the 20 s grace mid-batch | Locks with 0 locks held; on unlock the batch says "Pairing stopped because Deadbolt was in the background too long." and offers new codes for the rest |
+
+The memory-warning path and a real device's protected-data lock weren't exercised; the simulator has no command for either.
