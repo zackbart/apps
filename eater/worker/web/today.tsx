@@ -89,6 +89,16 @@ function Composer({ hidden }: { hidden: boolean }) {
   const [busy, run] = useTask()
   const requestId = useRef('')
   const field = useRef<HTMLTextAreaElement>(null)
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    const node = form.current
+    if (!node) return
+    const observer = new ResizeObserver(() => {
+      if (node.offsetHeight) document.documentElement.style.setProperty('--composer', `${node.offsetHeight}px`)
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   useEffect(() => { requestId.current = crypto.randomUUID() }, [text, photo])
   useEffect(() => {
     const node = field.current
@@ -100,7 +110,7 @@ function Composer({ hidden }: { hidden: boolean }) {
   const ready = (text.trim() !== '' || photo !== '') && !busy
 
   return <>
-    <form class="composer" hidden={hidden} aria-busy={busy} onSubmit={(event) => {
+    <form ref={form} class="composer" hidden={hidden} aria-busy={busy} onSubmit={(event) => {
       event.preventDefault()
       if (!ready) return
       field.current?.blur()

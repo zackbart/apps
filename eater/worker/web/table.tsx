@@ -133,6 +133,7 @@ export function ShareSheet({ meal, day, onClose }: { meal?: MealRecord; day?: To
     ? friend.rules.meals !== 'never' && ((fields.name && friend.rules.name) || (fields.photo && friend.rules.photo && !!meal.photoPath)
       || (fields.calories && friend.rules.calories) || (fields.macros && friend.rules.macros))
     : friend.rules.day
+  const chosen = (friends.data ?? []).filter((friend) => sees(friend) && recipients.includes(friend.id)).map((friend) => friend.id)
   return (
     <Sheet title={meal ? 'Share this meal' : 'Share your day'} onClose={onClose}>
       <div class="share-preview">
@@ -149,12 +150,12 @@ export function ShareSheet({ meal, day, onClose }: { meal?: MealRecord; day?: To
       <Field label="Note" maxLength={500} value={note} onInput={(event) => setNote(event.currentTarget.value)} />
       {(friends.data ?? []).length > 0 && <div class="toggles">{friends.data!.map((friend) => (
         <Toggle key={friend.id} label={sees(friend) ? friend.displayName : `${friend.displayName} (your sharing rules hide this)`} disabled={!sees(friend)}
-          checked={sees(friend) && recipients.includes(friend.id)}
+          checked={chosen.includes(friend.id)}
           onChange={(on) => setRecipients(on ? [...recipients, friend.id] : recipients.filter((id) => id !== friend.id))} />
       ))}</div>}
       <div class="actions">
-        {(friends.data ?? []).length > 0 && <button class="primary" disabled={busy || recipients.length === 0} onClick={() => run(async () => {
-          await api.share({ kind, sourceId, recipients, fields, note })
+        {(friends.data ?? []).length > 0 && <button class="primary" disabled={busy || chosen.length === 0} onClick={() => run(async () => {
+          await api.share({ kind, sourceId, recipients: chosen, fields, note })
           toast('Posted to Table')
           onClose()
         })}>Post to Table</button>}

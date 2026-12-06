@@ -5,8 +5,7 @@
   "packageManager": "pnpm@12.23.0",
   "scripts": {
     "dev": "cf dev",
-    "build": "cf build",
-    "deploy": "cf build && cf deploy",
+    "build": "cf build --mode production",
     "typecheck": "tsc --noEmit",
     "db:migrate:local": "cf d1 migrations apply 03f56c6e-ede4-443d-a1ff-d7f7e5e4bbbc --local",
     "db:migrate:remote": "cf d1 migrations apply 03f56c6e-ede4-443d-a1ff-d7f7e5e4bbbc"

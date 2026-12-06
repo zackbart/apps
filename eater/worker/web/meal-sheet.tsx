@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks'
 import { api, type DraftView, type MealRecord } from './api'
 import { ShareSheet } from './table'
+import type { MealType } from './types'
 import { dataChanged, Field, Icon, localDate, MacroLine, MACROS, Photo, Plate, Segments, Sheet, toast, useTask, whole } from './ui'
 
 export function MealRow({ meal, onOpen }: { meal: MealRecord; onOpen: (meal: MealRecord) => void }) {
@@ -61,11 +62,13 @@ export function MealSheet({ initial, onClose }: { initial: MealRecord; onClose: 
   )
 }
 
-const MEAL_TYPES: [string, string][] = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snack']]
+const isMealType = (value: string | null): value is MealType => value === 'breakfast' || value === 'lunch' || value === 'dinner' || value === 'snack'
+
+const MEAL_TYPES: [MealType, string][] = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snack']]
 
 function EditMeal({ meal, onClose, onSaved }: { meal: MealRecord; onClose: () => void; onSaved: (meal: MealRecord) => void }) {
   const [name, setName] = useState(meal.name)
-  const [mealType, setMealType] = useState(meal.mealType ?? '')
+  const [mealType, setMealType] = useState<MealType | ''>(isMealType(meal.mealType) ? meal.mealType : '')
   const [consumedAt, setConsumedAt] = useState(localInput(meal.consumedAt))
   const [items, setItems] = useState(meal.items)
   const [busy, run] = useTask()

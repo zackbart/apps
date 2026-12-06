@@ -55,6 +55,21 @@ export interface Goals {
   fiberG: number | null
 }
 
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack'
+
+export interface MealPatch {
+  name?: string
+  mealType?: MealType | null
+  consumedAt?: string
+  items?: MealItem[]
+}
+
+export interface SettingsPatch {
+  displayName?: string
+  weightUnit?: WeightUnit
+  goals?: Partial<Goals>
+}
+
 export interface Settings {
   displayName: string | null
   weightUnit: WeightUnit

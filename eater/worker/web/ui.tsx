@@ -61,11 +61,18 @@ export function MacroLine({ of }: { of: Nutrition }) {
 export function Sheet({ title, onClose, children, action }: { title: string; onClose: () => void; children: ComponentChildren; action?: ComponentChildren }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
+    const opener = document.activeElement
     dialog.current?.showModal()
-    dialog.current?.focus()
+    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus() }
   }, [])
+  const reopenIfKept = () => requestAnimationFrame(() => {
+    const node = dialog.current
+    if (node?.isConnected && !node.open) node.showModal()
+  })
   return (
-    <dialog ref={dialog} class="sheet" aria-label={title} tabIndex={-1} onClose={onClose}
+    <dialog ref={dialog} class="sheet" aria-label={title}
+      onCancel={(event) => { event.preventDefault(); onClose() }}
+      onClose={() => { onClose(); reopenIfKept() }}
       onClick={(event) => { if (event.target === dialog.current) onClose() }}>
       <header>
         <button class="icon-button close" aria-label="Close" onClick={onClose}><Icon name="close" /></button>

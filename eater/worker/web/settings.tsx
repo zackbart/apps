@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 import { api, leave, type Account, type Settings } from './api'
+import type { SettingsPatch } from './types'
 import { dataChanged, Field, Loading, MACROS, Segments, toast, useTask } from './ui'
 
 export function SettingsPage({ settings, account, status }: { settings: Settings | undefined; account: Account; status: { error: string; reload: () => void } }) {
@@ -23,7 +24,7 @@ function Form({ settings }: { settings: Settings }) {
   const [name, setName] = useState(settings.displayName ?? '')
   const [goals, setGoals] = useState(settings.goals)
   const [busy, run] = useTask()
-  const save = (patch: Partial<Settings>, message: string) => run(async () => { await api.saveSettings(patch); dataChanged(); toast(message) })
+  const save = (patch: SettingsPatch, message: string) => run(async () => { await api.saveSettings(patch); dataChanged(); toast(message) })
   return <>
     <section><h2>Daily goals</h2>
       <p class="quiet">Grams per day. Leave one empty to track it without a goal.</p>

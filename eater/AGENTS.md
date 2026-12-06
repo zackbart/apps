@@ -20,11 +20,12 @@ cd worker
 pnpm install
 cp .dev.vars.example .dev.vars
 pnpm db:migrate:local
-pnpm dev          # http://localhost:8787, set localStorage['eater-dev-token'] = 'local-only' to sign in
+pnpm dev          # http://localhost:8787; set localStorage['eater-dev-token'] = 'local-only' to sign in
 pnpm typecheck
-pnpm build
-cf deploy --prebuilt --profile seraphim
+pnpm build        # always a production build
 ```
+
+Local meal analysis needs remote Workers AI: `LIVE_AI=1 pnpm exec cf dev --profile seraphim`. It spends AI credits. Logging with explicit items, editing, weights and settings work without it.
 
 ## Product rules
 
@@ -42,4 +43,6 @@ cf deploy --prebuilt --profile seraphim
 
 ## Deployment
 
-The Worker deploys as `eater` at `https://eater.onemany.workers.dev` from this checkout with `cf` (Seraphim's Cloudflare account). Apply D1 migrations before code that depends on them. Roll back with `cf workers deployments` if a deploy misbehaves.
+Production deploys only from `main`. Cloudflare Workers Builds watches `zackbart/apps` on `main` for changes under `eater/worker/`, runs `pnpm typecheck && pnpm build` in `eater/worker`, then applies pending D1 migrations and runs `cf deploy --prebuilt --mode production`. Merging a PR is the deploy. Don't deploy from a branch or a local checkout.
+
+The Worker is `eater` at `https://eater.onemany.workers.dev`, in Seraphim's Cloudflare account (`--profile seraphim` outside `~/Dev/seraphim`). A migration must work with the code already running, because it applies before the new code goes live. If a deploy misbehaves, roll back with `cf workers deployments` and fix forward on `main`.

@@ -33938,4 +33938,3 @@ var worker_entry_default = { async fetch(request, env, ctx) {
 } };
 export { worker_entry_default as default };
 
-//# sourceMappingURL=index.js.map

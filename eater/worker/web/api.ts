@@ -3,7 +3,7 @@ import {
   browserPopupRedirectResolver, getRedirectResult, GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth,
   onAuthStateChanged, signInWithRedirect, signOut, type Auth,
 } from '@firebase/auth'
-import type { DraftResult, DraftView, MealRecord, Nutrition, SavedResult, Settings, ShareFields, ShareRules, Weight } from './types'
+import type { DraftResult, DraftView, MealPatch, MealRecord, Nutrition, SavedResult, Settings, SettingsPatch, ShareFields, ShareRules, Weight } from './types'
 
 export type { MealRecord, DraftView, Nutrition, Settings, ShareFields, ShareRules, Weight }
 export type Totals = Nutrition & { date: string; mealCount: number }
@@ -72,7 +72,7 @@ export const api = {
   history: (days: number) => call<History>('GET', `/history?days=${days}`),
   meals: (limit: number) => call<MealRecord[]>('GET', `/meals?limit=${limit}`),
   log: (meal: { id: string; description: string; imageBase64?: string; mimeType?: string }) => call<LogResult>('POST', '/meals', meal),
-  patchMeal: (id: string, patch: Partial<Pick<MealRecord, 'name' | 'mealType' | 'consumedAt' | 'items'>>) => call<MealRecord>('PATCH', `/meals/${segment(id)}`, patch),
+  patchMeal: (id: string, patch: MealPatch) => call<MealRecord>('PATCH', `/meals/${segment(id)}`, patch),
   refineMeal: (id: string, instruction: string) => call<MealRecord>('POST', `/meals/${segment(id)}/refine`, { instruction }),
   copyMeal: (id: string) => call<MealRecord>('POST', `/meals/${segment(id)}/copy`),
   deleteMeal: (id: string) => call('DELETE', `/meals/${segment(id)}`),
@@ -81,7 +81,7 @@ export const api = {
   saveWeight: (date: string, value: number, unit: 'lb' | 'kg') => call<Weight>('PUT', `/weights/${date}`, { value, unit }),
   deleteWeight: (date: string) => call('DELETE', `/weights/${date}`),
   settings: () => call<Settings>('GET', '/settings'),
-  saveSettings: (patch: Partial<Settings>) => call<Settings>('PATCH', '/settings', patch),
+  saveSettings: (patch: SettingsPatch) => call<Settings>('PATCH', '/settings', patch),
   friends: () => call<Friend[]>('GET', '/friends'),
   table: () => call<TableEntry[]>('GET', '/table'),
   createInvite: () => call<{ url: string }>('POST', '/friends/invites'),
