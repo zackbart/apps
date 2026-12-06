@@ -299,7 +299,7 @@ final class VaultStore: ObservableObject {
         do { try await unlock(passphrase: passphrase) }
         catch let error as DaemonError where error.code == "wrong-passphrase" {
             if !QuickUnlock.disable() { notice = "Deadbolt couldn’t clear the passphrase saved for \(QuickUnlock.biometryName). Turn it off in Settings." }
-            throw DaemonError(code: error.code, message: "Your passphrase changed. Unlock with it once to turn \(QuickUnlock.biometryName) back on.")
+            throw DaemonError(code: "passphrase-changed", message: "Your passphrase changed. Unlock with it once to turn \(QuickUnlock.biometryName) back on.")
         }
     }
 
