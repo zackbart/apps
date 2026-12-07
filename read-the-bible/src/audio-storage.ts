@@ -168,7 +168,7 @@ function uploadedAfter(value: string, object: R2Object): boolean | null {
   return Math.floor(object.uploaded.getTime() / 1000) * 1000 > date;
 }
 
-function preconditionStatus(request: Request, object: R2Object): 304 | 412 | null {
+export function preconditionStatus(request: Request, object: R2Object): 304 | 412 | null {
   const ifMatch = request.headers.get("if-match");
   if (ifMatch !== null) {
     if (!strongEtagMatches(ifMatch, object.httpEtag)) return 412;

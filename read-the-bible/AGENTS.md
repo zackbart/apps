@@ -35,6 +35,7 @@ npm run db:migrate:local   # apply migrations to local D1
 npm run db:seed:local      # seed all nine translations locally
 npm run seed:pull          # restore the licensed seeds from R2
 npm run corpora:publish    # upload offline corpora to R2 and rewrite the manifest
+npm run corpora:local      # copy the manifest's corpora into local R2 for npm run dev
 npm run deploy             # build + remote migrations + deploy
 ```
 

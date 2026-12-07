@@ -16,6 +16,7 @@
     "verify:seed": "node scripts/verify-seed.mjs",
     "seed:pull": "node scripts/pull-licensed-seeds.mjs",
     "corpora:publish": "node scripts/publish-offline-corpora.mjs",
+    "corpora:local": "node scripts/load-local-corpora.mjs",
     "verify:audio": "node --experimental-strip-types scripts/verify-audio-source.mjs",
     "verify:audio:edge": "node --experimental-strip-types scripts/verify-audio-edge.mjs",
     "mirror:audio:bsb": "node --experimental-strip-types scripts/mirror-bsb-to-r2.mjs",

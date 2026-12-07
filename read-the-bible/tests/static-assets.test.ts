@@ -126,12 +126,9 @@ describe("Apple association asset gateway", () => {
 
 describe("R2-backed Bible corpora", () => {
   const corpusBucket = (stored: Record<string, string>) => ({
-    get: async (key: string, options?: { onlyIf?: Headers }) => {
-      if (!(key in stored)) return null;
-      const meta = { httpEtag: '"corpus"', size: stored[key].length };
-      if (options?.onlyIf?.get("if-none-match") === '"corpus"') return meta;
-      return { ...meta, body: new Response(stored[key]).body };
-    },
+    get: async (key: string) => key in stored
+      ? { httpEtag: '"corpus"', size: stored[key].length, uploaded: new Date(0), body: new Response(stored[key]).body }
+      : null,
   }) as unknown as R2Bucket;
   const bucket = corpusBucket({ "corpora/esv.hash.json.gz": "compressed Bible" });
 
@@ -151,6 +148,23 @@ describe("R2-backed Bible corpora", () => {
 
     expect(response.status).toBe(304);
     expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  });
+
+  test("fails a stale If-Match with an uncacheable 412", async () => {
+    const stale = new Request(corpusRequest, { headers: { "if-match": '"other"' } });
+    const response = await serveHashedAsset(stale, corpusObjects(bucket));
+
+    expect(response.status).toBe(412);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test("turns a storage failure into a retryable 503", async () => {
+    const failing = { get: async () => { throw new Error("R2 unavailable"); } } as unknown as R2Bucket;
+    const response = await serveHashedAsset(corpusRequest, corpusObjects(failing));
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("retry-after")).toBe("1");
   });
 
   test("treats an unpublished or nested name as a retryable miss", async () => {

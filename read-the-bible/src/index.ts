@@ -1,7 +1,7 @@
 import { passageSources, passageReference, passageEdition, type SourceSlice } from "./passages";
 import { completionEmail, readingEmail, type EmailContentPreference, type FontPreference } from "./email";
 import { audioForTranslation, type AudioChapter } from "./audio";
-import { audioCorpusStatus, serveAudio } from "./audio-storage";
+import { audioCorpusStatus, preconditionStatus, serveAudio } from "./audio-storage";
 import { kindleDocument } from "./kindle";
 import { calendarDaysBetween, selectPlanDay, selectTrackEntry } from "./plan-engine";
 import {
@@ -240,12 +240,22 @@ export async function serveHashedAsset(request: Request, assets: Pick<Fetcher, "
 export const corpusObjects = (bucket: R2Bucket) => ({
   async fetch(request: Request): Promise<Response> {
     const name = new URL(request.url).pathname.slice("/offline/corpora/".length);
-    const object = name && !name.includes("/") ? await bucket.get(`corpora/${name}`, { onlyIf: request.headers }) : null;
+    if (!name || name.includes("/")) return new Response(null, { status: 404 });
+    let object: R2ObjectBody | null;
+    try {
+      object = await bucket.get(`corpora/${name}`);
+    } catch {
+      return new Response(null, { status: 503, headers: { "retry-after": "1" } });
+    }
     if (!object) return new Response(null, { status: 404 });
     const headers = new Headers({ "content-type": "application/gzip", etag: object.httpEtag });
-    if (!("body" in object)) return new Response(null, { status: 304, headers });
+    const precondition = preconditionStatus(request, object);
+    if (precondition || request.method === "HEAD") {
+      await object.body.cancel();
+      if (precondition) return new Response(null, { status: precondition, headers });
+    }
     headers.set("content-length", String(object.size));
-    return new Response(request.method === "HEAD" ? null : (object as R2ObjectBody).body, { headers });
+    return new Response(request.method === "HEAD" ? null : object.body, { headers });
   },
 });
 

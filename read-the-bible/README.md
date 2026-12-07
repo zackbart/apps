@@ -17,8 +17,10 @@ address can load that address's rotation.
 
 ```sh
 npm install
+npm run seed:pull
 npm run db:migrate:local
 npm run db:seed:local
+npm run corpora:local
 npm run dev
 ```
 
@@ -76,10 +78,12 @@ schema changes ship automatically with the code that needs them.
 
 ## Continuous deployment
 
-The Worker deploys from GitHub via Workers Builds on every push to `main`:
+The Worker deploys from `zackbart/apps` via Workers Builds on every push to `main`
+that touches `read-the-bible/`:
 
-- Build command: `npm run build`
-- Deploy command: `npm run deploy:ci` (applies pending D1 migrations, then deploys)
+- Root directory: `/read-the-bible`
+- Build command: `true`
+- Deploy command: `npm run deploy` (builds, applies pending D1 migrations, then deploys)
 
 ## Email delivery
 
@@ -179,7 +183,6 @@ interrupted seed run, a stale edition, or a single recased word:
 
 ```sh
 npm run verify:seed:remote     # production
-npm run verify:seed:preview    # staging
 npm run verify:seed:local      # local D1
 ```
 

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const BUCKET = "readthebible-texts";
 const seedDir = new URL("../seed/", import.meta.url);
@@ -20,7 +21,7 @@ const download = (key) =>
 
 let pulled = 0;
 for (const { hash, file } of expected) {
-  const target = new URL(file, seedDir).pathname;
+  const target = fileURLToPath(new URL(file, seedDir));
   if (existsSync(target) && sha256(readFileSync(target)) === hash) continue;
 
   let body;
