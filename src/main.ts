@@ -20,7 +20,8 @@ interface Settings {
   theme: Theme
 }
 
-const DEFAULTS: Settings = { size: 19, font: 'albertina', spacing: 'normal', margins: 'normal', justify: true, theme: 'auto' }
+const DEFAULT_SIZE = Math.min(innerWidth, innerHeight) < 380 ? 17 : Math.min(innerWidth, innerHeight) < 600 ? 18 : 20
+const DEFAULTS: Settings = { size: DEFAULT_SIZE, font: 'albertina', spacing: 'normal', margins: 'normal', justify: true, theme: 'auto' }
 const LINE_HEIGHT = { tight: 1.4, normal: 1.55, loose: 1.75 }
 const MARGIN_SCALE = { narrow: 0.55, normal: 1, wide: 1.7 }
 const PICKED = 'picked-epub'
@@ -73,7 +74,7 @@ function applySettings() {
 
 async function reflow() {
   await document.fonts.ready
-  await paginator?.relayout()
+  paginator?.relayout()
 }
 
 const isStandalone = () =>
@@ -219,7 +220,9 @@ function startReader(book: Book) {
       const left = nextStart - page - 1
       $('meta-chapter').textContent = left === 0 ? 'Last page of the chapter' : `${left} ${left === 1 ? 'page' : 'pages'} left in chapter`
       $('meta-percent').textContent = `${Math.round(pct * 100)}%`
-      $<HTMLInputElement>('scrubber').value = String(Math.round(percentAt(chapter, fraction) * 1000))
+      const scrub = $<HTMLInputElement>('scrubber')
+      scrub.value = String(Math.round(percentAt(chapter, fraction) * 1000))
+      scrub.style.setProperty('--pct', `${Number(scrub.value) / 10}%`)
       save(posKey, { chapter, fraction })
     },
     onTap(zone) {
@@ -238,6 +241,7 @@ function startReader(book: Book) {
     return { chapter, fraction: Math.min(0.999, (target - before[chapter]) / weights[chapter]) }
   }
   scrubber.addEventListener('input', () => {
+    scrubber.style.setProperty('--pct', `${Number(scrubber.value) / 10}%`)
     const { chapter } = locate(Number(scrubber.value))
     $('meta-chapter').textContent = tocLinks.findLast((t) => t.spine !== -1 && t.spine <= chapter)?.label ?? book.title
     $('meta-percent').textContent = `${Math.round(Number(scrubber.value) / 10)}%`
@@ -294,7 +298,7 @@ function startReader(book: Book) {
   let resizeTimer = 0
   const onResize = () => {
     clearTimeout(resizeTimer)
-    resizeTimer = window.setTimeout(() => void paginator?.relayout(), 150)
+    resizeTimer = window.setTimeout(() => paginator?.relayout(), 150)
   }
   window.addEventListener('resize', onResize)
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applySettings)
