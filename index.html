@@ -20,26 +20,41 @@
     </main>
 
     <main id="install" class="screen" hidden>
-      <div class="install-inner">
-        <img id="install-cover" class="cover" alt="" hidden />
-        <h1 id="install-title" class="display"></h1>
-        <p id="install-author" class="byline"></p>
-        <div class="ornament">❦</div>
-        <p class="lede">Keep it on your Home Screen and it opens like a book: full screen, your place saved, and it works offline.</p>
+      <div class="lander">
+        <div class="frame">
+          <div class="rune top"></div>
+          <div class="plate">
+            <img id="install-cover" class="cover" alt="" hidden />
+          </div>
+          <div class="belly">
+            <div class="titleblock">
+              <p id="install-series" class="imprint" hidden></p>
+              <h1 id="install-title" class="display"></h1>
+              <p id="install-author" class="byline" hidden></p>
+            </div>
+            <div class="flare"><span></span><i>❦</i><span></span></div>
+            <button id="install-open" class="primary">Begin reading</button>
 
-        <ol class="steps" data-platform="ios">
-          <li><span class="num">i</span><span>In Safari, tap <b>•••</b> then <b>Share</b> <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M6 11H5v10h14V11h-1" /></svg></span></li>
-          <li><span class="num">ii</span><span>Choose <b>Add to Home Screen</b>, under <b>More</b> if you don’t see it <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M12 8v8M8 12h8" /></svg></span></li>
-          <li><span class="num">iii</span><span>Open it from your Home Screen.</span></li>
-        </ol>
-        <ol class="steps" data-platform="android">
-          <li><span class="num">i</span><span>Tap the <b>⋮</b> menu in your browser.</span></li>
-          <li><span class="num">ii</span><span>Choose <b>Add to Home screen</b> or <b>Install app</b>.</span></li>
-          <li><span class="num">iii</span><span>Open it from your Home Screen.</span></li>
-        </ol>
-        <button id="install-button" class="primary" hidden>Add to Home Screen</button>
+            <section id="install-note" class="note" hidden>
+              <p class="note-title">Keep it on your Home Screen</p>
+              <p class="note-lede">Full screen, your place saved, and it works offline.</p>
 
-        <button id="install-skip" class="quiet">Read in the browser instead</button>
+              <ol class="steps" data-platform="ios">
+                <li><span class="num">i</span><span>In Safari, tap <b>•••</b> then <b>Share</b> <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M6 11H5v10h14V11h-1" /></svg></span></li>
+                <li><span class="num">ii</span><span>Choose <b>Add to Home Screen</b>, under <b>More</b> if you don’t see it <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M12 8v8M8 12h8" /></svg></span></li>
+                <li><span class="num">iii</span><span>Open it from your Home Screen.</span></li>
+              </ol>
+              <ol class="steps" data-platform="android">
+                <li><span class="num">i</span><span>Tap the <b>⋮</b> menu in your browser.</span></li>
+                <li><span class="num">ii</span><span>Choose <b>Add to Home screen</b> or <b>Install app</b>.</span></li>
+                <li><span class="num">iii</span><span>Open it from your Home Screen.</span></li>
+              </ol>
+              <button id="install-button" class="add" hidden>Add to Home Screen</button>
+            </section>
+          </div>
+
+          <div class="rune bottom"></div>
+        </div>
       </div>
     </main>
 

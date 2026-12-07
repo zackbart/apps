@@ -82,41 +82,57 @@ const isStandalone = () =>
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 const isAndroid = () => /Android/i.test(navigator.userAgent)
 
-function installGate(): Promise<void> {
-  let skipped = false
-  try {
-    skipped = sessionStorage.getItem('skip-install') === '1'
-  } catch {}
-  if (isStandalone() || skipped || !(isIOS() || isAndroid())) return Promise.resolve()
+function titleParts(full: string) {
+  const parts = full.split(/\s+[-–—]\s+/)
+  if (parts.length < 2) return { series: '', title: full }
+  return { series: parts[0].replace(/\s*\d+$/, '').trim(), title: parts.slice(1).join(' - ') }
+}
 
-  $('install-title').textContent = config.hasBook ? config.title : 'Your book'
-  $('install-author').textContent = config.author
+function displayAuthor(name: string) {
+  const [last, ...rest] = name
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+  return rest.length ? `${rest.join(' ')} ${last}` : name
+}
+
+function lander(): Promise<void> {
+  const standalone = isStandalone()
+  const mobile = isIOS() || isAndroid()
+  const { series, title } = titleParts(config.hasBook ? config.title : 'Your book')
+
+  const eyebrow = $('install-series')
+  eyebrow.textContent = series
+  eyebrow.hidden = !series
+  $('install-title').textContent = title
+  const author = $('install-author')
+  author.textContent = config.author ? displayAuthor(config.author) : ''
+  author.hidden = !config.author
+
   if (config.hasCover) {
     const cover = $<HTMLImageElement>('install-cover')
     cover.src = '/cover.jpg'
     cover.hidden = false
   }
-  const platform = isIOS() ? 'ios' : 'android'
-  for (const list of document.querySelectorAll<HTMLElement>('.steps')) list.hidden = list.dataset.platform !== platform
+
+  const note = $('install-note')
+  note.hidden = standalone
+  const steps = note.querySelectorAll<HTMLElement>('.steps')
+  for (const list of steps) list.hidden = !mobile || list.dataset.platform !== (isIOS() ? 'ios' : 'android')
 
   let deferred: (Event & { prompt(): Promise<void> }) | null = null
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault()
     deferred = e as typeof deferred
     $('install-button').hidden = false
-    for (const list of document.querySelectorAll<HTMLElement>('.steps')) list.hidden = true
+    for (const list of steps) list.hidden = true
   })
   $('install-button').addEventListener('click', () => void deferred?.prompt())
 
   show('install')
   return new Promise((resolve) => {
-    $('install-skip').addEventListener('click', () => {
-      try {
-        sessionStorage.setItem('skip-install', '1')
-      } catch {}
-      resolve()
-    })
-    window.addEventListener('appinstalled', () => resolve())
+    $('install-open').addEventListener('click', () => resolve(), { once: true })
+    window.addEventListener('appinstalled', () => resolve(), { once: true })
   })
 }
 
@@ -314,7 +330,7 @@ async function boot() {
   await loadAlbertina()
   applySettings()
   if (config.hasBook) document.title = config.title
-  await installGate()
+  await lander()
   show('splash')
   const data = (await bookData()) ?? (await pickBook())
   try {
