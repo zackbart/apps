@@ -54,7 +54,7 @@ interface Bindings extends RumEnv, AnalyticsEnv {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   // "1" turns on the /api/debug endpoints and, through them, the debug menu.
-  // Set only on env.preview and in .dev.vars — never on production.
+  // Set only in .dev.vars — never on production.
   DEBUG_TOOLS?: string;
 }
 

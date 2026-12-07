@@ -15,13 +15,13 @@ const PERSONALIZED_PATHS = [
 const baseUrl = process.argv[2]?.replace(/\/$/, "");
 
 if (!baseUrl) {
-  console.error("Usage: AUDIO_CACHE_IS_CLEAN=1 npm run verify:audio:edge -- https://preview.readthebible.nyc");
+  console.error("Usage: AUDIO_CACHE_IS_CLEAN=1 npm run verify:audio:edge -- https://readthebible.nyc");
   process.exit(2);
 }
 
 const base = new URL(baseUrl);
-if (base.hostname !== "preview.readthebible.nyc" && process.env.ALLOW_NON_PREVIEW !== "1") {
-  console.error(`Refusing to probe ${base.hostname}. Set ALLOW_NON_PREVIEW=1 only for an intentional non-preview run.`);
+if (base.hostname !== "readthebible.nyc" && process.env.ALLOW_OTHER_HOST !== "1") {
+  console.error(`Refusing to probe ${base.hostname}. Set ALLOW_OTHER_HOST=1 only for an intentional run against another host.`);
   process.exit(2);
 }
 if (process.env.AUDIO_CACHE_IS_CLEAN !== "1") {

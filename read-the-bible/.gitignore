@@ -10,3 +10,8 @@ test-results/
 *.p12
 *.pfx
 *.mobileprovision
+seed/csb.sql
+seed/esv.sql
+seed/nasb.sql
+seed/niv.sql
+seed/nlt.sql

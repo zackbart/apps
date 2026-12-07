@@ -83,7 +83,7 @@ test("edge verifier exits on a malformed cookie before its first network request
       ], {
         env: {
           ...process.env,
-          ALLOW_NON_PREVIEW: "1",
+          ALLOW_OTHER_HOST: "1",
           AUDIO_CACHE_IS_CLEAN: "1",
           READER_COOKIE: "read_the_bible_reader=not-a-uuid",
         },

@@ -40,7 +40,8 @@ The preload does not run before play, offline, with Save-Data enabled, or when
 there is no later supported chapter. Pausing, seeking back out of the near-end
 window, changing chapter or edition, and unloading abort an in-flight request.
 Failures are intentionally silent so the media element's normal load remains
-the fallback. Preview's Debug panel shows the latest gate or result reason.
+the fallback. The local debug panel (`DEBUG_TOOLS=1` in `.dev.vars`) shows the latest gate
+or result reason.
 
 The response body is deliberately consumed so the complete object reaches the
 edge and has the best opportunity to enter the browser HTTP cache. Chromium
@@ -50,8 +51,7 @@ The portable guarantee is therefore a warmed Cloudflare edge, not a browser
 cache hit or offline playback.
 
 The Worker preserves byte ranges, content lengths, and ETags so the player can
-seek without loading whole chapters. Preview and production share this one
-immutable corpus rather than storing two copies.
+seek without loading whole chapters.
 
 ## Licensing status
 
@@ -89,10 +89,10 @@ hazard while the replacement is rolled out, but deliberately does not make a
 deployment ordering mistake permanent. Do **not** add a long browser TTL or
 `immutable` yet. The safe sequence is:
 
-1. Prove this transition policy on preview.
+1. Prove this transition policy in production.
 2. Promote the verified #43 BSB objects.
 3. Purge the `audio-bsb` cache tag across every PoP.
-4. Verify representative BSB ETags and bytes through preview again.
+4. Verify representative BSB ETags and bytes through production again.
 5. Only then make a separate reviewed change to long immutable browser caching
    for the hardcoded corpus path.
 
@@ -101,13 +101,13 @@ Any later byte-changing encode must use a new hardcoded versioned public path
 global cache purge before long browser TTLs are introduced. A first request in
 each new PoP remains an accepted cache miss.
 
-### Preview verification
+### Edge verification
 
-After an approved preview deployment, run the probe from one stable network:
+After an approved deployment, run the probe from one stable network:
 
 ```sh
 AUDIO_CACHE_IS_CLEAN=1 \
-  npm run verify:audio:edge -- https://preview.readthebible.nyc
+  npm run verify:audio:edge -- https://readthebible.nyc
 ```
 
 Run this only against the clean cache created by a newly deployed Worker
@@ -127,23 +127,23 @@ operation count are the required proof. A client can alternate between nearby
 PoPs even on one network, so the probe retains all intervening completed
 requests and accepts each warm shape only when it hits the exact cold PoP.
 
-To also prove personalized endpoints remain uncacheable, use existing preview
+To also prove personalized endpoints remain uncacheable, use existing
 readers rather than creating test readers. Two identities exercise cross-reader
 isolation; when only one is available, the script still sends every request
 twice and reports the missing cross-reader check:
 
 ```sh
-READER_COOKIE='read_the_bible_reader=<preview-reader-id>' \
-READER_COOKIE_2='read_the_bible_reader=<second-preview-reader-id>' \
+READER_COOKIE='read_the_bible_reader=<reader-id>' \
+READER_COOKIE_2='read_the_bible_reader=<second-reader-id>' \
   AUDIO_CACHE_IS_CLEAN=1 \
-  npm run verify:audio:edge -- https://preview.readthebible.nyc
+  npm run verify:audio:edge -- https://readthebible.nyc
 ```
 
 Each variable must contain exactly `read_the_bible_reader=<UUID>`—not a bare
 UUID, a `Cookie:` prefix, cookie attributes, or additional cookies.
 `READER_COOKIE_2` is accepted only with `READER_COOKIE`, and the two UUIDs must
 be distinct. The verifier validates all supplied identities before making its
-first request, so malformed cookie input cannot create a new preview reader.
+first request, so malformed cookie input cannot create a new reader.
 
 The personalized pass requires `Cf-Cache-Status: BYPASS` twice per reader for
 bootstrap, readings, profile, email preview, and Kindle preview. A first
@@ -175,107 +175,14 @@ After migration, the application serves BSB exclusively from the private
 bucket. A missing object returns 404 rather than contacting a third party at
 request time.
 
-### Compact-corpus preview gate
+### Compact-corpus promotion
 
-The verified 32 kbps corpus is staged under the unique R2 prefix
-`issue-43/20260807-32k/bsb/`. The public audio path does not expose or change
-with this storage switch. Production omits `BSB_AUDIO_R2_PREFIX` and therefore
-continues to resolve `bsb/GEN/001.mp3` to that exact canonical key. Only
-`env.preview.vars` sets the staged prefix, and the Worker applies it only to
-BSB. CSB, ESV, NASB, and NIV always use their canonical keys.
-
-Before switching preview, re-run the local provenance/codec verification
-against the same stage directory and manifest that supplied the R2 prefix:
-
-```sh
-BSB_SOURCE_DIR=/absolute/path/to/original-bsb
-BSB_SOURCE_MANIFEST=/absolute/path/to/acquisition-manifest.json
-BSB_STAGE_DIR=/absolute/path/to/verified-32k-stage
-BSB_STAGE_MANIFEST=/absolute/path/to/verified-32k-stage.manifest.json
-
-npm run transcode:audio:bsb -- \
-  --source "$BSB_SOURCE_DIR" \
-  --source-manifest "$BSB_SOURCE_MANIFEST" \
-  --stage "$BSB_STAGE_DIR" \
-  --manifest "$BSB_STAGE_MANIFEST" \
-  --verify-only
-```
-
-The manifest must report `complete: true`, `valid: true`, exactly 1,189
-objects, no unexpected files, and the reviewed canonical codec parameters.
-Before changing or deploying the preview var, use the OneMany Cloudflare
-connector's read-only R2 inventory operation against `readthebible-audio` and
-the exact prefix `issue-43/20260807-32k/bsb/`. Paginate through the complete
-result and preserve its machine-readable key/size/checksum output. Compare it
-to the output manifest and attach the comparison to #43; it must prove:
-
-- exactly 1,189 remote objects and no truncated inventory page;
-- every remote key equals the staged prefix plus one manifest key with its
-  leading `bsb/` removed, with no missing or unexpected keys;
-- every remote byte size equals that manifest entry's `output.bytes`; and
-- every available remote checksum equals the corresponding manifest output
-  checksum (record explicitly when R2 exposes no comparable checksum).
-
-Do not switch preview on a sampled check, mutable prefix, partial inventory,
-or size/key mismatch. Representative playback below complements this complete
-inventory gate; it does not replace it.
-
-The preview switch is the checked-in line below in `wrangler.jsonc`:
-
-```json
-"BSB_AUDIO_R2_PREFIX": "issue-43/20260807-32k/bsb/"
-```
-
-Build and inspect the preview-shaped Worker without touching remote state:
-
-```sh
-npm run build
-npx wrangler deploy --dry-run --env preview
-npx wrangler deploy --dry-run --env=''
-```
-
-The preview dry run must list `BSB_AUDIO_R2_PREFIX`; the top-level production
-dry run must not list it.
-
-After the reviewed commit reaches `preview` and its normal Workers Build has
-finished, verify the active source before playback:
-
-```sh
-curl -fsS https://preview.readthebible.nyc/api/debug/info | jq '.audioCorpus'
-curl -fsSI \
-  https://preview.readthebible.nyc/api/audio/2026-08-32k-canonical/bsb/GEN/001.mp3 \
-  | grep -i '^x-audio-corpus-source:'
-curl -fsSI \
-  https://preview.readthebible.nyc/api/audio/2026-08-32k-canonical/esv/GEN/001.mp3 \
-  | grep -i '^x-audio-corpus-source:'
-```
-
-The debug response must be
-`{"bsb":"staged","id":"issue-43-20260807-32k"}`. BSB responses must
-carry `X-Audio-Corpus-Source: staged:issue-43-20260807-32k`; licensed-edition
-responses must say `canonical`. This label is derived from the validated,
-checked-in namespace and discloses no bucket name, account identifier, or
-credentials. Then run the edge verifier and the representative playback/seek
-matrix described above.
-
-Rollback does not move or delete R2 objects. Remove only
-`BSB_AUDIO_R2_PREFIX` from `env.preview.vars`, review that diff, and let the
-normal preview build deploy it. The debug response and BSB header must return
-to `canonical`, which means preview again reads the original `bsb/...` keys.
-Never add this var to top-level production `vars`.
-
-After preview evidence is accepted, promote from the retained verified local
-stage to the canonical keys with the existing uploader:
-
-```sh
-npm run upload:audio -- bsb "$BSB_STAGE_DIR" --dry-run
-npm run upload:audio -- bsb "$BSB_STAGE_DIR"
-```
-
-Keep the original corpus, verified stage, source manifest, output manifest,
-and checkpoint until canonical playback and cache invalidation are complete.
-If canonical promotion must be recovered, re-upload the retained original
-corpus to `bsb/...`; changing the preview prefix is not a production rollback.
+The verified 32 kbps corpus was staged under the R2 prefix
+`issue-43/20260807-32k/bsb/`, proven on the retired preview Worker, and
+promoted to the canonical `bsb/...` keys. The staged prefix and the
+`BSB_AUDIO_R2_PREFIX` var remain supported by the Worker but are unset. There is
+no staging deployment now, so a future corpus switch needs its own rehearsal
+plan before it reaches production.
 
 ## Licensed translations
 

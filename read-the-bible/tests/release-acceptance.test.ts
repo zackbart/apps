@@ -20,9 +20,8 @@ describe("reading-plan release configuration", () => {
     expect(injector).not.toContain('"/plan"');
   });
 
-  test("isolates preview while leaving production declarations intact", () => {
+  test("declares production as the only deployment", () => {
     const config = parse(rootFile("wrangler.jsonc")) as Record<string, any>;
-    const preview = config.env.preview;
 
     expect(config.name).toBe("readthebible");
     expect(config.routes).toEqual([
@@ -36,19 +35,7 @@ describe("reading-plan release configuration", () => {
       database_id: "0e7b9065-281f-4a5c-b3c5-61a13b65ec3d",
     })]);
 
-    expect(preview.name).toBe("readthebible-preview");
-    expect(preview.routes).toEqual([
-      { pattern: "preview.readthebible.nyc", custom_domain: true },
-    ]);
-    expect(preview.workers_dev).toBe(false);
-    expect(preview.triggers.crons).toEqual([]);
-    expect(preview).not.toHaveProperty("send_email");
-    expect(preview.vars.DEBUG_TOOLS).toBe("1");
-    expect(preview.vars.VAPID_PUBLIC_KEY).not.toBe(config.vars.VAPID_PUBLIC_KEY);
-    expect(preview.d1_databases).toEqual([expect.objectContaining({
-      database_name: "readthebible-db-preview",
-      database_id: "240dfe01-86ee-4d26-b99e-8ec803602102",
-    })]);
+    expect(config).not.toHaveProperty("env");
   });
 
   test("keeps the install manifest plan-neutral", () => {

@@ -9,6 +9,13 @@ with optional daily email and Kindle delivery.
 - Astro static frontend (`src/pages`, `src/layouts`, `src/styles`) built to `dist/`
 - Cloudflare Worker API + hourly cron (`src/index.ts`), config in `wrangler.jsonc`
 - D1 database `readthebible-db`; schema in `migrations/`, Bible text in `seed/*.sql`
+- This app lives in the public `zackbart/apps` monorepo. The licensed seeds
+  (`seed/{csb,esv,nasb,niv,nlt}.sql`) are gitignored and live in the private
+  R2 bucket `readthebible-texts` (Seraphim account), pinned by
+  `seed/licensed.sha256`. `npm run seed:pull` fetches missing or stale copies
+  (with `cf --profile seraphim` locally, `wrangler` in Workers Builds). Never
+  commit licensed text; to change a licensed seed, upload it to R2 and update
+  its checksum in the same PR.
 - Cloudflare Email Service, sender `from@readthebible.nyc`
 - Native UIKit iOS app in `ios/` (XcodeGen project; same API and reader
   cookie as the PWA). It ships; it is not deprecated.
@@ -20,6 +27,7 @@ npm run dev                # build + wrangler dev on :8787
 npm run check              # astro check + tsc
 npm run db:migrate:local   # apply migrations to local D1
 npm run db:seed:local      # seed all nine translations locally
+npm run seed:pull          # fetch the licensed seeds from R2 (build and verify:seed run it)
 npm run deploy             # build + remote migrations + deploy
 ```
 
@@ -48,17 +56,14 @@ npm run deploy             # build + remote migrations + deploy
   review, and verify external `IN_BETA_TESTING`; internal availability alone
   is not public availability. Exact commands and group ID are in `ios/README.md`.
 
-- Production: https://readthebible.nyc (One&Many Cloudflare account).
-  Pushes to `main` deploy via Workers Builds; deploys auto-apply pending
-  migrations, so schema changes ship in the same commit as the code.
-- Staging: PRs target the `preview` branch (the GitHub default), which
-  deploys `readthebible-preview` at https://preview.readthebible.nyc
-  (`wrangler.jsonc` `env.preview`); merging `preview` into `main` ships to
-  production. Preview has its own D1 (`readthebible-db-preview`) and VAPID
-  pair, no cron, and no EMAIL binding. `env.preview` must keep its own
-  `routes` list — routes inherit, and dropping it would steal the production
-  domains on the next preview deploy. DEBUG_TOOLS="1" there (and in
-  `.dev.vars` locally) turns on /api/debug and the bottom-right debug menu.
+- Production: https://readthebible.nyc (Seraphim Cloudflare account,
+  `--profile seraphim`). The only deployment; there is no staging. Workers
+  Builds watches `zackbart/apps` `main` for changes under `read-the-bible/`
+  and runs `npm run deploy` there (pull seeds, build, apply pending
+  migrations, deploy). Merging a PR is the deploy, so schema changes ship in
+  the same commit as the code and must work with the code already running.
+- DEBUG_TOOLS="1" in `.dev.vars` turns on /api/debug and the bottom-right
+  debug menu locally. Never set it in `wrangler.jsonc`.
 - Readers are identified by the `read_the_bible_reader` cookie (UUID, no passwords).
   The UUID is the auth token — profile links `/r/<id>` restore it.
 - Rotation state is virtual: `position + days since anchor_date`, computed at
