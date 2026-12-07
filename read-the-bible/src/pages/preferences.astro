@@ -1,0 +1,779 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Masthead from "../components/Masthead.astro";
+---
+<BaseLayout title="Preferences — Read the Bible" description="Delivery and offline download settings.">
+  <Masthead current="preferences" />
+
+  <main class="page col preferences-page">
+    <div class="page-intro preferences-intro">
+      <div class="page-head"><span>Your reading</span></div>
+      <h1 class="page-title">Preferences</h1>
+      <p class="lede" id="profile-copy">How the reading reaches you, and what stays on this device.</p>
+      <div class="profile-message" id="profile-load-state" role="status" aria-live="polite" hidden>
+        <span id="profile-load-message"></span>
+        <button class="text-button" id="profile-load-retry" type="button">Try again</button>
+      </div>
+    </div>
+
+    <!-- Delivery: three ways the daily reading can arrive. Email and Kindle
+         follow the saved profile; push belongs to this installed device. -->
+    <section class="preference-section" id="delivery-section">
+      <p class="group-label">Delivery</p>
+
+      <form class="preference-block" id="schedule-form" data-profile-backed inert aria-busy="true">
+        <h2 class="preference-block-title">Daily schedule</h2>
+        <div class="group">
+          <div class="row">
+            <span class="row-name"><label for="delivery-hour">Send at</label><small>Used by every enabled delivery method</small></span>
+            <span class="pick"><select id="delivery-hour"></select></span>
+          </div>
+          <div class="row">
+            <span class="row-name"><label for="time-zone">Time zone</label></span>
+            <span class="pick"><select id="time-zone"></select></span>
+          </div>
+        </div>
+        <div class="sheet-actions"><button class="action" type="submit">Save schedule</button></div>
+        <p class="profile-message" id="schedule-message" aria-live="polite"></p>
+      </form>
+
+      <div id="delivery-profile">
+        <form class="preference-block" id="delivery-form" data-profile-backed inert aria-busy="true">
+          <h2 class="preference-block-title">Email</h2>
+          <div class="group">
+            <div class="row" id="profile-email-row">
+              <label class="row-name" for="profile-email">Your email<small>Saves your place and delivery settings</small></label>
+              <input id="profile-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" />
+            </div>
+            <button class="row" id="daily-email-row" type="button" role="switch" aria-checked="false">
+              <span class="row-name">Daily email<small id="email-plan-summary">Nothing scheduled</small></span>
+              <span class="switch" aria-hidden="true"><i></i></span>
+            </button>
+            <div class="row">
+              <span class="row-name"><label for="email-content">Contents</label></span>
+              <span class="pick"><select id="email-content">
+                <option value="link">List and link</option>
+                <option value="full">Full text</option>
+              </select></span>
+            </div>
+          </div>
+          <div class="sheet-actions">
+            <a href="/email-preview" target="_blank" rel="noopener">Preview</a>
+            <button class="action" type="submit">Save email</button>
+          </div>
+          <p class="profile-message" id="delivery-message" aria-live="polite"></p>
+        </form>
+
+        <form class="preference-block" id="kindle-form" data-profile-backed inert aria-busy="true">
+          <h2 class="preference-block-title">Kindle</h2>
+          <div class="group">
+            <div id="kindle-addresses"></div>
+            <div class="row kindle-add-row">
+              <label class="row-name" for="kindle-email">Add a Kindle</label>
+              <input id="kindle-email" type="email" inputmode="email" autocomplete="off" placeholder="name_123@kindle.com" />
+              <button class="kindle-address-action" id="kindle-add" type="button">Add</button>
+            </div>
+            <button class="row" id="kindle-enabled-row" type="button" role="switch" aria-checked="false">
+              <span class="row-name">Daily Kindle delivery<small id="kindle-plan-summary">Nothing scheduled</small></span>
+              <span class="switch" aria-hidden="true"><i></i></span>
+            </button>
+            <button class="row" id="kindle-confirmed-row" type="button" role="switch" aria-checked="false">
+              <span class="row-name" id="kindle-confirmed-copy">Sending address approved</span>
+              <span class="switch" aria-hidden="true"><i></i></span>
+            </button>
+            <button class="row" id="kindle-test" type="button">
+              <span class="row-name">Send today’s reading to all</span>
+              <span class="row-value">→</span>
+            </button>
+          </div>
+          <p class="group-note" id="kindle-sender-note"></p>
+          <div class="sheet-actions">
+            <a href="/kindle-preview" target="_blank" rel="noopener">Preview</a>
+            <button class="action" type="submit">Save Kindle</button>
+          </div>
+          <p class="profile-message" id="kindle-message" aria-live="polite"></p>
+        </form>
+      </div>
+
+      <section class="preference-block" id="notify-section">
+        <h2 class="preference-block-title">Push notifications</h2>
+        <div class="group" id="notify-controls" hidden>
+          <button class="row" id="notify-row" type="button" role="switch" aria-checked="false" hidden>
+            <span class="row-name">Daily notification<small id="push-plan-summary">Nothing scheduled</small></span>
+            <span class="switch" aria-hidden="true"><i></i></span>
+          </button>
+          <button class="row" id="notify-test" type="button" hidden>
+            <span class="row-name">Send a test notification</span>
+            <span class="row-value">→</span>
+          </button>
+        </div>
+        <p class="group-note" id="notify-note"></p>
+        <p class="profile-message" id="notify-message" aria-live="polite"></p>
+      </section>
+    </section>
+
+    <!-- Downloads belong to this installed device, not to an email profile,
+         so an anonymous reader can use and remove them too. -->
+    <section class="preference-section" id="offline-section">
+      <p class="group-label">Downloads</p>
+      <!-- Nine editions is a long shelf to leave open on a page nobody came
+           here to scroll. Closed, the summary says what is on the device. -->
+      <details class="preference-block preference-disclosure" id="offline-details">
+        <summary>
+          <h2 class="disclosure-name">Bible text<small id="offline-summary">Checking this device…</small></h2>
+          <span class="list-caret" aria-hidden="true"></span>
+        </summary>
+        <div class="disclosure-body">
+          <div class="group offline-editions" id="offline-editions"></div>
+          <p class="group-note" id="offline-note">Complete editions stay on this device and keep the daily reading available without a connection.</p>
+        </div>
+      </details>
+      <!-- Outside the fold: a download runs for minutes and the reader may
+           well close the shelf while it does. Progress and failure have to
+           keep speaking from somewhere that stays in the page. -->
+      <p class="profile-message" id="offline-message" aria-live="polite"></p>
+
+      <section class="preference-block offline-audio" id="preferences-offline-audio" aria-labelledby="preferences-offline-audio-title" data-state="unavailable">
+        <div class="offline-audio-head">
+          <div>
+            <h2 class="preference-block-title" id="preferences-offline-audio-title">Today’s audio</h2>
+            <strong id="preferences-offline-audio-summary" role="status" aria-live="polite">Checking availability…</strong>
+          </div>
+        </div>
+        <p id="preferences-offline-audio-detail">Today’s chapters stay on this device until you remove them.</p>
+        <progress id="preferences-offline-audio-progress" max="1" value="0" aria-label="Audio download progress" hidden></progress>
+        <div class="offline-audio-actions">
+          <button class="action" id="preferences-offline-audio-primary" type="button" disabled>Download unavailable</button>
+          <button class="text-button" id="preferences-offline-audio-secondary" type="button" hidden>Cancel</button>
+        </div>
+      </section>
+    </section>
+  </main>
+</BaseLayout>
+
+<script>
+  import {
+    byId, detectedTimeZone, escapeHtml, hourLabel, jsonBody, selectById, timeZones,
+    zoneCity, zoneRegion,
+    type Profile, type ReadingsPayload, type TranslationPreference,
+  } from "../client/shared";
+  import {
+    currentSubscription, disablePush, enablePush, markOffered, pushState, registerSubscription, standalone,
+  } from "../client/push";
+  import { invalidateReadingSnapshots, rotateReadingCacheScope } from "../client/reading-cache";
+  import { configureAnalytics, track } from "../client/analytics";
+  import {
+    downloadEdition, formatMegabytes, installedEditions, loadOfflineManifest, removeEdition,
+    type InstalledEdition, type OfflineManifest,
+  } from "../client/offline-bible";
+  import { createOfflineAudioDownloads } from "../client/offline-audio";
+  import { TRANSLATIONS, TRANSLATION_IDS } from "../translations";
+
+  const profileCopy = byId<HTMLElement>("profile-copy");
+  const profileLoadState = byId<HTMLElement>("profile-load-state");
+  const profileLoadMessage = byId<HTMLElement>("profile-load-message");
+  const profileLoadRetry = byId<HTMLButtonElement>("profile-load-retry");
+  const notifySection = byId<HTMLElement>("notify-section");
+  const notifyControls = byId<HTMLElement>("notify-controls");
+  const notifyNote = byId<HTMLElement>("notify-note");
+  const notifyRow = byId<HTMLButtonElement>("notify-row");
+  const notifyTest = byId<HTMLButtonElement>("notify-test");
+  const notifyMessage = byId<HTMLElement>("notify-message");
+  const deliveryForm = byId<HTMLFormElement>("delivery-form");
+  const scheduleForm = byId<HTMLFormElement>("schedule-form");
+  const scheduleMessage = byId<HTMLElement>("schedule-message");
+  const dailyEmailRow = byId<HTMLButtonElement>("daily-email-row");
+  const profileEmailRow = byId<HTMLElement>("profile-email-row");
+  const profileEmail = byId<HTMLInputElement>("profile-email");
+  const deliveryHour = selectById("delivery-hour");
+  const timeZone = selectById("time-zone");
+  const emailContent = selectById("email-content");
+  const deliveryMessage = byId<HTMLElement>("delivery-message");
+  const kindleForm = byId<HTMLFormElement>("kindle-form");
+  const kindleEmail = byId<HTMLInputElement>("kindle-email");
+  const kindleAddressesList = byId<HTMLElement>("kindle-addresses");
+  const kindleAdd = byId<HTMLButtonElement>("kindle-add");
+  const kindleEnabledRow = byId<HTMLButtonElement>("kindle-enabled-row");
+  const kindleConfirmedRow = byId<HTMLButtonElement>("kindle-confirmed-row");
+  const kindleConfirmedCopy = byId<HTMLElement>("kindle-confirmed-copy");
+  const kindleSenderNote = byId<HTMLElement>("kindle-sender-note");
+  const kindleMessage = byId<HTMLElement>("kindle-message");
+  const kindleTest = byId<HTMLButtonElement>("kindle-test");
+  const emailPlanSummary = byId<HTMLElement>("email-plan-summary");
+  const kindlePlanSummary = byId<HTMLElement>("kindle-plan-summary");
+  const pushPlanSummary = byId<HTMLElement>("push-plan-summary");
+  const offlineEditions = byId<HTMLElement>("offline-editions");
+  const offlineMessage = byId<HTMLElement>("offline-message");
+  const offlineSummary = byId<HTMLElement>("offline-summary");
+  const offlineNote = byId<HTMLElement>("offline-note");
+
+  let activeTranslation: TranslationPreference | null = null;
+  let offlineManifest: OfflineManifest | null = null;
+  let offlineInstalled: InstalledEdition[] = [];
+  let offlineBusy: TranslationPreference | null = null;
+  let currentProfile: Profile | null = null;
+  let refreshOfflineAudio: () => Promise<void> = async () => undefined;
+
+  const profileBackedForms = [scheduleForm, deliveryForm, kindleForm];
+  let profileBackedReady = false;
+  const syncProfileBackedForm = (form: HTMLFormElement): void => {
+    const saving = Boolean(form.querySelector('[data-saving="true"]'));
+    form.toggleAttribute("inert", !profileBackedReady);
+    form.setAttribute("aria-busy", String(!profileBackedReady || saving));
+    for (const control of Array.from(form.querySelectorAll<HTMLElement>("input, select, button"))) {
+      const saveInFlight = control.dataset.saving === "true";
+      const field = control as HTMLInputElement | HTMLSelectElement | HTMLButtonElement;
+      if (!profileBackedReady) {
+        // Keep each control's own availability (notably Kindle prerequisites)
+        // so lifting the profile gate does not flatten its domain state.
+        // A saving button is transiently disabled by this module; the profile
+        // gate must remember its underlying enabled state, not that busy flag.
+        control.dataset.beforeProfileGate ??= String(saveInFlight ? false : field.disabled);
+        field.disabled = true;
+      } else if (control.dataset.beforeProfileGate !== undefined) {
+        field.disabled = control.dataset.beforeProfileGate === "true" || saveInFlight;
+        delete control.dataset.beforeProfileGate;
+      } else if (saveInFlight) {
+        field.disabled = true;
+      }
+    }
+  };
+  const setProfileBackedReady = (ready: boolean): void => {
+    profileBackedReady = ready;
+    for (const form of profileBackedForms) {
+      syncProfileBackedForm(form);
+    }
+  };
+  // The HTML is inert before this module executes; explicit disabled states
+  // keep automation and assistive technology aligned while hydration waits.
+  setProfileBackedReady(false);
+
+  /* What the closed row has to say for itself: which editions are on the
+     device, what they cost, and whether any of them has fallen behind. */
+  const offlineSummaryLine = (): string => {
+    // Read the shelf's order, not IndexedDB's, and only of editions the app
+    // still offers — a store written by an older build outlives its list.
+    const shelved = TRANSLATION_IDS
+      .map((id) => offlineInstalled.find((edition) => edition.id === id))
+      .filter((edition): edition is InstalledEdition => Boolean(edition));
+    if (!shelved.length) return "Nothing downloaded yet";
+    const bytes = shelved.reduce((total, edition) => total + edition.expandedBytes, 0);
+    const stale = shelved.some((edition) => {
+      const available = offlineManifest?.editions.find((candidate) => candidate.id === edition.id);
+      return available ? available.hash !== edition.hash : false;
+    });
+    const which = shelved.length > 3
+      ? `${shelved.length} versions`
+      : shelved.map((edition) => TRANSLATIONS[edition.id].shortName).join(", ");
+    return `${which} · ${formatMegabytes(bytes)}${stale ? " · update available" : ""}`;
+  };
+
+  const renderOfflineEditions = (): void => {
+    const installedApp = standalone();
+    offlineEditions.innerHTML = TRANSLATION_IDS.map((id) => {
+      const translation = TRANSLATIONS[id];
+      const available = offlineManifest?.editions.find((edition) => edition.id === id);
+      const installed = offlineInstalled.find((edition) => edition.id === id);
+      const current = installed && available ? installed.hash === available.hash : Boolean(installed);
+      const busy = offlineBusy === id;
+      const detail = installed
+        ? `${current ? "Downloaded" : "Update available"} · ${formatMegabytes(installed.expandedBytes)}`
+        : available
+          ? `${formatMegabytes(available.compressedBytes)} download`
+          : installedApp ? "Connect to download" : "Home Screen app required";
+      const label = !installedApp ? "Unavailable" : busy ? "Working…" : installed && current ? "Remove" : installed ? "Update" : "Download";
+      return `<div class="row offline-edition-row">
+        <span class="row-name">${escapeHtml(translation.name)}${id === activeTranslation ? "<small>Current reading version</small>" : ""}<small>${escapeHtml(detail)}</small></span>
+        <button class="offline-edition-action" type="button" data-offline-edition="${id}"${!installedApp || busy || (!installed && !available) ? " disabled" : ""}>${label}</button>
+      </div>`;
+    }).join("");
+    offlineSummary.textContent = installedApp ? offlineSummaryLine() : "Available in the Home Screen app";
+    offlineNote.textContent = installedApp
+      ? "Complete editions stay on this device and keep the daily reading available without a connection."
+      : "Add Read the Bible to your Home Screen and open it there to download complete text editions.";
+  };
+
+  const refreshOfflineEditions = async (): Promise<void> => {
+    if (!standalone()) {
+      renderOfflineEditions();
+      return;
+    }
+    const [manifest, installed] = await Promise.all([
+      loadOfflineManifest().catch(() => null),
+      installedEditions(),
+    ]);
+    offlineManifest = manifest;
+    offlineInstalled = installed;
+    renderOfflineEditions();
+  };
+
+  offlineEditions.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-offline-edition]");
+    const id = button?.dataset.offlineEdition as TranslationPreference | undefined;
+    if (!button || !id || offlineBusy) return;
+    const installed = offlineInstalled.find((edition) => edition.id === id);
+    const available = offlineManifest?.editions.find((edition) => edition.id === id);
+    const current = installed && available ? installed.hash === available.hash : Boolean(installed);
+    offlineBusy = id;
+    offlineMessage.textContent = installed && current ? `Removing ${TRANSLATIONS[id].shortName}…` : `Starting ${TRANSLATIONS[id].shortName} download…`;
+    renderOfflineEditions();
+    const work = installed && current
+      ? removeEdition(id)
+      : available
+        ? downloadEdition(available, (received, total) => {
+          offlineMessage.textContent = `Downloading ${TRANSLATIONS[id].shortName} · ${Math.round(received / total * 100)}%`;
+        })
+        : Promise.reject(new Error("Connect to download this version."));
+    void work.then(async () => {
+      offlineMessage.textContent = installed && current
+        ? `${TRANSLATIONS[id].shortName} removed from this device.`
+        : `${TRANSLATIONS[id].shortName} is ready offline.`;
+      offlineInstalled = await installedEditions();
+    }).catch((error) => {
+      offlineMessage.textContent = error instanceof Error ? error.message : "That could not be changed. Try again.";
+    }).finally(() => {
+      offlineBusy = null;
+      renderOfflineEditions();
+    });
+  });
+
+  // A switch is a button, not a checkbox: it reads its own state and says so.
+  const isOn = (row: HTMLElement): boolean => row.getAttribute("aria-checked") === "true";
+  const setOn = (row: HTMLElement, on: boolean): void => { row.setAttribute("aria-checked", String(on)); };
+  const bindSwitch = (row: HTMLElement, onChange?: (on: boolean) => void): void => {
+    row.addEventListener("click", () => {
+      if ((row as HTMLButtonElement).disabled) return;
+      setOn(row, !isOn(row));
+      onChange?.(isOn(row));
+    });
+  };
+
+  deliveryHour.innerHTML = Array.from({ length: 24 }, (_, hour) =>
+    `<option value="${hour}">${hourLabel(hour)}</option>`).join("");
+
+  // ~400 IANA zones, grouped by region so the list is scannable and the
+  // browser's type-ahead lands on a city rather than a continent.
+  timeZone.innerHTML = Object.entries(
+    timeZones().reduce<Record<string, string[]>>((groups, zone) => {
+      (groups[zoneRegion(zone)] ??= []).push(zone);
+      return groups;
+    }, {}),
+  ).map(([region, zones]) =>
+    `<optgroup label="${escapeHtml(region)}">${zones.map((zone) =>
+      `<option value="${escapeHtml(zone)}">${escapeHtml(zoneCity(zone))}</option>`).join("")}</optgroup>`,
+  ).join("");
+
+  // A <select> ignores text-align on iOS, so a picker capped at a width wider
+  // than its current value left-aligns inside its own box and drifts away from
+  // the chevron — which is how "New York" ended up adrift from "6:00 AM" one
+  // row above it. The select stays where it is, invisible and covering the
+  // whole picker so it is still what a tap opens; what is *drawn* is a span we
+  // align ourselves. Called again after any render, because the rotation rows
+  // are built from markup.
+  const syncPicks = (): void => {
+    for (const pick of Array.from(document.querySelectorAll<HTMLElement>(".pick"))) {
+      const select = pick.querySelector("select") as HTMLSelectElement | null;
+      if (!select) continue;
+      let value = pick.querySelector<HTMLElement>(".pick-value");
+      if (!value) {
+        value = document.createElement("span");
+        value.className = "pick-value";
+        value.setAttribute("aria-hidden", "true");
+        pick.appendChild(value);
+      }
+      value.textContent = select.options[select.selectedIndex]?.textContent ?? "";
+    }
+  };
+
+  // A dozen short reads on any change is cheaper than tracking which picker
+  // moved, and it keeps the rotation rows correct however they were rebuilt.
+  addEventListener("change", () => syncPicks());
+
+  bindSwitch(dailyEmailRow);
+  bindSwitch(kindleEnabledRow);
+  bindSwitch(kindleConfirmedRow);
+
+  let hasKindleSender = false;
+  let kindleAddresses: string[] = [];
+
+  const syncKindleTest = (): void => {
+    kindleTest.disabled = !hasKindleSender || kindleAddresses.length === 0;
+  };
+
+  const renderKindleAddresses = (): void => {
+    kindleAddressesList.innerHTML = kindleAddresses.map((email) => `<div class="row kindle-address-row">
+      <span class="row-name">${escapeHtml(email)}<small>Kindle destination</small></span>
+      <button class="kindle-address-action" type="button" data-remove-kindle="${escapeHtml(email)}" aria-label="Remove ${escapeHtml(email)}">Remove</button>
+    </div>`).join("");
+    syncKindleTest();
+  };
+
+  const addKindleAddress = (): boolean => {
+    const email = kindleEmail.value.trim().toLowerCase();
+    if (!email) return true;
+    if (!/^[^\s@]+@kindle\.com$/.test(email) || email.length > 254) {
+      kindleMessage.textContent = "Enter an address ending in @kindle.com.";
+      kindleEmail.focus();
+      return false;
+    }
+    if (kindleAddresses.includes(email)) {
+      kindleMessage.textContent = "That Kindle address is already in the list.";
+      kindleEmail.focus();
+      return false;
+    }
+    if (kindleAddresses.length >= 3) {
+      kindleMessage.textContent = "You can add up to 3 Kindle addresses.";
+      return false;
+    }
+    kindleAddresses.push(email);
+    kindleEmail.value = "";
+    kindleMessage.textContent = "";
+    renderKindleAddresses();
+    return true;
+  };
+
+  function renderProfile(profile: Profile): void {
+    currentProfile = profile;
+    const deliveryPlan = profile.plan?.shortName ?? "Nothing scheduled";
+    emailPlanSummary.textContent = deliveryPlan;
+    kindlePlanSummary.textContent = deliveryPlan;
+    pushPlanSummary.textContent = deliveryPlan;
+    hasKindleSender = Boolean(profile.kindleSender);
+    activeTranslation = profile.translationPreference;
+    renderOfflineEditions();
+    profileCopy.textContent = profile.email ?? "Add an email if you want the reading delivered to your inbox.";
+    profileEmailRow.hidden = Boolean(profile.email);
+    if (profile.email) profileEmail.value = profile.email;
+
+    setOn(dailyEmailRow, profile.emailsEnabled);
+    emailContent.value = profile.emailContentPreference;
+    deliveryHour.value = String(profile.deliveryHour);
+    // A profile saved before zones existed keeps the old default; if the
+    // browser disagrees, the reader's own zone is a better starting guess.
+    timeZone.value = profile.timeZone;
+    if (!timeZone.value) timeZone.value = detectedTimeZone();
+
+    kindleAddresses = [...profile.kindleAddresses];
+    kindleEmail.value = "";
+    renderKindleAddresses();
+    setOn(kindleEnabledRow, profile.kindleEnabled);
+    setOn(kindleConfirmedRow, profile.kindleSenderConfirmed);
+    kindleEnabledRow.disabled = !profile.kindleSender;
+    kindleConfirmedRow.disabled = !profile.kindleSender;
+    syncKindleTest();
+    if (profile.kindleSender) {
+      kindleConfirmedCopy.textContent = `${profile.kindleSender} is approved`;
+      kindleSenderNote.textContent = "Approve this address in Amazon’s Personal Document Settings.";
+    } else {
+      kindleConfirmedCopy.textContent = "Sending address approved";
+      kindleSenderNote.textContent = "Kindle delivery is not available yet; you can still save the address.";
+    }
+
+    syncPicks();
+  }
+
+  async function loadProfile(): Promise<boolean> {
+    setProfileBackedReady(false);
+    profileLoadRetry.disabled = true;
+    try {
+      const response = await fetch("/api/profile", { cache: "no-store" });
+      if (!response.ok) throw new Error("Unable to load the profile");
+      const profile = await response.json() as Profile;
+      configureAnalytics(profile.analytics, { email: profile.email });
+      setProfileBackedReady(true);
+      renderProfile(profile);
+      profileLoadState.hidden = true;
+      return true;
+    } catch {
+      currentProfile = null;
+      profileLoadMessage.textContent = "Delivery settings could not be loaded. Check your connection and try again.";
+      profileLoadState.hidden = false;
+      return false;
+    } finally {
+      profileLoadRetry.disabled = false;
+    }
+  }
+
+  profileLoadRetry.addEventListener("click", () => { void loadProfile(); });
+
+  const saving = async (
+    button: HTMLButtonElement,
+    message: HTMLElement,
+    label: string,
+    run: () => Promise<string>,
+  ): Promise<void> => {
+    const original = button.textContent;
+    const form = button.form;
+    button.dataset.saving = "true";
+    if (form && profileBackedForms.includes(form)) syncProfileBackedForm(form);
+    else button.disabled = true;
+    button.textContent = label;
+    message.textContent = "";
+    try {
+      message.textContent = await run();
+    } catch {
+      message.textContent = "That could not be saved. Check your connection and try again.";
+    } finally {
+      delete button.dataset.saving;
+      if (form && profileBackedForms.includes(form)) {
+        if (profileBackedReady) button.disabled = false;
+        syncProfileBackedForm(form);
+      } else button.disabled = false;
+      button.textContent = original;
+    }
+  };
+
+  deliveryForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!currentProfile) return;
+    const button = deliveryForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    void saving(button, deliveryMessage, "Saving…", async () => {
+      const wantedEnabled = isOn(dailyEmailRow);
+      const wantedContent = emailContent.value;
+      if (!currentProfile?.email) {
+        const identityResponse = await fetch("/api/profile", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: profileEmail.value, timeZone: timeZone.value }),
+        });
+        const identity = await jsonBody(identityResponse);
+        if (!identityResponse.ok) return identity.error || "Enter a valid email address.";
+        track("email_saved", { existing: Boolean((identity as { existing?: boolean }).existing), during: "preferences" });
+        await rotateReadingCacheScope();
+        if (!await loadProfile()) return "Your email was saved, but delivery settings could not be reloaded. Try again.";
+        await refreshOfflineAudio();
+        setOn(dailyEmailRow, wantedEnabled);
+        emailContent.value = wantedContent;
+      }
+      const response = await fetch("/api/profile/email", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          enabled: wantedEnabled,
+          contentPreference: wantedContent,
+        }),
+      });
+      const data = await jsonBody(response);
+      if (!response.ok) return data.error || "Your delivery settings could not be saved.";
+      track("email_delivery_saved", { enabled: wantedEnabled, content: wantedContent });
+      await invalidateReadingSnapshots();
+      return wantedEnabled
+        ? `Saved. Your reading arrives at ${hourLabel(Number(deliveryHour.value))}.`
+        : "Saved. Daily email is off.";
+    });
+  });
+
+  scheduleForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!currentProfile) return;
+    const button = scheduleForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    void saving(button, scheduleMessage, "Saving…", async () => {
+      const response = await fetch("/api/profile/schedule", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ timeZone: timeZone.value, deliveryHour: Number(deliveryHour.value) }),
+      });
+      const data = await jsonBody(response);
+      if (!response.ok) return data.error || "Your schedule could not be saved.";
+      track("schedule_saved", { hour: Number(deliveryHour.value), during: "preferences" });
+      await invalidateReadingSnapshots();
+      return `Saved for ${hourLabel(Number(deliveryHour.value))} in ${zoneCity(timeZone.value)}.`;
+    });
+  });
+
+  kindleAdd.addEventListener("click", () => addKindleAddress());
+  kindleEmail.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    addKindleAddress();
+  });
+  kindleAddressesList.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-remove-kindle]");
+    if (!button) return;
+    kindleAddresses = kindleAddresses.filter((email) => email !== button.dataset.removeKindle);
+    if (kindleAddresses.length === 0) setOn(kindleEnabledRow, false);
+    kindleMessage.textContent = "";
+    renderKindleAddresses();
+  });
+
+  const putKindleSettings = async (): Promise<{ ok: boolean; error?: string }> => {
+    const response = await fetch("/api/profile/kindle", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        kindleAddresses,
+        enabled: isOn(kindleEnabledRow),
+        senderConfirmed: isOn(kindleConfirmedRow),
+      }),
+    });
+    const data = await jsonBody(response);
+    if (response.ok) track("kindle_saved", { enabled: isOn(kindleEnabledRow), addresses: kindleAddresses.length });
+    return { ok: response.ok, error: data.error };
+  };
+
+  kindleForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!currentProfile) return;
+    if (!addKindleAddress()) return;
+    const button = kindleForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    void saving(button, kindleMessage, "Saving…", async () => {
+      const result = await putKindleSettings();
+      return result.ok ? "Kindle destinations saved." : (result.error || "Your Kindle settings could not be saved.");
+    });
+  });
+
+  kindleTest.addEventListener("click", async () => {
+    if (!addKindleAddress()) return;
+    kindleTest.disabled = true;
+    kindleMessage.textContent = "Saving…";
+    try {
+      const saved = await putKindleSettings();
+      if (!saved.ok) {
+        kindleMessage.textContent = saved.error || "Your Kindle settings could not be saved.";
+        return;
+      }
+      kindleMessage.textContent = "Sending…";
+      const response = await fetch("/api/profile/kindle/test", { method: "POST" });
+      const data = await jsonBody<{ error?: string; sent?: number }>(response);
+      const sent = data.sent ?? kindleAddresses.length;
+      kindleMessage.textContent = response.ok
+        ? `Sent to ${sent} Kindle${sent === 1 ? "" : "s"}.`
+        : (data.error || "Today’s reading could not be sent.");
+    } catch {
+      kindleMessage.textContent = "Today’s reading could not be sent. Check your connection and try again.";
+    } finally {
+      syncKindleTest();
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Notifications
+  // ---------------------------------------------------------------------------
+
+  const NOTIFY_RESULTS: Record<string, string> = {
+    enabled: "On. Your reading will find you each morning.",
+    disabled: "Off. This device will not be notified.",
+    denied: "Your browser is blocking notifications for this site.",
+    dismissed: "Nothing changed.",
+    failed: "That could not be saved. Check your connection and try again.",
+    unsupported: "This browser cannot send notifications.",
+  };
+
+  // The switch holds no preference of its own: it reports the browser's
+  // permission and whether a subscription actually exists. When the browser is
+  // refusing, it says so plainly rather than offering a switch that cannot work.
+  async function renderNotifications(): Promise<void> {
+    notifySection.hidden = false;
+    notifyControls.hidden = true;
+    notifyRow.hidden = true;
+    notifyTest.hidden = true;
+    if (!standalone()) {
+      notifyNote.textContent = "Add Read the Bible to your Home Screen, then open it there to turn on notifications.";
+      return;
+    }
+
+    const state = pushState();
+    if (state === "unsupported") {
+      notifyNote.textContent = "Notifications are not supported on this device.";
+      return;
+    }
+    if (state === "needs-install") {
+      notifyNote.textContent = "Open Read the Bible from your Home Screen to turn on notifications.";
+      return;
+    }
+    notifyControls.hidden = false;
+    notifyRow.hidden = false;
+    if (state === "denied") {
+      setOn(notifyRow, false);
+      notifyRow.disabled = true;
+      notifyNote.textContent = "Notifications are blocked for this site in your browser settings. Allow them there, then reload this page.";
+      return;
+    }
+    notifyRow.disabled = false;
+    notifyNote.textContent = "Every device is set separately.";
+    const subscription = state === "granted" ? await currentSubscription() : null;
+    setOn(notifyRow, Boolean(subscription));
+    // The test only means anything on a device that is actually subscribed.
+    notifyTest.hidden = !subscription;
+    // A subscription this browser still holds but the server may have lost:
+    // handing it back is what makes the switch's "on" true again.
+    if (subscription) void registerSubscription(subscription);
+  }
+
+  notifyRow.addEventListener("click", () => {
+    if (notifyRow.disabled) return;
+    const wanted = !isOn(notifyRow);
+    // Driven by the reader's own click, so the permission prompt still counts
+    // as gestured — nothing may be awaited before enablePush() is called.
+    const outcome: Promise<string> = wanted
+      ? enablePush()
+      : disablePush().then((ok) => (ok ? "disabled" : "failed"));
+    // Deciding here is an answer too, so the invitation never asks again.
+    markOffered();
+    setOn(notifyRow, wanted);
+    notifyRow.disabled = true;
+    notifyMessage.textContent = wanted ? "Turning on…" : "Turning off…";
+    void outcome.catch(() => "failed").then(async (result) => {
+      notifyMessage.textContent = NOTIFY_RESULTS[result] ?? NOTIFY_RESULTS.failed;
+      await renderNotifications();
+    });
+  });
+
+  notifyTest.addEventListener("click", async () => {
+    notifyTest.disabled = true;
+    notifyMessage.textContent = "Sending…";
+    try {
+      const subscription = await currentSubscription();
+      if (!subscription) {
+        notifyMessage.textContent = "This device is not subscribed. Turn notifications off and on again.";
+        return;
+      }
+      const response = await fetch("/api/push/test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ endpoint: subscription.endpoint }),
+      });
+      const data = await jsonBody(response);
+      notifyMessage.textContent = response.ok
+        ? "Sent. It should appear on this device in a moment."
+        : (data.error || "The test could not be sent.");
+    } catch {
+      notifyMessage.textContent = "The test could not be sent. Check your connection and try again.";
+    } finally {
+      notifyTest.disabled = false;
+    }
+  });
+
+  // Not awaited: navigator.serviceWorker.ready waits for the registration that
+  // happens on load, and the profile should not queue behind it.
+  void renderNotifications();
+  void refreshOfflineEditions();
+  const audioElements = {
+    root: byId<HTMLElement>("preferences-offline-audio"),
+    summary: byId<HTMLElement>("preferences-offline-audio-summary"),
+    detail: byId<HTMLElement>("preferences-offline-audio-detail"),
+    progress: byId<HTMLProgressElement>("preferences-offline-audio-progress"),
+    primary: byId<HTMLButtonElement>("preferences-offline-audio-primary"),
+    secondary: byId<HTMLButtonElement>("preferences-offline-audio-secondary"),
+  };
+  if (standalone()) {
+    const audioDownloads = createOfflineAudioDownloads(audioElements);
+    refreshOfflineAudio = async () => {
+      try {
+        const response = await fetch("/api/readings", { cache: "no-store" });
+        if (!response.ok) throw new Error("readings unavailable");
+        const data = await response.json() as ReadingsPayload;
+        await audioDownloads.sync(data.date, data.dateLabel, data.translation, data.readings);
+      } catch {
+        audioElements.summary.textContent = "Today’s audio could not be checked";
+        audioElements.detail.textContent = "Reconnect and reload Preferences to manage today’s audio.";
+      }
+    };
+    void refreshOfflineAudio();
+  } else {
+    audioElements.summary.textContent = "Available in the Home Screen app";
+    audioElements.detail.textContent = "Add Read the Bible to your Home Screen and open it there to download today’s audio.";
+    audioElements.primary.textContent = "Unavailable";
+  }
+  await loadProfile();
+</script>

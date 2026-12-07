@@ -1,0 +1,15 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["65TGF62L37.readthebible.zackbart"],
+        "components": [
+          {
+            "/": "/r/*",
+            "comment": "Restore a Read the Bible reader profile in the native app."
+          }
+        ]
+      }
+    ]
+  }
+}

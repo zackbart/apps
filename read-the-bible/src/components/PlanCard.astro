@@ -1,0 +1,10 @@
+---
+import type { ReadingPlan } from "../plan";
+interface Props { plan: ReadingPlan }
+const { plan } = Astro.props;
+---
+<button class="plan-card" type="button" data-plan-card={plan.id}>
+  <span class="plan-card-top"><strong>{plan.name}</strong><span class="plan-badge" data-plan-badge role="status" hidden></span></span>
+  <span class="plan-card-copy">{plan.blurb}</span>
+  <span class="plan-card-facts"><span>{plan.dailyLoad}</span><span>{plan.duration}</span></span>
+</button>

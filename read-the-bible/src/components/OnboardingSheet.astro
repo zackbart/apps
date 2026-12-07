@@ -1,0 +1,151 @@
+---
+// The first visit, end to end: what this is, which plan, then four short
+// questions. Driven by src/client/onboarding.ts, which is started by the
+// reading page once today's chapters are behind it.
+//
+// The whole walkthrough is one sheet. It used to hand the plan choice off to
+// the shared catalog sheet, which meant the reader watched a sheet go down and
+// another come up in the middle of a single conversation; the plan is a step
+// here like any other now, and the catalog sheet goes back to being the thing
+// onboarding and About open.
+//
+// The steps are written out here rather than built in script so the copy is
+// readable as copy, and so the option lists come from the same build-time
+// vocabulary Preferences, the plan catalog, and the Type sheet use.
+//
+// Only the question is in the well; every step's title is the sheet's own
+// title bar and every step's buttons are the sheet's own foot, neither of
+// which moves. A reader tapping through six steps is reading the same place
+// and tapping the same two places each time, and the thing that animates is
+// the answer between them.
+import Sheet from "./Sheet.astro";
+import { FONT_OPTIONS, TRANSLATION_OPTIONS } from "../options";
+import { PLAN_CATALOG } from "../plan";
+---
+<Sheet id="onboarding" label="Getting started" title="A few chapters, every morning." steps>
+  <div class="sheet-steps" data-steps>
+    {/* Each step names its own title; onboarding.ts writes it into the bar on
+        the way in. */}
+    {/* What the app is, before it asks for anything. Three lines, because a
+        reader who has just landed will read three and not ten. */}
+    <section class="sheet-step" data-step="intro" data-title="A few chapters, every morning." data-active>
+      <p>Pick a plan. From then on it tells you what to read — open it tomorrow and today’s chapters are waiting.</p>
+      <ul class="intro-points">
+        <li>
+          <strong>It keeps your place</strong>
+          <span>The plan moves forward a day at a time, the same on every device.</span>
+        </li>
+        <li>
+          <strong>Read it or listen</strong>
+          <span>Nine translations, five typefaces, and audio for several of them.</span>
+        </li>
+        <li>
+          <strong>It comes to you</strong>
+          <span>Home Screen, email, or Kindle — and it still works with no signal.</span>
+        </li>
+      </ul>
+    </section>
+
+    {/* Plans are chosen in place: tap one, it is selected, and the foot commits
+        it. Tapping a plan used to open a page
+        about the plan, which put a reader who only wanted to start reading two
+        taps and a Back away from where they were going. What each plan is, is
+        on the tile. */}
+    <section class="sheet-step" data-step="plan" data-title="Choose how you’ll read" inert>
+      <p>Today becomes day one. You can change plans whenever you like, and the one you leave waits where you left it.</p>
+      <div class="plan-picker" role="radiogroup" aria-label="Reading plan" data-plan-picker>
+        {PLAN_CATALOG.map((plan) => (
+          <label class="plan-pick">
+            <input type="radio" name="onboard-plan" value={plan.id} />
+            <span class="plan-pick-face">
+              <span class="plan-pick-top">
+                <strong>{plan.name}</strong>
+                <span class="plan-pick-mark" aria-hidden="true"></span>
+              </span>
+              <span class="plan-pick-copy">{plan.blurb}</span>
+              <span class="plan-pick-facts"><span>{plan.duration}</span><span>{plan.shape}</span></span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p class="profile-message" aria-live="polite" data-plan-message></p>
+    </section>
+
+    {/* Both questions are tiles in a hairline card rather than rows running to
+        the sheet's edge: it gives the options a margin to sit inside, and it
+        keeps the whole step short enough that nothing here has to scroll. */}
+    <section class="sheet-step" data-step="scripture" data-title="Make it yours" inert>
+      <p>The reading behind this changes as you tap.</p>
+
+      <div class="step-block">
+        <div class="sheet-block-label">Translation</div>
+        <div class="option-card">
+          <div class="tiles" role="radiogroup" aria-label="Bible translation" data-translation>
+            {TRANSLATION_OPTIONS.map((option) => (
+              <label class="chip">
+                <input type="radio" name="onboard-translation" value={option.value} data-note={`${option.name} — ${option.note}.`} />
+                <span class="chip-face">{option.short}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        <p class="chip-note" data-translation-note></p>
+      </div>
+
+      <div class="step-block">
+        <div class="sheet-block-label">Typeface</div>
+        {/* Each tile is set in the face it names, so the tile is the specimen
+            and needs no caption under it. */}
+        <div class="option-card">
+          <div class="tiles tiles--faces" role="radiogroup" aria-label="Reading typeface" data-font>
+            {FONT_OPTIONS.map((option) => (
+              <label class="chip chip-font" data-value={option.value}>
+                <input type="radio" name="onboard-font" value={option.value} data-note={option.note} />
+                <span class="chip-face">{option.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet-step" data-step="email" data-title="Save your choices" inert>
+      <p>Add your email to save your plan, your place, and your reading choices.</p>
+      <p>You can open your reading on any device with everything just as you left it. No password needed.</p>
+      <form class="email-form" data-email-form novalidate>
+        <input type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" data-email-input required />
+      </form>
+      <p class="profile-message" aria-live="polite" data-email-message></p>
+    </section>
+
+    <section class="sheet-step" data-step="delivery" data-title="Choose a time" inert>
+      <p>You can receive each day’s reading by email, on your Kindle, or as a push notification. Choose a time now — nothing turns on yet.</p>
+      <div class="schedule">
+        <div class="schedule-field">
+          <label class="field-label" for="onboard-hour">Time</label>
+          <span class="select-wrap"><select id="onboard-hour" data-hour></select></span>
+        </div>
+        <div class="schedule-field">
+          <label class="field-label" for="onboard-zone">Time zone</label>
+          <span class="select-wrap"><select id="onboard-zone" data-zone></select></span>
+        </div>
+      </div>
+      <p class="step-note" data-schedule-note></p>
+      <p class="step-note"><strong>Your plan rides along.</strong> Change it later and your delivery changes with it. Nothing is sent until you choose a method in <a href="/preferences">Preferences</a>.</p>
+      <p class="profile-message" aria-live="polite" data-delivery-message></p>
+    </section>
+
+    <section class="sheet-step" data-step="install" data-title="Keep it one tap away" inert>
+      <p>Add Read the Bible to your Home Screen. It opens like an app, with today’s reading right there when you’re ready.</p>
+      <p class="step-note"><strong>For push notifications:</strong> add it to your Home Screen, then turn them on in Preferences.</p>
+      <div data-install-copy></div>
+    </section>
+  </div>
+
+  {/* The one place any of this is answered from. Its two buttons keep their
+      places across all six steps; only their labels change. */}
+  <div class="sheet-foot" slot="foot">
+    <button class="action" type="button" data-primary>Get started</button>
+    <button class="text-button" type="button" data-secondary>Skip — just read</button>
+  </div>
+</Sheet>

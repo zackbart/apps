@@ -1,0 +1,110 @@
+---
+// Aa — everything that answers "is this screen comfortable right now."
+//
+// Surface, typeface, size, spacing, weight. All of it is about this device in
+// this light, which is why it lives a tap from the reading rather than on the
+// Preferences page: what you read and when it arrives is a different question,
+// and a different storage.
+//
+// The controls stay compact; on a short phone the sheet may scroll rather than
+// shrinking its tap targets. There is no canned sample line — the scrim is
+// lifted so the reading behind the sheet is the sample, changing live under
+// every tap.
+//
+// Logic lives in src/client/prefs.ts.
+import Sheet from "./Sheet.astro";
+import { FONT_OPTIONS, SURFACE_OPTIONS, TRANSLATION_OPTIONS } from "../options";
+
+const SPACING = [
+  { value: 24, name: "Snug" },
+  { value: 28, name: "Normal" },
+  { value: 32, name: "Loose" },
+];
+---
+<Sheet id="type-sheet" label="Reading appearance" title="Reading appearance" metaId="type-sheet-meta">
+  <div class="sheet-block">
+    <div class="sheet-block-label">Bible version</div>
+    <div class="group">
+      <label class="row" for="prefs-translation">
+        <span class="row-name">Version<small id="prefs-translation-note">Used for reading and delivery</small></span>
+        <span class="pick"><select id="prefs-translation">
+          {TRANSLATION_OPTIONS.map((option) => (
+            <option value={option.value}>{option.short} — {option.name}</option>
+          ))}
+        </select></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="sheet-block">
+    <div class="sheet-block-label">Surface</div>
+    <div class="seg" id="surface-options" role="radiogroup" aria-label="Surface">
+      {SURFACE_OPTIONS.map((option) => (
+        <label>
+          <input type="radio" name="prefs-surface" value={option.value} />
+          <span class="seg-face">{option.name}</span>
+        </label>
+      ))}
+    </div>
+  </div>
+
+  <div class="sheet-block">
+    <div class="sheet-block-label">Typeface</div>
+    <div class="option-card">
+      <div class="tiles tiles--faces" id="prefs-font-options" role="radiogroup" aria-label="Reading typeface">
+        {FONT_OPTIONS.map((option) => (
+          <label class="chip chip-font" data-value={option.value}>
+            <input type="radio" name="sheet-font" value={option.value} />
+            <span class="chip-face">{option.name}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet-block" id="text-controls">
+    <div class="sheet-duo">
+      <div>
+        <div class="sheet-block-label">Text size</div>
+        <div class="stepper" data-pref="size">
+          <button class="stepper-button" type="button" data-step="-1" aria-label="Smaller text">−</button>
+          <output class="stepper-value" data-value="size" aria-live="polite">19px</output>
+          <button class="stepper-button" type="button" data-step="1" aria-label="Larger text">+</button>
+        </div>
+      </div>
+      <div>
+        <div class="sheet-block-label">Weight</div>
+        <div class="stepper" data-pref="weight">
+          <button class="stepper-button" type="button" data-step="-1" aria-label="Lighter text">−</button>
+          <output class="stepper-value" data-value="weight" aria-live="polite">400</output>
+          <button class="stepper-button" type="button" data-step="1" aria-label="Heavier text">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet-block">
+      <div class="sheet-block-label">Line spacing</div>
+      <div class="seg" id="leading-options" role="radiogroup" aria-label="Line spacing">
+        {SPACING.map((option) => (
+          <label>
+            <input type="radio" name="prefs-leading" value={option.value} />
+            <span class="seg-face">{option.name}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  {/* One way out and nothing else. "Reset text" was a second line under the
+      button for an errand nobody runs — every control here is one tap from
+      whatever it was, so there is nothing to undo that undoing it does not
+      already do — and the line it took was the line that made this sheet
+      scroll. */}
+  <div class="sheet-foot" slot="foot">
+    <button class="action" id="prefs-done" type="button">Done</button>
+  </div>
+</Sheet>
+
+<script>
+  import "../client/prefs";
+</script>

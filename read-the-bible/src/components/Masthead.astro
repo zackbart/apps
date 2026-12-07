@@ -1,0 +1,28 @@
+---
+// The header: where you are in the app. Three pages, one wordmark, and a
+// hairline that only appears once the page has moved.
+//
+// It is fixed, and it leaves on the way down and returns on the way up — in
+// step with the dock on the reading page (src/client/chrome.ts), so the
+// reading is never fenced top and bottom at once.
+interface Props {
+  current: "today" | "about" | "preferences";
+}
+
+const { current } = Astro.props;
+const page = (key: Props["current"]) => (current === key ? "page" : undefined);
+---
+<header class="topbar" id="topbar">
+  <div class="col">
+    <a class="wordmark" href="/">Read the Bible</a>
+    <nav class="tabs" aria-label="Primary">
+      <a href="/" aria-current={page("today")}>Today</a>
+      <a href="/about" aria-current={page("about")}>About</a>
+      <a href="/preferences" aria-current={page("preferences")}>Preferences</a>
+    </nav>
+  </div>
+</header>
+
+<script>
+  import "../client/chrome";
+</script>

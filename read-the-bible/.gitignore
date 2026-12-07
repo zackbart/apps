@@ -1,0 +1,17 @@
+node_modules/
+.wrangler/
+dist/
+.astro/
+.dev.vars
+playwright-report/
+test-results/
+.asc/
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
+seed/csb.sql
+seed/esv.sql
+seed/nasb.sql
+seed/niv.sql
+seed/nlt.sql
