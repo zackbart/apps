@@ -1,0 +1,1652 @@
+/* ===========================================================================
+   Read the Bible — reading first, machinery on call.
+
+   Two tiers of chrome, answering different questions:
+     · the header says where you are in the app  — Today / About / Preferences
+     · the dock says where you are in the reading — ← Job 38 5/10 → and Aa
+   They hide together on the way down and return together on the way up, so the
+   reading is never fenced top and bottom at once. The dock only exists on the
+   reading page; the other two have nothing to page through.
+
+   Ink on a surface, still. What changed is that the page is now made of
+   components — grouped rows, sheets, segmented controls, a floating dock —
+   instead of one long ruled document. The only rounding is on things that
+   float (sheets, the dock) or group (settings cards, controls).
+   =========================================================================== */
+
+:root {
+  color-scheme:light dark;
+  --ink:light-dark(#000,#ececec);
+  --paper:light-dark(#fff,#111);
+  --muted:light-dark(#575757,#9c9c9c);
+  --faint:light-dark(#8b8b8b,#757575);
+  --field:light-dark(#c9c9c9,#3a3a3a);
+  --rule:light-dark(#e3e3e3,#2a2a2a);
+  /* One step quieter than --rule: hover fills and the dividers inside a sheet,
+     where a full hairline would read as a box. */
+  --hair:light-dark(#f0f0f0,#1d1d1d);
+  --scrim:light-dark(rgb(0 0 0 / .36),rgb(0 0 0 / .62));
+  --lift:light-dark(0 6px 26px rgb(0 0 0 / .12),0 6px 26px rgb(0 0 0 / .5));
+
+  --font-ui:"Lexend Variable",system-ui,sans-serif;
+  --font-reading:"Crimson Pro Variable",Georgia,serif;
+  /* The reading column: a per-family base size, plus the reader's own offset,
+     leading, and weight. Set before first paint in BaseLayout. */
+  --reading-base:19px;
+  --reading-offset:0px;
+  --reading-leading:31px;
+  --reading-weight:400;
+  --reading-size:calc(var(--reading-base) + var(--reading-offset));
+
+  --head:54px;
+  --col:36em;
+  /* Sheets. The radius and the curve are the two things that decide whether a
+     bottom sheet reads as the one every phone already speaks — a tight top
+     corner, and a rise with no bounce in it. Everything that layers uses both. */
+  --radius-sheet:12px;
+  --sheet-ease:cubic-bezier(.32,.72,0,1);
+  /* How tall a sheet is allowed to get. One value for the whole family: the
+     sheets that hug their contents stop here, and the stepped one — which
+     needs a fixed height to lay its steps in — is exactly this. On a phone
+     every sheet is 88dvh and they all rise the same distance. */
+  --sheet-height:min(88dvh,46em);
+  /* How much of the bottom of the layout viewport is hidden under a browser's
+     own toolbar, beyond what env(safe-area-inset-bottom) already answers for —
+     every rule that adds this adds the env() too, and the toolbar covers the
+     safe area on its way in. Measured and kept up to date by client/chrome.ts;
+     0 wherever a fixed element already lands where it should. */
+  --viewport-bottom:0px;
+}
+html[data-theme="paper"] { color-scheme:light; }
+html[data-theme="night"] { color-scheme:dark; }
+/* Sepia is a third surface, not a variant of the other two, so light-dark()
+   cannot express it: the tokens are set outright against a light scheme. */
+html[data-theme="sepia"] {
+  color-scheme:light;
+  --ink:#241a10; --paper:#f6ecd9; --muted:#5c4630; --faint:#8a7050;
+  --field:#c8ae86; --rule:#e0cfae; --hair:#eee2c8;
+  --scrim:rgb(36 26 16 / .38);
+}
+
+/* The reading face is the reader's; the interface stays Lexend. Each family
+   sets its own base size so the five land on one optical size. */
+html[data-font="lexend"] { --font-reading:"Lexend Variable",system-ui,sans-serif; --reading-base:17px; }
+html[data-font="crimson-pro"] { --font-reading:"Crimson Pro Variable",Georgia,serif; --reading-base:19px; }
+html[data-font="lora"] { --font-reading:"Lora Variable",Georgia,serif; --reading-base:17px; }
+html[data-font="eb-garamond"] { --font-reading:"EB Garamond Variable",Garamond,Georgia,serif; --reading-base:19px; }
+html[data-font="cardo"] { --font-reading:"Cardo",Georgia,serif; --reading-base:19px; }
+
+* { box-sizing:border-box; }
+html {
+  font-size:16px;
+  /* Keep the browser canvas on the chosen surface during overscroll and while
+     the body is still being laid out; this complements the pre-paint chrome
+     color instead of letting a dark or sepia page flash through white. */
+  background:var(--paper);
+  /* The page moves in one direction: down the reading and back up. No pinch,
+     no double-tap-to-zoom, and no sideways drift — nothing here is ever wider
+     than the column, so a horizontal pan could only ever be the page sliding
+     off true. The gesture handler in BaseLayout covers the one case this
+     can't (pinch in iOS Safari), and the text-size-adjust pair stops Safari
+     inflating the reading column on its own when a phone turns landscape. */
+  touch-action:pan-y;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
+/* Installed on a home screen, the native scroll indicator just doubles the
+   reading-progress bar — hide it. Safari 18.2+ honors this on iOS; older
+   versions ignore it and keep the indicator. */
+@media (display-mode: standalone) {
+  html { scrollbar-width:none; }
+}
+body {
+  margin:0; min-height:100dvh;
+  padding-top:calc(var(--head) + env(safe-area-inset-top));
+  background:var(--paper); color:var(--ink);
+  font-family:var(--font-ui); font-size:15px; line-height:24px;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea { font:inherit; color:inherit; }
+a { color:inherit; text-decoration-thickness:1.5px; text-underline-offset:.2em; }
+a:hover { text-decoration-color:transparent; }
+:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
+[hidden] { display:none !important; }
+::selection { color:var(--paper); background:var(--ink); }
+
+.col { width:100%; max-width:var(--col); margin:0 auto; padding:0 22px; }
+/* Enough room under the last line for whatever floats over it — the install
+   bar anywhere, the dock on the page that has one — and no more. The dock is
+   52px standing 18px off the bottom, so its footprint is 70px and 92px leaves
+   the same 22px of air under the last line that the colophon has above it; a
+   page without a dock only owes the bar. Long-hand, because the narrow
+   override below sets .col's padding as a shorthand and would reset this to
+   nothing. */
+.page { padding-bottom:calc(40px + var(--install-bar,0px) + var(--viewport-bottom)); }
+body:has(.dock) .page { padding-bottom:calc(92px + var(--install-bar,0px) + var(--viewport-bottom)); }
+
+/* ---------------------------------------------------------------------------
+   Header
+   Fixed, hairline once the page has moved, gone on the way down and back on
+   the way up — in step with the dock (src/client/chrome.ts).
+   --------------------------------------------------------------------------- */
+
+.topbar {
+  position:fixed; inset:0 0 auto 0; z-index:35;
+  padding-top:env(safe-area-inset-top);
+  background:var(--paper); border-bottom:1px solid transparent;
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),border-color .2s linear;
+}
+.topbar[data-scrolled] { border-bottom-color:var(--rule); }
+.topbar[data-hidden] { transform:translateY(calc(-100% - 4px)); }
+.topbar .col { display:flex; align-items:center; gap:14px; height:var(--head); max-width:44em; }
+/* A tap on a nav link is answered by the page changing, so the platform's grey
+   box on press is noise — it flashes a rectangle around the word and then the
+   word is gone. Ink does the acknowledging instead. Keyboard focus keeps the
+   ring from :focus-visible. */
+.wordmark,.tabs a { -webkit-tap-highlight-color:transparent; }
+.wordmark { font-size:15px; font-weight:600; letter-spacing:-.015em; text-decoration:none; white-space:nowrap; }
+.wordmark:active { color:var(--muted); }
+.tabs { display:flex; align-items:center; gap:4px; margin-left:auto; }
+.tabs a {
+  position:relative; display:flex; align-items:center; height:44px; padding:0 9px;
+  color:var(--faint); font-size:14px; text-decoration:none; white-space:nowrap;
+  transition:color .15s linear;
+}
+/* The press answers instantly and the ink returns on the way out — a fade
+   into the pressed state would be half-finished by the time the tap ends. */
+.tabs a:hover { color:var(--muted); }
+.tabs a:active,.tabs a[aria-current="page"]:active { color:var(--muted); transition-duration:0s; }
+.tabs a[aria-current="page"] { color:var(--ink); }
+.tabs a[aria-current="page"]::after {
+  content:""; position:absolute; left:9px; right:9px; bottom:11px; height:1.5px; background:var(--ink);
+}
+
+/* The reading's own progress, above the header so it survives the collapse. */
+.scrollbar {
+  position:fixed; inset:0 auto auto 0; z-index:40; height:2px; width:0;
+  background:var(--ink); transition:width .1s linear;
+}
+
+/* ---------------------------------------------------------------------------
+   Page furniture
+   --------------------------------------------------------------------------- */
+
+.page-head {
+  display:flex; align-items:center; gap:10px; padding-top:20px;
+  color:var(--faint); font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+  font-feature-settings:"case" 1;
+}
+.page-head .spacer { margin-left:auto; }
+.page-back { color:var(--ink); text-decoration:none; }
+.page-back::before { content:"‹"; margin-right:5px; }
+.page-date {
+  display:inline-flex; align-items:center; gap:7px; min-height:32px; margin:-8px -6px -8px 0;
+  padding:0 6px; border:0; border-radius:8px; background:none; cursor:pointer;
+  letter-spacing:inherit; text-transform:inherit; touch-action:pan-y;
+}
+.page-date::after {
+  content:""; width:5px; height:5px; margin-top:-3px;
+  border-right:1px solid currentColor; border-bottom:1px solid currentColor;
+  transform:rotate(45deg);
+}
+.page-date:hover { color:var(--ink); background:var(--hair); }
+.page-date:disabled { cursor:wait; }
+.page-date:not(button) { min-height:0; margin:0; padding:0; }
+.page-date:not(button)::after { display:none; }
+.ledger {
+  position:relative; display:flex; align-items:baseline; gap:12px;
+  width:100%; margin:14px 0 0; padding:0 2px 9px;
+  border:0; border-bottom:1px solid var(--rule); background:none;
+  color:inherit; text-align:left; cursor:pointer;
+}
+.ledger-fill { position:absolute; left:0; bottom:-1px; width:100%; height:1px; overflow:visible; }
+.ledger-fill line { stroke:var(--ink); stroke-width:1px; vector-effect:non-scaling-stroke; }
+.ledger:hover { color:var(--ink); }
+.ledger:hover .ledger-place { color:var(--muted); }
+.ledger:disabled { cursor:wait; }
+.ledger--static { cursor:default; }
+.ledger--static:hover .ledger-place { color:var(--faint); }
+.ledger-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.ledger-place {
+  flex:none; margin-left:auto; color:var(--faint); font-size:12px;
+  font-variant-numeric:tabular-nums; letter-spacing:.02em;
+}
+.ledger-caret {
+  flex:none; align-self:center; width:6px; height:6px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:rotate(-45deg);
+}
+.page-title { margin:22px 0 8px; font-size:26px; font-weight:600; line-height:1.2; letter-spacing:-.025em; }
+.lede { margin:0 0 30px; color:var(--muted); font-size:15px; }
+.status { padding:60px 0; color:var(--muted); }
+
+/* Listen ⇄ Read. One chip, in both directions: the reading page wears it
+   beside the reference, the player beside "Listening". Quiet on purpose —
+   it changes how the day is taken in, it does not start the day. */
+.mode-switch {
+  display:inline-flex; flex:none; align-items:center; gap:6px; min-height:34px;
+  padding:0 13px 0 11px; border:1px solid var(--rule); border-radius:17px;
+  background:var(--paper); color:var(--ink); font-size:12px; cursor:pointer;
+  touch-action:pan-y; transition:background .15s ease,border-color .15s ease,transform .12s ease;
+}
+.mode-switch svg { flex:none; }
+.mode-switch:hover { background:var(--hair); border-color:var(--field); }
+.mode-switch:active { transform:scale(.97); }
+.mode-switch:disabled { color:var(--faint); cursor:wait; }
+.mode-switches { display:flex; flex:none; align-items:center; gap:7px; }
+
+/* ---------------------------------------------------------------------------
+   The reading
+   --------------------------------------------------------------------------- */
+
+.chapter-head { display:flex; align-items:center; gap:14px; margin:26px 0 6px; }
+.chapter-title { flex:1; min-width:0; margin:0; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+.chapter-sub { margin:0 0 22px; color:var(--faint); font-size:13px; }
+.chapter-text {
+  margin:0; font-family:var(--font-reading); font-size:var(--reading-size);
+  line-height:var(--reading-leading); font-weight:var(--reading-weight);
+}
+
+/* Completion pacing uses the same paper ledger as the reading plan. The
+   check is a discrete action and the reference remains a doorway into the
+   chapter, so neither interaction has to borrow the other's tap target. */
+.checklist-view { padding-top:30px; padding-bottom:128px; }
+.checklist-head { display:flex; align-items:center; gap:18px; }
+.checklist-head > div { min-width:0; flex:1; }
+.checklist-kicker {
+  margin:0 0 5px; color:var(--muted); font-size:11px; line-height:16px;
+  text-transform:uppercase; letter-spacing:.13em;
+}
+.checklist-head h1 { margin:0; font-family:var(--font-reading); font-size:35px; font-weight:500; letter-spacing:-.025em; }
+.checklist-progress { margin:10px 0 25px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.checklist-list { border-block:1px solid var(--rule); }
+.checklist-row {
+  position:relative; display:grid; grid-template-columns:52px minmax(0,1fr);
+  min-height:66px;
+}
+.checklist-row + .checklist-row { border-top:1px solid var(--hair); }
+.checklist-check,
+.checklist-reference { border:0; background:none; color:inherit; cursor:pointer; }
+.checklist-check {
+  display:grid; place-items:center; align-self:stretch; padding:0;
+  border-right:1px solid var(--hair);
+}
+.checklist-check span {
+  display:grid; place-items:center; width:24px; height:24px;
+  border:1px solid var(--muted); border-radius:50%; color:var(--paper); font-size:13px;
+  transition:background .16s ease,border-color .16s ease,transform .12s ease;
+}
+.checklist-check:hover span { border-color:var(--ink); }
+.checklist-check:active span { transform:scale(.9); }
+.checklist-row[data-checked="true"] .checklist-check span { border-color:var(--ink); background:var(--ink); }
+.checklist-reference {
+  display:flex; flex-direction:column; justify-content:center; align-items:flex-start;
+  min-width:0; padding:9px 12px 9px 16px; text-align:left;
+}
+.checklist-reference strong { font-size:16px; font-weight:500; line-height:21px; }
+.checklist-reference span { color:var(--muted); font-size:12px; line-height:17px; }
+.checklist-reference:hover strong { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; }
+.checklist-row[data-checked="true"] .checklist-reference strong { color:var(--muted); text-decoration:line-through; text-decoration-thickness:1px; }
+.checklist-row[data-checked="true"] .checklist-reference span { color:var(--muted); }
+.checklist-message { margin-top:16px; }
+.checklist-next { width:100%; margin-top:8px; }
+.checklist-leave { display:block; margin:7px auto 0; }
+/* Verse numbers are apparatus, not text, so they keep the interface face and
+   weight however the reader has set the Scripture. */
+.verse-number {
+  vertical-align:.35em;
+  font-family:var(--font-ui); font-size:.62em; line-height:0; font-weight:400; color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+
+/* What is left when the chapter runs out. Turning the page belongs to the
+   dock, which is always there, so nothing down here repeats it. */
+/* 28 above and 22 below is even to the eye, not on paper: the reading's own
+   leading hangs another 9px or so under its last baseline before this margin
+   starts, and the credits below the rule carry almost none. */
+.reading-end { margin-top:28px; padding-top:22px; border-top:1px solid var(--rule); }
+.reading-end p { margin:0 0 12px; color:var(--muted); font-size:14px; }
+/* The colophon's separation belongs to the offer above it, not to the rule.
+   A reader who has already saved their place never sees that form, and the
+   margin it earned would otherwise stack onto the rule's own 22px and leave
+   the credits floating in the middle of nowhere. */
+.colophon { margin:0; color:var(--faint); font-size:12px; line-height:19px; }
+.welcome:not([hidden]) + .colophon { margin-top:32px; }
+.colophon p { margin:0 0 8px; }
+.colophon p:last-child { margin-bottom:0; }
+.finish-callout { margin:0 0 26px; }
+.finish-callout p:first-child { color:var(--ink); font-size:15px; line-height:23px; }
+.finale { max-width:520px; margin:52px auto 0; text-align:center; }
+.finale-mark { display:grid; place-items:center; width:84px; height:84px; margin:0 auto 24px; border:1px solid var(--rule); border-radius:50%; font-family:var(--font-reading); font-size:28px; }
+.finale h1,.no-plan h1 { margin:0 0 10px; font-family:var(--font-reading); font-size:38px; font-weight:500; letter-spacing:-.025em; }
+.finale > p,.no-plan > p { color:var(--muted); font-size:14px; line-height:22px; }
+.finale-stats { display:grid; grid-template-columns:repeat(3,1fr); margin:30px 0; padding:18px 0; border-block:1px solid var(--rule); }
+.finale-stats div + div { border-left:1px solid var(--rule); }
+.finale-stats dt { font-family:var(--font-reading); font-size:25px; }
+.finale-stats dd { margin:4px 0 0; color:var(--faint); font-size:11px; text-transform:uppercase; letter-spacing:.12em; }
+.finale > .action { width:100%; margin:10px 0 6px; }
+.no-plan { padding-top:42px; }
+.no-plan .group-label { margin-top:38px; }
+
+/* ---------------------------------------------------------------------------
+   Controls
+   --------------------------------------------------------------------------- */
+
+.action {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-height:44px; padding:0 18px; border:1px solid var(--ink); border-radius:22px;
+  background:var(--ink); color:var(--paper); font-size:14px; cursor:pointer;
+}
+.action:active { transform:scale(.985); }
+.action:disabled { cursor:wait; opacity:.6; }
+.action--hollow { background:none; color:var(--ink); }
+.text-button {
+  min-height:44px; padding:0 4px; border:0; background:none;
+  color:var(--muted); font-size:14px; cursor:pointer;
+}
+.text-button:hover:not(:disabled) { color:var(--ink); }
+.text-button:disabled { color:var(--faint); cursor:not-allowed; }
+
+.email-form { display:flex; gap:8px; flex-wrap:wrap; }
+/* 16px, not the 15px the rest of the UI runs at: below 16, iOS zooms the page
+   in on a text field the moment it takes focus, and leaves it there. Same
+   reason for the field in a settings row. */
+.email-form input {
+  flex:1 1 220px; min-width:0; height:44px; padding:0 16px;
+  border:1px solid var(--field); border-radius:22px; background:var(--paper); font-size:16px;
+}
+.email-form input:focus { border-color:var(--ink); outline:none; }
+.email-form input::placeholder { color:var(--faint); }
+.profile-message { min-height:20px; margin:10px 0 0; color:var(--muted); font-size:13px; }
+.setting-note { color:var(--faint); font-size:12px; line-height:18px; }
+
+.field-label { display:block; margin-bottom:8px; color:var(--faint); font-size:12px; }
+.select-wrap { position:relative; display:block; }
+.select-wrap select {
+  width:100%; height:44px; padding:0 36px 0 14px; appearance:none;
+  border:1px solid var(--field); border-radius:14px; background:var(--paper); font-size:15px;
+}
+.select-wrap select:focus { border-color:var(--ink); outline:none; }
+.select-wrap::after {
+  content:""; position:absolute; top:18px; right:16px; width:7px; height:7px;
+  border-right:1.5px solid var(--muted); border-bottom:1.5px solid var(--muted);
+  transform:rotate(45deg); pointer-events:none;
+}
+.schedule { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.schedule-field { min-width:0; }
+
+/* Segmented control — one decision, all options visible. */
+.seg {
+  display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px;
+  padding:4px; border:1px solid var(--rule); border-radius:13px;
+}
+.seg label { position:relative; display:block; cursor:pointer; }
+.seg input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; }
+.seg .seg-face {
+  display:flex; align-items:center; justify-content:center; height:38px; border-radius:10px;
+  color:var(--muted); font-size:14px; text-align:center;
+}
+.seg input:checked + .seg-face { background:var(--ink); color:var(--paper); }
+.seg input:focus-visible + .seg-face { outline:2px solid var(--ink); outline-offset:2px; }
+
+.stepper {
+  display:flex; align-items:center; gap:4px; padding:4px;
+  border:1px solid var(--rule); border-radius:13px;
+}
+.stepper-button { flex:0 0 48px; height:38px; border:0; border-radius:10px; background:none; font-size:16px; line-height:1; cursor:pointer; touch-action:pan-y; }
+.stepper-button:hover:not(:disabled) { background:var(--hair); }
+.stepper-button:disabled { color:var(--hair); cursor:not-allowed; }
+.stepper-value { flex:1 1 auto; text-align:center; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+
+/* Chips — short labels, used by the walkthrough where a segmented row would
+   not fit five faces. */
+.chip-group { display:flex; flex-wrap:wrap; gap:8px; }
+.chip { position:relative; display:block; cursor:pointer; }
+.chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.chip-face {
+  display:flex; align-items:center; justify-content:center; min-height:42px; padding:0 15px;
+  border:1px solid var(--rule); border-radius:21px; line-height:1.2; text-align:center;
+}
+.chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.chip input:focus-visible + .chip-face { outline:2px solid var(--ink); outline-offset:2px; }
+.chip-note { min-height:20px; margin:10px 0 0; color:var(--faint); font-size:12px; }
+/* Each typeface chip is set in its own face, so the chip is the specimen. */
+.chip-font[data-value="lexend"] .chip-face { font-family:"Lexend Variable",sans-serif; }
+.chip-font[data-value="crimson-pro"] .chip-face { font-family:"Crimson Pro Variable",Georgia,serif; font-size:17px; }
+.chip-font[data-value="lora"] .chip-face { font-family:"Lora Variable",Georgia,serif; }
+.chip-font[data-value="eb-garamond"] .chip-face { font-family:"EB Garamond Variable",Garamond,serif; font-size:17px; }
+.chip-font[data-value="cardo"] .chip-face { font-family:"Cardo",Georgia,serif; font-size:17px; }
+
+/* ---------------------------------------------------------------------------
+   Grouped rows
+   The settings vocabulary: a rounded hairline container of 54px rows. The same
+   object the sheets are made of, laid out as a page.
+   --------------------------------------------------------------------------- */
+
+.group { border:1px solid var(--rule); border-radius:16px; overflow:hidden; }
+.group-label {
+  margin:30px 0 9px; padding:0 4px; color:var(--faint);
+  font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+  font-feature-settings:"case" 1;
+}
+.group-label:first-child { margin-top:0; }
+.group-note { margin:9px 0 0; padding:0 4px; color:var(--faint); font-size:12px; line-height:18px; }
+.group-note a { color:inherit; }
+
+/* Preferences owns delivery and on-device downloads. Each section keeps the
+   grouped-row vocabulary, while small headings make the three delivery
+   channels legible without adding explanatory paragraphs. */
+.preference-section { margin-top:32px; }
+#delivery-section { margin-top:0; }
+.preference-block { margin-top:18px; }
+.preference-block + .preference-block { margin-top:26px; }
+.preference-block-title,.disclosure-name {
+  font-size:15px; font-weight:600; line-height:20px; letter-spacing:-.01em;
+}
+.preference-block-title { margin:0 0 9px; padding:0 4px; }
+.preference-choice + .preference-choice { margin-top:20px; }
+.preference-section .sheet-actions { margin-top:12px; }
+.preference-section .profile-message:empty { min-height:0; margin-top:0; }
+
+/* A block that keeps its shelf folded away until asked. It borrows the
+   heading weight of .preference-block-title above, so a closed disclosure
+   reads as another block rather than as a control. */
+.preference-disclosure > summary { padding:4px; }
+.disclosure-name { margin:0; flex:1 1 auto; min-width:0; }
+.disclosure-name small {
+  display:block; color:var(--faint); font-size:12px; font-weight:400;
+  line-height:18px; letter-spacing:0;
+}
+.preference-disclosure > summary:hover .disclosure-name small { color:var(--muted); }
+.disclosure-body { padding-top:9px; }
+/* Height animation where the browser can interpolate to a keyword; elsewhere
+   the panel simply appears, which is the old behaviour. */
+@supports (interpolate-size:allow-keywords) {
+  .preference-disclosure { interpolate-size:allow-keywords; }
+  .preference-disclosure::details-content {
+    height:0; overflow:hidden; opacity:0;
+    transition:height .28s cubic-bezier(.3,.9,.3,1),opacity .2s linear,content-visibility .28s allow-discrete;
+  }
+  .preference-disclosure[open]::details-content { height:auto; opacity:1; }
+  /* Said again here because the blanket reduced-motion rule at the foot of
+     this file cannot reach a pseudo-element. */
+  @media (prefers-reduced-motion:reduce) {
+    .preference-disclosure::details-content { transition:none; }
+  }
+}
+
+/* Offline editions are books on a shelf, not switches: each row names the
+   edition, its footprint, and the one concrete action available now. */
+.offline-edition-row { min-height:64px; }
+.offline-edition-row .row-name { flex:1 1 auto; }
+.offline-edition-action {
+  flex:none; min-width:72px; min-height:36px; padding:0 12px;
+  border:1px solid var(--rule); border-radius:18px; background:var(--paper);
+  color:var(--ink); font:inherit; font-size:12px; cursor:pointer;
+}
+.offline-edition-action:hover:not(:disabled) { border-color:var(--ink); }
+.offline-edition-action:disabled { color:var(--faint); cursor:wait; }
+
+.row {
+  display:flex; align-items:center; gap:12px; width:100%; min-height:54px;
+  padding:9px 16px; border:0; background:none; text-align:left; font-size:15px;
+}
+.row + .row { border-top:1px solid var(--rule); }
+a.row { text-decoration:none; }
+button.row, label.row, a.row { cursor:pointer; }
+a.row:hover { background:var(--hair); }
+button.row:hover:not(:disabled), label.row:hover { background:var(--hair); }
+button.row:disabled { color:var(--faint); cursor:not-allowed; }
+.row-name { min-width:0; }
+.row-name small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
+.row-value { margin-left:auto; color:var(--muted); font-size:14px; text-align:right; white-space:nowrap; }
+.row-tick { margin-left:auto; color:transparent; font-size:14px; }
+.row[aria-pressed="true"] .row-tick, .row[aria-checked="true"] .row-tick { color:var(--ink); }
+.row-number { flex:0 0 26px; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.row input[type="email"], .row input[type="text"] {
+  flex:1 1 auto; min-width:0; height:36px; padding:0; border:0; background:none;
+  font-size:16px; text-align:right;
+}
+.row input:focus { outline:none; }
+.row input::placeholder { color:var(--faint); }
+
+#kindle-addresses:not(:empty) + .kindle-add-row { border-top:1px solid var(--rule); }
+.kindle-address-row .row-name {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.kindle-address-row .row-name small { white-space:normal; }
+.kindle-add-row { gap:10px; }
+.kindle-add-row .row-name { flex:0 0 auto; }
+.kindle-address-action {
+  flex:0 0 auto; padding:6px 0 6px 8px; border:0; background:none;
+  color:var(--muted); font:inherit; font-size:13px; cursor:pointer;
+}
+.kindle-address-action:hover { color:var(--ink); }
+.kindle-address-action:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+
+/* A bare select that reads as a value rather than a box.
+   The select is present and full-size — it is still what a tap opens and what
+   a screen reader announces — but invisible, because iOS ignores text-align
+   inside one: a picker wider than its current value left-aligns the text and
+   leaves it stranded away from the chevron, so the values in a column stop
+   lining up with each other. The visible value is a span (written by
+   preferences.astro) which we can align ourselves, on every platform. */
+.pick { position:relative; display:flex; align-items:center; min-width:0; margin-left:auto; }
+.pick select {
+  position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0;
+  appearance:none; border:0; background:none; opacity:0; cursor:pointer;
+}
+.pick-value {
+  max-width:13em; padding-right:16px; color:var(--muted); font-size:14px; text-align:right;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+/* Focus fills rather than boxes. A `<select>` is keyboard-operable, so a
+   browser matches :focus-visible on a plain tap too — which drew a hard 2px
+   box around the value the moment anyone reached for it. Everything else that
+   can be chosen in this app answers a tap by filling in: a segment, a chip, a
+   row. This does the same. */
+.row:has(select:focus-visible) { background:var(--hair); }
+.pick:has(select:focus-visible) .pick-value { color:var(--ink); }
+.pick:has(select:focus-visible)::after { border-color:var(--ink); }
+.pick::after {
+  content:""; position:absolute; right:2px; top:50%; width:6px; height:6px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:translateY(-70%) rotate(45deg); pointer-events:none;
+}
+
+.switch {
+  position:relative; flex:0 0 46px; width:46px; height:28px; margin-left:auto;
+  border:1px solid var(--field); border-radius:15px; background:var(--paper);
+  transition:background .18s ease,border-color .18s ease;
+}
+.switch i {
+  position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:10px;
+  background:var(--faint);
+  transition:transform .2s cubic-bezier(.3,.9,.3,1),background .18s ease;
+}
+[aria-checked="true"] > .switch { background:var(--ink); border-color:var(--ink); }
+[aria-checked="true"] > .switch i { transform:translateX(18px); background:var(--paper); }
+[disabled] > .switch { opacity:.45; }
+
+/* ---------------------------------------------------------------------------
+   About — the method, then the ten lists
+   --------------------------------------------------------------------------- */
+
+.steps { margin:0 0 30px; padding:0; list-style:none; counter-reset:step; }
+.steps li {
+  display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px;
+  padding:12px 0; border-top:1px solid var(--rule);
+}
+.steps li:last-child { border-bottom:1px solid var(--rule); }
+.steps li::before {
+  counter-increment:step; content:counter(step);
+  color:var(--faint); font-size:12px; line-height:24px; font-variant-numeric:tabular-nums;
+}
+.steps p { margin:0; color:var(--muted); font-size:14px; line-height:22px; }
+.steps strong { color:var(--ink); font-weight:500; }
+
+.list-item { border-top:1px solid var(--rule); }
+.list-item:last-of-type { border-bottom:1px solid var(--rule); }
+/* Both disclosures on the site — the ten lists here and the offline shelf in
+   preferences — fold the same way: no native marker, a caret that turns. */
+.list-item summary,.preference-disclosure > summary {
+  display:flex; align-items:center; gap:12px; list-style:none; cursor:pointer;
+}
+.list-item summary::-webkit-details-marker,
+.preference-disclosure > summary::-webkit-details-marker { display:none; }
+.list-item summary { min-height:62px; padding:8px 4px; }
+.list-item summary:hover { color:var(--ink); }
+.list-name { flex:1 1 auto; min-width:0; font-size:16px; }
+.list-name small { display:block; color:var(--faint); font-size:12px; line-height:17px; }
+.list-today { margin-left:auto; color:var(--muted); font-size:14px; text-align:right; }
+.list-today small {
+  display:block; color:var(--faint); font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+}
+.list-caret {
+  flex:0 0 7px; width:7px; height:7px; margin-left:12px;
+  border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint);
+  transform:translateY(-2px) rotate(45deg); transition:transform .2s ease;
+}
+details[open] .list-caret { transform:translateY(1px) rotate(-135deg); }
+.book-list {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr));
+  gap:0 20px; margin:0 0 16px; padding:0 4px 0 38px; list-style:none;
+}
+.book-list li { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:13px; line-height:22px; }
+.book-list span { color:var(--faint); font-variant-numeric:tabular-nums; }
+
+/* ---------------------------------------------------------------------------
+   The dock
+   Where you are in the reading. Only on the reading page.
+   --------------------------------------------------------------------------- */
+
+.dock {
+  position:fixed; z-index:30; left:50%;
+  bottom:calc(18px + env(safe-area-inset-bottom) + var(--viewport-bottom));
+  translate:-50% 0;
+  display:flex; align-items:center; height:52px; padding:0 6px;
+  /* A reserved middle is a fixed width, and a fixed width has to answer for
+     the narrowest phone there is: past that the reference gives up characters
+     rather than let the arrows walk off the screen. */
+  max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px);
+  border:1px solid var(--rule); border-radius:26px;
+  background:var(--paper); box-shadow:var(--lift);
+  /* bottom is retargetable mid-flight, so the two or three discrete values a
+     browser reports while its toolbar animates render as one glide. */
+  transition:transform .3s cubic-bezier(.3,.9,.3,1),opacity .2s linear,
+    bottom .25s cubic-bezier(.3,.9,.3,1);
+}
+.dock[data-hidden] { transform:translateY(88px); opacity:0; pointer-events:none; }
+.dock button {
+  display:inline-flex; align-items:center; justify-content:center;
+  height:40px; border:0; border-radius:20px; background:none; cursor:pointer;
+  /* No double-tap-zoom arbitration: a second tap on the same control —
+     paging twice, toggling Aa — must land as a tap, immediately. */
+  touch-action:pan-y;
+}
+/* The targets never give. On a screen too narrow for the whole dock the flex
+   shrink would otherwise be spread across every child, taking the arrows down
+   with the label — the one part of this that is not allowed to get smaller. */
+.dock-arrow, .dock-type, .dock-divider { flex:none; }
+.dock-arrow { width:44px; font-size:17px; }
+.dock-arrow:disabled { color:var(--hair); cursor:not-allowed; }
+/* The middle is sized once, by a hidden gauge holding the longest reference
+   the plan can produce, and the live one is laid over it.
+   Before this the dock was as wide as whatever it happened to say, and it is
+   centred on the screen — so a longer book walked both arrows outward by half
+   the difference. "Job 38" to "Song of Solomon 4" moved each arrow 41.6px of
+   its own 44px width, leaving 2.4px of button under a finger that had not
+   moved: the tap that turned the page missed the arrow coming back, and it
+   "needed two presses". A gauge rather than a hard number keeps the
+   reservation honest through a change of type or size. */
+.dock .dock-where {
+  /* max-content is the gauge; the minmax(0,…) is what lets the column give on
+     a screen too narrow for it. The lines stretch to the column rather than
+     centring inside it (justify-items:center would size each to its own text
+     and let it hang out over the arrows) — they do their own centring. */
+  display:inline-grid; grid-template-columns:minmax(0,max-content);
+  min-width:0; padding:0 12px; font-size:14px; white-space:nowrap;
+}
+.dock-line { grid-area:1/1; display:flex; align-items:center; justify-content:center; gap:9px; min-width:0; }
+.dock-reference { overflow:hidden; text-overflow:ellipsis; }
+.dock-gauge { visibility:hidden; }
+.dock-position { flex:none; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.dock-where:hover, .dock-type:hover { background:var(--hair); }
+.dock-divider { width:1px; height:24px; margin:0 4px; background:var(--rule); }
+.dock-type { width:44px; font-size:14px; }
+.dock-type[aria-expanded="true"] { background:var(--ink); color:var(--paper); }
+
+/* ---------------------------------------------------------------------------
+   Listening mode
+
+   Audio is not miniature reading chrome. It is the day's ten chapters in a
+   different form, so it takes over the reading column and makes the active
+   chapter and transport the largest things on the page.
+   --------------------------------------------------------------------------- */
+
+/* Listening is a screen, not a document.
+   The height is a screen's worth — the dynamic viewport, less the header and
+   the top safe area — and what changed is the flexible row: it drops its
+   220px floor for the automatic one. That floor was what made "at least a
+   screen" mean "more than a screen" on a phone, and something to drag. Now a
+   short phone, or the error line appearing, takes the room out of the air
+   around the chapter, the row fills whatever is left over on a tall one, and
+   there is nothing above or below to scroll to or bounce against.
+   Where even the air runs out the row stops at its content and listening goes
+   back to being a document, bottom padding and all — which is why this stays
+   min-height rather than becoming height. The grid works that out from the
+   viewport the screen is actually sized in, which a height media query
+   cannot: on iOS those answer for the large viewport while 100dvh is the
+   small one. (The dynamic viewport, too, not the corrected one the dock
+   stands off by: --viewport-bottom answers for where a browser paints fixed
+   elements, and this is in flow.) */
+.audio-player {
+  min-height:calc(100dvh - var(--head) - env(safe-area-inset-top));
+  padding:0 0 max(22px,env(safe-area-inset-bottom));
+  display:grid; grid-template-rows:64px 1fr auto auto auto;
+  animation:audio-enter .38s cubic-bezier(.2,.9,.3,1) both;
+}
+@keyframes audio-enter { from { opacity:0; transform:translateY(10px); } }
+.page:has(.audio-player:not([hidden])) #reading-view { display:none; }
+.page:has(.audio-player:not([hidden])) > .page-head,
+.page:has(.audio-player:not([hidden])) > .ledger { display:none; }
+body:has(.audio-player:not([hidden])) .page { padding-bottom:0; }
+/* Belt to the height's braces: no rubber-band, and no pull-to-refresh, on a
+   screen the reader is only ever tapping. */
+html:has(.audio-player:not([hidden])) { overscroll-behavior-y:none; }
+.audio-head {
+  display:flex; align-items:center; justify-content:space-between; gap:20px;
+  border-bottom:1px solid var(--rule); font-size:14px;
+}
+.audio-head strong { font-weight:600; }
+.audio-transport button,.audio-options button,.audio-chapters,.audio-queue button {
+  border:0; background:none; cursor:pointer; touch-action:pan-y;
+}
+.audio-rate:hover { background:var(--hair); }
+.audio-now { align-self:center; padding:38px 0 30px; }
+.audio-chapter { text-align:center; }
+.audio-count { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.audio-chapter h1 {
+  margin:9px 0 5px; font-family:var(--font-ui); font-size:clamp(40px,10vw,54px);
+  font-weight:550; line-height:1.02; letter-spacing:-.045em;
+}
+.audio-chapter p { margin:0; color:var(--muted); font-size:13px; }
+
+/* The scrubber.
+   Two sizes in one control: a hairline track, and a 44px band of input around
+   it that the finger actually lands on. Both track and handle grow while a
+   drag is in progress, the way a native player says "I have you" — the sizes
+   are variables so the handle stays centred on the track at either. */
+.audio-timeline { margin-top:40px; }
+.audio-seek {
+  --audio-progress:0%; --track:5px; --thumb:15px;
+  display:block; width:100%; height:44px; margin:0; padding:0;
+  appearance:none; background:transparent; cursor:pointer; touch-action:none;
+}
+.audio-seek[data-scrubbing] { --track:9px; --thumb:21px; }
+.audio-seek::-webkit-slider-runnable-track {
+  height:var(--track); border-radius:999px;
+  background:linear-gradient(to right,var(--ink) var(--audio-progress),var(--rule) var(--audio-progress));
+  transition:height .16s cubic-bezier(.2,.9,.3,1);
+}
+.audio-seek::-webkit-slider-thumb {
+  width:var(--thumb); height:var(--thumb); margin-top:calc((var(--track) - var(--thumb)) / 2);
+  border:0; border-radius:50%; appearance:none; background:var(--ink);
+  box-shadow:0 1px 5px rgb(0 0 0 / .22);
+  transition:width .16s cubic-bezier(.2,.9,.3,1),height .16s cubic-bezier(.2,.9,.3,1),margin-top .16s cubic-bezier(.2,.9,.3,1);
+}
+.audio-seek::-moz-range-track { height:var(--track); border:0; border-radius:999px; background:var(--rule); }
+.audio-seek::-moz-range-progress { height:var(--track); border-radius:999px; background:var(--ink); }
+.audio-seek::-moz-range-thumb {
+  width:var(--thumb); height:var(--thumb); border:0; border-radius:50%;
+  background:var(--ink); box-shadow:0 1px 5px rgb(0 0 0 / .22);
+}
+.audio-seek:disabled { cursor:wait; opacity:.5; }
+.audio-times {
+  display:flex; justify-content:space-between; margin-top:1px;
+  color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums;
+}
+
+.audio-transport {
+  display:grid; grid-template-columns:1fr 1fr 84px 1fr 1fr; align-items:center;
+  gap:4px; margin:0 0 24px;
+}
+.audio-transport button {
+  display:grid; min-width:0; min-height:64px; place-items:center;
+  border-radius:32px; color:var(--ink);
+  transition:background .15s ease,transform .12s ease;
+}
+/* Only the seek pair is drawn here; the Lucide icons carry their own fill and
+   stroke as attributes, and a blanket rule would quietly override them. */
+.seek-icon {
+  width:30px; height:30px;
+  fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round;
+}
+.seek-icon text {
+  fill:currentColor; stroke:none;
+  font-family:var(--font-ui); font-size:8.5px; font-weight:600; letter-spacing:-.02em;
+}
+.audio-transport button:hover:not(:disabled) { background:var(--hair); }
+.audio-transport button:active:not(:disabled) { transform:scale(.93); }
+.audio-transport button:disabled { color:var(--hair); cursor:not-allowed; }
+.audio-transport .audio-toggle {
+  width:78px; height:78px; min-height:78px; justify-self:center; border-radius:50%;
+  background:var(--ink); color:var(--paper);
+}
+.audio-transport .audio-toggle:hover:not(:disabled) { background:var(--ink); transform:scale(1.04); }
+.audio-transport .audio-toggle:active:not(:disabled) { transform:scale(.95); }
+/* The play triangle is optically left-heavy in its own box; nudging it right
+   puts its centre of mass on the centre of the circle. */
+.audio-toggle-play { margin-left:3px; }
+.audio-toggle[data-playing="true"] .audio-toggle-play,
+.audio-toggle:not([data-playing="true"]) .audio-toggle-pause { display:none; }
+.audio-player[data-state="loading"] .audio-toggle { animation:audio-pulse 1s ease-in-out infinite alternate; }
+@keyframes audio-pulse { to { opacity:.48; } }
+.audio-options {
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+  min-height:42px; padding:4px 0;
+  color:var(--faint); font-size:11px;
+}
+.audio-rate { flex:none; min-height:34px; padding:0 12px; border-radius:17px; color:var(--ink); font-size:11px; font-variant-numeric:tabular-nums; }
+.audio-message { margin:14px 0 0; color:var(--muted); font-size:12px; line-height:18px; text-align:center; text-wrap:pretty; }
+.audio-chapters {
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  min-height:52px; border:1px solid var(--rule) !important; border-radius:11px !important;
+  background:var(--paper) !important; font-weight:600;
+}
+.audio-chapters:hover { background:var(--hair) !important; }
+.audio-chapters svg { flex:none; }
+.audio-queue { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0; padding:0; list-style:none; }
+.audio-queue button {
+  display:grid; grid-template-columns:24px minmax(0,1fr); align-items:center; gap:8px;
+  width:100%; min-height:60px; padding:8px 10px; border:1px solid var(--rule);
+  border-radius:10px; text-align:left;
+}
+.audio-queue button:hover { background:var(--hair); }
+.audio-queue button:disabled { cursor:not-allowed; opacity:.45; }
+.audio-queue button:disabled:hover { background:transparent; }
+.audio-queue-number { color:var(--faint); font-size:10px; font-variant-numeric:tabular-nums; }
+.audio-queue-title { display:block; min-width:0; }
+.audio-queue-title strong { display:block; overflow:hidden; font-size:13px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.audio-queue-title small { display:block; overflow:hidden; color:var(--faint); font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.audio-queue-state { display:none; }
+.audio-queue button[aria-current="true"] { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.audio-queue button[aria-current="true"] .audio-queue-number,
+.audio-queue button[aria-current="true"] .audio-queue-title small { color:var(--paper); opacity:.66; }
+.offline-audio {
+  display:grid; gap:12px; margin-top:18px; padding:18px;
+  border:1px solid var(--rule); border-radius:12px; background:color-mix(in srgb,var(--paper) 94%,var(--ink));
+}
+.offline-audio-head { display:flex; align-items:flex-start; gap:11px; }
+.offline-audio-head svg { flex:none; margin-top:2px; }
+.offline-audio h3 { margin:0 0 4px; color:var(--faint); font-size:10px; font-weight:500; letter-spacing:.09em; text-transform:uppercase; }
+.offline-audio strong { display:block; font-size:14px; font-weight:600; line-height:1.35; }
+.offline-audio p { margin:0; color:var(--muted); font-size:12px; line-height:1.55; text-wrap:pretty; }
+.offline-audio progress {
+  width:100%; height:5px; border:0; border-radius:999px; overflow:hidden;
+  appearance:none; background:var(--rule); accent-color:var(--ink);
+}
+.offline-audio progress::-webkit-progress-bar { background:var(--rule); }
+.offline-audio progress::-webkit-progress-value { background:var(--ink); }
+.offline-audio progress::-moz-progress-bar { background:var(--ink); }
+.offline-audio-actions { display:flex; align-items:center; gap:14px; }
+.offline-audio-actions .action { min-height:42px; padding:0 15px; font-size:12px; }
+.offline-audio-actions .text-button { min-height:42px; font-size:12px; }
+.offline-audio[data-state="complete"] { border-color:color-mix(in srgb,var(--ink) 26%,var(--rule)); }
+.sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+/* ---------------------------------------------------------------------------
+   Sheets
+   The one place that layers, floats, and rounds. Four things use it now: the
+   day's ten, type & surface, the walkthrough, and the reminder invitation.
+   --------------------------------------------------------------------------- */
+
+/* Bottom inset rather than 0: a sheet's foot is the whole point of a sheet,
+   and a browser toolbar drawn over the bottom of the viewport would take the
+   buttons with it. */
+.sheet-root { position:fixed; inset:0 0 var(--viewport-bottom) 0; z-index:50; display:flex; align-items:flex-end; justify-content:center; pointer-events:none; }
+/* Only an open sheet is touchable. The root spans the screen for 380ms after a
+   close while the exit animation plays, and without this the invisible scrim
+   eats the first tap of whatever the reader does next — the "Aa needs two
+   taps" bug. A dismissing sheet lets taps through, the way a native one does. */
+.sheet-root[data-state="open"] { pointer-events:auto; }
+.sheet-scrim { position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .3s var(--sheet-ease); touch-action:none; }
+.sheet-root[data-state="open"] .sheet-scrim { opacity:1; transition-duration:.4s; }
+/* Lifted while a step is about changing the reading, so the reading can be
+   seen changing. */
+.sheet-root[data-state="open"][data-dim="light"] .sheet-scrim { opacity:.42; }
+
+.sheet {
+  position:relative; z-index:1; display:flex; flex-direction:column;
+  /* 46em was the binding limit rather than the viewport, which is what forced
+     the walkthrough to scroll on a phone with room to spare. */
+  width:min(100%,32em); max-height:var(--sheet-height);
+  background:var(--paper);
+  border-radius:var(--radius-sheet) var(--radius-sheet) 0 0;
+  box-shadow:0 -10px 30px rgb(0 0 0 / .16);
+  transform:translateY(101%);
+  transition:transform .34s var(--sheet-ease);
+  will-change:transform;
+}
+/* One curve for the whole family, and it is the one a phone uses: quick off
+   the bottom edge, long and flat into place, no overshoot. A sheet that bounces
+   reads as a thing that was thrown; this one reads as a thing that was pushed. */
+.sheet-root[data-state="open"] .sheet { transform:translateY(0); transition-duration:.5s; }
+.sheet-root[data-dragging] .sheet, .sheet-root[data-dragging] .sheet-scrim { transition:none; }
+/* Paper trailing below the sheet, so neither a rubber-banded viewport nor the
+   safe area ever shows a seam at the bottom edge. */
+.sheet::after { content:""; position:absolute; top:100%; left:0; right:0; height:50vh; background:var(--paper); }
+
+/* The panel takes focus when a sheet opens (sheet.ts) so a keyboard and a
+   screen reader land inside it. It is the room, not a control in it, and the
+   global focus ring drew a 2px line of ink across the top of the sheet — the
+   ring's sides and bottom are off the bottom of the screen, so all anyone ever
+   saw was a hairline in the inverse colour lying over the top edge. It showed
+   on any sheet that opened without a click first, which is exactly the
+   walkthrough on a first visit. Everything inside keeps its ring. */
+[data-sheet-panel]:focus { outline:none; }
+
+.sheet-head { flex:none; padding:8px 0 4px; cursor:grab; touch-action:none; }
+.sheet-root[data-dragging] .sheet-head { cursor:grabbing; }
+.sheet-handle { display:block; width:36px; height:5px; margin:0 auto; border-radius:3px; background:var(--rule); }
+/* A page control rather than a bar: one dot per step, the current one drawn
+   out into a lozenge. Written by sheet.ts. */
+.sheet-dots { display:flex; justify-content:center; gap:5px; height:6px; margin-top:11px; }
+.sheet-dots span {
+  width:6px; height:6px; border-radius:3px; background:var(--rule);
+  transition:width .4s var(--sheet-ease),background-color .4s ease;
+}
+.sheet-dots span[data-done] { background:var(--faint); }
+.sheet-dots span[data-on] { width:20px; background:var(--ink); }
+/* One heading, one size, one place: the fixed bar above the well. It used to
+   be a 16px toolbar label on four sheets and a 21–26px title written into the
+   scroll on the other four, which is most of the reason two sheets never read
+   as the same object. This is the in-body scale, kept — a sheet is a short
+   document with a title, not a window with a chrome strip. */
+/* Declared on the parts that do not scroll rather than on the panel, and
+   never on an ancestor of the well. `touch-action` is resolved by walking up
+   from whatever the finger landed on, and a `none` sitting above the well is
+   the kind of rule that is either harmless or makes every sheet in the app
+   impossible to scroll, depending on a reading of the spec — not a thing to
+   be clever about. The grip has worn this since it was written, and drawing
+   the sheet down from the title now works the way it does from the grip. */
+.sheet-title, .sheet-foot { touch-action:none; }
+.sheet-title {
+  flex:none; display:flex; align-items:baseline; justify-content:space-between; gap:12px;
+  padding:8px 20px 14px;
+}
+.sheet-title h2 {
+  margin:0; font-size:22px; font-weight:600; line-height:1.2; letter-spacing:-.025em;
+  text-wrap:balance;
+}
+/* The heading is a destination, not a control: a view swapping under the
+   reader puts them at the top of the new one. Ringing it draws a box round the
+   first line of the sheet every time the plan flow moves a step, which is the
+   same mistake the panel's own ring made — it reads as a defect, not as
+   focus. Everything anyone can actually operate keeps its ring. */
+[data-sheet-heading]:focus { outline:none; }
+.sheet-meta { flex:none; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+
+/* The well: everything between the title and the foot, and the only part of a
+   sheet that scrolls. The fades are its, not any one view's, so a sheet with
+   more under the reader's thumb says so the same way wherever it is. */
+.sheet-well { --sheet-fade:44px; position:relative; display:flex; flex:1 1 auto; min-height:0; }
+.sheet-well::before,
+.sheet-well::after {
+  content:""; position:absolute; left:0; right:0; height:var(--sheet-fade); z-index:1;
+  opacity:0; pointer-events:none; transition:opacity .2s ease;
+}
+.sheet-well::after { bottom:0; background:linear-gradient(to top,var(--paper),transparent); }
+.sheet-well::before { top:0; background:linear-gradient(to bottom,var(--paper),transparent); }
+.sheet-well[data-more]::after { opacity:1; }
+.sheet-well[data-less]::before { opacity:1; }
+@media (prefers-reduced-motion:reduce) {
+  .sheet-well::before, .sheet-well::after { transition:none; }
+}
+.sheet-body {
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+  /* The one gesture a sheet forwards to the browser. */
+  touch-action:pan-y;
+  padding:0 20px 20px;
+}
+/* The foot holds the bottom safe area when there is a foot; the well holds it
+   when there is not. One rule instead of the four the sheets had between
+   them. */
+.sheet:not(:has(.sheet-foot)) .sheet-body { padding-bottom:calc(20px + env(safe-area-inset-bottom)); }
+/* Every sheet ends the same way: the way on across the full width, the way
+   past under it, both dead centre, both outside the scroll. A button that
+   scrolls with the text is a button a reader has to go looking for, and a
+   sticky one inside the scroll is a button the text slides under. */
+.sheet-foot {
+  flex:none; display:flex; flex-direction:column; align-items:stretch; gap:2px;
+  padding:14px 20px calc(12px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--rule); text-align:center;
+}
+.sheet-foot .action { width:100%; }
+.sheet-foot .text-button { align-self:center; padding:0 12px; color:var(--muted); font-size:13px; }
+.sheet-body p { margin:0 0 20px; }
+.sheet-body p:last-child { margin-bottom:0; }
+.place-plan { color:var(--ink); font-size:18px; font-weight:600; line-height:24px; }
+.sheet-subhead { margin:24px 0 10px; font-size:inherit; font-weight:600; }
+/* A row of ways out: the quiet one first, the committing one hard right. Used
+   by each saveable block on Preferences — where the pair can be wide enough to
+   need the second line, hence the wrap. Not by any sheet: a sheet's ways out
+   are its foot. */
+.sheet-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin-top:20px; }
+.sheet-actions .action { margin-left:auto; }
+.sheet-step strong { font-weight:600; }
+.sheet-step > .field-label { margin-top:20px; }
+
+/* The complete book arriving is shown as one accumulating folio edge. The
+   small vertical cuts make the progress line read as pages without turning it
+   into an illustration that competes with the text. */
+.offline-offer-copy { color:var(--muted); font-size:15px; line-height:24px; text-wrap:pretty; }
+.offline-meter {
+  position:relative; height:8px; margin:22px 0 2px; overflow:hidden;
+  border-radius:4px; background:repeating-linear-gradient(90deg,var(--hair) 0 11px,var(--paper) 11px 12px);
+}
+.offline-meter span {
+  position:absolute; inset:0; background:var(--ink); transform:scaleX(0);
+  transform-origin:left center; transition:transform .18s ease;
+}
+/* The sheet is a narrow column whatever the viewport is, so its forms take the
+   narrow layout regardless of the page's breakpoint. */
+.sheet .schedule { grid-template-columns:1fr; }
+.sheet .email-form .action { width:100%; }
+
+/* ---------------------------------------------------------------------------
+   The walkthrough's steps
+   Ordinary prose, set to be read rather than scanned: a heading, a short
+   measure, and `text-wrap:pretty` so no line is left carrying one word.
+   --------------------------------------------------------------------------- */
+
+.sheet-step p {
+  max-width:32em; color:var(--muted); font-size:15px; line-height:24px;
+  text-wrap:pretty;
+}
+.step-note { margin-top:-6px; color:var(--faint) !important; font-size:13px !important; line-height:20px !important; }
+.step-note strong { color:var(--ink); }
+.step-note a { color:inherit; text-underline-offset:3px; }
+.step-source { margin-top:-8px !important; font-size:12px !important; line-height:18px !important; }
+.step-source a { color:var(--faint); text-underline-offset:3px; }
+.step-source a:hover { color:var(--ink); }
+.step-block { margin-top:20px; }
+.sheet-step .email-form { margin-bottom:14px; }
+
+/* What this is, in three. Hairline-divided rather than bulleted — a list of
+   claims, not a list of features. */
+.intro-points { margin:22px 0 0; padding:0; list-style:none; border-top:1px solid var(--rule); }
+.intro-points li { padding:13px 0; border-bottom:1px solid var(--rule); }
+.intro-points strong { display:block; font-size:15px; font-weight:600; line-height:21px; }
+.intro-points span { display:block; margin-top:3px; color:var(--muted); font-size:13px; line-height:19px; text-wrap:pretty; }
+
+/* The plan step. The whole tile is the target, the chosen one fills its mark,
+   and the foot commits. The step scrolls when the catalog is taller than its
+   fixed well; nothing here opens another sheet. */
+.plan-picker { display:grid; gap:10px; margin-top:20px; }
+.plan-pick { display:block; cursor:pointer; }
+.plan-pick input { position:absolute; width:1px; height:1px; opacity:0; }
+.plan-pick-face {
+  display:block; padding:14px 16px; border:1px solid var(--rule); border-radius:var(--radius-sheet);
+  background:var(--paper); transition:border-color .16s ease,background .16s ease;
+}
+.plan-pick:hover .plan-pick-face { background:var(--hair); }
+.plan-pick input:focus-visible + .plan-pick-face { outline:2px solid var(--ink); outline-offset:2px; }
+.plan-pick input:checked + .plan-pick-face { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+.plan-pick-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.plan-pick-top strong { font-size:16px; font-weight:600; line-height:21px; }
+/* An empty ring that fills with a tick. The tick is drawn rather than typed so
+   it keeps its weight against the ink fill. */
+.plan-pick-mark {
+  position:relative; flex:none; width:20px; height:20px; margin-top:1px;
+  border:1.5px solid var(--field); border-radius:10px;
+  transition:border-color .16s ease,background .16s ease;
+}
+.plan-pick-mark::after {
+  content:""; position:absolute; top:4.5px; left:5px; width:8px; height:4px;
+  border:0 solid var(--paper); border-width:0 0 1.7px 1.7px; border-radius:1px;
+  transform:rotate(-45deg) scale(.6); opacity:0;
+  transition:opacity .16s ease,transform .16s var(--sheet-ease);
+}
+.plan-pick input:checked + .plan-pick-face .plan-pick-mark { border-color:var(--ink); background:var(--ink); }
+.plan-pick input:checked + .plan-pick-face .plan-pick-mark::after { opacity:1; transform:rotate(-45deg) scale(1); }
+.plan-pick-copy { display:block; margin-top:6px; color:var(--muted); font-size:13px; line-height:20px; text-wrap:pretty; }
+.plan-pick-facts { display:flex; gap:9px; margin-top:10px; color:var(--faint); font-size:11px; }
+.plan-pick-facts span + span::before { content:"·"; margin-right:9px; }
+@media (prefers-reduced-motion:reduce) { .plan-pick-face,.plan-pick-mark,.plan-pick-mark::after { transition:none; } }
+/* Fixed, so choosing an option never changes the height of the step and the
+   sheet never shifts under the finger that just tapped it. */
+.sheet-step .chip-note { min-height:34px; margin-top:9px; line-height:17px; }
+
+/* The walkthrough's two choices. Tiles in a hairline card: the card gives the
+   options a margin to sit inside instead of running to the sheet's edge, and
+   the tiles are quiet fills rather than outlines, so a card of them does not
+   read as a box full of boxes. */
+.option-card { padding:8px; border:1px solid var(--rule); border-radius:16px; }
+.tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+/* Five faces over three columns, the odd one out widening to close the row —
+   the same arrangement the Aa sheet uses, and two rows rather than three, which
+   is what lets the whole step sit inside a sheet of one fixed height. */
+.tiles--faces { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.tiles--faces .chip:last-child { grid-column:2 / -1; }
+.tiles .chip-face {
+  min-height:40px; padding:0 6px; border-color:transparent; background:var(--hair);
+  font-size:14px;
+}
+.tiles .chip input:checked + .chip-face { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.tiles--faces .chip-face { min-height:42px; font-size:15px; }
+/* The walkthrough sets its tiles inside a hairline card, so its columns are a
+   few pixels narrower than the Aa sheet's. Enough that "EB Garamond" broke over
+   two lines and made one tile taller than its row. */
+#onboarding .tiles--faces .chip-face { padding:0 4px; font-size:14px; }
+
+/* A short phone has room for the choices or for the sentence introducing
+   them, not both — and the choices are the step. The tiles say what they are,
+   and the line under the translations still names the one that is chosen. */
+@media (max-height:720px) {
+  /* The title bar gives up a little first: it is the same words either way,
+     and the room is worth more to the question underneath. */
+  .sheet-title { padding-bottom:10px; }
+  .sheet-title h2 { font-size:20px; }
+  .sheet-step[data-step="scripture"] > p { display:none; }
+  .sheet-step[data-step="scripture"] .step-block { margin-top:18px; }
+  .tiles .chip-face { min-height:36px; }
+  .tiles--faces .chip-face { min-height:38px; }
+  /* Same trade on the two steps that lead: the opening claim and the tiles are
+     the step; the sentence introducing them is the part a short phone loses. */
+  .sheet-step[data-step="intro"] > p { font-size:14px; line-height:21px; }
+  .intro-points { margin-top:16px; }
+  .intro-points li { padding:10px 0; }
+  .intro-points span { font-size:12px; line-height:18px; }
+  .sheet-step[data-step="plan"] > p:not(.profile-message) { display:none; }
+  .plan-picker { margin-top:14px; }
+  .plan-pick-face { padding:12px 14px; }
+  /* Two lines of each blurb keep the larger catalog quick to scan. */
+  .plan-pick-copy { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:19px; }
+}
+
+.sheet-block + .sheet-block { margin-top:24px; }
+/* Two short controls that were each given a whole row: side by side, the
+   sheet stays one screen. */
+.sheet-duo { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
+/* The Aa sheet is the densest thing in the app: a tighter block rhythm than the
+   walkthrough's, three type tiles to a row instead of two, a gap where the
+   spacing block follows the steppers — and no sample line at all, because the
+   scrim is lifted (prefs.ts) and the reading itself is the sample.
+   It used to be sized never to scroll on any phone. It has a Done button in
+   its foot now, like every other sheet, and that is worth the 50px: what a
+   sheet costs to leave should not depend on which sheet it is. The rhythm
+   below buys most of it back, and on a phone short enough that the last
+   control still falls under the fold, the fade at the foot says so — the same
+   way it does everywhere else. */
+#type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:12px; }
+#type-sheet .sheet-block-label { margin-bottom:6px; }
+#type-sheet .option-card { padding:6px; }
+#type-sheet .tiles--faces .chip-face { min-height:38px; }
+/* A short phone gives up the credit line under the version and a little of
+   every target, in that order — the line is the only thing here that is read
+   rather than pressed, and the version it credits is named in the value beside
+   it. Everything stays above 44px. */
+@media (max-height:700px) {
+  #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:10px; }
+  #type-sheet .sheet-block-label { margin-bottom:4px; }
+  #type-sheet .tiles--faces .chip-face { min-height:36px; }
+  #type-sheet #prefs-translation-note { display:none; }
+  /* "BIBLE VERSION" over a row that says "Version" beside the version: the
+     label is the one thing here that is said twice. */
+  #type-sheet .sheet-block:has(#prefs-translation) .sheet-block-label { display:none; }
+  #type-sheet .option-card { padding:4px; }
+  #type-sheet .sheet-block + .sheet-block, #type-sheet .sheet-duo + .sheet-block { margin-top:8px; }
+  #type-sheet .row { min-height:48px; padding:6px 14px; }
+  #type-sheet .seg .seg-face { height:36px; }
+  #type-sheet .stepper-button { height:36px; }
+}
+.sheet-block-label {
+  margin-bottom:9px; color:var(--faint); font-size:11px;
+  letter-spacing:.12em; text-transform:uppercase; font-feature-settings:"case" 1;
+}
+
+/* The page recedes the way an iOS presenting view does: pushed back, corners
+   rounded, dark behind it. Only the day's ten asks for it (`recede` on the
+   Sheet), because that sheet is a second view of the page under it — pushing
+   the reading back is what says "same day, other end of it". Everywhere else
+   the sheet is a short conversation over a page that should stay put, and a
+   page that zooms for a preference or a walkthrough is motion nobody asked
+   for. Phones only, and only under a full scrim: a lifted scrim means the step
+   is about the reading behind, which then comes forward to be read.
+   --sheet-pull is the drag fraction (set in sheet.ts), so a sheet pulled down
+   brings the page back up under the reader's finger. */
+@media (max-width:36.99em) and (prefers-reduced-motion:no-preference) {
+  body::before {
+    content:""; position:fixed; inset:0; z-index:0; background:#000;
+    opacity:0; pointer-events:none; transition:opacity .5s var(--sheet-ease);
+  }
+  body > main.page {
+    position:relative; z-index:1; background:var(--paper); transform-origin:50% 0;
+    transition:transform .5s var(--sheet-ease),border-radius .5s var(--sheet-ease);
+  }
+  html:has(.sheet-root[data-recede][data-state="open"]:not([data-dim="light"])) body::before { opacity:calc(1 - var(--sheet-pull,0)); }
+  html:has(.sheet-root[data-recede][data-state="open"]:not([data-dim="light"])) body > main.page {
+    transform:scale(calc(.94 + .06 * var(--sheet-pull,0)));
+    border-radius:16px 16px 0 0;
+  }
+  html:has(.sheet-root[data-dragging]) body > main.page,
+  html:has(.sheet-root[data-dragging]) body::before { transition:none; }
+}
+
+/* Fixed chrome cannot recede with the page, so while a sheet is up it stands
+   down entirely — the sheet is the whole conversation until it goes. */
+html:has(.sheet-root[data-state="open"]) .topbar { transform:translateY(calc(-100% - 4px)); }
+html:has(.sheet-root[data-state="open"]) .dock { transform:translateY(88px); opacity:0; pointer-events:none; }
+html:has(.sheet-root[data-state="open"]) .audio-player { transform:translateY(180px); opacity:0; pointer-events:none; }
+html:has(.sheet-root[data-state="open"]) .install-bar { opacity:0; pointer-events:none; }
+
+/* A stepped sheet is one height for the whole conversation. It used to measure
+   each step and animate the panel to fit, which meant the sheet grew and shrank
+   under the reader's thumb four times on the way through — the buttons moved,
+   the page behind resized, and every step arrived by shoving. Now the sheet is
+   sized once for the longest step it has, each step is laid in the same well,
+   and the only thing that moves between them is the step itself.
+
+   The two hand over rather than dissolve through each other: the one leaving is
+   gone inside 130ms, the one arriving starts just after. Overlapping the fades
+   for longer is what made this read as mush. */
+/* The steps are laid in the sheet's well rather than owning one of their own;
+   the fade at either edge is drawn by .sheet-well, the same as every other
+   sheet, and sheet.ts is told which step is the one currently scrolling. */
+.sheet-steps { position:relative; flex:1 1 auto; min-height:0; margin:0 -8px; padding:0 8px; }
+.sheet-step {
+  position:absolute; inset:0; padding:4px 8px 14px;
+  overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y;
+  opacity:0; pointer-events:none; transform:translateX(var(--enter,14px));
+  transition:opacity .13s ease,transform .2s cubic-bezier(.4,0,1,1);
+}
+.sheet-step[data-active] {
+  opacity:1; pointer-events:auto; transform:none;
+  transition:opacity .24s ease .07s,transform .4s var(--sheet-ease) .04s;
+}
+/* The walkthrough: one height, chosen once rather than measured per step, and
+   never taller than the phone it is on. It is the family's own maximum, so a
+   reader who meets the walkthrough and then the Aa sheet meets two sheets of
+   the same size. The body stops scrolling and each step scrolls inside the
+   well instead, so the foot, the title, and the dots sit still from the first
+   question to the last. */
+#onboarding .sheet { height:var(--sheet-height); }
+#onboarding .sheet-body { display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
+
+/* The day's ten, and the typeface list: rows inside a sheet, where a full
+   hairline container would box a box. */
+.sheet-row {
+  position:relative;
+  display:grid; grid-template-columns:30px minmax(0,1fr) 20px; align-items:center; gap:12px;
+  /* The width has to pay for both negative margins itself. A button sizes
+     shrink-to-fit even as a flex container, so width:100% (or auto) measured
+     the container and was then pulled left — leaving the row hanging 10px past
+     one edge of the sheet and stopping 10px short of the other. */
+  width:calc(100% + 20px); min-height:56px; padding:8px 10px; margin:0 -10px;
+  border:0; border-radius:12px; background:none; text-align:left; cursor:pointer;
+}
+.sheet-row:hover { background:var(--hair); }
+/* An inset hairline rather than a border: the rows are rounded for their hover
+   fill, and a border would curve with them. */
+.sheet-row + .sheet-row::before {
+  content:""; position:absolute; top:0; left:10px; right:10px; height:1px; background:var(--hair);
+}
+.sheet-row .number { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; }
+.sheet-row .reference { display:block; font-size:16px; }
+.sheet-row .list-name { display:block; color:var(--faint); font-size:12px; line-height:16px; }
+.sheet-row .mark { justify-self:end; color:transparent; font-size:13px; }
+.sheet-row[aria-current="true"] { background:var(--ink); }
+.sheet-row[aria-current="true"] .reference { color:var(--paper); }
+.sheet-row[aria-current="true"] .number,
+.sheet-row[aria-current="true"] .list-name { color:var(--paper); opacity:.66; }
+.sheet-row[aria-current="true"] .mark { color:var(--paper); }
+
+/* Progress adjustment borrows its form from a book's folio: the reader's
+   current place held between backward and forward. The arrows stage a change;
+   the foot is deliberately separate because moving the anchor is permanent. */
+.place-copy {
+  max-width:29em; color:var(--muted); font-size:15px; line-height:23px;
+  text-wrap:pretty;
+}
+.place-turner {
+  display:grid; grid-template-columns:58px minmax(0,1fr) 58px; align-items:stretch;
+  min-height:76px; margin:24px 0 10px; border-top:1px solid var(--rule);
+  border-bottom:1px solid var(--rule);
+}
+.place-arrow {
+  border:0; border-radius:12px; background:none; font-size:19px; cursor:pointer;
+  touch-action:pan-y;
+}
+.place-arrow:hover:not(:disabled) { background:var(--hair); }
+.place-arrow:disabled { color:var(--hair); cursor:not-allowed; }
+.place-folio {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  min-width:0; text-align:center;
+}
+.place-folio strong { font-size:17px; font-weight:600; line-height:24px; letter-spacing:-.01em; }
+.place-folio span { color:var(--faint); font-size:11px; line-height:17px; }
+.place-boundary {
+  min-height:18px; margin:0 !important; color:var(--faint); font-size:12px;
+  line-height:18px; text-align:center;
+}
+.plan-loading { margin-top:30px; color:var(--muted); }
+.plan-facts { display:grid; grid-template-columns:repeat(3,1fr); margin:20px 0 0; border-block:1px solid var(--rule); }
+.plan-facts div { min-width:0; padding:12px 10px; }
+.plan-facts div + div { border-left:1px solid var(--rule); }
+.plan-facts dt { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
+.plan-facts dd { margin:3px 0 0; font-size:13px; line-height:18px; }
+.plan-page .group-label { margin-top:30px; }
+.plan-page .place-turner { margin-top:0; }
+.plan-meter { height:1px; margin-top:16px; overflow:hidden; background:var(--rule); }
+.plan-meter i { display:block; width:100%; height:1px; transform-origin:left; background:var(--ink); transition:transform .2s ease; }
+.plan-meter-line { display:flex; justify-content:space-between; gap:12px; margin-top:7px; color:var(--faint); font-size:11px; }
+.plan-save { display:block; margin:16px 0 0 auto; }
+.restart-confirm { margin-top:10px; padding:14px 16px; border:1px solid var(--rule); border-radius:12px; }
+.restart-confirm p { margin:0 0 12px; font-size:14px; }
+.restart-confirm div { display:flex; justify-content:flex-end; gap:10px; }
+.action--danger { background:#8b2f2f; color:#fff; }
+@media (prefers-reduced-motion:reduce) { .plan-meter i { transition:none; } }
+
+/* Reading plans — quiet catalog cards open into one continuous, native-feeling
+   sheet. Its heading is the sheet's own title bar, rewritten as the reader
+   moves between the catalog, a plan, and the confirmation; its buttons are the
+   sheet's own foot. There is nothing here that is a heading or a button. */
+.plan-catalog > p { color:var(--muted); font-size:14px; line-height:21px; }
+.about-plans { margin-bottom:30px; scroll-margin-top:24px; }
+.about-plan-list { margin:0; padding:0; border:0; border-block:1px solid var(--rule); }
+.about-plan-row { display:grid; grid-template-columns:26px minmax(0,1fr) auto; align-items:center; min-height:44px; border-bottom:1px solid var(--hair); }
+.about-plan-row:last-child { border-bottom:0; }
+.about-plan-row:has(input:checked) { background:var(--hair); }
+.about-plan-row input { width:18px; height:18px; margin:0; accent-color:var(--ink); }
+.about-plan-row label { display:flex; min-width:0; min-height:44px; flex-direction:column; justify-content:center; padding:4px 10px 4px 0; cursor:pointer; }
+.about-plan-row label strong,.about-plan-row label span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.about-plan-row label strong { font-size:13px; line-height:17px; }
+.about-plan-row label span { color:var(--faint); font-size:10px; line-height:14px; }
+.about-plan-info { min-height:44px; padding:0 4px 0 12px; color:var(--muted); font-size:12px; white-space:nowrap; }
+.about-plan-save { display:block; width:100%; margin-top:14px; }
+.about-plan-message { min-height:18px; margin:8px 0 0 !important; }
+.about-plan-list:disabled + .about-plan-save { cursor:wait; }
+.plan-card { display:block; width:100%; margin:0 0 10px; padding:16px; border:1px solid var(--rule); border-radius:15px; background:var(--paper); color:var(--ink); text-align:left; cursor:pointer; transition:transform .16s ease,border-color .16s ease,background .16s ease; }
+.plan-card:hover { transform:translateY(-1px); border-color:var(--faint); background:var(--hair); }
+.plan-card:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.plan-card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.plan-card-top strong { font-size:16px; line-height:21px; }
+.plan-badge { flex:none; padding:3px 7px; border:1px solid var(--rule); border-radius:999px; color:var(--muted); font-size:10px; letter-spacing:.05em; text-transform:uppercase; }
+.plan-card[aria-current="true"] .plan-badge { border-color:var(--ink); background:var(--ink); color:var(--paper); }
+.plan-card-copy { display:block; margin-top:7px; color:var(--muted); font-size:13px; line-height:20px; }
+.plan-card-facts { display:flex; gap:9px; margin-top:12px; color:var(--faint); font-size:11px; }
+.plan-card-facts span + span::before { content:"·"; margin-right:9px; }
+.plan-detail-facts { display:grid; grid-template-columns:repeat(3,1fr); margin:0 0 18px; border-block:1px solid var(--rule); }
+.plan-detail-facts div { min-width:0; padding:11px 8px; }
+.plan-detail-facts div + div { border-left:1px solid var(--rule); }
+.plan-detail-facts dt,.sheet-block-label { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
+.plan-detail-facts dd { margin:3px 0 0; font-size:12px; line-height:17px; }
+.plan-method p,.plan-detail-block > p { color:var(--muted); font-size:14px; line-height:22px; }
+.plan-detail-block { margin-top:24px; }
+.plan-track { border-top:1px solid var(--rule); }
+.plan-track:last-child { border-bottom:1px solid var(--rule); }
+.plan-track summary { display:flex; justify-content:space-between; gap:14px; padding:12px 2px; cursor:pointer; font-size:12px; }
+.plan-track summary strong,.plan-track summary small { display:block; }
+.plan-track summary small { margin-top:2px; color:var(--faint); font-weight:400; }
+.plan-track > p { margin:0 4px 14px !important; color:var(--muted); font-size:13px; line-height:20px; }
+.plan-source { margin-top:22px !important; color:var(--faint); font-size:12px; }
+.plan-source a { color:inherit; }
+.plan-outcomes { margin:0; padding:0; list-style:none; border-block:1px solid var(--rule); }
+.plan-outcomes li { display:grid; grid-template-columns:76px 1fr; gap:12px; padding:14px 0; }
+.plan-outcomes li + li { border-top:1px solid var(--rule); }
+.plan-outcomes li > span { color:var(--faint); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
+.plan-outcomes strong,.plan-outcomes small { display:block; }
+.plan-outcomes strong { font-size:14px; }
+.plan-outcomes small { margin-top:4px; color:var(--muted); font-size:12px; line-height:19px; }
+/* Why something failed, in the foot with the button that failed rather than at
+   the bottom of a scroll the reader is not looking at. */
+/* Left in the tree whether or not it has anything to say — a live region that
+   comes and goes is a live region a screen reader stops watching — but an
+   empty block is an empty block, so it costs nothing until it speaks. */
+.sheet-foot .profile-message { min-height:0; margin:0; font-size:13px; }
+.sheet-foot .profile-message:not(:empty) { margin-bottom:10px; }
+@media (max-width:350px) { .plan-detail-facts { grid-template-columns:1fr; } .plan-detail-facts div + div { border-left:0; border-top:1px solid var(--rule); } .plan-outcomes li { grid-template-columns:64px 1fr; gap:8px; } }
+@media (prefers-reduced-motion:reduce) { .plan-card { transition:none; } .plan-card:hover { transform:none; } }
+
+/* The iOS way onto the Home Screen, spelled out: no web API can open the right
+   menu, so the steps wear the icons iOS itself shows, at a size that reads as
+   an icon and not as an illustration. */
+.install-steps {
+  margin:0; padding:0; list-style:none;
+  border:1px solid var(--rule); border-radius:16px; overflow:hidden;
+}
+.install-steps li {
+  display:grid; grid-template-columns:20px minmax(0,1fr); gap:14px; align-items:start;
+  padding:14px 16px; color:var(--muted); font-size:14px; line-height:21px; text-wrap:pretty;
+}
+.install-steps li + li { border-top:1px solid var(--rule); }
+.install-steps strong { color:var(--ink); font-weight:600; }
+.install-step-icon { display:flex; align-items:center; justify-content:center; height:21px; color:var(--faint); }
+.install-step-icon svg { display:block; width:20px; height:20px; }
+
+/* ---------------------------------------------------------------------------
+   Install bar — the one piece of fixed furniture that is not the dock. It sits
+   above it, and only on a phone.
+   --------------------------------------------------------------------------- */
+
+.install-bar {
+  position:fixed; inset:auto 0 0 0; bottom:var(--viewport-bottom); z-index:31;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 16px;
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+  background:var(--paper); border-top:1px solid var(--rule);
+  transition:transform .25s cubic-bezier(.3,.9,.3,1),opacity .2s linear;
+}
+.install-bar p { margin:0; max-width:34em; font-size:13px; line-height:20px; }
+.install-actions { display:flex; align-items:center; gap:12px; margin-left:auto; }
+.install-actions .action { min-height:38px; padding:0 14px; font-size:13px; }
+.install-share-icon { width:.9em; height:1.1em; vertical-align:-.18em; }
+/* With the bar up, the dock stands off the bottom edge rather than over it.
+   Its height is measured and published by BaseLayout, because the copy is two
+   lines on some phones and one on others. */
+body:has(.install-bar:not([hidden])) .dock { bottom:calc(var(--install-bar,0px) + 14px + var(--viewport-bottom)); }
+/* Listening is the active task. On short phones the install invitation plus
+   playback controls would compete for attention, so the invitation waits
+   offscreen and returns when the reader switches back. */
+body:has(.audio-player:not([hidden])) .install-bar { transform:translateY(100%); opacity:0; pointer-events:none; }
+body:has(.audio-player:not([hidden])) .dock { transform:translateY(88px); opacity:0; pointer-events:none; }
+@media (min-width:37em) { .install-bar { display:none !important; } }
+
+/* ---------------------------------------------------------------------------
+   Wide screens
+
+   A phone has one useful column. A desk has margins, like an open book. The
+   reading measure does not grow; plan context moves into the left margin.
+   The other pages use that same margin for their introduction and keep the
+   settings or plan list in a calm working column beside it.
+   --------------------------------------------------------------------------- */
+
+@media (min-width:60em) {
+  :root { --head:70px; }
+  body { padding-top:calc(var(--head) + env(safe-area-inset-top)); }
+
+  .topbar { border-bottom-color:var(--rule); }
+  .topbar .col { max-width:none; height:var(--head); padding-inline:clamp(32px,4vw,72px); }
+  .wordmark { font-size:16px; letter-spacing:-.02em; }
+  .tabs { gap:14px; }
+  .tabs a { padding-inline:10px; }
+  .tabs a[aria-current="page"]::after { left:10px; right:10px; bottom:15px; }
+
+  /* The daily reading is the centre leaf. The plan is marginalia: close
+     enough to explain the text, but never part of its line length. */
+  .today-page {
+    display:grid; grid-template-columns:minmax(13em,1fr) minmax(0,var(--col)) minmax(13em,1fr);
+    grid-template-rows:auto auto 1fr; width:100%; max-width:none; padding-inline:clamp(32px,4vw,72px);
+  }
+  .today-page > .page-head,
+  .today-page > .ledger {
+    grid-column:1; width:min(12em,calc(100% - 48px)); justify-self:end; margin-right:48px;
+  }
+  .today-page > .page-head {
+    align-items:flex-start; flex-direction:column; gap:3px; padding-top:48px;
+  }
+  .today-page > .page-head .spacer { display:none; }
+  .today-page > .page-head .page-date { margin:0 -6px; }
+  .today-page > .ledger {
+    align-items:flex-start; flex-direction:column; gap:2px; margin-top:16px; padding:12px 2px;
+    border-top:1px solid var(--rule);
+  }
+  .today-page > .ledger .ledger-name { white-space:normal; line-height:19px; }
+  .today-page > .ledger .ledger-place { margin-left:0; }
+  .today-page > #reading-view,
+  .today-page > .checklist-view,
+  .today-page > .audio-player,
+  .today-page > .finale,
+  .today-page > .no-plan { grid-column:2; grid-row:1 / span 3; width:100%; }
+  .today-page > #reading-view { padding-top:36px; }
+  .today-page > .checklist-view { padding-top:44px; }
+  .today-page .chapter-head { margin-top:0; }
+  .today-page .chapter-title { font-size:27px; letter-spacing:-.03em; }
+  .today-page .chapter-sub { margin-bottom:28px; }
+  .today-page > .audio-player { min-height:calc(100dvh - var(--head)); }
+  .today-page > .finale,
+  .today-page > .no-plan { margin-top:54px; }
+  body:has(.today-page) .dock { bottom:24px; }
+
+  /* Interior pages use the same physical grammar as Today. The introduction
+     is the margin note; the controls remain one readable column. */
+  .about-page,
+  .preferences-page {
+    display:grid; grid-template-columns:clamp(15em,22vw,20em) minmax(0,1fr);
+    align-items:start; column-gap:clamp(64px,8vw,144px);
+    width:100%; max-width:none; padding:42px clamp(32px,4vw,72px) 72px;
+  }
+  .about-page > .page-intro,
+  .preferences-page > .page-intro {
+    grid-column:1; position:sticky; top:calc(var(--head) + 32px);
+  }
+  .about-page .page-head,
+  .preferences-page .page-head { padding-top:0; }
+  .about-page .page-title,
+  .preferences-page .page-title { margin-top:16px; font-size:32px; }
+  .about-page .lede,
+  .preferences-page .lede { margin-bottom:34px; font-size:15px; line-height:24px; text-wrap:pretty; }
+  .about-page .steps { margin-bottom:0; }
+  .about-page > .about-plans,
+  .about-page > .colophon,
+  .preferences-page > .preference-section { grid-column:2; }
+  .about-page > .about-plans,
+  .preferences-page > #delivery-section { margin-top:0; }
+  .about-page > .colophon { margin-top:34px; }
+  .preferences-page > .preference-section + .preference-section { margin-top:42px; }
+  .about-page > .about-plans > .group-label,
+  .preferences-page > .preference-section > .group-label { margin-top:0; }
+
+  /* Wide working columns earn their width. Plan choices become a card index,
+     and preference blocks pair up instead of forming one very long stack. */
+  .about-plan-list {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;
+    border-block:0;
+  }
+  .about-plan-row {
+    min-height:58px; padding:6px 12px; border:1px solid var(--rule); border-radius:14px;
+  }
+  .about-plan-row:last-child { border-bottom:1px solid var(--rule); }
+  .about-plan-save { width:auto; min-width:14em; margin-left:auto; }
+
+  .preferences-page > #delivery-section {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 28px;
+  }
+  #delivery-section > .group-label { grid-column:1 / -1; }
+  #delivery-section > #delivery-profile { display:contents; }
+  #delivery-section > .preference-block,
+  #delivery-section > #delivery-profile > .preference-block { margin-top:18px; }
+  #delivery-section > #notify-section { margin-top:26px; }
+
+  .preferences-page > #offline-section {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 28px;
+  }
+  #offline-section > .group-label,
+  #offline-section > #offline-message { grid-column:1 / -1; }
+  #offline-section > .group-label { grid-row:1; }
+  #offline-section > #offline-details { grid-column:1; grid-row:2; }
+  #offline-section > #preferences-offline-audio { grid-column:2; grid-row:2; }
+  #offline-section > #offline-message { grid-row:3; }
+  #offline-section > .preference-block { margin-top:18px; }
+
+  /* On a desk the same modal is a contained conversation, not a phone panel
+     attached to an edge. The content and focus mechanics remain identical. */
+  .sheet-root { align-items:center; padding:40px; }
+  .sheet {
+    width:min(36em,calc(100vw - 80px)); max-height:min(82dvh,48em);
+    border-radius:18px; box-shadow:0 24px 80px rgb(0 0 0 / .22);
+    opacity:0; transform:translateY(12px) scale(.985);
+    transition:transform .26s var(--sheet-ease),opacity .18s ease;
+  }
+  .sheet-root[data-state="open"] .sheet {
+    opacity:1; transform:translateY(0) scale(1); transition-duration:.34s,.2s;
+  }
+  .sheet::after { display:none; }
+  .sheet-head { padding-top:14px; cursor:default; }
+  .sheet-handle { display:none; }
+  .sheet-dots { margin-top:2px; }
+  .sheet-title { padding:12px 26px 18px; }
+  .sheet-body { padding-inline:26px; }
+  .sheet-foot { padding-inline:26px; padding-bottom:18px; }
+}
+
+@media (min-width:60em) and (max-width:74.99em) {
+  /* At the first desktop breakpoint, keep dense settings in one column. The
+     page still uses the viewport through its introduction and working area. */
+  .preferences-page > #delivery-section,
+  .preferences-page > #offline-section { display:block; }
+  #delivery-section > #delivery-profile { display:block; }
+  .preferences-page > #offline-section { margin-top:42px; }
+}
+
+/* ---------------------------------------------------------------------------
+   Narrow
+   --------------------------------------------------------------------------- */
+
+@media (max-width:400px) {
+  .col { padding-left:16px; padding-right:16px; }
+  .wordmark { font-size:14px; }
+  .tabs a { padding:0 7px; font-size:13px; }
+  .tabs a[aria-current="page"]::after { left:7px; right:7px; }
+  .schedule { grid-template-columns:1fr; }
+  .book-list { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); padding-left:26px; }
+  .audio-transport { grid-template-columns:1fr 1fr 82px 1fr 1fr; gap:0; }
+  .audio-transport .audio-toggle { width:78px; height:78px; min-height:78px; }
+  .plan-facts { grid-template-columns:1fr; }
+  .plan-facts div + div { border-left:0; border-top:1px solid var(--rule); }
+  .plan-page .row { gap:8px; padding-left:10px; padding-right:10px; }
+  .plan-page .pick { min-width:0; max-width:46%; }
+}
+
+/* The dock's middle is reserved for the longest reference in the Bible, which
+   at 375px leaves it a comfortable 13px of air either side and at 360px leaves
+   it none. The slack around the label goes first — the 44px arrows are the
+   last thing to give. */
+@media (max-width:375px) {
+  .dock .dock-where { padding:0 6px; }
+}
+
+/* ---------------------------------------------------------------------------
+   Short
+
+   Only listening cares how tall the screen is: it is the one view sized to the
+   viewport rather than to its content. After Narrow on purpose — the phones
+   this is written for are all under 400px wide in portrait, so the transport
+   sizes set there have to be the ones being overridden, not the other way
+   round.
+   --------------------------------------------------------------------------- */
+
+/* A short phone is the same screen, drawn tighter: the room comes out of the
+   air around the chapter first, then off the transport, so the screen still
+   ends where the screen ends rather than spilling the last control past the
+   bottom edge.
+   740px, not the ~620 a phone like this actually leaves once Safari's bars are
+   up, because a media query answers for the layout viewport and on iOS that is
+   the large one — the screen itself is sized in 100dvh, the small one. So the
+   number here is the height of the tallest phone whose dynamic viewport gets
+   tight (an 8 Plus at 736), rounded up, rather than the room being competed
+   for. The 844s and up are left alone: they have air to spare either way. */
+@media (max-height:740px) {
+  .audio-chapter h1 { font-size:clamp(32px,8.5vw,42px); }
+  .audio-now { padding:18px 0 14px; }
+  .audio-timeline { margin-top:24px; }
+  .audio-transport { margin-bottom:14px; }
+  .audio-transport button { min-height:56px; }
+  .audio-transport .audio-toggle { width:66px; height:66px; min-height:66px; }
+  .audio-chapters { min-height:46px; }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  *, .sheet, .sheet-root[data-state="open"] .sheet { transition:none !important; }
+  /* `*` does not reach a shadow slider part, and the scrubber's grow-on-grab
+     is the one place that matters. */
+  .audio-seek::-webkit-slider-runnable-track,.audio-seek::-webkit-slider-thumb { transition:none !important; }
+  .audio-player { animation:none; }
+  .audio-player[data-state="loading"] .audio-toggle { animation:none; opacity:.6; }
+}
+
+/* The surface swap cross-fades the whole page as one snapshot (a view
+   transition, started in prefs.ts) rather than transitioning every element's
+   colors separately — which left controls flashing out of step. */
+::view-transition-old(root),::view-transition-new(root) { animation-duration:.3s; }
+
+/* The debug menu (src/client/debug.ts) — only ever in the DOM on preview and
+   local dev, but its rules live here because the CSP's style-src 'self'
+   forbids a script-injected stylesheet. It sits opposite the dock, which is
+   centred, and above the install bar when that is up. */
+.debug-fab {
+  /* Below the dock's 30: at phone widths the pill reaches under the dock's
+     right end, and above it, the pill silently steals taps from Aa. */
+  position:fixed; right:12px; z-index:29;
+  bottom:calc(var(--install-bar,0px) + 14px + env(safe-area-inset-bottom) + var(--viewport-bottom));
+  display:flex; flex-direction:column; align-items:flex-end; gap:8px;
+  font-family:var(--font-ui);
+}
+.debug-fab-toggle { min-height:34px; padding:0 12px; border:1px solid var(--rule); border-radius:17px; background:var(--paper); box-shadow:var(--lift); font-size:12px; }
+.debug-panel { width:min(280px,calc(100vw - 24px)); padding:16px; border:1px solid var(--rule); border-radius:16px; background:var(--paper); box-shadow:var(--lift); }
+.debug-panel[hidden] { display:none; }
+.debug-stats { margin:0 0 12px; color:var(--muted); font-size:12px; line-height:1.6; }
+.debug-actions { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+.debug-actions .text-button { min-height:32px; font-size:14px; }
+.debug-danger { color:light-dark(#8a1f11,#e08573); }
+.debug-status { margin:12px 0 0; min-height:1em; color:var(--muted); font-size:12px; }

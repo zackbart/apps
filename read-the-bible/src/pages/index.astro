@@ -1,0 +1,1449 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Masthead from "../components/Masthead.astro";
+import Sheet from "../components/Sheet.astro";
+import TypeSheet from "../components/TypeSheet.astro";
+import SeekIcon from "../components/SeekIcon.astro";
+// Lucide, inlined at build time — no icon font, no client runtime. The two
+// fifteen-second seeks are the exception: no icon set draws a numeral inside
+// a circular arrow, and the numeral being off-centre is what made the old
+// hand-drawn pair look homemade. SeekIcon centres it by construction.
+import BookOpen from "@lucide/astro/icons/book-open";
+import Download from "@lucide/astro/icons/download";
+import ListMusic from "@lucide/astro/icons/list-music";
+import ListChecks from "@lucide/astro/icons/list-checks";
+import Pause from "@lucide/astro/icons/pause";
+import Play from "@lucide/astro/icons/play";
+import SkipBack from "@lucide/astro/icons/skip-back";
+import SkipForward from "@lucide/astro/icons/skip-forward";
+---
+<BaseLayout title="Read the Bible" description="Today's reading from your chosen Bible reading plan." onboarding earlyBootstrap>
+  <div class="scrollbar" id="reading-progress" aria-hidden="true"></div>
+  <Masthead current="today" />
+
+  <main class="page col today-page" id="today">
+    <div class="page-head">
+      <span id="chapter-list">Today</span>
+      <span class="spacer"></span>
+      <button class="page-date" id="today-date" type="button" aria-haspopup="dialog" aria-label="Adjust your reading place" disabled></button>
+    </div>
+
+    <div class="ledger ledger--static" id="plan-ledger">
+      <span class="ledger-name" id="ledger-name">Loading plan…</span>
+      <span class="ledger-place" id="ledger-place"></span>
+      <svg class="ledger-fill" aria-hidden="true" viewBox="0 0 100 1" preserveAspectRatio="none"><line id="ledger-progress" x1="0" y1="0.5" x2="0" y2="0.5" /></svg>
+    </div>
+
+    <div id="reading-view">
+      <!-- Reading and listening are two views of the same day, so the switch
+           between them is the same chip in both: Listen beside the reference
+           here, Read beside "Listening" there. -->
+      <div class="chapter-head">
+        <h1 class="chapter-title" id="chapter-reference">Today’s reading</h1>
+        <div class="mode-switches">
+          <button class="mode-switch" id="chapter-listen" type="button" aria-label="Listen to today’s chapters" disabled>
+            <Play size={13} fill="currentColor" stroke-width={0} />
+            Listen
+          </button>
+          <button class="mode-switch" id="chapter-checklist" type="button" aria-label="Use the checklist" hidden>
+            <ListChecks size={14} />
+            Checklist
+          </button>
+        </div>
+      </div>
+      <p class="chapter-sub" id="chapter-sub">Loading today’s reading…</p>
+      <p class="chapter-text" id="chapter-text"></p>
+
+      <!-- What is left when the chapter runs out. Turning the page is the dock's
+           job and the dock is always there, so nothing here repeats it. -->
+      <div class="reading-end" id="reading-end" hidden>
+        <section class="finish-callout" id="finish-callout" hidden>
+          <p><strong id="finish-copy"></strong></p>
+          <button class="action" id="finish-plan" type="button">Finish the plan</button>
+          <p class="profile-message" id="finish-message" aria-live="polite"></p>
+        </section>
+        <!-- The offer a new reader gets in the flow of the page; the walkthrough
+             makes the same one, so only one of them is ever up. -->
+        <section class="welcome" id="welcome" hidden>
+          <p>Keep your place and reading choices across devices. No password to create.</p>
+          <form class="email-form" id="email-form">
+            <input id="profile-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" required />
+            <button class="action" type="submit">Save my place</button>
+          </form>
+          <p class="profile-message" id="welcome-message" aria-live="polite"></p>
+        </section>
+
+        <div class="colophon">
+          <p id="translation-note"></p>
+          <p id="plan-note"></p>
+        </div>
+      </div>
+    </div>
+
+    <section class="checklist-view" id="checklist-view" aria-labelledby="checklist-title" hidden>
+      <div class="checklist-head">
+        <div>
+          <p class="checklist-kicker" id="checklist-kicker">Set 1</p>
+          <h1 id="checklist-title">Your next ten</h1>
+        </div>
+        <button class="mode-switch" id="checklist-read" type="button">Read</button>
+      </div>
+      <p class="checklist-progress" id="checklist-progress">0 of 10 read</p>
+      <div class="checklist-list" id="checklist-list"></div>
+      <p class="profile-message checklist-message" id="checklist-message" aria-live="polite"></p>
+      <button class="action checklist-next" id="checklist-next" type="button" disabled>Finish all ten to continue</button>
+      <button class="text-button checklist-leave" id="checklist-leave" type="button">Return to daily readings</button>
+    </section>
+
+    <section class="finale" id="finale" hidden aria-labelledby="finale-title">
+      <div class="finale-mark" id="finale-mark"></div>
+      <h1 id="finale-title">You finished.</h1>
+      <p id="finale-plan"></p>
+      <dl class="finale-stats" id="finale-stats"></dl>
+      <p id="finale-delivery"></p>
+      <button class="action" id="finale-choose" type="button">Choose what’s next</button>
+    </section>
+
+    <section class="no-plan" id="no-plan" hidden aria-labelledby="no-plan-title">
+      <h1 id="no-plan-title">No plan</h1>
+      <p>Nothing is scheduled. Choose a plan and today becomes day one.</p>
+      <button class="action" id="no-plan-choose" type="button">Choose a plan</button>
+    </section>
+
+    <!-- Listening is a full reading mode: the active chapter and its transport
+         stay focused here; the rest of the day waits in a chapter sheet. -->
+    <section class="audio-player" id="audio-player" aria-label="Listen to today’s Bible chapters" hidden>
+      <audio id="chapter-audio" preload="metadata"></audio>
+      <div class="audio-head">
+        <strong>Listening</strong>
+        <div class="mode-switches">
+          <button class="mode-switch" id="audio-close" type="button" aria-label="Return to reading">
+            <BookOpen size={13} />
+            Read
+          </button>
+          <button class="mode-switch" id="audio-checklist" type="button" hidden>
+            <ListChecks size={14} />
+            Checklist
+          </button>
+        </div>
+      </div>
+      <div class="audio-now">
+        <div class="audio-chapter">
+          <span class="audio-count" id="audio-count">1 of 1</span>
+          <h1 id="audio-reference">Chapter</h1>
+          <p id="audio-context">Today’s reading</p>
+        </div>
+        <!-- The scrubber is the one control a thumb has to land on precisely,
+             so it runs the full width of the column with a 44px grab band
+             around a hairline track, and the times sit under it rather than
+             stealing the ends. -->
+        <div class="audio-timeline">
+          <input class="audio-seek" id="audio-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Audio position" disabled />
+          <div class="audio-times">
+            <span id="audio-elapsed">0:00</span>
+            <span id="audio-remaining">−0:00</span>
+          </div>
+        </div>
+      </div>
+      <div class="audio-transport">
+        <!-- Filled, but keeping their stroke: the bar beside each triangle is
+             a line with no area, and zeroing the stroke would erase it. -->
+        <button id="audio-previous" type="button" aria-label="Previous chapter in today’s reading"><SkipBack size={22} fill="currentColor" stroke-width={2.2} /></button>
+        <button id="audio-back" type="button" aria-label="Back 15 seconds"><SeekIcon direction="back" seconds={15} /></button>
+        <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play audio" data-playing="false">
+          <Play class="audio-toggle-play" size={33} fill="currentColor" stroke-width={0} />
+          <Pause class="audio-toggle-pause" size={29} fill="currentColor" stroke-width={0} />
+        </button>
+        <button id="audio-forward" type="button" aria-label="Forward 15 seconds"><SeekIcon direction="forward" seconds={15} /></button>
+        <button id="audio-next" type="button" aria-label="Next chapter in today’s reading"><SkipForward size={22} fill="currentColor" stroke-width={2.2} /></button>
+      </div>
+      <div class="audio-options">
+        <!-- Filled from the loaded chapter: the edition playing is whichever
+             translation the reader has chosen, not a fixed one. -->
+        <span id="audio-credit"></span>
+        <button class="audio-rate" id="audio-rate" type="button" aria-label="Playback speed 1 time. Press to change.">1× speed</button>
+      </div>
+      <p class="audio-message" id="audio-message" role="alert" hidden></p>
+      <button class="audio-chapters" id="audio-chapters" type="button" aria-haspopup="dialog">
+        <ListMusic size={17} />
+        Choose chapter
+      </button>
+      <p class="sr-only" id="audio-status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <!-- Where you are in the reading. Only this page has one. -->
+  <nav class="dock" id="dock" aria-label="Reading controls">
+    <button class="dock-arrow" id="dock-prev" type="button" aria-label="Previous chapter">←</button>
+    <button class="dock-where" id="dock-where" type="button" aria-haspopup="dialog">
+      <span class="dock-line"><span class="dock-reference" id="dock-reference">Today</span><span class="dock-position" id="dock-count"></span></span>
+      <!-- The gauge: a hidden copy of the widest thing this button will ever
+           hold, which is what the middle is sized to. Nothing else in the dock
+           moves when the reference changes.
+           "Song of Solomon 4" is the widest of all 1,189 references the plan
+           can name — wider than the longer-by-a-character "1 Thessalonians 5",
+           because the numerals here are proportional. Measured, not guessed. -->
+      <span class="dock-line dock-gauge" aria-hidden="true"><span class="dock-reference">Song of Solomon 4</span><span class="dock-position">10/10</span></span>
+    </button>
+    <button class="dock-arrow" id="dock-next" type="button" aria-label="Next chapter">→</button>
+    <span class="dock-divider" aria-hidden="true"></span>
+    <button class="dock-type" id="dock-type" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Type and surface">Aa</button>
+  </nav>
+
+  {/* The one sheet that pushes the page back: it is the same day seen from the
+      other end, so the reading receding says "still here, underneath". */}
+  <Sheet id="day-sheet" label="Today’s chapters" title="Today’s reading" metaId="day-sheet-meta" recede>
+    <div id="day-list"></div>
+    <div slot="foot" class="sheet-foot">
+      <button class="action" id="day-sheet-done" type="button">Done</button>
+    </div>
+  </Sheet>
+
+  <Sheet id="audio-sheet" label="Choose a chapter to listen to" title="Today’s chapters" metaId="audio-sheet-meta">
+    <ol class="audio-queue" id="audio-queue"></ol>
+    <section class="offline-audio" id="offline-audio" aria-labelledby="offline-audio-title" data-state="unavailable">
+      <div class="offline-audio-head">
+        <Download size={18} aria-hidden="true" />
+        <div>
+          <h3 id="offline-audio-title">Offline audio</h3>
+          <strong id="offline-audio-summary" role="status" aria-live="polite">Checking availability…</strong>
+        </div>
+      </div>
+      <p id="offline-audio-detail">Today’s chapters stay on this device until you remove them.</p>
+      <progress id="offline-audio-progress" max="1" value="0" aria-label="Audio download progress" hidden></progress>
+      <div class="offline-audio-actions">
+        <button class="action" id="offline-audio-primary" type="button" disabled>Download unavailable</button>
+        <button class="text-button" id="offline-audio-secondary" type="button" hidden>Cancel</button>
+      </div>
+    </section>
+    <div slot="foot" class="sheet-foot">
+      <button class="action" id="audio-sheet-done" type="button">Done</button>
+    </div>
+  </Sheet>
+
+  <Sheet id="place-sheet" label="Adjust your reading place" title="Adjust your place">
+    <p class="place-plan" id="place-plan"></p>
+    <p class="place-copy">Missed a day, or read ahead? Stage the change here. Tomorrow continues from the place you save.</p>
+    <div class="place-turner" aria-label="Reading day adjustment">
+      <button class="place-arrow" id="place-back" type="button" aria-label="Move one day back">←</button>
+      <div class="place-folio">
+        <strong id="place-shift">Today</strong>
+        <span id="place-context">in your reading plan</span>
+      </div>
+      <button class="place-arrow" id="place-forward" type="button" aria-label="Move one day forward">→</button>
+    </div>
+    <p class="place-boundary" id="place-boundary"></p>
+    <div slot="foot" class="sheet-foot">
+      <p class="profile-message" id="place-message" aria-live="polite"></p>
+      <button class="action" id="place-save" type="button" disabled>No change</button>
+      <button class="text-button" id="place-cancel" type="button">Cancel</button>
+    </div>
+  </Sheet>
+
+  <Sheet id="checklist-intro-sheet" label="Use a completion-based checklist" title="Read at your own pace">
+    <p>Your current ten will stay until you check every reading and start the next set.</p>
+    <div slot="foot" class="sheet-foot">
+      <p class="profile-message" id="checklist-intro-message" aria-live="polite"></p>
+      <button class="action" id="checklist-start" type="button">Use the checklist</button>
+      <button class="text-button" id="checklist-intro-cancel" type="button">Not now</button>
+    </div>
+  </Sheet>
+
+  <Sheet id="checklist-leave-sheet" label="Return to calendar pacing" title="Return to daily readings">
+    <p>This set stays as today’s reading. Tomorrow moves with the calendar again.</p>
+    <div slot="foot" class="sheet-foot">
+      <p class="profile-message" id="checklist-leave-message" aria-live="polite"></p>
+      <button class="action" id="checklist-leave-confirm" type="button">Return to daily readings</button>
+      <button class="text-button" id="checklist-leave-cancel" type="button">Keep my checklist</button>
+    </div>
+  </Sheet>
+
+  <Sheet id="offline-sheet" label="Download this Bible version" title="Read without a connection">
+    <p class="offline-offer-copy" id="offline-offer-copy"></p>
+    <div class="offline-meter" id="offline-offer-meter" hidden>
+      <span id="offline-offer-fill"></span>
+    </div>
+    <div slot="foot" class="sheet-foot">
+      <p class="profile-message" id="offline-offer-message" aria-live="polite"></p>
+      <button class="action" id="offline-offer-action" type="button">Download version</button>
+      <button class="text-button" id="offline-offer-dismiss" type="button">Not now</button>
+    </div>
+  </Sheet>
+
+  <TypeSheet />
+</BaseLayout>
+
+<script>
+  import {
+    FONT_SAVED_EVENT, ONBOARDING_CLOSED_EVENT, PREFERENCES_EVENT, READER_IDENTITY_CHANGED_EVENT,
+    TRANSLATION_CHANGED_EVENT, TRANSLATION_SAVED_EVENT, announcePreferences, applyFont, byId,
+    controlsForPlan,
+    detectedTimeZone, escapeHtml, jsonBody, markOnboarded, onboardingPending, PLAN_CHANGED_EVENT,
+    type Bootstrap, type BootstrapProfile, type ChecklistReadingKey, type ChecklistState,
+    type PreferenceSync, type Reading, type ReadingsPayload,
+    type TranslationPreference,
+  } from "../client/shared";
+  import {
+    invalidateReadingSnapshots, markReadingReady, prefetchTomorrow, readCachedToday,
+    readingCacheScope, rotateReadingCacheScope, snapshotWithProfile, writeReadingSnapshot,
+  } from "../client/reading-cache";
+  import { createSheet, scrollPage } from "../client/sheet";
+  import { createReadingAudio } from "../client/audio";
+  import { createOfflineAudioDownloads } from "../client/offline-audio";
+  import { revealChrome } from "../client/chrome";
+  import { startOnboarding } from "../client/onboarding";
+  import {
+    buildOfflineToday, downloadEdition, formatMegabytes, installedEditions, loadOfflineManifest,
+    markOfflineOffered, offlineOffered, rememberOfflineAnchor,
+    type OfflineEditionManifest,
+  } from "../client/offline-bible";
+  import { standalone } from "../client/push";
+  import { configureAnalytics, track } from "../client/analytics";
+
+  const chapterList = byId<HTMLElement>("chapter-list");
+  const chapterReference = byId<HTMLElement>("chapter-reference");
+  const chapterSub = byId<HTMLElement>("chapter-sub");
+  const chapterText = byId<HTMLElement>("chapter-text");
+  const readingEnd = byId<HTMLElement>("reading-end");
+  const todayDate = byId<HTMLButtonElement>("today-date");
+  const welcome = byId<HTMLElement>("welcome");
+  const emailForm = byId<HTMLFormElement>("email-form");
+  const profileEmail = byId<HTMLInputElement>("profile-email");
+  const welcomeMessage = byId<HTMLElement>("welcome-message");
+  const translationNote = byId<HTMLElement>("translation-note");
+  const chapterListen = byId<HTMLButtonElement>("chapter-listen");
+  const chapterChecklist = byId<HTMLButtonElement>("chapter-checklist");
+  const planLedger = byId<HTMLElement>("plan-ledger");
+  const ledgerName = byId<HTMLElement>("ledger-name");
+  const ledgerPlace = byId<HTMLElement>("ledger-place");
+  const ledgerProgress = document.querySelector<SVGLineElement>("#ledger-progress")!;
+  const planNote = byId<HTMLElement>("plan-note");
+  const readingView = byId<HTMLElement>("reading-view"), audioPlayer = byId<HTMLElement>("audio-player");
+  const checklistView = byId<HTMLElement>("checklist-view");
+  const checklistKicker = byId<HTMLElement>("checklist-kicker");
+  const checklistProgress = byId<HTMLElement>("checklist-progress");
+  const checklistList = byId<HTMLElement>("checklist-list");
+  const checklistMessage = byId<HTMLElement>("checklist-message");
+  const checklistNext = byId<HTMLButtonElement>("checklist-next");
+  const checklistLeave = byId<HTMLButtonElement>("checklist-leave");
+  const checklistRead = byId<HTMLButtonElement>("checklist-read");
+  const audioChecklist = byId<HTMLButtonElement>("audio-checklist");
+  const finishCallout = byId<HTMLElement>("finish-callout"), finishCopy = byId<HTMLElement>("finish-copy");
+  const finishButton = byId<HTMLButtonElement>("finish-plan"), finishMessage = byId<HTMLElement>("finish-message");
+  const finale = byId<HTMLElement>("finale"), noPlan = byId<HTMLElement>("no-plan");
+  const finaleMark = byId<HTMLElement>("finale-mark"), finalePlan = byId<HTMLElement>("finale-plan");
+  const finaleStats = byId<HTMLElement>("finale-stats"), finaleDelivery = byId<HTMLElement>("finale-delivery");
+
+  const dock = byId<HTMLElement>("dock");
+  const dockPrev = byId<HTMLButtonElement>("dock-prev");
+  const dockNext = byId<HTMLButtonElement>("dock-next");
+  const dockWhere = byId<HTMLButtonElement>("dock-where");
+  const dockReference = byId<HTMLElement>("dock-reference");
+  const dockCount = byId<HTMLElement>("dock-count");
+  const dayList = byId<HTMLElement>("day-list");
+  const daySheetMeta = byId<HTMLElement>("day-sheet-meta");
+  const daySheetTitle = byId<HTMLElement>("day-sheet").querySelector<HTMLElement>(".sheet-title h2")!;
+  const placePlan = byId<HTMLElement>("place-plan");
+  const placeBack = byId<HTMLButtonElement>("place-back"), placeForward = byId<HTMLButtonElement>("place-forward");
+  const placeShift = byId<HTMLElement>("place-shift"), placeContext = byId<HTMLElement>("place-context");
+  const placeBoundary = byId<HTMLElement>("place-boundary"), placeMessage = byId<HTMLElement>("place-message");
+  const placeSave = byId<HTMLButtonElement>("place-save"), placeCancel = byId<HTMLButtonElement>("place-cancel");
+  const offlineOfferCopy = byId<HTMLElement>("offline-offer-copy");
+  const offlineOfferMeter = byId<HTMLElement>("offline-offer-meter");
+  const offlineOfferFill = byId<HTMLElement>("offline-offer-fill");
+  const offlineOfferMessage = byId<HTMLElement>("offline-offer-message");
+  const offlineOfferAction = byId<HTMLButtonElement>("offline-offer-action");
+  const offlineOfferDismiss = byId<HTMLButtonElement>("offline-offer-dismiss");
+
+  let readings: Reading[] = [];
+  let current = 0;
+  let finishRequestId: string | null = null;
+  let availableToRewind = 0, placeDraft = 0, placeSaving = false;
+  let activeProfile: BootstrapProfile | null = null;
+  let readingReady = false;
+  let visiblePayload: ReadingsPayload | null = null;
+  // Named translation requests are previews. Retain the last server-backed or
+  // persisted payload so a failed authoritative refresh can restore Scripture
+  // without promoting preview text into the device cache.
+  let confirmedPayload: ReadingsPayload | null = null;
+  let readingAudio: ReturnType<typeof createReadingAudio> | null = null;
+  let offlineAudio: ReturnType<typeof createOfflineAudioDownloads> | null = null;
+  let offlineOfferEdition: OfflineEditionManifest | null = null;
+  let offlineOfferTranslation: TranslationPreference | null = null;
+  let offlineOfferRequest = 0;
+  let latestBootstrap: Bootstrap | null = null;
+  let checklistDetail = false;
+  let checklistAdvanceRequestId: string | null = null;
+  let checklistSavingPace = false;
+
+  const offlineSheet = createSheet("offline-sheet", { onClose: markOfflineOffered });
+  offlineOfferDismiss.addEventListener("click", () => offlineSheet?.close());
+  offlineOfferAction.addEventListener("click", () => {
+    if (!offlineOfferEdition || offlineOfferAction.disabled) return;
+    if (activeProfile?.translationPreference !== offlineOfferEdition.id) {
+      offlineOfferTranslation = null;
+      if (latestBootstrap) offerOffline(latestBootstrap);
+      return;
+    }
+    offlineOfferAction.disabled = true;
+    offlineOfferDismiss.hidden = true;
+    offlineOfferMeter.hidden = false;
+    offlineOfferMessage.textContent = "Starting download…";
+    void downloadEdition(offlineOfferEdition, (received, total) => {
+      const fraction = total > 0 ? Math.min(1, received / total) : 0;
+      offlineOfferFill.style.transform = `scaleX(${fraction})`;
+      offlineOfferAction.textContent = `${Math.round(fraction * 100)}%`;
+      offlineOfferMessage.textContent = `Saving ${formatMegabytes(received)} of ${formatMegabytes(total)}…`;
+    }).then(() => {
+      markOfflineOffered();
+      offlineOfferFill.style.transform = "scaleX(1)";
+      offlineOfferAction.textContent = "Ready offline";
+      offlineOfferMessage.textContent = "Downloaded. Today’s reading will keep working without a connection.";
+      setTimeout(() => offlineSheet?.close(), 1100);
+    }).catch((error) => {
+      offlineOfferAction.disabled = false;
+      offlineOfferDismiss.hidden = false;
+      offlineOfferAction.textContent = "Try again";
+      offlineOfferMessage.textContent = error instanceof Error ? error.message : "The download did not finish. Try again.";
+    });
+  });
+
+  const offerOffline = (data: Bootstrap): void => {
+    if (!standalone() || offlineOffered()) return;
+    if (!("DecompressionStream" in globalThis)) {
+      markOfflineOffered();
+      return;
+    }
+    const wantedTranslation = data.profile.translationPreference;
+    if (offlineOfferTranslation === wantedTranslation) return;
+    offlineOfferTranslation = wantedTranslation;
+    offlineOfferEdition = null;
+    const request = ++offlineOfferRequest;
+    void Promise.all([loadOfflineManifest(), installedEditions()]).then(([manifest, installed]) => {
+      if (request !== offlineOfferRequest || activeProfile?.translationPreference !== wantedTranslation) return;
+      const edition = manifest.editions.find(({ id }) => id === wantedTranslation);
+      if (!edition) {
+        markOfflineOffered();
+        return;
+      }
+      if (installed.some(({ id, hash }) => id === edition.id && hash === edition.hash)) {
+        markOfflineOffered();
+        return;
+      }
+      offlineOfferEdition = edition;
+      offlineOfferCopy.textContent = `Download the ${data.translation.name} so your daily readings are ready offline. ${formatMegabytes(edition.compressedBytes)}.`;
+      const open = () => setTimeout(() => {
+        if (
+          request === offlineOfferRequest
+          && activeProfile?.translationPreference === edition.id
+          && !offlineOffered()
+        ) offlineSheet?.open();
+      }, 650);
+      if (onboardingPending()) {
+        addEventListener(ONBOARDING_CLOSED_EVENT, open, { once: true });
+      } else {
+        open();
+      }
+    }).catch(() => {
+      // A failed manifest request changes nothing; the offer remains open for
+      // the next installed launch and Preferences remains the manual path.
+      if (request === offlineOfferRequest) offlineOfferTranslation = null;
+    });
+  };
+
+  const pad = (value: number): string => String(value).padStart(2, "0");
+
+  // ---------------------------------------------------------------------------
+  // The day's ten, in a sheet. Tapping the middle of the dock asks "where am I
+  // in today?" and this is the answer — the whole day at once, on one screen.
+  // ---------------------------------------------------------------------------
+
+  const daySheet = createSheet("day-sheet");
+  const audioSheet = createSheet("audio-sheet");
+  const checklistIntroSheet = createSheet("checklist-intro-sheet");
+  const checklistLeaveSheet = createSheet("checklist-leave-sheet");
+  const placeSheet = createSheet("place-sheet", { onClose: () => {
+    // Escape and the scrim may dismiss a request in flight, but they do not
+    // cancel the server write. Keep its lock until that request settles.
+    if (!placeSaving) resetPlaceDraft();
+  } });
+
+  type PendingChecklistCheck = ChecklistReadingKey & {
+    planId: string;
+    set: number;
+    checked: boolean;
+  };
+  const CHECKLIST_QUEUE_KEY = "read-the-bible-checklist-queue";
+  let checklistFlushing = false;
+
+  const checklistKey = (reading: Reading): ChecklistReadingKey | null =>
+    reading.trackId && Number.isInteger(reading.position)
+      ? { trackId: reading.trackId, position: reading.position!, bookCode: reading.bookCode, chapter: reading.chapter }
+      : null;
+  const sameChecklistKey = (left: ChecklistReadingKey, right: ChecklistReadingKey): boolean =>
+    left.trackId === right.trackId && left.position === right.position
+    && left.bookCode === right.bookCode && left.chapter === right.chapter;
+
+  const pendingChecklistChecks = (): PendingChecklistCheck[] => {
+    try {
+      const value = JSON.parse(localStorage.getItem(CHECKLIST_QUEUE_KEY) ?? "[]");
+      return Array.isArray(value) ? value : [];
+    } catch { return []; }
+  };
+  const writePendingChecklistChecks = (items: PendingChecklistCheck[]): void => {
+    try {
+      if (items.length === 0) localStorage.removeItem(CHECKLIST_QUEUE_KEY);
+      else localStorage.setItem(CHECKLIST_QUEUE_KEY, JSON.stringify(items));
+    } catch { /* private mode */ }
+  };
+  const queueChecklistCheck = (item: PendingChecklistCheck): void => {
+    const items = pendingChecklistChecks().filter((candidate) => !(
+      candidate.planId === item.planId && candidate.set === item.set && sameChecklistKey(candidate, item)
+    ));
+    items.push(item);
+    writePendingChecklistChecks(items);
+  };
+  const applyPendingChecklistChecks = (state: ChecklistState): ChecklistState => {
+    if (state.pacing !== "manual" || !visiblePayload?.plan) return state;
+    const checked = [...state.checked];
+    for (const item of pendingChecklistChecks()) {
+      if (item.planId !== visiblePayload.plan.id || item.set !== state.set) continue;
+      const index = checked.findIndex((key) => sameChecklistKey(key, item));
+      if (item.checked && index < 0) checked.push(item);
+      if (!item.checked && index >= 0) checked.splice(index, 1);
+    }
+    return { ...state, checked, canAdvance: readings.length > 0 && checked.length === readings.length };
+  };
+
+  const checkedReading = (reading: Reading, state = visiblePayload?.checklist): boolean => {
+    const key = checklistKey(reading);
+    return Boolean(key && state?.checked.some((candidate) => sameChecklistKey(candidate, key)));
+  };
+
+  const renderChecklist = (): void => {
+    const plan = visiblePayload?.plan;
+    const rawState = visiblePayload?.checklist;
+    if (!plan || !rawState) return;
+    const state = applyPendingChecklistChecks(rawState);
+    visiblePayload!.checklist = state;
+    const complete = state.checked.length;
+    checklistKicker.textContent = `Set ${state.set.toLocaleString()}`;
+    checklistProgress.textContent = `${complete} of ${readings.length} read`;
+    const focused = document.activeElement instanceof HTMLButtonElement
+      && document.activeElement.closest("#checklist-list")
+      ? {
+        index: document.activeElement.dataset.index,
+        kind: document.activeElement.classList.contains("checklist-check") ? "checklist-check" : "checklist-reference",
+      }
+      : null;
+    checklistList.innerHTML = readings.map((reading, index) => {
+      const checked = checkedReading(reading, state);
+      return `<div class="checklist-row" data-checked="${checked}">
+        <button class="checklist-check" type="button" data-index="${index}" aria-pressed="${checked}" aria-label="${checked ? "Mark unread" : "Mark read"}: ${escapeHtml(reading.reference)}">
+          <span aria-hidden="true">${checked ? "✓" : ""}</span>
+        </button>
+        <button class="checklist-reference" type="button" data-index="${index}">
+          <strong>${escapeHtml(reading.reference)}</strong>
+          <span>${escapeHtml(reading.trackName || reading.listName)}</span>
+        </button>
+      </div>`;
+    }).join("");
+    if (focused?.index !== undefined) {
+      checklistList.querySelector<HTMLButtonElement>(
+        `.${focused.kind}[data-index="${focused.index}"]`,
+      )?.focus({ preventScroll: true });
+    }
+    checklistNext.disabled = !state.canAdvance || pendingChecklistChecks().length > 0;
+    checklistNext.textContent = state.canAdvance
+      ? pendingChecklistChecks().length > 0 ? "Syncing your checks…" : "Start the next set"
+      : `Finish ${Math.max(0, readings.length - complete)} more to continue`;
+  };
+
+  const showChecklist = (): void => {
+    if (visiblePayload?.plan?.pacing !== "manual") return;
+    checklistDetail = false;
+    readingView.hidden = true;
+    audioPlayer.hidden = true;
+    checklistView.hidden = false;
+    dock.hidden = true;
+    chapterList.textContent = "Checklist";
+    renderChecklist();
+    scrollPage(0);
+    revealChrome();
+  };
+
+  const showChecklistReading = (index: number): void => {
+    checklistDetail = true;
+    checklistView.hidden = true;
+    readingView.hidden = false;
+    showChapter(index);
+  };
+
+  const flushChecklistChecks = async (): Promise<void> => {
+    if (checklistFlushing) return;
+    checklistFlushing = true;
+    try {
+      while (true) {
+        const [item] = pendingChecklistChecks();
+        if (!item) break;
+        let response: Response;
+        try {
+          response = await fetch("/api/profile/checklist/check", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(item),
+          });
+        } catch {
+          checklistMessage.textContent = "Saved on this device. Your checks will sync when you’re online.";
+          break;
+        }
+        const body = await jsonBody<{ checklist?: ChecklistState; error?: string }>(response);
+        if (!response.ok) {
+          if (response.status === 409) {
+            const remaining = pendingChecklistChecks().filter((candidate) =>
+              candidate.planId !== item.planId || candidate.set !== item.set);
+            writePendingChecklistChecks(remaining);
+            checklistMessage.textContent = "This set changed on another device. Refreshing your checklist…";
+            await authoritativeBootstrap();
+          } else {
+            checklistMessage.textContent = response.status >= 500
+              ? "Saved on this device. Your checks will sync when the service is available."
+              : body.error || "That check could not be saved.";
+          }
+          break;
+        }
+        const remaining = pendingChecklistChecks();
+        const index = remaining.findIndex((candidate) => candidate.planId === item.planId
+          && candidate.set === item.set && sameChecklistKey(candidate, item));
+        if (index >= 0) remaining.splice(index, 1);
+        writePendingChecklistChecks(remaining);
+        if (body.checklist && visiblePayload) visiblePayload.checklist = body.checklist;
+        checklistMessage.textContent = "";
+        renderChecklist();
+      }
+    } finally {
+      checklistFlushing = false;
+      renderChecklist();
+    }
+  };
+
+  checklistList.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-index]");
+    if (!button) return;
+    const index = Number(button.dataset.index);
+    const reading = readings[index];
+    const state = visiblePayload?.checklist;
+    const plan = visiblePayload?.plan;
+    const key = reading && checklistKey(reading);
+    if (!reading || !state || !plan || !key) return;
+    if (button.classList.contains("checklist-reference")) {
+      showChecklistReading(index);
+      return;
+    }
+    const checked = !checkedReading(reading, state);
+    const nextChecked = state.checked.filter((candidate) => !sameChecklistKey(candidate, key));
+    if (checked) nextChecked.push(key);
+    visiblePayload!.checklist = {
+      ...state,
+      checked: nextChecked,
+      canAdvance: nextChecked.length === readings.length,
+    };
+    queueChecklistCheck({ planId: plan.id, set: state.set, ...key, checked });
+    track("chapter_checked", { plan: plan.id, checked, reference: reading.reference });
+    renderChecklist();
+    void flushChecklistChecks();
+  });
+
+  addEventListener("online", () => void flushChecklistChecks());
+
+  byId<HTMLButtonElement>("audio-sheet-done").addEventListener("click", () => audioSheet?.close());
+  byId<HTMLButtonElement>("day-sheet-done").addEventListener("click", () => daySheet?.close());
+
+  const renderDayList = (): void => {
+    const plan = visiblePayload?.plan;
+    const hornerTen = plan?.id === "horner" && readings.length === 10;
+    daySheetTitle.textContent = plan?.pacing === "manual"
+      ? `Set ${visiblePayload?.checklist?.set ?? plan.day}`
+      : hornerTen ? "Today’s ten" : "Today’s reading";
+    dayList.innerHTML = readings.map((reading, index) => `
+      <button class="sheet-row" type="button" data-index="${index}" aria-current="${index === current}">
+        <span class="number">${pad(index + 1)}</span>
+        <span>
+          <span class="reference">${escapeHtml(reading.reference)}</span>
+          <span class="list-name">${escapeHtml(plan?.kind === "finite" ? `Day ${plan.day}` : reading.trackName || reading.listName)}</span>
+        </span>
+        <span class="mark" aria-hidden="true">${index === current ? "●" : ""}</span>
+      </button>`).join("");
+    daySheetMeta.textContent = plan?.pacing === "manual"
+      ? `${visiblePayload?.checklist?.checked.length ?? 0} of ${readings.length} read`
+      : readings.length
+      ? plan?.kind === "finite" ? `Day ${plan.day}` : `${current + 1} of ${readings.length}`
+      : "";
+  };
+
+  dayList.addEventListener("click", (event) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>(".sheet-row");
+    if (!row) return;
+    showChapter(Number(row.dataset.index));
+    daySheet?.close();
+  });
+
+  dockWhere.addEventListener("click", () => {
+    renderDayList();
+    daySheet?.open();
+  });
+
+  const acceptChecklistPayload = async (data: ReadingsPayload): Promise<void> => {
+    if (activeProfile) {
+      const snapshot = snapshotWithProfile(data, activeProfile);
+      renderBootstrap(snapshot, "network");
+      try {
+        const scope = await invalidateReadingSnapshots(true);
+        await writeReadingSnapshot(snapshot, scope);
+        await rememberOfflineAnchor(snapshot, scope);
+      } catch { /* best effort */ }
+    } else {
+      renderReadings(data);
+    }
+  };
+
+  const saveChecklistPacing = async (pacing: "calendar" | "manual"): Promise<void> => {
+    const plan = visiblePayload?.plan;
+    if (!plan || checklistSavingPace) return;
+    checklistSavingPace = true;
+    const starting = pacing === "manual";
+    const action = starting ? byId<HTMLButtonElement>("checklist-start") : byId<HTMLButtonElement>("checklist-leave-confirm");
+    const message = starting ? byId<HTMLElement>("checklist-intro-message") : byId<HTMLElement>("checklist-leave-message");
+    action.disabled = true;
+    action.textContent = "Saving…";
+    message.textContent = "";
+    try {
+      const response = await fetch("/api/profile/checklist", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId: plan.id, revision: visiblePayload!.planRevision, pacing }),
+      });
+      const data = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (!response.ok) {
+        if (response.status === 409) await authoritativeBootstrap();
+        throw new Error(data.error || "That reading pace could not be saved.");
+      }
+      track(starting ? "checklist_entered" : "checklist_left", { plan: plan.id });
+      checklistDetail = false;
+      await acceptChecklistPayload(data);
+      (starting ? checklistIntroSheet : checklistLeaveSheet)?.close();
+      if (starting) showChecklist();
+    } catch (error) {
+      message.textContent = error instanceof Error ? error.message : "That reading pace could not be saved.";
+    } finally {
+      checklistSavingPace = false;
+      action.disabled = false;
+      action.textContent = starting ? "Use the checklist" : "Return to daily readings";
+    }
+  };
+
+  chapterChecklist.addEventListener("click", () => {
+    if (visiblePayload?.plan?.pacing === "manual") showChecklist();
+    else checklistIntroSheet?.open();
+  });
+  checklistRead.addEventListener("click", () => {
+    const firstUnread = readings.findIndex((reading) => !checkedReading(reading));
+    showChecklistReading(firstUnread >= 0 ? firstUnread : 0);
+  });
+  audioChecklist.addEventListener("click", () => {
+    byId<HTMLButtonElement>("audio-close").click();
+    showChecklist();
+  });
+  byId<HTMLButtonElement>("checklist-start").addEventListener("click", () => void saveChecklistPacing("manual"));
+  byId<HTMLButtonElement>("checklist-intro-cancel").addEventListener("click", () => checklistIntroSheet?.close());
+  checklistLeave.addEventListener("click", () => checklistLeaveSheet?.open());
+  byId<HTMLButtonElement>("checklist-leave-confirm").addEventListener("click", () => void saveChecklistPacing("calendar"));
+  byId<HTMLButtonElement>("checklist-leave-cancel").addEventListener("click", () => checklistLeaveSheet?.close());
+
+  checklistNext.addEventListener("click", async () => {
+    const plan = visiblePayload?.plan;
+    const state = visiblePayload?.checklist;
+    if (!plan || !state?.canAdvance || checklistNext.disabled) return;
+    await flushChecklistChecks();
+    if (pendingChecklistChecks().length > 0) {
+      checklistMessage.textContent = "Connect to start the next set.";
+      renderChecklist();
+      return;
+    }
+    checklistAdvanceRequestId ??= crypto.randomUUID();
+    checklistNext.disabled = true;
+    checklistNext.textContent = "Starting the next set…";
+    checklistMessage.textContent = "";
+    try {
+      const response = await fetch("/api/profile/checklist/advance", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          planId: plan.id,
+          revision: visiblePayload!.planRevision,
+          requestId: checklistAdvanceRequestId,
+        }),
+      });
+      const data = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (!response.ok) {
+        if (response.status === 409) {
+          checklistAdvanceRequestId = null;
+          await authoritativeBootstrap();
+        }
+        throw new Error(data.error || "The next set could not be started.");
+      }
+      checklistAdvanceRequestId = null;
+      track("set_advanced", { plan: plan.id, set: data.checklist?.set });
+      await acceptChecklistPayload(data);
+      showChecklist();
+    } catch (error) {
+      checklistMessage.textContent = error instanceof Error
+        ? error.message
+        : "The next set could not be started. Check your connection and try again.";
+    } finally {
+      renderChecklist();
+    }
+  });
+
+  // The date opens the old staged day turner: arrows only change the draft,
+  // and one explicit save moves the active plan's virtual clock.
+  const placeLimits = (): {
+    back: number; forward: number; backIsCap: boolean; forwardIsCap: boolean; allowed: boolean;
+  } => {
+    const plan = visiblePayload?.plan;
+    if (!plan) return { back: 0, forward: 0, backIsCap: false, forwardIsCap: false, allowed: false };
+    const availableBack = Math.max(0, availableToRewind);
+    const availableForward = plan.kind === "finite" && plan.totalDays !== null
+      ? Math.max(0, plan.totalDays - plan.day)
+      : 3650;
+    return {
+      back: Math.min(availableBack, 3650),
+      forward: Math.min(availableForward, 3650),
+      backIsCap: availableBack > 3650,
+      forwardIsCap: plan.kind === "repeat" || availableForward > 3650,
+      allowed: controlsForPlan(plan).shiftDays,
+    };
+  };
+
+  function renderPlaceDraft(): void {
+    const plan = visiblePayload?.plan;
+    const limits = placeLimits();
+    const amount = Math.abs(placeDraft);
+    const amountLabel = amount.toLocaleString("en-US");
+    const resultingDay = plan ? plan.day + placeDraft : 0;
+    placePlan.textContent = plan?.name ?? "No active reading plan";
+    placeShift.textContent = placeDraft === 0
+      ? "Today"
+      : `${amountLabel} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
+    placeContext.textContent = plan
+      ? plan.kind === "finite" && plan.totalDays !== null
+        ? `Day ${resultingDay.toLocaleString()} of ${plan.totalDays.toLocaleString()}`
+        : `Day ${resultingDay.toLocaleString()} · cycling`
+      : "Choose a plan in About";
+    placeBack.disabled = placeSaving || !limits.allowed || placeDraft <= -limits.back;
+    placeForward.disabled = placeSaving || !limits.allowed || placeDraft >= limits.forward;
+    placeSave.disabled = placeSaving || !limits.allowed || placeDraft === 0;
+    placeCancel.disabled = placeSaving;
+    todayDate.disabled = placeSaving || !limits.allowed;
+    placeSave.textContent = placeSaving
+      ? "Saving…"
+      : placeDraft === 0
+        ? "No change"
+        : `Save ${amountLabel} ${amount === 1 ? "day" : "days"} ${placeDraft < 0 ? "back" : "forward"}`;
+    placeBoundary.textContent = !plan
+      ? "Choose an active plan in About before changing the day."
+      : !limits.allowed
+        ? "This plan does not allow its day to be changed."
+        : placeDraft <= -limits.back
+          ? limits.backIsCap
+            ? "You can move up to 3,650 days at a time."
+            : limits.back === 0 && plan.day === 1
+              ? "Day 1 is the beginning of this plan."
+              : "This is your starting point."
+          : placeDraft >= limits.forward
+            ? !limits.forwardIsCap && plan.kind === "finite" && plan.totalDays !== null
+              ? `Day ${plan.totalDays.toLocaleString()} is the last day.`
+              : "You can move up to 3,650 days at a time."
+            : "";
+  }
+
+  function resetPlaceDraft(): void {
+    placeDraft = 0;
+    placeMessage.textContent = "";
+    renderPlaceDraft();
+  }
+
+  todayDate.addEventListener("click", () => {
+    if (placeSaving || !visiblePayload?.plan || !controlsForPlan(visiblePayload.plan).shiftDays) return;
+    resetPlaceDraft();
+    placeSheet?.open();
+  });
+  placeBack.addEventListener("click", () => { placeDraft -= 1; renderPlaceDraft(); });
+  placeForward.addEventListener("click", () => { placeDraft += 1; renderPlaceDraft(); });
+  placeCancel.addEventListener("click", () => placeSheet?.close());
+
+  const authoritativeBootstrap = async (): Promise<Bootstrap> => {
+    const response = await fetch("/api/bootstrap", { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) throw new Error("Unable to refresh reading");
+    const data = await response.json() as Bootstrap;
+    const scope = readingCacheScope();
+    renderBootstrap(data, "network");
+    // A valid network payload is authoritative. Device storage is only an
+    // offline optimization and must never turn a completed refresh into an
+    // apparent failure.
+    try {
+      await writeReadingSnapshot(data, scope);
+      await rememberOfflineAnchor(data, scope);
+      prefetchTomorrow(data);
+    } catch { /* best effort */ }
+    return data;
+  };
+
+  placeSave.addEventListener("click", async () => {
+    const plan = visiblePayload?.plan;
+    if (!plan || !controlsForPlan(plan).shiftDays || placeDraft === 0 || placeSaving) return;
+    const days = placeDraft;
+    placeSaving = true;
+    placeMessage.textContent = "";
+    renderPlaceDraft();
+    try {
+      const response = await fetch("/api/profile/progress", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId: plan.id, revision: visiblePayload!.planRevision, days }),
+      });
+      const data = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (response.ok) track("place_shifted", { plan: plan.id, days });
+      if (!response.ok) {
+        if (response.status === 409) {
+          try {
+            await authoritativeBootstrap();
+            placeDraft = 0;
+            placeMessage.textContent = "Your plan changed elsewhere. Today’s reading has been refreshed.";
+          } catch {
+            placeMessage.textContent = "Your plan changed elsewhere, but today’s reading could not be refreshed. Check your connection and try again.";
+          }
+        } else {
+          placeMessage.textContent = data.error || "Your place could not be saved.";
+        }
+        return;
+      }
+      if (activeProfile) {
+        const snapshot = snapshotWithProfile(data, activeProfile);
+        renderBootstrap(snapshot, "network");
+        // The server has already committed and the fresh payload is visible.
+        // Cache rotation/persistence cannot change that outcome.
+        try {
+          const scope = await invalidateReadingSnapshots(true);
+          await writeReadingSnapshot(snapshot, scope);
+          await rememberOfflineAnchor(snapshot, scope);
+          prefetchTomorrow(snapshot);
+        } catch { /* best effort */ }
+      } else {
+        renderReadings(data);
+      }
+      placeSheet?.close();
+      scrollPage(0);
+      revealChrome();
+    } catch {
+      placeMessage.textContent = "Your place could not be saved. Check your connection and try again.";
+    } finally {
+      placeSaving = false;
+      renderPlaceDraft();
+    }
+  });
+
+  const goToPlans = (): void => { location.href = "/about#plans"; };
+  byId<HTMLButtonElement>("finale-choose").addEventListener("click", goToPlans);
+  byId<HTMLButtonElement>("no-plan-choose").addEventListener("click", goToPlans);
+  finishButton.addEventListener("click", async () => {
+    const plan = visiblePayload?.plan;
+    if (!plan || !visiblePayload || !plan.isFinalDay) return;
+    finishRequestId ??= crypto.randomUUID(); finishButton.disabled = true; finishMessage.textContent = "Finishing…";
+    try {
+      const response = await fetch("/api/profile/plan/finish", { method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify({ planId:plan.id, revision:visiblePayload.planRevision, requestId:finishRequestId }) });
+      const body = await jsonBody<ReadingsPayload & { error?: string }>(response);
+      if (!response.ok) { if (response.status === 409) finishRequestId = null; finishMessage.textContent = body.error || "The plan could not be finished."; return; }
+      finishRequestId = null; track("plan_finished", { plan: plan.id }); await invalidateReadingSnapshots(true); await loadReadings();
+    } catch { finishMessage.textContent = "The plan could not be finished. Check your connection and try again."; }
+    finally { finishButton.disabled = false; }
+  });
+  // ---------------------------------------------------------------------------
+  // One chapter on the page at a time, turned rather than scrolled.
+  // ---------------------------------------------------------------------------
+
+  const showChapter = (index: number, scroll = true): void => {
+    if (readings.length === 0) return;
+    const previous = current;
+    current = Math.min(Math.max(index, 0), readings.length - 1);
+    const reading = readings[current];
+    if (previous !== current) track("chapter_turned", { index: current + 1, of: readings.length, reference: reading.reference });
+
+    chapterList.textContent = visiblePayload?.plan?.pacing === "manual"
+      ? `Set ${visiblePayload?.checklist?.set ?? visiblePayload.plan.day}`
+      : "Today";
+    chapterReference.textContent = reading.reference;
+    const context = reading.trackName || reading.listName;
+    chapterSub.textContent = `Chapter ${current + 1} of ${readings.length}${context ? ` · ${context}` : ""}${visiblePayload?.translation ? ` · ${reading.editionName ?? visiblePayload.translation.name}` : ""}`;
+    const edition = visiblePayload?.translation;
+    translationNote.innerHTML = reading.editionName
+      ? 'Scripture from the <a href="https://ebible.org/eng-web/" rel="external">World English Bible</a>. Public domain.'
+      : edition ? `Scripture from the <a href="${escapeHtml(edition.href)}" rel="external">${escapeHtml(edition.name)}</a>. ${escapeHtml(edition.note)}` : "";
+    chapterListen.disabled = !reading.audio;
+    chapterListen.hidden = !reading.audio;
+    chapterChecklist.hidden = visiblePayload?.plan?.controls?.checklist !== true;
+    audioChecklist.hidden = visiblePayload?.plan?.pacing !== "manual";
+    chapterText.innerHTML = reading.verses.map((verse) =>
+      `<span class="verse"><span class="verse-number">${verse.verse}&#8239;</span>${escapeHtml(verse.text)}</span>`).join(" ");
+
+    dockReference.textContent = reading.reference;
+    dockCount.textContent = `${current + 1}/${readings.length}`;
+    dockPrev.disabled = current === 0;
+    dockNext.disabled = current === readings.length - 1;
+
+    renderDayList();
+    readingAudio?.chapterChanged(current);
+    const finalChapter = visiblePayload?.plan?.isFinalDay === true && current === readings.length - 1;
+    finishCallout.hidden = !finalChapter;
+    if (finalChapter) finishCopy.textContent = `That was the last chapter of ${visiblePayload!.plan!.name}.`;
+    // A turned page starts at its top, instantly — an animated scroll would
+    // only replay the distance the dock exists to remove.
+    if (scroll) {
+      scrollPage(0);
+      revealChrome();
+    }
+  };
+
+  dockPrev.addEventListener("click", () => showChapter(current - 1));
+  dockNext.addEventListener("click", () => showChapter(current + 1));
+
+  addEventListener("keydown", (event) => {
+    if (event.target instanceof HTMLElement && event.target.closest("input,select,textarea")) return;
+    if (document.querySelector('.sheet-root[data-state="open"]')) return;
+    if (!checklistView.hidden) return;
+    if (event.key === "ArrowLeft") showChapter(current - 1);
+    if (event.key === "ArrowRight") showChapter(current + 1);
+  });
+
+  readingAudio = createReadingAudio({
+    elements: {
+      audio: byId<HTMLAudioElement>("chapter-audio"),
+      panel: byId<HTMLElement>("audio-player"),
+      listen: chapterListen,
+      toggle: byId<HTMLButtonElement>("audio-toggle"),
+      reference: byId<HTMLElement>("audio-reference"),
+      context: byId<HTMLElement>("audio-context"),
+      count: byId<HTMLElement>("audio-count"),
+      credit: byId<HTMLElement>("audio-credit"),
+      chapters: byId<HTMLButtonElement>("audio-chapters"),
+      queue: byId<HTMLOListElement>("audio-queue"),
+      queueMeta: byId<HTMLElement>("audio-sheet-meta"),
+      elapsed: byId<HTMLElement>("audio-elapsed"),
+      remaining: byId<HTMLElement>("audio-remaining"),
+      seek: byId<HTMLInputElement>("audio-seek"),
+      back: byId<HTMLButtonElement>("audio-back"),
+      forward: byId<HTMLButtonElement>("audio-forward"),
+      previous: byId<HTMLButtonElement>("audio-previous"),
+      next: byId<HTMLButtonElement>("audio-next"),
+      rate: byId<HTMLButtonElement>("audio-rate"),
+      close: byId<HTMLButtonElement>("audio-close"),
+      message: byId<HTMLElement>("audio-message"),
+      status: byId<HTMLElement>("audio-status"),
+    },
+    readings: () => readings,
+    current: () => current,
+    showChapter: (index) => showChapter(index),
+    openQueue: () => audioSheet?.open(),
+    closeQueue: () => audioSheet?.close(),
+  });
+
+  offlineAudio = createOfflineAudioDownloads({
+    root: byId<HTMLElement>("offline-audio"),
+    summary: byId<HTMLElement>("offline-audio-summary"),
+    detail: byId<HTMLElement>("offline-audio-detail"),
+    progress: byId<HTMLProgressElement>("offline-audio-progress"),
+    primary: byId<HTMLButtonElement>("offline-audio-primary"),
+    secondary: byId<HTMLButtonElement>("offline-audio-secondary"),
+  });
+
+  // ---------------------------------------------------------------------------
+  // Loading
+  // ---------------------------------------------------------------------------
+
+  const renderPlanless = (data: ReadingsPayload): void => {
+    const finished = data.finale;
+    finale.hidden = !finished;
+    noPlan.hidden = Boolean(finished);
+    readingView.hidden = true;
+    audioPlayer.hidden = true;
+    checklistView.hidden = true;
+    planLedger.hidden = true;
+    todayDate.disabled = true;
+    todayDate.hidden = false;
+    dock.hidden = true;
+    readingAudio?.readingsWillChange();
+    void offlineAudio?.sync(data.date, data.dateLabel, data.translation, []);
+    if (finished) {
+      finaleMark.textContent = String(finished.stats.days);
+      finalePlan.textContent = `${finished.name} — the last line of the ledger, filled.`;
+      finaleStats.innerHTML = `<div><dt>${finished.stats.days.toLocaleString()}</dt><dd>Days</dd></div><div><dt>${finished.stats.chapters.toLocaleString()}</dt><dd>Chapters</dd></div><div><dt>${finished.stats.uniqueBooks.toLocaleString()}</dt><dd>Books</dd></div>`;
+      const delivery = data.delivery;
+      const channels = delivery ? [delivery.email ? "email" : "", delivery.kindle ? "Kindle" : "", delivery.push ? "notifications" : ""].filter(Boolean) : [];
+      finaleDelivery.hidden = channels.length === 0;
+      if (delivery && channels.length > 0) {
+        const joined = channels.length === 1 ? channels[0] : channels.length === 2 ? `${channels[0]} and ${channels[1]}` : `${channels[0]}, ${channels[1]}, and ${channels[2]}`;
+        const hour = delivery.hour % 12 || 12, period = delivery.hour < 12 ? "AM" : "PM";
+        const zone = new Intl.DateTimeFormat(undefined, { timeZone: delivery.timeZone, timeZoneName:"short" }).formatToParts(new Date()).find(({ type }) => type === "timeZoneName")?.value ?? delivery.timeZone;
+        finaleDelivery.textContent = `${joined[0].toUpperCase()}${joined.slice(1)} delivery pauses here. Choose another plan and ${channels.length === 1 ? "it resumes" : "they resume"} at ${hour}:00 ${period} ${zone}.`;
+      }
+    }
+  };
+
+  function renderReadings(data: ReadingsPayload): void {
+    todayDate.textContent = data.dateLabel;
+    availableToRewind = Number.isInteger(data.rewindAvailable) ? Math.max(0, data.rewindAvailable) : 0;
+    // Old offline snapshots may predate translation-aware audio metadata.
+    // Enforce the same rule in the client so an unsupported recording never
+    // flashes into view while the fresh network payload is loading.
+    readings = data.readings.map((reading) => ({
+      ...reading,
+      audio: reading.audio?.translation === data.translation.id ? reading.audio : null,
+    }));
+    visiblePayload = { ...data, readings };
+    const plan = data.plan;
+    // Pre-plan revision snapshots may contain a real reading without plan
+    // metadata. Preserve that offline fallback; authoritative planless
+    // payloads are distinguished by their empty reading set.
+    if (!plan && readings.length === 0) { renderPlanless(data); return; }
+    finale.hidden = true; noPlan.hidden = true; planLedger.hidden = false;
+    if (plan) {
+      const finite = plan.kind === "finite" && plan.totalDays !== null;
+      const manual = plan.pacing === "manual";
+      const progress = finite ? Math.min(1, Math.max(0, plan.day / plan.totalDays!)) : 0;
+      ledgerName.textContent = plan.name;
+      ledgerPlace.textContent = manual
+        ? `Set ${(data.checklist?.set ?? plan.day).toLocaleString()} · your pace`
+        : finite ? `Day ${plan.day} · ${plan.totalDays}` : `Day ${plan.day.toLocaleString()} · cycling`;
+      ledgerProgress.setAttribute("x2", String(progress * 100));
+      todayDate.disabled = !controlsForPlan(plan).shiftDays;
+      todayDate.hidden = manual;
+      planNote.innerHTML = plan.attribution
+        ? plan.id === "horner"
+          ? `The ten lists are Professor Grant Horner’s Bible-Reading System${plan.source ? `, <a href="${escapeHtml(plan.source)}" rel="external">explained here</a>` : ""}.`
+          : `${escapeHtml(plan.name)} · ${escapeHtml(plan.attribution)}.`
+        : "";
+    } else {
+      todayDate.disabled = true;
+      todayDate.hidden = false;
+      ledgerName.textContent = "Reading plan";
+      ledgerPlace.textContent = "";
+      ledgerProgress.setAttribute("x2", "0");
+      planNote.textContent = "";
+    }
+    renderPlaceDraft();
+    readingEnd.hidden = readings.length === 0;
+    checklistView.hidden = true;
+    readingView.hidden = false;
+    dock.hidden = readings.length === 0;
+    // A translation change re-renders in place; the open chapter stays open.
+    showChapter(current, false);
+    if (plan?.pacing === "manual" && !checklistDetail) showChecklist();
+    readingAudio?.readingsChanged();
+    void offlineAudio?.sync(data.date, data.dateLabel, data.translation, readings);
+  }
+
+  function renderReadingsError(): void {
+    chapterList.textContent = "";
+    chapterSub.textContent = "Today’s reading could not be loaded. Check your connection and refresh.";
+    chapterText.innerHTML = "";
+    chapterListen.hidden = true;
+    readingEnd.hidden = true;
+    dock.hidden = true;
+  }
+
+  // Tapping down a list of translations starts a request per tap, and the
+  // walkthrough invites exactly that. Each new one cancels the one before it,
+  // so the reading always ends up showing the translation last chosen however
+  // the earlier requests happen to land.
+  let inflight: AbortController | null = null;
+
+  async function loadReadings(translation?: string): Promise<void> {
+    readingAudio?.readingsWillChange();
+    inflight?.abort();
+    const controller = new AbortController();
+    inflight = controller;
+    const url = translation
+      ? `/api/readings?translation=${encodeURIComponent(translation)}`
+      : "/api/readings";
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error("Unable to load readings");
+      const data = await response.json() as ReadingsPayload;
+      renderReadings(data);
+      // A named request is a live preview made before its preference save has
+      // succeeded. Never let a failed save poison the authoritative snapshot.
+      if (!translation && activeProfile) {
+        confirmedPayload = data;
+        await invalidateReadingSnapshots(true);
+        const snapshot = snapshotWithProfile(data, activeProfile);
+        await writeReadingSnapshot(snapshot);
+        await rememberOfflineAnchor(snapshot, readingCacheScope());
+      }
+    } catch (error) {
+      if ((error as Error).name === "AbortError") return;
+      // A named request is only a live preview. If it cannot load (including
+      // offline), keep the last authoritative reading visible while the
+      // preference write reconciles instead of replacing good text with an
+      // error state.
+      if (translation && visiblePayload) return;
+      if (confirmedPayload) {
+        renderReadings(confirmedPayload);
+        return;
+      }
+      renderReadingsError();
+    } finally {
+      if (inflight === controller) inflight = null;
+    }
+  }
+
+  // The reading page only cares whether a profile exists and which face to set;
+  // everything else about the profile lives on /preferences. The walkthrough is
+  // handed the whole payload, because its plan step needs the current plan and
+  // its revision.
+  function applyProfile(data: Bootstrap, authoritative = true): void {
+    const profile = data.profile;
+    activeProfile = profile;
+    applyFont(profile.fontPreference);
+    announcePreferences({
+      fontPreference: profile.fontPreference,
+      translationPreference: profile.translationPreference,
+      // Device snapshots contain only successful unnamed readings, so their
+      // profile is also a valid last-known server baseline while offline.
+      confirmedTranslation: true,
+    });
+    if (!authoritative) return;
+    if (profile.onboarding === "completed" || profile.onboarding === "skipped"
+      || (!profile.isNewReader && profile.onboarding !== "seen")) {
+      welcome.hidden = true;
+      markOnboarded();
+      dispatchEvent(new Event("read-the-bible:install-invite"));
+      return;
+    }
+    // The walkthrough makes the same offer the welcome block does, so the
+    // block stays down until the sheet is finished with, and how it ended
+    // decides what is left behind it. If it cannot run, the welcome does.
+    if (onboardingPending() && startOnboarding(data)) return;
+    welcome.hidden = false;
+  }
+
+  // An address that has been taken is worth one quiet line, in the place the
+  // form was standing — not a panel of its own.
+  const confirmSaved = (copy: string): void => {
+    emailForm.hidden = true;
+    welcome.hidden = false;
+    welcome.querySelector("p")?.remove();
+    welcomeMessage.textContent = copy;
+  };
+
+  addEventListener(ONBOARDING_CLOSED_EVENT, (event) => {
+    const email = (event as CustomEvent<{ email: string | null }>).detail?.email ?? null;
+    if (!email) {
+      // Skipped before they left an address: the in-flow form is still the
+      // way to keep their place, so it comes back.
+      welcome.hidden = false;
+      return;
+    }
+    confirmSaved(`Saved to ${email}. Set up delivery in Preferences.`);
+  });
+
+  emailForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = emailForm.querySelector<HTMLButtonElement>("button")!;
+    button.disabled = true;
+    button.textContent = "Saving…";
+    welcomeMessage.textContent = "";
+    try {
+      const response = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        // The zone is captured at sign-up so the delivery time means what the
+        // reader expects without them going to find it in a list.
+        body: JSON.stringify({ email: profileEmail.value, timeZone: detectedTimeZone() }),
+      });
+      const data = await jsonBody(response);
+      if (!response.ok) {
+        welcomeMessage.textContent = data.error || "Your place could not be saved.";
+        return;
+      }
+      confirmSaved(data.existing
+        ? "Welcome back. Your reading picks up where you left off."
+        : `Saved to ${profileEmail.value}. Set up delivery in Preferences.`);
+      dispatchEvent(new Event("read-the-bible:install-invite"));
+      // An existing address changes the HttpOnly reader identity. Rotating for
+      // both paths is cheap and makes any in-flight old-profile write harmless.
+      confirmedPayload = null;
+      await rotateReadingCacheScope();
+      await bootstrap(false);
+    } catch {
+      welcomeMessage.textContent = "Your place could not be saved. Check your connection and try again.";
+    } finally {
+      button.disabled = false;
+      button.textContent = "Save my place";
+    }
+  });
+
+  // Aa and the walkthrough own the translation; this page owns the
+  // reading, so it fetches the new text itself when it hears the choice
+  // changed — by name when it was told one, so it need not wait for the save.
+  let latestTranslationChoice: string | undefined;
+  addEventListener(TRANSLATION_CHANGED_EVENT, (event) => {
+    const detail = (event as CustomEvent<{ translation?: string } | undefined>).detail;
+    latestTranslationChoice = detail?.translation;
+    void loadReadings(detail?.translation);
+  });
+
+  addEventListener(TRANSLATION_SAVED_EVENT, (event) => {
+    const value = (event as CustomEvent<{ translation?: BootstrapProfile["translationPreference"] }>).detail?.translation;
+    if (!value || !activeProfile || (latestTranslationChoice && value !== latestTranslationChoice)) return;
+    activeProfile = { ...activeProfile, translationPreference: value };
+    void (async () => {
+      // The preference write may beat its named live-preview request. In that
+      // case the saved event cannot persist the old visible payload, and the
+      // named preview is deliberately non-authoritative. Replace/abort it with
+      // a server-owned reading now that the preference is committed; the
+      // unnamed load keeps the old cache until its fetch succeeds, then writes
+      // the new cache generation before it resolves.
+      if (!visiblePayload || visiblePayload.translation.id !== value) {
+        await loadReadings();
+        return;
+      }
+      await invalidateReadingSnapshots(true);
+      const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
+      await writeReadingSnapshot(snapshot);
+      await rememberOfflineAnchor(snapshot, readingCacheScope());
+      confirmedPayload = visiblePayload;
+      prefetchTomorrow(snapshot);
+    })();
+  });
+
+  // The reading face is device-local as well as server-backed. Persist the
+  // visible snapshot optimistically so an offline relaunch cannot revert it.
+  addEventListener(PREFERENCES_EVENT, (event) => {
+    const font = (event as CustomEvent<PreferenceSync>).detail?.fontPreference;
+    if (!font || !activeProfile || !visiblePayload) return;
+    activeProfile = { ...activeProfile, fontPreference: font };
+    void writeReadingSnapshot(snapshotWithProfile(visiblePayload, activeProfile));
+  });
+
+  addEventListener(FONT_SAVED_EVENT, () => {
+    if (!activeProfile || !visiblePayload) return;
+    void (async () => {
+      await invalidateReadingSnapshots(true);
+      const snapshot = snapshotWithProfile(visiblePayload!, activeProfile!);
+      await writeReadingSnapshot(snapshot);
+      await rememberOfflineAnchor(snapshot, readingCacheScope());
+      prefetchTomorrow(snapshot);
+    })();
+  });
+
+  addEventListener(READER_IDENTITY_CHANGED_EVENT, () => {
+    void (async () => {
+      confirmedPayload = null;
+      await rotateReadingCacheScope();
+      await bootstrap(false);
+    })();
+  });
+
+  // The full payload is intentional: a corrected verse, translation label,
+  // rewind state, or profile field must replace a device snapshot even when
+  // all ten references happen to be unchanged.
+  const bootstrapSignature = (data: Bootstrap): string => JSON.stringify(data);
+
+  let renderedSignature = "";
+
+  type BootstrapWindow = Window & { __rtbBootstrap?: Promise<Response | null> };
+
+  // Only the initial page bootstrap may consume the head-started request.
+  // Later identity changes deliberately make a fresh request under the newly
+  // rotated cache scope and cookie.
+  const takeEarlyBootstrap = (): Promise<Response | null> | null => {
+    const bootstrapWindow = window as BootstrapWindow;
+    const early = bootstrapWindow.__rtbBootstrap ?? null;
+    delete bootstrapWindow.__rtbBootstrap;
+    return early;
+  };
+
+  const earlyBootstrap = takeEarlyBootstrap();
+  let initialBootstrap = true;
+
+  const renderBootstrap = (data: Bootstrap, source: "device" | "network"): void => {
+    latestBootstrap = data;
+    confirmedPayload = data;
+    configureAnalytics(data.analytics, {
+      email: data.profile.email,
+      translation: data.profile.translationPreference,
+      font: data.profile.fontPreference,
+      plan: data.plan?.id ?? null,
+    });
+    const signature = bootstrapSignature(data);
+    if (signature !== renderedSignature) {
+      renderReadings(data);
+      applyProfile(data, source === "network");
+      renderedSignature = signature;
+    }
+    if (!readingReady) {
+      readingReady = true;
+      markReadingReady(source);
+      track("reading_opened", {
+        source, plan: data.plan?.id ?? null, translation: data.translation.id, chapters: data.readings.length,
+      });
+    }
+    offerOffline(data);
+  };
+
+  addEventListener(PLAN_CHANGED_EVENT, (event) => {
+    const data = (event as CustomEvent<Bootstrap>).detail;
+    if (data) renderBootstrap(data, "network");
+  });
+
+  async function bootstrap(allowDevice = true): Promise<void> {
+    if (allowDevice) {
+      const cached = await readCachedToday();
+      if (cached) renderBootstrap(cached, "device");
+    }
+
+    const scope = readingCacheScope();
+    try {
+      const early = initialBootstrap ? earlyBootstrap : null;
+      initialBootstrap = false;
+      const response = await (early ?? fetch("/api/bootstrap", {
+        cache: "no-store",
+        credentials: "same-origin",
+      }));
+      if (!response) throw new Error("Unable to load readings");
+      if (!response.ok) throw new Error("Unable to load readings");
+      const data = await response.json() as Bootstrap;
+      if (readingCacheScope() !== scope) return;
+      renderBootstrap(data, "network");
+      await writeReadingSnapshot(data, scope);
+      await rememberOfflineAnchor(data, scope);
+      prefetchTomorrow(data);
+    } catch {
+      if (!readingReady) {
+        const offline = await buildOfflineToday(scope);
+        if (offline && readingCacheScope() === scope) {
+          renderBootstrap(offline, "device");
+          await writeReadingSnapshot(offline, scope);
+        } else {
+          renderReadingsError();
+        }
+      }
+    }
+  }
+
+  await bootstrap();
+  // A check made offline may outlive the page or the installed app process.
+  // Replaying on launch closes that gap even when the browser never emits a
+  // fresh `online` event in this session.
+  void flushChecklistChecks();
+</script>
