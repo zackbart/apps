@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { cloudflare } from '@cloudflare/vite-plugin'
 
 const PAPER = '#fbfaf6'
+const HOME_LABEL = 'LOTR 1'
 const ROOT = import.meta.dirname
 
 interface Asset {
@@ -127,7 +128,7 @@ async function collect(): Promise<{ config: Config; assets: Map<string, Asset> }
     source: JSON.stringify(
       {
         name: config.title,
-        short_name: config.title,
+        short_name: HOME_LABEL,
         start_url: '/',
         scope: '/',
         display: 'standalone',
@@ -184,7 +185,7 @@ function reader(): Plugin {
     transformIndexHtml(html) {
       const title = state.config.title.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))
       return html
-        .replace('<title>Reader</title>', `<title>${title}</title>\n    <meta name="apple-mobile-web-app-title" content="${title.replace(/"/g, '&quot;')}" />`)
+        .replace('<title>Reader</title>', `<title>${title}</title>\n    <meta name="apple-mobile-web-app-title" content="${HOME_LABEL}" />`)
     },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
