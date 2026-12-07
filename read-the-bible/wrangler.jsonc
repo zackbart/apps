@@ -59,6 +59,10 @@
     {
       "binding": "AUDIO",
       "bucket_name": "readthebible-audio"
+    },
+    {
+      "binding": "TEXTS",
+      "bucket_name": "readthebible-texts"
     }
   ],
   "observability": {

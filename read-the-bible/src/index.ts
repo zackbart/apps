@@ -25,6 +25,7 @@ import {
 
 interface Bindings extends RumEnv, AnalyticsEnv {
   AUDIO: R2Bucket;
+  TEXTS: R2Bucket;
   ASSETS: Fetcher;
   EMAIL?: {
     send(message: {
@@ -214,7 +215,7 @@ const HASHED_ASSET_CACHE = "public, max-age=31536000, immutable";
 // content keeps the immutable cache contract, while every failure is explicitly
 // uncacheable. A missing release asset is temporary infrastructure failure, not
 // a permanent URL miss, so expose it as retryable 503 rather than cacheable 404.
-export async function serveHashedAsset(request: Request, assets: Fetcher): Promise<Response> {
+export async function serveHashedAsset(request: Request, assets: Pick<Fetcher, "fetch">): Promise<Response> {
   const response = await assets.fetch(request);
   const headers = new Headers(response.headers);
   // A conditional request may legitimately return 304. It still proves the
@@ -235,6 +236,18 @@ export async function serveHashedAsset(request: Request, assets: Fetcher): Promi
     headers,
   });
 }
+
+export const corpusObjects = (bucket: R2Bucket) => ({
+  async fetch(request: Request): Promise<Response> {
+    const name = new URL(request.url).pathname.slice("/offline/corpora/".length);
+    const object = name && !name.includes("/") ? await bucket.get(`corpora/${name}`, { onlyIf: request.headers }) : null;
+    if (!object) return new Response(null, { status: 404 });
+    const headers = new Headers({ "content-type": "application/gzip", etag: object.httpEtag });
+    if (!("body" in object)) return new Response(null, { status: 304, headers });
+    headers.set("content-length", String(object.size));
+    return new Response(request.method === "HEAD" ? null : (object as R2ObjectBody).body, { headers });
+  },
+});
 
 export async function serveAppleAssociation(request: Request, assets: Fetcher): Promise<Response> {
   const response = await assets.fetch(request);
@@ -3710,6 +3723,7 @@ async function handleDebug(request: Request, env: RequestEnv, pathname: string):
 const requestEnv = (env: Env, DB: D1Executor): RequestEnv => ({
   DB,
   AUDIO: env.AUDIO,
+  TEXTS: env.TEXTS,
   ASSETS: env.ASSETS,
   EMAIL: env.EMAIL,
   EMAIL_FROM: env.EMAIL_FROM,
@@ -3734,10 +3748,11 @@ export default {
     ): Promise<Response> => withD1Session(request, env.DB, start, (database) =>
       handle(request, requestEnv(env, database)));
 
-    if ((request.method === "GET" || request.method === "HEAD") && (
-      url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/offline/corpora/")
-    )) {
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/_astro/")) {
       return serveHashedAsset(request, env.ASSETS);
+    }
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/offline/corpora/")) {
+      return serveHashedAsset(request, corpusObjects(env.TEXTS));
     }
     if ((request.method === "GET" || request.method === "HEAD") && (
       url.pathname === "/.well-known/apple-app-site-association" ||

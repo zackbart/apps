@@ -9,13 +9,19 @@ with optional daily email and Kindle delivery.
 - Astro static frontend (`src/pages`, `src/layouts`, `src/styles`) built to `dist/`
 - Cloudflare Worker API + hourly cron (`src/index.ts`), config in `wrangler.jsonc`
 - D1 database `readthebible-db`; schema in `migrations/`, Bible text in `seed/*.sql`
-- This app lives in the public `zackbart/apps` monorepo. The licensed seeds
-  (`seed/{csb,esv,nasb,niv,nlt}.sql`) are gitignored and live in the private
-  R2 bucket `readthebible-texts` (Seraphim account), pinned by
-  `seed/licensed.sha256`. `npm run seed:pull` fetches missing or stale copies
-  (with `cf --profile seraphim` locally, `wrangler` in Workers Builds). Never
-  commit licensed text; to change a licensed seed, upload it to R2 and update
-  its checksum in the same PR.
+- This app lives in the public `zackbart/apps` monorepo. Never commit
+  licensed text. The licensed seeds (`seed/{csb,esv,nasb,niv,nlt}.sql`) are
+  gitignored local copies on the dev machines; `npm run seed:pull` restores
+  them from the private R2 bucket `readthebible-texts` (Seraphim account) and
+  checks them against `seed/licensed.sha256`. Deploys never read seeds.
+- Offline downloads (`/offline/corpora/*`) are served by the Worker from the
+  `TEXTS` binding (`readthebible-texts`, keys `corpora/<edition>.<hash>.json.gz`).
+  `public/offline/manifest.json` is committed and lists them. After changing a
+  seed, the Orthodox supplement, or the corpus format, run
+  `npm run corpora:publish`: it uploads any new corpora and rewrites the
+  manifest, which ships in the same PR. Published objects are never deleted
+  while an installed client could still request them. A changed licensed seed
+  also goes to R2 under `seed/` with its new checksum.
 - Cloudflare Email Service, sender `from@readthebible.nyc`
 - Native UIKit iOS app in `ios/` (XcodeGen project; same API and reader
   cookie as the PWA). It ships; it is not deprecated.
@@ -27,7 +33,8 @@ npm run dev                # build + wrangler dev on :8787
 npm run check              # astro check + tsc
 npm run db:migrate:local   # apply migrations to local D1
 npm run db:seed:local      # seed all nine translations locally
-npm run seed:pull          # fetch the licensed seeds from R2 (build and verify:seed run it)
+npm run seed:pull          # restore the licensed seeds from R2
+npm run corpora:publish    # upload offline corpora to R2 and rewrite the manifest
 npm run deploy             # build + remote migrations + deploy
 ```
 
@@ -59,8 +66,8 @@ npm run deploy             # build + remote migrations + deploy
 - Production: https://readthebible.nyc (Seraphim Cloudflare account,
   `--profile seraphim`). The only deployment; there is no staging. Workers
   Builds watches `zackbart/apps` `main` for changes under `read-the-bible/`
-  and runs `npm run deploy` there (pull seeds, build, apply pending
-  migrations, deploy). Merging a PR is the deploy, so schema changes ship in
+  and runs `npm run deploy` there (build, apply pending migrations,
+  deploy). Merging a PR is the deploy, so schema changes ship in
   the same commit as the code and must work with the code already running.
 - DEBUG_TOOLS="1" in `.dev.vars` turns on /api/debug and the bottom-right
   debug menu locally. Never set it in `wrangler.jsonc`.

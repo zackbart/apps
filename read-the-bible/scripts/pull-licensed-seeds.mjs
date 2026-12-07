@@ -4,7 +4,6 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 
 const BUCKET = "readthebible-texts";
 const seedDir = new URL("../seed/", import.meta.url);
-const inCi = Boolean(process.env.WORKERS_CI || process.env.CLOUDFLARE_API_TOKEN);
 
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
@@ -15,12 +14,6 @@ const expected = readFileSync(new URL("licensed.sha256", seedDir), "utf8")
   .map(([hash, file]) => ({ hash, file }));
 
 function download(key, destination) {
-  if (inCi) {
-    execFileSync("npx", ["wrangler", "r2", "object", "get", `${BUCKET}/${key}`, "--remote", "--file", destination], {
-      stdio: ["ignore", "ignore", "inherit"],
-    });
-    return;
-  }
   const body = execFileSync("cf", ["--profile", "seraphim", "r2", "objects", "get", key, "--bucket-name", BUCKET], {
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -37,11 +30,9 @@ for (const { hash, file } of expected) {
     download(`seed/${file}`, partial);
   } catch (error) {
     rmSync(partial, { force: true });
-    throw new Error(
-      `Could not download ${file} from R2 bucket ${BUCKET}. ` +
-        (inCi ? "Check the Workers Builds API token's R2 access." : "Check `cf --profile seraphim auth whoami`."),
-      { cause: error },
-    );
+    throw new Error(`Could not download ${file} from R2 bucket ${BUCKET}. Check \`cf --profile seraphim auth whoami\`.`, {
+      cause: error,
+    });
   }
   const actual = sha256(partial);
   if (actual !== hash) {

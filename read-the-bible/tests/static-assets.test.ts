@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { serveAppleAssociation, serveHashedAsset } from "../src/index";
+import { corpusObjects, serveAppleAssociation, serveHashedAsset } from "../src/index";
 
 const request = new Request("https://readthebible.test/_astro/app.hash.js");
 const corpusRequest = new Request("https://readthebible.test/offline/corpora/esv.hash.json.gz");
@@ -121,5 +121,43 @@ describe("Apple association asset gateway", () => {
 
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("R2-backed Bible corpora", () => {
+  const corpusBucket = (stored: Record<string, string>) => ({
+    get: async (key: string, options?: { onlyIf?: Headers }) => {
+      if (!(key in stored)) return null;
+      const meta = { httpEtag: '"corpus"', size: stored[key].length };
+      if (options?.onlyIf?.get("if-none-match") === '"corpus"') return meta;
+      return { ...meta, body: new Response(stored[key]).body };
+    },
+  }) as unknown as R2Bucket;
+  const bucket = corpusBucket({ "corpora/esv.hash.json.gz": "compressed Bible" });
+
+  test("serves a published corpus with the immutable contract", async () => {
+    const response = await serveHashedAsset(corpusRequest, corpusObjects(bucket));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/gzip");
+    expect(response.headers.get("etag")).toBe('"corpus"');
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(await response.text()).toBe("compressed Bible");
+  });
+
+  test("answers a matching conditional request with 304", async () => {
+    const conditional = new Request(corpusRequest, { headers: { "if-none-match": '"corpus"' } });
+    const response = await serveHashedAsset(conditional, corpusObjects(bucket));
+
+    expect(response.status).toBe(304);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  });
+
+  test("treats an unpublished or nested name as a retryable miss", async () => {
+    for (const path of ["/offline/corpora/niv.other.json.gz", "/offline/corpora/../seed/esv.sql", "/offline/corpora/"]) {
+      const response = await serveHashedAsset(new Request(`https://readthebible.test${path}`), corpusObjects(bucket));
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
   });
 });

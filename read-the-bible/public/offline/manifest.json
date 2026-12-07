@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "editions": [
+    {
+      "id": "asv",
+      "schema": 1,
+      "hash": "56652f63eed9f7b4881fc258600ae9f90239aa7bccbc0fb4eedbdf08949a3dc2",
+      "url": "/offline/corpora/asv.56652f63eed9f7b4.json.gz",
+      "compressedBytes": 1523837,
+      "expandedBytes": 5154248,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36605
+    },
+    {
+      "id": "bsb",
+      "schema": 1,
+      "hash": "c860cebe68e52dad776fa08532ae44ee2a7e91e9e904060a89bf3ff347452d42",
+      "url": "/offline/corpora/bsb.c860cebe68e52dad.json.gz",
+      "compressedBytes": 1526263,
+      "expandedBytes": 4885751,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36589
+    },
+    {
+      "id": "csb",
+      "schema": 1,
+      "hash": "db3dbfbd56c0b6382f4aa59409581dc242304a28ba6ec5118c4293bf79192452",
+      "url": "/offline/corpora/csb.db3dbfbd56c0b638.json.gz",
+      "compressedBytes": 1522132,
+      "expandedBytes": 4894677,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36606
+    },
+    {
+      "id": "esv",
+      "schema": 1,
+      "hash": "436570b916e50c895fc96b3f32bfddb1fec30e8f223c1de81b7f0e0d1f12452f",
+      "url": "/offline/corpora/esv.436570b916e50c89.json.gz",
+      "compressedBytes": 1497018,
+      "expandedBytes": 4932291,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36607
+    },
+    {
+      "id": "kjv",
+      "schema": 1,
+      "hash": "0b1e7b984e08bc5ac80ce93c317ec568e90b49a214db616ba36eb2ed0f68374f",
+      "url": "/offline/corpora/kjv.0b1e7b984e08bc5a.json.gz",
+      "compressedBytes": 1524916,
+      "expandedBytes": 5152328,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36605
+    },
+    {
+      "id": "nasb",
+      "schema": 1,
+      "hash": "3b07cda6c7d69805e2cd5787aa468f6c999a192c6dec3ae776ca0e5beb9de612",
+      "url": "/offline/corpora/nasb.3b07cda6c7d69805.json.gz",
+      "compressedBytes": 1563814,
+      "expandedBytes": 5140136,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36606
+    },
+    {
+      "id": "niv",
+      "schema": 1,
+      "hash": "a3b2a6c69fffbadc976b1e5033c47654ab4a8be990ee65f6073e561c10d453b6",
+      "url": "/offline/corpora/niv.a3b2a6c69fffbadc.json.gz",
+      "compressedBytes": 1529443,
+      "expandedBytes": 4886572,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36606
+    },
+    {
+      "id": "nlt",
+      "schema": 1,
+      "hash": "c8dbff53f79dc0c930e18cbb31d6182e19121142e78490d7b719117c61ca042f",
+      "url": "/offline/corpora/nlt.c8dbff53f79dc0c9.json.gz",
+      "compressedBytes": 1606471,
+      "expandedBytes": 5063681,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36583
+    },
+    {
+      "id": "web",
+      "schema": 1,
+      "hash": "d8415151b7dee9ec88571c562be78e76aa0894c3c8679e8dda1db72da14531b4",
+      "url": "/offline/corpora/web.d8415151b7dee9ec.json.gz",
+      "compressedBytes": 1512346,
+      "expandedBytes": 5028674,
+      "books": 79,
+      "chapters": 1368,
+      "verses": 36606
+    }
+  ]
+}

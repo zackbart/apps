@@ -1,18 +1,32 @@
 import { loadOrthodoxSupplement } from "./orthodox-supplement.mjs";
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
+const BUCKET = "readthebible-texts";
+const EDITIONS = ["asv", "bsb", "csb", "esv", "kjv", "nasb", "niv", "nlt", "web"];
 const seedRoot = new URL("../seed/", import.meta.url);
-const outputRoot = new URL("../dist/offline/", import.meta.url);
-const corpusRoot = new URL("corpora/", outputRoot);
+const manifestPath = new URL("../public/offline/manifest.json", import.meta.url);
 const tuple = /\('([^']+)','([^']+)',(\d+),(\d+),'((?:[^']|'')*)'\)(?:,|;)/g;
 
-await mkdir(corpusRoot, { recursive: true });
+const seedFiles = (await readdir(seedRoot)).filter((name) => name.endsWith(".sql")).sort();
+const missing = EDITIONS.filter((id) => !seedFiles.includes(`${id}.sql`));
+if (missing.length) throw new Error(`Missing seed files for ${missing.join(", ")}. Run npm run seed:pull first.`);
+
+const cf = (...args) => execFileSync("cf", ["--profile", "seraphim", "r2", "objects", ...args, "--bucket-name", BUCKET], {
+  stdio: ["ignore", "pipe", "pipe"],
+});
+const published = new Set(JSON.parse(cf("list", "--prefix", "corpora/", "--per-page", "1000").toString()).map((object) => object.key));
+
+const staging = await mkdtemp(join(tmpdir(), "readthebible-corpora-"));
+let uploaded = 0;
 
 const editions = [];
 const supplement = await loadOrthodoxSupplement();
-for (const file of (await readdir(seedRoot)).filter((name) => name.endsWith(".sql")).sort()) {
+for (const file of seedFiles) {
   const translation = file.slice(0, -4);
   const source = await readFile(new URL(file, seedRoot), "utf8");
   const books = new Map();
@@ -54,7 +68,13 @@ for (const file of (await readdir(seedRoot)).filter((name) => name.endsWith(".sq
   const compressed = gzipSync(json, { level: 9 });
   const hash = createHash("sha256").update(compressed).digest("hex");
   const name = `${translation}.${hash.slice(0, 16)}.json.gz`;
-  await writeFile(new URL(name, corpusRoot), compressed);
+  const key = `corpora/${name}`;
+  if (!published.has(key)) {
+    const path = join(staging, name);
+    await writeFile(path, compressed);
+    cf("put", key, "--file", path, "--content-type", "application/gzip");
+    uploaded += 1;
+  }
   editions.push({
     id: translation,
     schema: 1,
@@ -69,5 +89,5 @@ for (const file of (await readdir(seedRoot)).filter((name) => name.endsWith(".sq
 }
 
 const manifest = { schema: 1, editions };
-await writeFile(new URL("manifest.json", outputRoot), `${JSON.stringify(manifest, null, 2)}\n`);
-console.log(`Built ${editions.length} offline Bible corpora (${editions.reduce((sum, edition) => sum + edition.compressedBytes, 0)} compressed bytes).`);
+await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+console.log(`Published ${editions.length} offline Bible corpora to R2 (${uploaded} uploaded) and wrote public/offline/manifest.json.`);
