@@ -1,0 +1,36 @@
+{
+  "name": "lotr-reader",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host",
+    "qr": "node scripts/qr.mjs",
+    "deploy": "cf deploy --profile personal"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.26.0",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/eb-garamond": "^5.3.1",
+    "dompurify": "^3.5.1",
+    "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.0-rc.9",
+    "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
+    "cf": "1.0.0-rc.7",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "private": true
+}

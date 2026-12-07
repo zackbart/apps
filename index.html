@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#fbfaf6" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>Reader</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main id="splash" class="screen">
+      <div class="ornament spin">❦</div>
+    </main>
+
+    <main id="install" class="screen" hidden>
+      <div class="install-inner">
+        <img id="install-cover" class="cover" alt="" hidden />
+        <h1 id="install-title" class="display"></h1>
+        <p id="install-author" class="byline"></p>
+        <div class="ornament">❦</div>
+        <p class="lede">Keep it on your Home Screen and it opens like a book: full screen, your place saved, and it works offline.</p>
+
+        <ol class="steps" data-platform="ios">
+          <li><span class="num">i</span><span>Tap <b>Share</b> <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M6 11H5v10h14V11h-1" /></svg> in the toolbar below.</span></li>
+          <li><span class="num">ii</span><span>Choose <b>Add to Home Screen</b> <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M12 8v8M8 12h8" /></svg></span></li>
+          <li><span class="num">iii</span><span>Open it from your Home Screen.</span></li>
+        </ol>
+        <ol class="steps" data-platform="android">
+          <li><span class="num">i</span><span>Tap the <b>⋮</b> menu in your browser.</span></li>
+          <li><span class="num">ii</span><span>Choose <b>Add to Home screen</b> or <b>Install app</b>.</span></li>
+          <li><span class="num">iii</span><span>Open it from your Home Screen.</span></li>
+        </ol>
+        <button id="install-button" class="primary" hidden>Add to Home Screen</button>
+
+        <button id="install-skip" class="quiet">Read in the browser instead</button>
+      </div>
+    </main>
+
+    <main id="open" class="screen" hidden>
+      <div class="install-inner">
+        <div class="ornament">❦</div>
+        <h1 class="display">Open a book</h1>
+        <p class="lede">Choose an EPUB file. It stays on this device and opens here from now on.</p>
+        <label class="primary file">
+          Choose EPUB
+          <input id="file-input" type="file" accept=".epub,application/epub+zip" />
+        </label>
+        <p id="open-error" class="error" hidden></p>
+      </div>
+    </main>
+
+    <main id="reader" class="screen" hidden>
+      <header class="running-head"><span id="head-label"></span></header>
+      <div id="page"></div>
+      <footer class="folio"><span id="folio"></span></footer>
+
+      <div id="chrome-top" class="chrome top">
+        <button id="btn-toc" class="icon" aria-label="Contents">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+        </button>
+        <div class="chrome-title">
+          <span id="chrome-title"></span>
+          <span id="chrome-author"></span>
+        </div>
+        <button id="btn-settings" class="icon type" aria-label="Reading settings">Aa</button>
+      </div>
+
+      <div id="chrome-bottom" class="chrome bottom">
+        <input id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Position in book" />
+        <div class="chrome-meta">
+          <span id="meta-chapter"></span>
+          <span id="meta-percent"></span>
+        </div>
+      </div>
+
+      <div id="scrim" class="scrim"></div>
+
+      <aside id="toc" class="sheet left" aria-label="Contents">
+        <div class="sheet-head">
+          <span class="smallcaps">Contents</span>
+          <button class="icon close" data-close aria-label="Close">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <nav id="toc-list"></nav>
+      </aside>
+
+      <aside id="settings" class="sheet bottom" aria-label="Reading settings">
+        <div class="grabber"></div>
+        <div class="setting">
+          <span class="smallcaps">Size</span>
+          <div class="stepper">
+            <button data-act="size-down" aria-label="Smaller text"><span style="font-size: 15px">A</span></button>
+            <output id="size-value"></output>
+            <button data-act="size-up" aria-label="Larger text"><span style="font-size: 22px">A</span></button>
+          </div>
+        </div>
+        <div class="setting" id="font-setting">
+          <span class="smallcaps">Typeface</span>
+          <div class="segmented" data-key="font">
+            <button data-value="albertina" class="face-albertina">Albertina</button>
+            <button data-value="garamond" class="face-garamond">Garamond</button>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="smallcaps">Spacing</span>
+          <div class="segmented" data-key="spacing">
+            <button data-value="tight" aria-label="Tight"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14" /></svg></button>
+            <button data-value="normal" aria-label="Normal"><svg viewBox="0 0 24 24"><path d="M5 6.5h14M5 12h14M5 17.5h14" /></svg></button>
+            <button data-value="loose" aria-label="Loose"><svg viewBox="0 0 24 24"><path d="M5 5h14M5 12h14M5 19h14" /></svg></button>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="smallcaps">Margins</span>
+          <div class="segmented" data-key="margins">
+            <button data-value="narrow" aria-label="Narrow"><svg viewBox="0 0 24 24"><path d="M3 7h18M3 12h18M3 17h18" /></svg></button>
+            <button data-value="normal" aria-label="Normal"><svg viewBox="0 0 24 24"><path d="M6 7h12M6 12h12M6 17h12" /></svg></button>
+            <button data-value="wide" aria-label="Wide"><svg viewBox="0 0 24 24"><path d="M9 7h6M9 12h6M9 17h6" /></svg></button>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="smallcaps">Alignment</span>
+          <div class="segmented" data-key="justify">
+            <button data-value="true">Justified</button>
+            <button data-value="false">Ragged</button>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="smallcaps">Page</span>
+          <div class="segmented swatches" data-key="theme">
+            <button data-value="auto" class="swatch swatch-auto" aria-label="Match system"></button>
+            <button data-value="paper" class="swatch swatch-paper" aria-label="Paper"></button>
+            <button data-value="sepia" class="swatch swatch-sepia" aria-label="Sepia"></button>
+            <button data-value="night" class="swatch swatch-night" aria-label="Night"></button>
+          </div>
+        </div>
+        <button id="btn-open-other" class="quiet small">Open a different EPUB…</button>
+      </aside>
+    </main>
+  </body>
+</html>

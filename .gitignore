@@ -1,0 +1,9 @@
+node_modules
+dist
+book/*
+!book/.gitkeep
+fonts/*
+!fonts/.gitkeep
+print
+.wrangler
+.cloudflare
