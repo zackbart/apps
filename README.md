@@ -17,6 +17,7 @@ A collection of focused apps built to solve problems I have.
 | [Micro Gains](micro-gains/) | iOS and Cloudflare Worker | Tiny bodyweight sets pinged to you through the day. |
 | [Eater](eater/) | PWA and Cloudflare Worker | A food and macro tracker that reads meal photos and text. |
 | [Read the Bible](read-the-bible/) | PWA, iOS, and Cloudflare Worker | A daily Bible reading plan with email and Kindle delivery. |
+| [LotR Reader](lotr-reader/) | PWA and Cloudflare Worker | A one-book EPUB reader for The Fellowship of the Ring, at https://lotr.triiq.xyz. |
 
 Church History Map moved to Seraphim's research store on 2026-11-17: its code
 is the `church-history` research project's repo, and the site stays at
@@ -25,6 +26,11 @@ https://research.seraphim.studio/church-history/.
 Read the Bible moved here from `zackbart/read-the-bible` on 2026-12-07. Its
 licensed Bible texts are not in this repository or its history; see
 [read-the-bible/AGENTS.md](read-the-bible/AGENTS.md) for how they are fetched.
+
+LotR Reader moved here on 2026-12-07 with its history. Its book and the
+Albertina typeface are local files under `lotr-reader/book/` and
+`lotr-reader/fonts/`, never in the repository: the build bundles whatever EPUB
+sits in `book/`, so an empty checkout builds the reader with no book.
 
 Each app owns its project files, documentation, and license. Run development
 commands from the app directory unless its README says otherwise.
