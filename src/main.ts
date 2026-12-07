@@ -35,8 +35,14 @@ function show(screen: 'splash' | 'install' | 'open' | 'reader') {
 }
 
 async function loadAlbertina() {
+  const uprights = config.fonts.filter((f) => f.style === 'normal').length
   const faces = config.fonts.map(
-    (f) => new FontFace('Albertina', `url(${f.url})`, { weight: String(f.weight), style: f.style, display: 'swap' }),
+    (f) =>
+      new FontFace('Albertina', `url(${f.url})`, {
+        weight: f.style === 'normal' && uprights === 1 ? '300 600' : String(f.weight),
+        style: f.style,
+        display: 'swap',
+      }),
   )
   const loaded = await Promise.all(faces.map((f) => f.load().catch(() => null)))
   for (const face of loaded) if (face) document.fonts.add(face)
