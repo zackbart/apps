@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const BUCKET = "readthebible-texts";
 const seedDir = new URL("../seed/", import.meta.url);
 
-const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const expected = readFileSync(new URL("licensed.sha256", seedDir), "utf8")
   .trim()
@@ -13,33 +13,29 @@ const expected = readFileSync(new URL("licensed.sha256", seedDir), "utf8")
   .map((line) => line.trim().split(/\s+/))
   .map(([hash, file]) => ({ hash, file }));
 
-function download(key, destination) {
-  const body = execFileSync("cf", ["--profile", "seraphim", "r2", "objects", "get", key, "--bucket-name", BUCKET], {
+const download = (key) =>
+  execFileSync("cf", ["--profile", "seraphim", "r2", "objects", "get", key, "--bucket-name", BUCKET], {
     maxBuffer: 64 * 1024 * 1024,
   });
-  writeFileSync(destination, body);
-}
 
 let pulled = 0;
 for (const { hash, file } of expected) {
   const target = new URL(file, seedDir).pathname;
-  if (existsSync(target) && sha256(target) === hash) continue;
+  if (existsSync(target) && sha256(readFileSync(target)) === hash) continue;
 
-  const partial = `${target}.partial`;
+  let body;
   try {
-    download(`seed/${file}`, partial);
+    body = download(`seed/${file}`);
   } catch (error) {
-    rmSync(partial, { force: true });
     throw new Error(`Could not download ${file} from R2 bucket ${BUCKET}. Check \`cf --profile seraphim auth whoami\`.`, {
       cause: error,
     });
   }
-  const actual = sha256(partial);
+  const actual = sha256(body);
   if (actual !== hash) {
-    rmSync(partial, { force: true });
     throw new Error(`${file} from R2 has SHA-256 ${actual}, expected ${hash} (seed/licensed.sha256).`);
   }
-  renameSync(partial, target);
+  writeFileSync(target, body);
   pulled += 1;
 }
 
