@@ -4,7 +4,7 @@ const external = process.env.BASE_URL;
 const local = "http://127.0.0.1:8797";
 
 export default defineConfig({
-  testDir: "tests/pwa",
+  testDir: ".",
   timeout: 30_000,
   expect: { timeout: 8_000 },
   fullyParallel: false,
@@ -29,6 +29,7 @@ export default defineConfig({
     },
   ],
   webServer: external ? undefined : {
+    cwd: "../..",
     command: "npm run dev -- --port 8797",
     url: `${local}/health`,
     reuseExistingServer: false,

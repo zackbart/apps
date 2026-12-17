@@ -10,7 +10,7 @@
     "preview": "astro preview",
     "check": "astro check && tsc --noEmit && npm run verify:seed",
     "test:unit": "vitest run && npm run test:ios-release",
-    "test:pwa": "playwright test",
+    "test:pwa": "node scripts/test-pwa.mjs",
     "test:audio": "node --experimental-strip-types --test scripts/audio.test.mjs scripts/verify-audio-edge.test.mjs",
     "test:audio-transcode": "node --experimental-strip-types --test scripts/transcode-bsb-audio.test.mjs",
     "verify:seed": "node scripts/verify-seed.mjs",
@@ -41,7 +41,6 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
     "@cloudflare/workers-types": "^5.20260730.1",
-    "@playwright/test": "^1.62.1",
     "fake-indexeddb": "^6.2.5",
     "jsonc-parser": "^3.3.1",
     "typescript": "^5.6.3",

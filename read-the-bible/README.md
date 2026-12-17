@@ -13,6 +13,17 @@ entering an email address. There are no passwords, verification links, or
 third-party auth. Because this is deliberately lightweight, anyone who knows an
 address can load that address's rotation.
 
+## Browser validation
+
+With app dependencies installed, run `node scripts/test-pwa.mjs` from this directory. The `test:pwa` script runs the same check. It builds the site and uses a temporary agent-browser session to open onboarding, visit the plan picker, skip setup and verify the first reading. It uses mock responses and requires no Cloudflare account or seeded database. To set up the browser once, run `brew install agent-browser` and `agent-browser install`.
+
+The full Playwright suite is optional. With a seeded local development server running, run these commands from this directory. WebKit is needed only for the WebKit audio project. Set `CHROME_PATH` to a test browser executable if Chromium is not installed by Playwright.
+
+```sh
+pnpm --dir tests/pwa install --frozen-lockfile
+BASE_URL=http://127.0.0.1:8787 pnpm --dir tests/pwa exec playwright test --project=chromium
+```
+
 ## Local development
 
 ```sh

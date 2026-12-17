@@ -39,6 +39,10 @@ npm run corpora:local      # copy the manifest's corpora into local R2 for npm r
 npm run deploy             # build + remote migrations + deploy
 ```
 
+## Browser validation
+
+Use `node scripts/test-pwa.mjs` for the default browser check. It uses a fresh headless agent-browser session, local static build and synthetic reader. For other UI changes, exercise the changed path with a separate `agent-browser --session <id>` session and close it when done. Use the optional suite in `tests/pwa` for targeted regression coverage such as WebKit audio and service-worker behavior.
+
 ## Design
 
 - `DESIGN.md` is a launching point, not a rulebook. Keep the token ladders,
