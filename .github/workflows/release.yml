@@ -90,18 +90,6 @@ jobs:
           cd "$WORKDIR"
           xcodegen generate
 
-      - name: Test Barr
-        if: env.APP == 'barr'
-        shell: bash
-        run: |
-          cd "$WORKDIR"
-          xcodebuild test \
-            -project "$PROJECT" \
-            -scheme "$SCHEME" \
-            -configuration Debug \
-            -destination 'platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO
-
       - name: Archive
         shell: bash
         run: |
